@@ -394,6 +394,17 @@ archived or deleted node is hidden at once. Agents and expert agents
 (`skill_node_ids`, no `skills_urls` needed) read Skill nodes through the same
 provider, also with MCP skills disabled.
 
+`metadata.locked: true` on a Skill node locks it against agents. Only a
+person may set or clear the flag; an agent actor (an agent run, the in-app
+chat or kiosk assistant, even for an action the person confirmed, an MCP client, or a request actor of type `agent` or `ai`) is refused with `skill_locked`
+when it would update, delete, archive, unarchive or add or delete attachments
+of a locked node, or set or clear the flag on any Skill node. The same check
+runs on direct writes, batch updates, staged writes, session merges, adoption
+and merge or replace imports. A node the caller cannot see stays not-found, so
+the refusal never reveals a hidden locked node. On a name or path clash a
+locked node is served instead of unlocked ones; clashing locked nodes are
+withheld like any other clash.
+
 Skills can also be loaded from external URLs via `skills_urls` on expert agent configs, or fetched from GitHub repos by pointing to the repo URL.
 
 `trusted_domains` is necessary but not sufficient. Every skill URL is also

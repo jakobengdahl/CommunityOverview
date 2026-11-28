@@ -167,6 +167,18 @@ def test_unsafe_or_oversized_nodes_are_skipped_and_served_skill_keeps_its_path(
     ]
 
 
+def test_a_locked_skill_node_wins_a_name_clash_over_unlocked_ones(storage):
+    storage.add("a", "Agent made", name="Shared")
+    graph = provider(storage)
+    graph.skills()
+    storage.add("b", "Curated", name="Shared", locked=True)
+    for current in (graph, provider(storage)):
+        assert [s.files["SKILL.md"][-7:] for s in current.skills()] == ["Curated"]
+    # Clashing locked nodes are withheld, and no unlocked one takes the name.
+    storage.add("c", "Also curated", name="Shared", locked=True)
+    assert provider(storage).skills() == []
+
+
 @pytest.mark.parametrize(
     "attachments",
     ["get_node_attachment", "read_node_attachment_content", ("other",)],

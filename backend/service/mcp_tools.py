@@ -240,6 +240,11 @@ async def _bind_mcp_message_request(context, call_next):
         _mcp_message_request.reset(token)
 
 
+def in_mcp_message() -> bool:
+    """Whether the current call serves a message from an MCP client."""
+    return _mcp_message_request.get() is not _NO_MCP_MESSAGE
+
+
 def _message_request(mcp) -> Tuple[bool, Any]:
     """Return the current MCP message's HTTP request, if any."""
     request = _mcp_message_request.get()

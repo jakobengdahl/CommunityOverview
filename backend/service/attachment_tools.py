@@ -135,6 +135,7 @@ def error(code):
             "attachment_too_large": "The file exceeds the per-file limit.",
             "node_attachment_limit": "The node's attachment limits are reached.",
             "unsupported_attachment_type": "This file type cannot be attached.",
+            "skill_locked": "This Skill node is locked against agent changes.",
             "attachment_too_large_for_tool": (
                 "The file exceeds what this tool accepts; upload it through "
                 "POST /api/nodes/{node_id}/attachments instead."
@@ -658,6 +659,7 @@ _NODE_RESOLVED_CODES = frozenset(
         "attachment_too_large",
         "unsupported_attachment_type",
         "attachment_index_corrupt",
+        "skill_locked",
     }
 )
 
