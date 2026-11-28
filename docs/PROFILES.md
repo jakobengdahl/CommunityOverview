@@ -350,8 +350,8 @@ The optional `skills_config.mcp` section controls the MCP skills extension.
 working-method skill and a graph-semantics skill and read their files through MCP resources. The latter describes the loaded schema: node types, fields, declared subtypes, relationships, vocabularies, language policy and prompt prefix. It contains no graph data. Its snapshot date is a deterministic identifier derived from the schema, not a modification time; content statistics are available through `describe_graph`. `ttlMs` is a
 non-negative freshness hint in milliseconds (default `0`), and `cacheScope` is
 `private` (the default) or `public`. Use `private` whenever content or access
-can vary between callers. This slice serves only the built-in provider;
-`create_app` does not accept additional providers. Third-party and remote
+can vary between callers. Besides the built-in skills, the server serves
+Skill nodes from the graph (see below); `create_app` does not accept additional providers. Third-party and remote
 providers are planned for a follow-up slice. The configured cache scope is used
 as supplied; it is not automatically changed for additional providers. `graphSemantics.ttlMs` and `graphSemantics.cacheScope` independently configure the schema skill, with the same defaults and validation as the working-method hints. Modern clients receive per-skill hints in the list and get results.
 The default authorization hook permits configured public cache scopes; custom
@@ -373,6 +373,26 @@ file path. Set `fallback` to `false` to omit those tools. They use the same
 validated snapshot and access checks as the extension.
 Skills with more than 512 files, more than 16 MiB, or rejected content prevent
 startup; files are sanitized before their digests are calculated.
+
+#### Skill nodes as MCP skills
+
+With MCP skills enabled, each non-archived Skill node with `metadata.content` is
+served as a skill: the content (frontmatter replaced) is the `SKILL.md` body;
+the frontmatter holds the hyphenated node name, description (or `when_to_use`),
+`allowed_tools` and `metadata` (`node-id`, `revision`, `version`).
+`metadata.skill_path` sets the URI path (`team/review` serves
+`skill://team/review/SKILL.md`). With MCP attachment reading enabled, UTF-8
+text attachments are served as `references/<filename>`. Nodes are validated and
+sanitised like built-in skills, but an invalid node, or one whose name or path
+is in use, is skipped with a warning; the node already served keeps a clashing
+path, so after a restart all clashing nodes are withheld. A caller sees a
+node's skill under the node-read access rules; attachment files also need
+`read_node_attachment`'s grants and narrowing, and their reads and refusals are
+audited with the outcomes `read_node_attachment` records. Graph skills make
+every skill `cacheScope: private`. `refresh_skills` picks up node changes; an
+archived or deleted node is hidden at once. Agents and expert agents
+(`skill_node_ids`, no `skills_urls` needed) read Skill nodes through the same
+provider, also with MCP skills disabled.
 
 Skills can also be loaded from external URLs via `skills_urls` on expert agent configs, or fetched from GitHub repos by pointing to the repo URL.
 
