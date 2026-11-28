@@ -86,8 +86,7 @@ class AgentRegistry:
             proposal_store: Store backing durable agent proposals (governance).
                 When None, one is created from settings.governance_db. Injectable
                 for tests.
-            skill_provider: The app's GraphSkillProvider, shared with the
-                assistant and the MCP catalog, for agents' linked Skill nodes.
+            skill_provider: The app's GraphSkillProvider for linked Skill nodes.
         """
         self.settings = settings
         self._skill_provider = skill_provider

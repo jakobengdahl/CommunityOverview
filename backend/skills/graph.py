@@ -17,8 +17,6 @@ from backend.skills.mcp import MAX_BYTES, MAX_FILES, SkillFiles, SkillsExtension
 
 logger = logging.getLogger(__name__)
 
-SKILL_PATH = "skill_path"
-
 _RESERVED_ROOTS = ("graph-working-method", "graph-semantics")
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n.*?^---[ \t]*(?:\r?\n|\Z)", re.M | re.S)
 _PATH_CHARS = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -37,14 +35,6 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:64].strip("-")
 
 
-class _One:
-    def __init__(self, skill):
-        self.skill = skill
-
-    def skills(self):
-        return [self.skill]
-
-
 class GraphSkillProvider:
     """Supply readable Skill nodes; one snapshot per ``skills()`` call."""
 
@@ -54,7 +44,6 @@ class GraphSkillProvider:
         authorization_hook=None,
         attachment_settings=None,
         ttl_ms: int = 0,
-        cache_scope: str = "private",
     ):
         self.storage = storage
         self.authorization_hook = authorization_hook
@@ -62,7 +51,7 @@ class GraphSkillProvider:
         self.attachment_settings = attachment_settings
         self.ttl_ms = ttl_ms
         # Access varies per node, so a shared cache would leak skills.
-        self.cache_scope = cache_scope
+        self.cache_scope = "private"
         self.node_ids: dict = {}
         self.with_attachments: set = set()
         # Served attachment file URI -> (node id, attachment record), for audit.
@@ -143,7 +132,7 @@ class GraphSkillProvider:
 
     def _files(self, node, records_out: dict) -> SkillFiles:
         meta = node.metadata or {}
-        path = meta.get(SKILL_PATH)
+        path = meta.get("skill_path")
         path = path.strip("/") if isinstance(path, str) and path.strip("/") else ""
         name = path.rsplit("/", 1)[-1] if path else _slug(node.name or "")
         description = node.description or meta.get("when_to_use") or ""
@@ -158,12 +147,8 @@ class GraphSkillProvider:
         body = self._body(node)
         if not body:
             raise ValueError("Skill content rejected")
-        text = (
-            "---\n"
-            + yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)
-            + "---\n"
-            + body
-        )
+        dumped = yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)
+        text = f"---\n{dumped}---\n{body}"
         files = self._attachments(node, records_out)
         return SkillFiles(name, {**files, "SKILL.md": text}, path)
 
@@ -179,7 +164,7 @@ class GraphSkillProvider:
                 skill = self._files(node, records)
                 # The catalog's own validation, one skill at a time, so one bad
                 # node cannot take every other skill down with it.
-                SkillsExtension([_One(skill)], 0, "private")
+                SkillsExtension([SimpleNamespace(skills=lambda: [skill])], 0, "private")
             except Exception as exc:
                 logger.warning("Skill node %s not served: %s", node.id, exc)
                 continue
@@ -243,37 +228,45 @@ class GraphSkillProvider:
 
             AttachmentReadTools.audit("read", *found, len(text))
 
-    def audit_refusal(self, uri: str) -> None:
-        """Record a denied attachment file read like a refused attachment read."""
-        if uri in self.attachment_records:
+    def audit_refusal(self, uri: str, outcome: Optional[str] = None) -> None:
+        """Record a refused attachment file read with read_node_attachment's outcome."""
+        found = self.attachment_records.get(uri)
+        if found is not None:
             from backend.service.attachment_tools import audit_attachment_refusal
 
-            audit_attachment_refusal("read_node_attachment", "access_denied")
+            outcome = outcome or self._refusal(found[0], True) or "access_denied"
+            audit_attachment_refusal("read_node_attachment", outcome)
 
     async def can_read(self, ctx, skill_name: str) -> bool:
+        node_id = self.node_ids.get(skill_name, "")
+        return self._refusal(node_id, skill_name in self.with_attachments) is None
+
+    def _refusal(self, node_id: str, attachments: bool) -> Optional[str]:
+        """None when the node may be read, else read_node_attachment's outcome."""
         from backend.runtime.authorization import GRAPH_ACTION_READ
         from backend.service.access import evaluate_graph_access, is_node_visible
 
-        node = self.storage.get_node(self.node_ids.get(skill_name, ""))
+        node = self.storage.get_node(node_id)
         if node is None or not _is_skill(node) or node.archived:
-            return False
+            return "not_found"
         if self.authorization_hook is None:
-            return True
+            return None
         try:
-            # Node files need what get_node_details needs; attachment files also
-            # the grants and narrowing read_node_attachment applies
-            # (AttachmentReadTools.authorize and resolve).
+            # Attachment files also need read_node_attachment's grants and
+            # narrowing (AttachmentReadTools.authorize, then resolve).
             targets = ["get_node_details"]
-            if skill_name in self.with_attachments:
+            if attachments:
                 targets += ["get_node_attachment", "read_node_attachment_content"]
-            for target in targets:
-                decision = evaluate_graph_access(
+            decisions = [
+                evaluate_graph_access(
                     self.authorization_hook, action=GRAPH_ACTION_READ, target=target
                 )
-                if not decision.allowed or not is_node_visible(
-                    node, decision.graph_access
-                ):
-                    return False
-            return True
+                for target in targets
+            ]
+            if not all(d.allowed for d in decisions):
+                return "access_denied"
+            if not all(is_node_visible(node, d.graph_access) for d in decisions):
+                return "not_found"
+            return None
         except Exception:
-            return False
+            return "failed"

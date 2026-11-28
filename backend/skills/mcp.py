@@ -431,7 +431,10 @@ class SkillsExtension(Extension):
     def available(self, uri):
         # A file backed by mutable storage may be gone since the snapshot.
         check = getattr(self.owners[uri][0], "file_available", None)
-        return check is None or check(uri)
+        if check is None or check(uri):
+            return True
+        self.audit_refusal(uri, "not_found")
+        return False
 
     def audit_read(self, uri):
         from backend.service.attachment_tools import tool_caller
@@ -443,14 +446,14 @@ class SkillsExtension(Extension):
             with tool_caller("mcp"):
                 audit(uri, self.files[uri])
 
-    def audit_refusal(self, uri):
+    def audit_refusal(self, uri, outcome=None):
         from backend.service.attachment_tools import tool_caller
 
         owner = self.owners.get(uri)
         audit = getattr(owner[0], "audit_refusal", None) if owner else None
         if audit is not None:
             with tool_caller("mcp"):
-                audit(uri)
+                audit(uri, outcome)
 
     async def resource_access(self, ctx, call_next):
         entries = self.entries

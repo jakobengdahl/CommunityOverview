@@ -376,37 +376,23 @@ startup; files are sanitized before their digests are calculated.
 
 #### Skill nodes as MCP skills
 
-With MCP skills enabled, every Skill node with `metadata.content` that is not
-archived is also served as a skill. `metadata.content` becomes the body of
-`SKILL.md` (a frontmatter block in it is replaced); the frontmatter is
-generated from the node: `name` from the node name (lower-case, hyphenated),
-`description` from the node description or `when_to_use`, `allowed-tools` from
-`allowed_tools`, and `metadata` with `node-id`, `revision` (the node revision)
-and `version` when set. The optional `metadata.skill_path` sets the skill URI
-path, for example `team/review` serves `skill://team/review/SKILL.md` with the
-name `review`. When MCP attachment reading is enabled for the instance, the
-node's UTF-8 text attachments are served as `references/<filename>`; binary
-attachments are not served.
-
-Skill nodes go through the same validation and sanitisation as the built-in
-skills, but an invalid node — rejected content, more than 512 files or 16 MiB,
-a name or path already in use, or a path inside another skill — is skipped
-with a warning instead of preventing startup. On a name or path clash the
-node already being served keeps it and every clashing newcomer is withheld;
-after a restart no node is being served yet, so every clashing node is
-withheld. A caller sees a Skill node's skill
-only when it may read that node under the node-read access rules; a skill with
-attachment files additionally needs the access `read_node_attachment` needs
-(`get_node_attachment` and `read_node_attachment_content`, including their
-graph narrowing), and each served attachment file read is audited as an
-`attachment_content_read`. As soon as the graph serves a Skill node, every
-skill uses `cacheScope: private`. The catalog is a snapshot: `refresh_skills`
-picks up created, changed or deleted Skill nodes; an archived or deleted node
-is hidden at once. Agents (`skill_node_ids` on Agent nodes) and expert agents
-in the assistant (`skill_node_ids` on expert agent configs, which needs no
-`skills_urls`) read Skill nodes through the same provider, so they get the same
-sanitised body. With MCP skills disabled, agents and experts still read their
-linked Skill nodes, but nothing is served over MCP.
+With MCP skills enabled, each non-archived Skill node with `metadata.content` is
+served as a skill: the content (frontmatter replaced) is the `SKILL.md` body;
+the frontmatter holds the hyphenated node name, description (or `when_to_use`),
+`allowed_tools` and `metadata` (`node-id`, `revision`, `version`).
+`metadata.skill_path` sets the URI path (`team/review` serves
+`skill://team/review/SKILL.md`). With MCP attachment reading enabled, UTF-8
+text attachments are served as `references/<filename>`. Nodes are validated and
+sanitised like built-in skills, but an invalid node, or one whose name or path
+is in use, is skipped with a warning; the node already served keeps a clashing
+path, so after a restart all clashing nodes are withheld. A caller sees a
+node's skill under the node-read access rules; attachment files also need
+`read_node_attachment`'s grants and narrowing, and their reads and refusals are
+audited with the outcomes `read_node_attachment` records. Graph skills make
+every skill `cacheScope: private`. `refresh_skills` picks up node changes; an
+archived or deleted node is hidden at once. Agents and expert agents
+(`skill_node_ids`, no `skills_urls` needed) read Skill nodes through the same
+provider, also with MCP skills disabled.
 
 Skills can also be loaded from external URLs via `skills_urls` on expert agent configs, or fetched from GitHub repos by pointing to the repo URL.
 

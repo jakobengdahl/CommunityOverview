@@ -1231,10 +1231,8 @@ def test_app_shares_one_skill_provider_and_loads_node_only_experts(
     storage = GraphStorage(
         json_path=str(tmp_path / "g.json"), embeddings_path=str(tmp_path / "e.pkl")
     )
-    metadata = {"content": "Body"}
-    node = Node(
-        id="s", type="Skill", name="Review", description="Reviews", metadata=metadata
-    )
+    node = Node(id="s", type="Skill", name="Review", description="Reviews")
+    node.metadata = {"content": "Body"}
     storage.add_nodes([node], [])
     expert = ExpertAgentConfig(id="e", name="Expert", skill_node_ids=["s"])
     settings = SkillsConfig(mcp=MCPSkillsConfig(enabled=enabled))

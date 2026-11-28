@@ -28,46 +28,32 @@ class Store:
 
     def list(self, namespace, node_id):
         return [
-            AttachmentRecord(
-                str(i), node_id, name, len(data), "text/plain", "", "", "", None
-            )
+            AttachmentRecord(str(i), node_id, name, len(data), "", "", "", "", None)
             for i, (name, data) in enumerate(self.files.get(node_id, {}).items())
         ]
 
     def open_read(self, namespace, node_id, attachment_id):
-        data = list(self.files.get(node_id, {}).values())
-        if int(attachment_id) >= len(data):
+        data = [*self.files.get(node_id, {}).values(), None][int(attachment_id)]
+        if data is None:
             raise AttachmentNotFound(attachment_id)
-        return io.BytesIO(data[int(attachment_id)])
+        return io.BytesIO(data)
 
 
 class Hook:
     def __init__(self):
         self.allowed, self.graph_ids, self.attachments = True, None, True
 
-    @staticmethod
-    def narrowing(graph_ids):
-        return (
-            GraphAccessNarrowing()
-            if graph_ids is None
-            else GraphAccessNarrowing(
-                enabled=True, allow_local_graph=False, include_graph_ids=graph_ids
-            )
-        )
-
     def evaluate(self, context):
         # attachments: True, the one attachment target denied, or the graph
         # ids attachment reads are narrowed to.
+        ids, allowed = self.graph_ids, self.allowed
         if context.target in ("get_node_attachment", "read_node_attachment_content"):
-            return GraphAuthorizationDecision(
-                allowed=self.attachments != context.target,
-                graph_access=self.narrowing(
-                    self.attachments if isinstance(self.attachments, tuple) else None
-                ),
-            )
-        return GraphAuthorizationDecision(
-            allowed=self.allowed, graph_access=self.narrowing(self.graph_ids)
+            ids = self.attachments if isinstance(self.attachments, tuple) else None
+            allowed = self.attachments != context.target
+        narrowing = GraphAccessNarrowing(
+            enabled=ids is not None, allow_local_graph=False, include_graph_ids=ids
         )
+        return GraphAuthorizationDecision(allowed=allowed, graph_access=narrowing)
 
 
 @pytest.fixture
@@ -77,19 +63,10 @@ def storage(tmp_path):
     )
 
     def add(node_id, content, name=None, age=0, **meta):
-        storage.add_nodes(
-            [
-                Node(
-                    id=node_id,
-                    type="Skill",
-                    name=name or f"{node_id} skill",
-                    description="Does a thing",
-                    metadata={"content": content, **meta},
-                    created_at=EPOCH - timedelta(days=age),
-                )
-            ],
-            [],
-        )
+        node = Node(id=node_id, type="Skill", name=name or f"{node_id} skill")
+        node.description, node.metadata = "Does a thing", {"content": content, **meta}
+        node.created_at = EPOCH - timedelta(days=age)
+        storage.add_nodes([node], [])
 
     storage.add = add
     return storage
@@ -229,20 +206,22 @@ def test_listing_follows_node_and_attachment_access_and_is_private(
     assert empty.hints(CTX, list(empty.entries))["cacheScope"] == "public"
 
 
-def test_served_and_denied_attachment_file_reads_are_audited(storage, caplog):
+def test_skill_file_reads_are_audited_with_read_node_attachment_outcomes(
+    storage, caplog
+):
     from mcp.server.mcpserver import MCPServer
     from mcp.shared.exceptions import MCPError
 
     from backend.skills.mcp import register_skill_tools
 
     storage.add("a", "Body")
-    hook = Hook()
-    extension = SkillsExtension(
-        [provider(storage, {"a": {"ref.md": b"data"}}, hook)], 0, "private"
-    )
+    hook, files = Hook(), {"a": {"ref.md": b"data"}}
+    extension = SkillsExtension([provider(storage, files, hook)], 0, "private")
     server = MCPServer("test", extensions=[extension])
     register_skill_tools(server, extension, hook, True)
     get = server._tool_manager.get_tool("get_skill").fn
+    ctx, ref = SimpleNamespace(request_context=CTX), "skill://a-skill/references/ref.md"
+    skill_md = "skill://a-skill/SKILL.md"
 
     async def read(uri):
         ctx = SimpleNamespace(method="resources/read", params={"uri": uri})
@@ -253,67 +232,35 @@ def test_served_and_denied_attachment_file_reads_are_audited(storage, caplog):
         try:
             await extension.resource_access(ctx, call_next)
         except MCPError:
-            pass  # Denied.
+            pass  # Refused.
 
     with caplog.at_level("INFO", logger="attachments.audit"):
-        anyio.run(read, "skill://a-skill/SKILL.md")
-        anyio.run(read, "skill://a-skill/references/ref.md")
-        hook.allowed = False
-        anyio.run(read, "skill://a-skill/SKILL.md")
-        anyio.run(read, "skill://a-skill/references/ref.md")
-        ctx = SimpleNamespace(request_context=CTX)
-        assert (
-            anyio.run(get, "skill://a-skill/SKILL.md", ctx, "references/ref.md")[
-                "error_code"
-            ]
-            == "not_found"
-        )
+        anyio.run(read, skill_md)
+        anyio.run(read, ref)
+        hook.allowed = False  # Grant denied.
+        anyio.run(read, skill_md)
+        anyio.run(read, ref)
+        anyio.run(get, skill_md, ctx, "references/ref.md")
+        hook.allowed, hook.attachments = True, ("other",)  # Narrowed away.
+        anyio.run(read, ref)
+        anyio.run(get, skill_md, ctx, "references/ref.md")
+        hook.attachments = True
         # A file URI is no skill entry: not found, and no refusal audited.
-        hook.allowed = True
-        ref = "skill://a-skill/references/ref.md"
         assert anyio.run(get, ref, ctx, "ref.md")["error_code"] == "not_found"
+        files["a"].clear()  # Deleted since the snapshot.
+        anyio.run(read, ref)
+        anyio.run(get, skill_md, ctx, "references/ref.md")
 
     records = [r for r in caplog.records if hasattr(r, "outcome")]
     assert {(r.event, r.tool, r.actor["type"]) for r in records} == {
         ("attachment_content_read", "read_node_attachment", "mcp")
     }
-    # One served file read, then the denied resource read and get_skill file.
     assert [(r.outcome, r.node_id) for r in records] == [
         ("ok", "a"),
-        ("access_denied", None),
-        ("access_denied", None),
+        *[("access_denied", None)] * 2,
+        *[("not_found", None)] * 4,
     ]
     assert (records[0].attachment_id, records[0].chars) == ("0", 4)
-
-
-def test_attachment_deleted_after_snapshot_is_not_served(storage):
-    from mcp.server.mcpserver import MCPServer
-    from mcp.shared.exceptions import MCPError
-
-    from backend.skills.mcp import register_skill_tools
-
-    storage.add("a", "Body")
-    files = {"a": {"ref.md": b"data"}}
-    extension = SkillsExtension([provider(storage, files)], 0, "private")
-    server = MCPServer("test", extensions=[extension])
-    register_skill_tools(server, extension, None, True)
-    get = server._tool_manager.get_tool("get_skill").fn
-    ref = "skill://a-skill/references/ref.md"
-    files["a"].clear()
-
-    async def read():
-        ctx = SimpleNamespace(method="resources/read", params={"uri": ref})
-
-        async def call_next(ctx):
-            return {"contents": []}
-
-        await extension.resource_access(ctx, call_next)
-
-    with pytest.raises(MCPError):
-        anyio.run(read)
-    ctx = SimpleNamespace(request_context=CTX)
-    result = anyio.run(get, "skill://a-skill/SKILL.md", ctx, "references/ref.md")
-    assert result["error_code"] == "not_found"
 
 
 def test_prompt_skill_text_fields_are_sanitized_or_rejected(storage):
@@ -331,23 +278,3 @@ def test_prompt_skill_text_fields_are_sanitized_or_rejected(storage):
     # Rejected here exactly when the MCP catalog rejects it.
     assert graph.skill_definition("d") is None
     assert "d" not in {graph.node_ids[s.name] for s in graph.skills()}
-
-
-def test_assistant_experts_read_skill_nodes_through_the_given_provider(storage):
-    from backend.skills.loader import SkillsConfig
-    from backend.ui.chat_service import ChatService
-
-    storage.add("a", "<script>x</script>Body", when_to_use="Always")
-    expert = SimpleNamespace(
-        id="e", system_context="", skills_urls=[], skill_node_ids=["a", "missing"]
-    )
-    chat = ChatService.__new__(ChatService)
-    chat._expert_contexts, chat._expert_skills, chat._expert_skills_full = {}, {}, {}
-    chat._skill_provider = GraphSkillProvider(storage)
-    chat._graph_service = None  # Only the given provider may be used.
-
-    anyio.run(chat.load_expert_skills, [expert], SkillsConfig(max_skill_body_chars=2))
-
-    [skill] = chat._expert_skills_full["e"]
-    assert (skill.id, skill.content, skill.when_to_use) == ("a", "Bo", "Always")
-    assert skill.source_url == "graph://skill/a"
