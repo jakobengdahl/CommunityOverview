@@ -832,7 +832,10 @@ about those nodes without you having to name them.
 You can switch skills or change the selection mid-conversation without starting over.
 
 Skill nodes are created from the left toolbar (Skill node type) and edited like any
-other node.
+other node. Set the metadata field `locked` to `true` to keep agents from
+changing, deleting or archiving a skill you curate, or its attachments; you can
+still edit it yourself, and only a person can remove the lock. A locked skill is
+also served in place of any unlocked skill with the same name.
 
 ### 4.5 Node marking
 

@@ -50,6 +50,8 @@ from backend.core.storage_backends import (
 from backend.core.storage_merge import ImportMergeUnsupported
 from backend.runtime.extensions import MutationPolicyDenied
 from backend.runtime.authorization import GRAPH_ACTION_MUTATE, GRAPH_ACTION_READ
+from backend.skills import lock as skill_lock
+from backend.skills.lock import SKILL_LOCKED, SkillNodeLocked
 
 from . import access, graph_archive, graph_merge_plan
 from .graph_import import validate_import_document
@@ -240,6 +242,14 @@ def _validate_backup_replace(
             },
             None,
         )
+
+    try:
+        # A replace rewrites every node, so an agent may run none that holds
+        # or brings a locked Skill node.
+        for node in [*storage.get_all_nodes(), *validation.nodes]:
+            skill_lock.check(node, None)
+    except SkillNodeLocked as exc:
+        return _skill_locked(exc, graph_replaced=False), None
 
     backup_path = _write_backup(storage)
     if backup_path is None:
@@ -818,6 +828,10 @@ def _plan_or_error(
         }
 
 
+def _skill_locked(exc: SkillNodeLocked, **extra: Any) -> Dict[str, Any]:
+    return {"success": False, "error_code": SKILL_LOCKED, "message": str(exc), **extra}
+
+
 def _stale(plan: "graph_merge_plan.MergePlan") -> Dict[str, Any]:
     return {
         "success": False,
@@ -932,7 +946,15 @@ def _commit_merge(
             raise _StalePlan()
         minted["planned"] = locked.writes
         minted["result"] = graph_merge_plan.mint_writes(locked.writes)
-        return minted["result"].writes
+        writes = minted["result"].writes
+        for node in writes.node_creates:
+            skill_lock.check(None, node)
+        for overwrite in writes.node_overwrites:
+            live = storage.get_node(overwrite.node_id)
+            skill_lock.check(
+                live, {**(live.to_dict() if live else {}), **overwrite.fields}
+            )
+        return writes
 
     try:
         applied = storage.apply_import_merge(prepare, event_context=event_context)
@@ -944,6 +966,8 @@ def _commit_merge(
         return _stale(fresh)
     except ImportMergeUnsupported as exc:
         return {"success": False, "error_code": exc.code, "message": str(exc)}
+    except SkillNodeLocked as exc:
+        return _skill_locked(exc)
     except (GraphWriteFailed, GraphWriteOutcomeUnknown) as exc:
         failure: Dict[str, Any] = {
             "success": False,

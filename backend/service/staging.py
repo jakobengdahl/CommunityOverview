@@ -44,6 +44,7 @@ from backend.core.storage import (
 from backend.core.write_modes import STAGED_UNSUPPORTED, WRITE_MODE_STAGED
 from backend.runtime import session_context
 from backend.runtime.authorization import GraphAccessNarrowing
+from backend.skills import lock as skill_lock
 
 from . import access
 from .serializers import serialize_edge, serialize_node
@@ -799,6 +800,7 @@ class StagedWrite:
         updated = _doc(
             build_node_update(current, updates, metadata_merge=metadata_merge)
         )
+        skill_lock.check(current, updated)
         # On the metadata the update changes, however it arrived: a key
         # outside `metadata` is folded into it too.
         annotation_error = saved_view_write_error(
@@ -845,6 +847,8 @@ class StagedWrite:
                 layer.node(node_id) if node_id in present else None,
                 expected,
             )
+        for node_id in present:
+            skill_lock.check(layer.node(node_id), None)
         affected: List[str] = []
         for node_id in present:
             for edge_id in self._delete_node(layer, node_id):
@@ -878,6 +882,7 @@ class StagedWrite:
                 graph_access.enabled and not self._shown(layer, node_id, graph_access)
             ):
                 continue
+            skill_lock.check(current, None)
             found.append(node_id)
             self._stage_update(
                 layer, "node", current, {**current, "archived": archived}, ("archived",)

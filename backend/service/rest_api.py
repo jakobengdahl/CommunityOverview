@@ -746,6 +746,7 @@ _WRITE_ERROR_STATUS = {
     "staged_unsupported": 422,
     "invalid_entity": 400,
     "busy": 409,
+    attachment_ops.SKILL_LOCKED: 409,
 }
 
 
@@ -2542,6 +2543,7 @@ _IMPORT_ERROR_STATUS = {
     "import_merge_not_supported": 501,
     "write_failed": 502,
     "write_outcome_unknown": 503,
+    attachment_ops.SKILL_LOCKED: 409,
 }
 
 # A generous cap on the whole multipart upload for POST /import/archive: a
@@ -2879,6 +2881,7 @@ _ATTACHMENT_ERROR_STATUS = {
     attachment_ops.ATTACHMENT_ERROR_NODE_LIMIT: 409,
     attachment_ops.ATTACHMENT_ERROR_UNSUPPORTED_TYPE: 415,
     attachment_ops.ATTACHMENT_ERROR_INDEX_CORRUPT: 500,
+    attachment_ops.SKILL_LOCKED: 409,
 }
 
 

@@ -13,6 +13,7 @@ from typing import Optional, Sequence
 import yaml
 
 from backend.skills.loader import SkillDefinition, SkillsLoader
+from backend.skills.lock import is_locked
 from backend.skills.mcp import MAX_BYTES, MAX_FILES, SkillFiles, SkillsExtension
 
 logger = logging.getLogger(__name__)
@@ -178,17 +179,28 @@ class GraphSkillProvider:
                 or b[2].startswith(a[2] + "/")
             )
 
-        # On a name or path clash the skill already served under that root
-        # keeps it; node fields such as created_at are caller-supplied, so no
-        # newcomer can claim precedence. Clashing newcomers are all withheld.
+        # On a name or path clash a locked node beats an unlocked one, as only
+        # a person can lock; otherwise the skill already served under that
+        # root keeps it, since node fields such as created_at are
+        # caller-supplied and no newcomer can claim precedence. Clashing
+        # newcomers of the same rank are all withheld.
         incumbents = [c for c in candidates if self._roots.get(c[0].id) == c[2]]
         newcomers = [c for c in candidates if self._roots.get(c[0].id) != c[2]]
+        locked = [c for c in candidates if is_locked(c[0])]
         reserved = [(None, SimpleNamespace(name=r), r) for r in _RESERVED_ROOTS]
         served = []
-        for candidate in incumbents + newcomers:
+        ordered = sorted(incumbents + newcomers, key=lambda c: not is_locked(c[0]))
+        for candidate in ordered:
+            rank = is_locked(candidate[0])
             rivals = reserved + served
             if candidate in newcomers:
-                rivals += [c for c in newcomers if c is not candidate]
+                rivals += [
+                    c
+                    for c in newcomers
+                    if c is not candidate and is_locked(c[0]) == rank
+                ]
+            if not rank:
+                rivals += locked
             if any(clash(candidate, other) for other in rivals):
                 logger.warning("Skill node %s not served: path in use", candidate[0].id)
                 continue

@@ -44,6 +44,8 @@ from backend.core.attachment_store import (
     StagedUpload,
     is_valid_attachment_id,
 )
+from backend.skills import lock as skill_lock
+from backend.skills.lock import SKILL_LOCKED, SkillNodeLocked
 from backend.core.attachment_types import (
     CSV,
     DOCX,
@@ -441,6 +443,9 @@ def delete_node_attachment(
         return error
     if is_federated_node_id(node.id) or not is_valid_attachment_id(attachment_id):
         return _attachment_not_found()
+    error = _skill_locked(node)
+    if error is not None:
+        return error
     try:
         # The record is read first so the caller can audit what was deleted.
         record = settings.store.get_record(settings.namespace, node.id, attachment_id)
@@ -500,7 +505,17 @@ def _upload_node(storage, hook, settings, node_id):
         error = _error(
             ATTACHMENT_ERROR_ARCHIVED, "Files cannot be attached to an archived node."
         )
+    else:
+        error = _skill_locked(node)
     return (error, None, None) if error is not None else (None, node, graph_access)
+
+
+def _skill_locked(node) -> Optional[Dict[str, Any]]:
+    try:
+        skill_lock.check(node, None)
+    except SkillNodeLocked as exc:
+        return _error(SKILL_LOCKED, str(exc))
+    return None
 
 
 def _upload_cap(records, limits):
@@ -631,6 +646,8 @@ async def add_node_attachment(
         return _error(
             ATTACHMENT_ERROR_ARCHIVED, "Files cannot be attached to an archived node."
         )
+    except SkillNodeLocked as exc:
+        return _error(SKILL_LOCKED, str(exc))
     except AttachmentTooLarge:
         return _cap_breach(True, limits)
     except AttachmentLimitExceeded:
@@ -666,6 +683,7 @@ def _node_still_accepts_uploads(
             raise AttachmentNodeGone(node_id)
         if node.archived:
             raise AttachmentNodeArchived(node_id)
+        skill_lock.check(node, None)
 
     return precondition
 
