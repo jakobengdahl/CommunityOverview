@@ -32,6 +32,7 @@ from backend.llm.llm_providers import provider_max_tokens
 from backend.ui.chat_logic import ChatProcessor, run_on_event_loop
 from backend.service import GraphService
 from backend.service.system_nodes import SYSTEM_CREATE_MODELS, make_system_create_tools
+from backend.skills import lock as skill_lock
 from backend.runtime.attachment_access import (
     attachment_content_enabled,
     validate_attachment_setting,
@@ -1111,8 +1112,11 @@ class ChatService:
                 # caller's own grant is not consulted: a revoked grant must not
                 # launder an earlier taint.
                 start_tainted = inherited_taint and attachment_content_enabled()
-            with tool_caller(
-                "kiosk" if collection_short_name else "user", collection_short_name
+            with (
+                tool_caller(
+                    "kiosk" if collection_short_name else "user", collection_short_name
+                ),
+                skill_lock.assistant_turn(),
             ):
                 result = self._processor.process_message(
                     messages=messages,

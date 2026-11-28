@@ -443,15 +443,20 @@ def delete_node_attachment(
         return error
     if is_federated_node_id(node.id) or not is_valid_attachment_id(attachment_id):
         return _attachment_not_found()
-    error = _skill_locked(node)
-    if error is not None:
-        return error
     try:
-        # The record is read first so the caller can audit what was deleted.
-        record = settings.store.get_record(settings.namespace, node.id, attachment_id)
-        deleted = record is not None and settings.store.delete(
-            settings.namespace, node.id, attachment_id
-        )
+        # Under the graph's write lock, so a lock set after the read above
+        # still stops the delete, as it does a node delete.
+        with storage.write_lock:
+            error = _skill_locked(storage.get_node(node.id))
+            if error is not None:
+                return error
+            # The record is read first so the caller can audit what was deleted.
+            record = settings.store.get_record(
+                settings.namespace, node.id, attachment_id
+            )
+            deleted = record is not None and settings.store.delete(
+                settings.namespace, node.id, attachment_id
+            )
     except AttachmentIndexCorrupt:
         logger.exception("Attachment index unreadable for a node")
         return _index_corrupt()

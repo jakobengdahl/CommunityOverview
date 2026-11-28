@@ -243,50 +243,53 @@ def _validate_backup_replace(
             None,
         )
 
-    try:
-        # A replace rewrites every node, so an agent may run none that holds
-        # or brings a locked Skill node.
-        for node in [*storage.get_all_nodes(), *validation.nodes]:
-            skill_lock.check(node, None)
-    except SkillNodeLocked as exc:
-        return _skill_locked(exc, graph_replaced=False), None
+    # Under the graph's write lock from the lock check to the replace, so a
+    # node locked meanwhile is neither missed nor overwritten.
+    with storage.write_lock:
+        try:
+            # A replace rewrites every node, so an agent may run none that holds
+            # or brings a locked Skill node.
+            for node in [*storage.get_all_nodes(), *validation.nodes]:
+                skill_lock.check(node, None)
+        except SkillNodeLocked as exc:
+            return _skill_locked(exc, graph_replaced=False), None
 
-    backup_path = _write_backup(storage)
-    if backup_path is None:
-        return (
-            {
-                "success": False,
-                "error_code": "backup_failed",
-                "message": (
-                    "Could not write a pre-import backup of the current graph; "
-                    "the import was refused and the graph was not changed."
-                ),
-                "graph_replaced": False,
-            },
-            None,
-        )
+        backup_path = _write_backup(storage)
+        if backup_path is None:
+            return (
+                {
+                    "success": False,
+                    "error_code": "backup_failed",
+                    "message": (
+                        "Could not write a pre-import backup of the current graph; "
+                        "the import was refused and the graph was not changed."
+                    ),
+                    "graph_replaced": False,
+                },
+                None,
+            )
 
-    try:
-        storage.replace_all_nodes_and_edges(
-            validation.nodes, validation.edges, event_context=event_context
-        )
-    except Exception as exc:
-        logger.exception("Import failed while committing the new graph")
-        return (
-            {
-                "success": False,
-                "error_code": exc.code
-                if isinstance(exc, MutationPolicyDenied)
-                else "replace_failed",
-                "message": (
-                    "Import failed while committing the new graph; the previous "
-                    "graph is unchanged."
-                ),
-                "graph_replaced": False,
-                "backup_path": backup_path,
-            },
-            None,
-        )
+        try:
+            storage.replace_all_nodes_and_edges(
+                validation.nodes, validation.edges, event_context=event_context
+            )
+        except Exception as exc:
+            logger.exception("Import failed while committing the new graph")
+            return (
+                {
+                    "success": False,
+                    "error_code": exc.code
+                    if isinstance(exc, MutationPolicyDenied)
+                    else "replace_failed",
+                    "message": (
+                        "Import failed while committing the new graph; the previous "
+                        "graph is unchanged."
+                    ),
+                    "graph_replaced": False,
+                    "backup_path": backup_path,
+                },
+                None,
+            )
 
     # Captured right after the replace: this is the generation whatever
     # happens to embeddings next must still see live when it goes to commit.

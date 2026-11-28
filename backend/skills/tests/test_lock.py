@@ -2,6 +2,7 @@
 """Agents may not change a human-locked Skill node or set or clear its lock."""
 
 import asyncio
+import threading
 from contextlib import contextmanager
 
 import pytest
@@ -22,6 +23,7 @@ from backend.service.attachment_tools import tool_caller
 from backend.service.mcp_tools import _mcp_message_request
 from backend.service.tests.test_staged_writes import World
 from backend.skills.lock import SKILL_LOCKED, is_locked
+from backend.ui.chat_service import ChatService
 
 
 @contextmanager
@@ -150,10 +152,62 @@ def test_only_a_person_sets_or_clears_the_lock(service, node_id, updates, merge)
     assert is_locked(service._storage.get_node(node_id)) == (node_id == "u")
 
 
-@pytest.mark.parametrize("signal", SIGNALS)
-def test_every_agent_signal_counts_as_an_agent(service, signal):
+@pytest.mark.parametrize("signal", [*SIGNALS, "chat_assistant"])
+def test_every_agent_signal_counts_as_an_agent(service, signal, monkeypatch):
+    if signal == "chat_assistant":
+        # The signed-in person's in-app assistant runs its tools in this call.
+        chat = ChatService(service)
+        monkeypatch.setattr(
+            chat._processor,
+            "process_message",
+            lambda **_: service.update_node("s", {"description": "x"}),
+        )
+        result = chat.process_message(messages=[{"role": "user", "content": "x"}])
+        assert _code(result) == SKILL_LOCKED
+        return
     with SIGNALS[signal]():
         assert _code(service.update_node("s", {"description": "x"})) == SKILL_LOCKED
+
+
+@pytest.mark.parametrize("write", ["delete_attachment", "import"])
+def test_the_lock_check_and_the_write_hold_the_graph_write_lock(
+    service, write, monkeypatch
+):
+    """A person's lock write waits from the agent's lock check to its write."""
+    from backend.service import import_service
+
+    storage = service._storage
+    for node_id in ("s", "hidden"):
+        storage.update_node(node_id, {"metadata": {"locked": False}})
+    store = service.attachment_settings.store
+    target, name = {
+        "delete_attachment": (store, "delete"),
+        "import": (import_service, "_write_backup"),
+    }[write]
+    inner, free = getattr(target, name), []
+
+    def try_lock():
+        free.append(storage.write_lock.acquire(blocking=False))
+        if free[-1]:
+            storage.write_lock.release()
+
+    def write_step(*args):
+        probe = threading.Thread(target=try_lock)
+        probe.start()
+        probe.join()
+        return inner(*args)
+
+    monkeypatch.setattr(target, name, write_step)
+    with AGENT():
+        result = (
+            service.delete_node_attachment("s", service.attachment_id)
+            if write == "delete_attachment"
+            else service.import_graph(
+                {"nodes": [{"id": "x", "type": "Actor", "name": "X"}], "edges": []},
+                InMemoryExecutionStore(),
+            )
+        )
+    assert result["success"] and free == [False]
 
 
 def test_a_hidden_locked_node_answers_as_a_missing_one(service):

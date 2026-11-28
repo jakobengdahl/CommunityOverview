@@ -395,8 +395,8 @@ archived or deleted node is hidden at once. Agents and expert agents
 provider, also with MCP skills disabled.
 
 `metadata.locked: true` on a Skill node locks it against agents. Only a
-person may set or clear the flag; an agent actor (an agent run, the kiosk
-assistant, an MCP client, or a request actor of type `agent` or `ai`) is refused with `skill_locked`
+person may set or clear the flag; an agent actor (an agent run, the in-app
+chat or kiosk assistant, even for an action the person confirmed, an MCP client, or a request actor of type `agent` or `ai`) is refused with `skill_locked`
 when it would update, delete, archive, unarchive or add or delete attachments
 of a locked node, or set or clear the flag on any Skill node. The same check
 runs on direct writes, batch updates, staged writes, session merges, adoption
