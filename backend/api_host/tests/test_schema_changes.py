@@ -177,6 +177,41 @@ def test_accepted_change_recomputes_and_announces_with_standard_events(live):
     assert len(live.dispatched) == announced
 
 
+def test_retry_after_failed_publish_resends_every_undelivered_notification(live):
+    """A retry delivers what a failed commit did not; a further one sends nothing."""
+    bus = live.mcp._subscriptions
+    publish, failures = bus.publish, [ResourcesListChanged()]
+
+    async def flaky_publish(event):
+        if event in failures:
+            failures.remove(event)
+            raise RuntimeError("bus down")
+        await publish(event)
+
+    def retitle(config):
+        async def commit():
+            live.mcp._tool_manager._tools["get_schema"].description = "Schema"
+
+        return commit
+
+    live.changes.add_listener(retitle)
+    bus.publish = flaky_publish
+
+    def describe(raw):
+        raw["schema"]["node_types"]["Dataset"]["description"] = "Published tables"
+
+    assert live.apply(describe)["error_code"] == "listener_failed"
+    assert live.events == []
+    assert live.apply(lambda raw: None) == {"accepted": True, "changed": True}
+    assert live.events == [
+        ResourcesListChanged(),
+        ResourceUpdated(uri=SKILL_URI),
+        ToolsListChanged(),
+    ]
+    assert live.apply(lambda raw: None) == {"accepted": True, "changed": False}
+    assert len(live.events) == 3
+
+
 @pytest.mark.parametrize(
     "mutate, error_code",
     [

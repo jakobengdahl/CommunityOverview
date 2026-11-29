@@ -499,7 +499,8 @@ sees the new state. Changed skill files are announced with the standard
 and a changed tool listing with `notifications/tools/list_changed`. Applying
 a schema identical to the active one changes and announces nothing, unless
 a listener failed while committing the previous change (reported as
-`listener_failed`): then re-applying it recomputes everything again. With
+`listener_failed`): then re-applying it recomputes everything again and
+sends the notifications the failed commit did not deliver. With
 `RuntimeExtensions(subscription_bus=...)` the listen streams use a shared bus
 backend, which carries only the standard events above, so clients connected
 to other replicas receive the notifications too; each replica still needs its
