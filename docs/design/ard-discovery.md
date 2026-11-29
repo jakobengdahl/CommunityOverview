@@ -403,9 +403,10 @@ class DiscoveryProvider(Protocol):
     token in it that starts with `urn:air:` (any casing) must pass the
     namespace rule, and every other token goes through the URL-candidate
     rule below, so neither a foreign `urn:air` name nor a URL can hide in a
-    key such as one inside `metadata`. The key-name rules below (`url`,
-    `identifier`, `metadata.mcpServer`, `type`, `updatedAt`) select how a
-    key's *value* is checked; they never exempt the key itself.
+    key such as one inside `metadata`. The key rules below (any-depth `url`,
+    and the exact paths top-level `identifier`, `type` and `updatedAt` and
+    `metadata.mcpServer`) select how a key's *value* is checked; they never
+    exempt the key itself.
   - Every URL in the entry passes an origin allowlist. Core walks every
     string, key or value, at any depth, in every field (`url`, `data`,
     `description`, `metadata`, `trustManifest` and any other key), and picks
@@ -418,14 +419,19 @@ class DiscoveryProvider(Protocol):
       `ftp`, `file`, case-insensitive, which covers slash-less forms such as
       `https:host`), or one of `//`, `\\`, `/\` and `\/`. The candidate is the
       token from the start of that match.
-    - Not candidates, because their own rule checks them: `identifier`,
-      `metadata.mcpServer` and every token starting with `urn:air:` in any
-      casing (the namespace rule above; such a token must match
+    - Not candidates, because their own rule checks them: the values at
+      exactly the top-level `identifier` and `metadata.mcpServer` paths and
+      every token starting with `urn:air:` in any casing (the namespace rule
+      above; such a token must match
       `urn:air:<publisher_domain>:<slug>:[A-Za-z0-9._:-]+` exactly, with the
-      equivalence above, so no URL can hide in it), `type` (one of the media types listed here) and
-      `updatedAt` (must parse as RFC 3339 UTC). Plain text, media types and timestamps contain none of the
-      patterns above, so core's own entries and well-formed provider entries
-      pass.
+      equivalence above, so no URL can hide in it), and the values at
+      exactly the top-level `type` (one of the media types listed here) and
+      `updatedAt` (must parse as RFC 3339 UTC) paths. The exemption is by
+      path, not by key name: a key named `identifier`, `mcpServer`, `type`
+      or `updatedAt` anywhere else (for example `metadata.identifier` or
+      `data.type`) is an ordinary string, split and checked like any other.
+      Plain text, media types and timestamps contain none of the patterns
+      above, so core's own entries and well-formed provider entries pass.
 
     Each candidate is parsed with a WHATWG-compatible URL parser against
     `public_base_url` as base, so every form a client would resolve to some
@@ -499,7 +505,8 @@ required.
     (`URN:AIR:` and `Urn:Air:` tokens naming another publisher or slug, in
     `description` and as `metadata.mcpServer`), an own-domain token whose
     slug differs only in case, a foreign URL and a foreign `urn:air:` token
-    used as a mapping key inside `metadata`, and a `skill://` name not in the
+    used as a mapping key inside `metadata`, a foreign URL as the value of a
+    nested `metadata.identifier` key, and a `skill://` name not in the
     build; each such entry is dropped and the core entries remain. In the same test,
     the default provider's manifest keeps every core entry, and an
     own-namespaced provider entry with plain-text `displayName` and
