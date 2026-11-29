@@ -351,7 +351,10 @@ client, adds the gateway's own upstream ID token when `UPSTREAM_USE_ID_TOKEN`
 is on (as every other proxied route does through `_upstream_headers`), so an
 upstream that requires it serves the manifest instead of `401`/`403`, and
 passes back only the status, body, `Content-Type`, `Cache-Control`, `ETag`
-and `Last-Modified`. The gateway's own OAuth metadata routes do not change.
+and `Last-Modified`. It also sets `X-Content-Type-Options: nosniff` on every
+response from this route itself, whatever the upstream sent, so the header
+from *HTTP behaviour* holds on the gateway origin too. The gateway's own OAuth
+metadata routes do not change.
 
 ## `DiscoveryProvider` seam
 
@@ -377,14 +380,37 @@ class DiscoveryProvider(Protocol):
   - The required ARD fields are present, with exactly one of `url` and `data`.
   - The identifier starts with `urn:air:<publisher_domain>:<slug>:`,
     `metadata.mcpServer`, when present, equals the core server entry's
-    identifier exactly, and every other string value or whitespace-separated
+    identifier, and every other string value or whitespace-separated
     token at any depth that starts with `urn:air:` carries the same `urn:air:<publisher_domain>:<slug>:`
     prefix, so an own-namespaced entry cannot bind itself to another
     instance's server.
-  - Every URL in the entry passes an origin allowlist. Core walks every string
-    value at any depth, in every field (`url`, `data`, `description`,
-    `metadata`, `trustManifest` and any other key), and picks the URL
-    candidates in it:
+  - Comparison follows RFC 8141 equivalence. "Starts with `urn:air:`" is
+    matched ASCII case-insensitively, because the `urn` scheme and the `air`
+    namespace identifier are case-insensitive: `URN:AIR:`, `Urn:Air:` and
+    every other casing are `urn:air:` tokens, checked by the namespace rule
+    and excluded from URL candidates like the lower-case form, so a foreign
+    namespace cannot slip past either rule by its casing. The publisher
+    domain is a DNS name and is compared ASCII case-insensitively with
+    `publisher_domain` (both are A-labels). The slug and the rest of the
+    token are compared exactly, case-sensitively, as RFC 8141 leaves the
+    namespace-specific string; `slug` is lower-case by configuration, so a
+    token whose slug differs only in case names another slug and drops the
+    entry. The same equivalence applies to the identifier prefix and to
+    `metadata.mcpServer`. Core's own entries always use the lower-case
+    form.
+  - The walk visits every mapping key as well as every value, at every
+    depth. A key is checked like any other string, split on whitespace: a
+    token in it that starts with `urn:air:` (any casing) must pass the
+    namespace rule, and every other token goes through the URL-candidate
+    rule below, so neither a foreign `urn:air` name nor a URL can hide in a
+    key such as one inside `metadata`. The key rules below (any-depth `url`,
+    and the exact paths top-level `identifier`, `type` and `updatedAt` and
+    `metadata.mcpServer`) select how a key's *value* is checked; they never
+    exempt the key itself.
+  - Every URL in the entry passes an origin allowlist. Core walks every
+    string, key or value, at any depth, in every field (`url`, `data`,
+    `description`, `metadata`, `trustManifest` and any other key), and picks
+    the URL candidates in it:
     - The value of any key named `url`, at any depth, is one candidate as a
       whole.
     - Every other string is split on whitespace. A token is a candidate when it
@@ -393,14 +419,19 @@ class DiscoveryProvider(Protocol):
       `ftp`, `file`, case-insensitive, which covers slash-less forms such as
       `https:host`), or one of `//`, `\\`, `/\` and `\/`. The candidate is the
       token from the start of that match.
-    - Not candidates, because their own rule checks them: `identifier`,
-      `metadata.mcpServer` and every token starting with `urn:air:` (the
-      namespace rule above; such a token must match
-      `urn:air:<publisher_domain>:<slug>:[A-Za-z0-9._:-]+` exactly, so no URL
-      can hide in it), `type` (one of the media types listed here) and
-      `updatedAt` (must parse as RFC 3339 UTC). Plain text, media types and timestamps contain none of the
-      patterns above, so core's own entries and well-formed provider entries
-      pass.
+    - Not candidates, because their own rule checks them: the values at
+      exactly the top-level `identifier` and `metadata.mcpServer` paths and
+      every token starting with `urn:air:` in any casing (the namespace rule
+      above; such a token must match
+      `urn:air:<publisher_domain>:<slug>:[A-Za-z0-9._:-]+` exactly, with the
+      equivalence above, so no URL can hide in it), and the values at
+      exactly the top-level `type` (one of the media types listed here) and
+      `updatedAt` (must parse as RFC 3339 UTC) paths. The exemption is by
+      path, not by key name: a key named `identifier`, `mcpServer`, `type`
+      or `updatedAt` anywhere else (for example `metadata.identifier` or
+      `data.type`) is an ordinary string, split and checked like any other.
+      Plain text, media types and timestamps contain none of the patterns
+      above, so core's own entries and well-formed provider entries pass.
 
     Each candidate is parsed with a WHATWG-compatible URL parser against
     `public_base_url` as base, so every form a client would resolve to some
@@ -470,17 +501,25 @@ required.
     the own host, foreign hosts written as `https:\\host`, `https:/\host`,
     `https:/host`, `https:host` and `\\host` in `url` and `data.remotes`, a
     foreign URL inside `metadata`,
-    `description` and `trustManifest`, and a `skill://` name not in the build;
-    each such entry is dropped and the core entries remain. In the same test,
+    `description` and `trustManifest`, a foreign namespace in mixed case
+    (`URN:AIR:` and `Urn:Air:` tokens naming another publisher or slug, in
+    `description` and as `metadata.mcpServer`), an own-domain token whose
+    slug differs only in case, a foreign URL and a foreign `urn:air:` token
+    used as a mapping key inside `metadata`, a foreign URL as the value of a
+    nested `metadata.identifier` key, and a `skill://` name not in the
+    build; each such entry is dropped and the core entries remain. In the same test,
     the default provider's manifest keeps every core entry, and an
     own-namespaced provider entry with plain-text `displayName` and
-    `description`, a listed `type`, an RFC 3339 `updatedAt` and an own-origin
-    `url` is kept.
+    `description`, a listed `type`, an RFC 3339 `updatedAt`, an own-origin
+    `url` and an own-namespace token written with an upper-case `URN:AIR:`
+    and publisher domain is kept.
     In `listed`, a provider that adds an entry, rewrites the server entry's
     text or adds a `trustManifest` is never called, and the manifest equals the
     build without a provider (parametrised over both modes).
 11. **Gateway:** the pass-through route forwards without a token and returns
-    only the allowed headers, and the other gateway routes still require a token
+    only the allowed headers, always including `X-Content-Type-Options:
+    nosniff` (also when the upstream omits it), and the other gateway routes
+    still require a token
     (in the gateway's existing test file).
 
 ## Later: `trustManifest`
@@ -518,6 +557,10 @@ points refine it in ways the owner should confirm:
   configuration with the same text checks, as a later change.
 
 ## Implementation tasks
+
+These tasks carry the settled spec-review findings recorded in
+`task-ard-discovery-spec-open-findings-20261128`: `nosniff` on the gateway
+route, case-insensitive `urn:air` matching and the walk over mapping keys.
 
 1. **Discovery configuration and startup validation:** a model and loader for
    `discovery_config.json`, the text checks, the validation matrix and the
