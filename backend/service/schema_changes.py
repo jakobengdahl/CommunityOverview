@@ -14,7 +14,8 @@ A ``SchemaSource`` (``backend/config/config_loader.py``) announces a change;
 
 A commit that fails leaves derived state behind the active schema; until
 every commit succeeds, re-applying the same schema runs the listeners again
-instead of reporting it unchanged.
+instead of reporting it unchanged, and the MCP listener re-sends the
+notifications the failed commit did not deliver.
 
 A refused change leaves the active schema and everything derived from it as
 it was.
@@ -219,6 +220,14 @@ def mcp_schema_listener(mcp, build_instructions, extension=None):
             for tool in mcp._tool_manager.list_tools()
         ]
 
+    # Notifications a failed commit did not deliver. A retry recomputes against
+    # state the failed commit already swapped in, so it would find no change.
+    owed = {"resources": False, "uris": set(), "tools": False}
+
+    class OwedResourceList:
+        async def publish(self):
+            owed["resources"] = True
+
     def prepare(config):
         updated = None
         if extension is not None:
@@ -239,16 +248,23 @@ def mcp_schema_listener(mcp, build_instructions, extension=None):
 
         async def commit():
             bus = mcp._subscriptions
+            owed["tools"] |= tool_listing() != tools
             mcp._lowlevel_server.instructions = build_instructions()
             if updated is not None:
                 async with extension.refresh_lock:
                     changed = await apply_catalog(
-                        mcp, extension, updated, InProcessSkillChangePublisher(bus)
+                        mcp, extension, updated, OwedResourceList()
                     )
-                for uri in changed:
-                    await bus.publish(ResourceUpdated(uri=uri))
-            if tool_listing() != tools:
+                owed["uris"].update(changed)
+            if owed["resources"]:
+                await InProcessSkillChangePublisher(bus).publish()
+                owed["resources"] = False
+            for uri in sorted(owed["uris"]):
+                await bus.publish(ResourceUpdated(uri=uri))
+                owed["uris"].discard(uri)
+            if owed["tools"]:
                 await bus.publish(ToolsListChanged())
+                owed["tools"] = False
 
         return commit
 
