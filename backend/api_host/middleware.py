@@ -22,6 +22,7 @@ from backend.runtime.request_context import (
 
 from .config import AppConfig
 from .diagnostics import PUBLIC_READINESS_PATH, PUBLIC_STARTUP_DIAGNOSTICS_PATH
+from .discovery_routes import ARD_MANIFEST_PATH
 from .session_auth import request_has_valid_session
 
 
@@ -258,7 +259,9 @@ def compute_auth_active(config: AppConfig) -> bool:
     )
 
 
-def add_auth_middleware(app: FastAPI, config: AppConfig) -> None:
+def add_auth_middleware(
+    app: FastAPI, config: AppConfig, *, discovery_mode: str = "off"
+) -> None:
     """Install the HTTP auth middleware when auth is active.
 
     Supports two schemes on all guarded endpoints:
@@ -268,9 +271,14 @@ def add_auth_middleware(app: FastAPI, config: AppConfig) -> None:
     Two activation modes:
       1. auth_enabled=True: auth on ALL endpoints (except /health, /info, etc.)
       2. mcp_basic_auth=True: auth ONLY on /mcp and /execute_tool endpoints
+
+    ``discovery_mode`` is the validated ``discovery.mode``, fixed at app
+    construction; anything but ``off`` lets exactly the ARD manifest through.
     """
     if not compute_auth_active(config):
         return
+    discovery_bypass = discovery_mode != "off"
+    ard_manifest_raw_path = ARD_MANIFEST_PATH.encode("ascii")
 
     shared_stream_path = re.compile(
         rf"{re.escape(config.api_prefix)}/sessions/[^/]+/stream"
@@ -278,6 +286,18 @@ def add_auth_middleware(app: FastAPI, config: AppConfig) -> None:
 
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next):
+        # The ARD manifest, matched on the undecoded raw path so no encoded,
+        # case, slash or dot-segment variant of it is let through; the decoded
+        # path must agree, so a root_path cannot shift it. No raw_path, no
+        # bypass.
+        if (
+            discovery_bypass
+            and request.method in {"GET", "HEAD"}
+            and request.scope.get("raw_path") == ard_manifest_raw_path
+            and request.url.path == ARD_MANIFEST_PATH
+        ):
+            return await call_next(request)
+
         if request.method == "OPTIONS":
             return await call_next(request)
 

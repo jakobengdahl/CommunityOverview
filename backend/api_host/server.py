@@ -45,6 +45,7 @@ from backend.config.discovery_config import (
     McpAuthFlags,
     check_discovery_mode,
     load_discovery_config,
+    resolve_discovery_config_path,
 )
 from backend.core.session_auto_add import (
     SessionAutoAddRegistry,
@@ -105,6 +106,11 @@ from .tool_routes import register_tool_routes
 from .system_routes import register_system_routes
 from .agent_routes import register_agent_routes
 from .federation_routes import register_federation_routes
+from .discovery_routes import (
+    ARD_MANIFEST_PATH,
+    load_discovery_manifest,
+    register_discovery_routes,
+)
 
 if TYPE_CHECKING:
     from backend.service.schema_changes import SchemaChangeCoordinator
@@ -349,7 +355,8 @@ def create_app(
         not compute_auth_active(config) or config.mcp_auth_enabled is False
     ):
         raise ValueError("MCP_ATTACHMENT_TOOLS requires authenticated MCP paths")
-    discovery = load_discovery_config()
+    discovery_path = resolve_discovery_config_path()
+    discovery = load_discovery_config(discovery_path)
     discovery_warnings = check_discovery_mode(
         discovery,
         McpAuthFlags(
@@ -359,6 +366,7 @@ def create_app(
             trust_front_layer_actor=config.trust_front_layer_actor,
         ),
     )
+    discovery_manifest = load_discovery_manifest(discovery, discovery_path)
     extensions = _select_extensions(graph_storage, runtime_extensions)
     configure_root_logging(config.log_format)
     for warning in discovery_warnings:
@@ -366,10 +374,24 @@ def create_app(
     # Bind only for construction; do not change the process default. Background
     # work retains the explicit instance via storage or AppRuntime.run_function().
     with bind_runtime_extensions(extensions):
-        return _create_app(config, graph_storage, authorization_hook, extensions)
+        return _create_app(
+            config,
+            graph_storage,
+            authorization_hook,
+            extensions,
+            discovery.mode,
+            discovery_manifest,
+        )
 
 
-def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
+def _create_app(
+    config,
+    graph_storage,
+    authorization_hook,
+    runtime_extensions,
+    discovery_mode,
+    discovery_manifest,
+):
     # The hooks it runs are bound further down, once their services exist.
     # Startup failing before the try skips shutdown, as with on_startup hooks.
     @contextlib.asynccontextmanager
@@ -412,6 +434,7 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
         sessions_unreadable=lambda: (
             app.state.write_modes.store_holds_unreadable_records()
         ),
+        exempt_path=ARD_MANIFEST_PATH if discovery_mode != "off" else None,
     )
     # Inside auth, which records the identity this rewrites the actor headers to.
     app.add_middleware(
@@ -419,7 +442,7 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
         trust_front_layer_actor=config.trust_front_layer_actor,
     )
     _auth_active = compute_auth_active(config)
-    add_auth_middleware(app, config)
+    add_auth_middleware(app, config, discovery_mode=discovery_mode)
     add_cors_middleware(app, config)
 
     runtime = _build_runtime(
@@ -833,6 +856,9 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
 
     # Federation + agent-system status endpoints
     register_agent_routes(app, agent_registry, graph_service, federation_manager)
+
+    # ARD manifest at the origin root; absent with discovery.mode off.
+    register_discovery_routes(app, discovery_manifest)
 
     # Federation read route for other instances; absent unless publishing is on.
     register_federation_routes(
