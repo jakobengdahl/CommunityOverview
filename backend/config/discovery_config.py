@@ -28,7 +28,7 @@ from pydantic import (
 )
 
 from backend.federation.config import resolve_federation_config_path
-from backend.skills.loader import _DANGEROUS_TAG_RE, _INJECTION_RE
+from backend.skills.loader import _INJECTION_RE
 
 DISCOVERY_CONFIG_FILENAME = "discovery_config.json"
 
@@ -71,6 +71,14 @@ _DNS_LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 # or 0x-hex), which turns the whole host into an IPv4 address.
 _WHATWG_NUMERIC_LABEL_RE = re.compile(r"[0-9]+|0x[0-9a-f]*")
 _AIR_URN_TAIL_RE = re.compile(r"[A-Za-z0-9._:-]+")
+# Every urn:air: occurrence, wherever it starts (also inside punctuation or
+# another word), with the URN characters that follow it. The lookahead makes
+# matches overlap, so one URN cannot swallow the next.
+_AIR_URN_ANYWHERE_RE = re.compile(
+    r"(?=(urn:air:[A-Za-z0-9._:-]*))", re.IGNORECASE | re.ASCII
+)
+# Variation selectors (Mn) can carry an invisible payload aimed at agents.
+_VARIATION_SELECTOR_RE = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 # The whole raw public_base_url: lower-case scheme, LDH host, optional port.
 _BASE_URL_RE = re.compile(r"https?://[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?")
 
@@ -152,12 +160,19 @@ def _check_plain_text(value: str) -> str:
     if value != value.strip():
         raise ValueError("must not have leading or trailing whitespace")
     # Cs: a lone surrogate (JSON "\ud800" escape) cannot be encoded as UTF-8.
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs") for ch in value):
-        raise ValueError("must not contain control, format or surrogate characters")
+    # Co and Cn: private-use and unassigned code points have no visible meaning.
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn") for ch in value):
+        raise ValueError(
+            "must not contain control, format, surrogate, private-use or "
+            "unassigned characters"
+        )
+    if _VARIATION_SELECTOR_RE.search(value):
+        raise ValueError("must not contain variation selectors")
     if _INJECTION_RE.search(value):
         raise ValueError("matches a prompt-injection pattern")
-    if _DANGEROUS_TAG_RE.sub("", value) != value:
-        raise ValueError("contains a disallowed HTML element")
+    # Plain text per the spec; registries may render it as HTML.
+    if "<" in value or ">" in value:
+        raise ValueError("must not contain < or >")
     return value
 
 
@@ -276,9 +291,9 @@ class DiscoverySettings(BaseModel):
                 f"name limit of {SERVER_CARD_NAME_MAX_LENGTH} characters"
             )
         for text in self.entry.texts():
-            for token in text.split():
-                if is_air_urn(token) and not air_urn_in_namespace(
-                    token, self.publisher_domain, self.entry.slug
+            for match in _AIR_URN_ANYWHERE_RE.finditer(text):
+                if not air_urn_in_namespace(
+                    match.group(1), self.publisher_domain, self.entry.slug
                 ):
                     raise ValueError(
                         "entry text names an urn:air identifier outside "

@@ -123,6 +123,18 @@ def test_missing_file_is_off_and_the_example_loads_with_defaults(tmp_path):
         {"entry__representative_queries": ["one", "two\nthree"]},
         {"entry__description": "See URN:AIR:other.example:research-graph:mcp"},
         {"entry__description": "See urn:air:graph.example.org:Research-Graph:mcp"},
+        {"entry__description": "See (urn:air:evil.org:x:mcp)"},
+        {"entry__description": "See xURN:AIR:evil.org:x:mcp"},
+        {
+            "entry__description": "urn:air:graph.example.org:research-graph:"
+            "mcpurn:air:evil.org:x:mcp"
+        },
+        {"entry__display_name": "a\ufe0f\U000e0100b"},
+        {"entry__display_name": "Graph \ue000"},
+        {"entry__display_name": "Graph \U000e0080"},
+        {"entry__description": "Graph <img src=x onerror=alert(1)>"},
+        {"entry__representative_queries": ["one", "see <a href=x>two"]},
+        {"entry__description": "Graph -> more"},
         {"entry__tags": ["Bad Tag"]},
         {"entry__tags": ["knowledge-graph\n"]},
         {"entry__tags": ["t"] * 11},
@@ -158,7 +170,7 @@ def test_http_localhost_idna2008_a_labels_and_own_namespace_urn_are_accepted():
         _with(
             public_base_url="http://localhost:8000",
             publisher_domain="localhost",
-            entry__description="Server URN:AIR:LOCALHOST:research-graph:mcp",
+            entry__description="Server (URN:AIR:LOCALHOST:research-graph:mcp).",
         )
     )
     assert settings.server_identifier == "urn:air:localhost:research-graph:mcp"
