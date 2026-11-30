@@ -138,6 +138,8 @@ FOREIGN_URLS = [
         _with((("metadata", "trust"), {"identity": "https://graph.example.org\n@e/"})),
         _with((("trustManifest",), {"identity": "graph.example.org"})),
         _with((("icons",), [{"src": " https://graph.example.org\r@evil.example/"}])),
+        _with((("websiteUrl",), "\u00a0https://graph.example.org\u00a0@evil.example/")),
+        _with((("websiteUrl",), "\ufeffhttps://graph.example.org\t@evil.example/")),
         _with((("description",), "Also Urn:Air:graph.example.org:other-slug:mcp")),
         _with((("description",), "Also URN:AIR:other.example:research-graph:mcp")),
         _with((("description",), "Also urn:air:graph.example.org:Research-Graph:mcp")),
@@ -182,6 +184,9 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     oversized = apply_discovery_provider(
         _Provider([huge_server, EXTRA]), CORE, SETTINGS
     )
+    skill_as_server = apply_discovery_provider(
+        _Provider([{**EXTRA, "identifier": SERVER_ID}]), CORE, SETTINGS
+    )
     trusted_server = {**CORE[0], "trustManifest": {"identity": "graph.example.org"}}
     untrusted = apply_discovery_provider(
         _Provider([trusted_server, EXTRA]), CORE, SETTINGS
@@ -205,6 +210,7 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     assert limited[0] == CORE[0]
     assert oversized == CORE
     assert untrusted == [*CORE, EXTRA]
+    assert skill_as_server == CORE
     assert json.loads(built.body)["entries"] == [*CORE, card_by_url]
 
 

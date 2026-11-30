@@ -60,8 +60,6 @@ _URL_CANDIDATE_RE = re.compile(
     r"[A-Za-z][A-Za-z0-9+.-]*:[/\\]|(?:https?|wss?|ftp|file):|[/\\][/\\]",
     re.IGNORECASE | re.ASCII,
 )
-# What a WHATWG parser strips from both ends of the input: C0 controls and space.
-_C0_OR_SPACE = "".join(map(chr, range(0x21)))
 _ABSOLUTE_HTTP_RE = re.compile(r"(https?)://([^/?#]*)", re.ASCII)
 _SKILL_URL_PREFIX = "skill://"
 _DEFAULT_PORTS = {"http": "80", "https": "443"}
@@ -167,6 +165,13 @@ class _EntryValidator:
             raise _Invalid("trustManifest")
         if ("url" in entry) == ("data" in entry):
             raise _Invalid("needs exactly one of url and data")
+        # The server identifier names the MCP server card; another type
+        # under it would replace the card in the manifest.
+        if (
+            _air_urn_equivalent(entry["identifier"], self.server_identifier)
+            and entry["type"] != MCP_SERVER_CARD_MEDIA_TYPE
+        ):
+            raise _Invalid("server identifier on a non-card entry")
         if not air_urn_in_namespace(
             entry["identifier"], self.publisher_domain, self.slug
         ):
@@ -214,8 +219,10 @@ class _EntryValidator:
             raise _Invalid("foreign urn:air")
         # A string a client would parse as one URL is one candidate as a
         # whole: a WHATWG parser drops TAB and newlines and keeps a space in
-        # the user info, so a split could hide its real host.
-        if _URL_CANDIDATE_RE.match(text.lstrip(_C0_OR_SPACE)):
+        # the user info, so a split could hide its real host. Clients trim
+        # more than WHATWG does (JS trim() takes U+00A0 and U+FEFF), so every
+        # leading space or non-printable character is skipped.
+        if _URL_CANDIDATE_RE.match(_strip_leading_blank(text)):
             self._check_url(text)
         for token in text.split():
             if is_air_urn(token):
@@ -254,6 +261,13 @@ class _EntryValidator:
             own = {self.base_netloc}
         if netloc not in own:
             raise _Invalid("foreign origin")
+
+
+def _strip_leading_blank(text: str) -> str:
+    for index, char in enumerate(text):
+        if char.isprintable() and not char.isspace():
+            return text[index:]
+    return ""
 
 
 def _identifier_for_log(entry: Any) -> str:
