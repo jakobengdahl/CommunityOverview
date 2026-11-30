@@ -115,7 +115,8 @@ Today `public` publishes the same single MCP server entry as `listed`.
 
 Behind the gateway, the backend still builds and serves the manifest; the
 gateway answers `/.well-known/ard.json` with `404` unless
-`ARD_DISCOVERY_PASSTHROUGH` is `true`. With it on, the gateway forwards
+`ARD_DISCOVERY_PASSTHROUGH` is on: unlike the backend flags above, the gateway
+accepts `1`, `true` or `yes` (any case). With it on, the gateway forwards
 `GET`/`HEAD` of the exact path to the upstream without a gateway token, sending
 only `If-None-Match` (and its own upstream ID token when `UPSTREAM_USE_ID_TOKEN`
 is on), and relays only the status, body, `Content-Type` and the caching

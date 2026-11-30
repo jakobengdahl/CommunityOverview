@@ -202,9 +202,10 @@ Skill nodes created by existing tools are not the planned protocol capability.
   request is also an upstream request, and the gateway has no rate limit on
   it either. The gateway cannot see the upstream's discovery mode, so with
   `ARD_DISCOVERY_PASSTHROUGH` on in front of an upstream whose mode is `off` it
-  relays that upstream's unauthenticated answer on the path. Binding
-  `publisher_domain` to the serving host only ties the identifiers to that host;
-  nothing verifies the wider domain or that the operator's entry text is true.
+  relays that upstream's unauthenticated answer on the path. `publisher_domain`
+  is bound only to the configured `public_base_url` host, not to the host that
+  actually serves the manifest: nothing checks that the instance runs at that
+  origin, owns the domain, or that the operator's entry text is true.
 - Tool-specific limits do not provide a general rate limit for every MCP read or
   write, and size limits do not prevent all expensive valid requests. Attribution
   depends on the authenticated context and does not prevent an authorized actor

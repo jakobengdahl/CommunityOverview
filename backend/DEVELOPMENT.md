@@ -1273,11 +1273,13 @@ The ARD discovery manifest, `GET`/`HEAD /.well-known/ard.json`
 answers like any other unknown path. Auth exempts only `GET` and `HEAD` whose
 undecoded ASGI `raw_path` and decoded path both equal `/.well-known/ard.json`,
 so percent-encoded, case, trailing-slash, double-slash and dot-segment variants,
-and any other method on the exact path, get no exemption: the middleware
-treats them like any other path (`401` without credentials when
-`AUTH_ENABLED=true`). Where the middleware lets them through, other methods
-on the exact path get `405`. The session-binding middleware passes the path
-through without reading session headers.
+and methods other than `GET`, `HEAD` and `OPTIONS` on the exact path, get no
+exemption: the middleware treats them like any other path (`401` without
+credentials when `AUTH_ENABLED=true`). `OPTIONS` skips auth on every path, so
+on the exact path the CORS middleware answers a preflight and a plain `OPTIONS`
+gets `405`, as does any other method the middleware lets through. The
+session-binding middleware passes the path through without reading session
+headers.
 
 The manifest is built once at startup from `discovery_config.json` and fixed
 core strings, validated against the pinned ARD entry and MCP server card
