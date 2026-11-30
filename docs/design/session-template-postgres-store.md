@@ -283,8 +283,31 @@ The backend remembers, per record id, the `row_version` this instance last
 read or wrote. An `UPDATE` or `delete` that affects no row raises
 `SessionWriteConflict`: the row changed or was deleted by another instance.
 An upsert is never used, so a stale instance cannot resurrect a record
-another instance deleted. `SessionStore` evicts the cached session and the op
-fails with the existing resync path.
+another instance deleted.
+
+`SessionWriteConflict` subclasses `OSError`, so every caller that already
+answers a failed session save answers it the same way, with no new error
+code: the REST routes catch `OSError` and return `storage_error`
+(`rest_api.py:1879-1880`, `staging.py:1259-1260`, HTTP 503 per
+`rest_api.py:738`), and an insertion maps it to `storage_error` as it does
+any failed save. Before re-raising, `SessionStore` *evicts* the session:
+
+- it drops the cached `Session` **and** its op ring (`_sessions` and
+  `_rings`, `session_store.py:919-920`) under `SessionStore._lock`, so the
+  next `get()` reloads the row and starts an empty ring. The caller's own
+  in-memory rollback (`_apply_op_sync`, `session_manager.py:3261-3270`) then
+  restores fields on the detached object, and its `restore_ring` finds no
+  ring and does nothing (`session_store.py:2124-2140`);
+- it publishes `{"type": "resync"}` on the session's bus, the sentinel the
+  slow-consumer path already sends (`session_hub.py:138-143`). Every stream
+  handler already turns it into a full `catch_up` snapshot
+  (`_resolve_stream_event`, `rest_api.py:666-679`; `:2440`), so connected
+  clients that applied the op optimistically reload the persisted state.
+
+The client therefore sees `storage_error` for the op and a fresh snapshot on
+its stream; a retry applies against the reloaded session. The same eviction
+is used for every other reason a cached session may be stale (cache
+freshness and an unknown commit outcome, below).
 
 An `INSERT` that affects no row is a different case, because the id was taken
 rather than changed, and it is never routed to evict-and-resync. In the same
@@ -358,6 +381,24 @@ therefore cannot drain the pool. The bound connection is published as the
 the transaction (for example `staged_status` through `_run_layer`,
 `postgres_backend.py:2265`, called from `create_with_capacity`) run on it
 instead of checking out a second connection.
+
+Most backend calls are made **outside** `transaction()`. `SessionStore`
+calls `save`, `delete`, `load` and `list_meta` under its own
+`SessionStore._lock` only: `persist` and `persist_snapshot` (the save of
+every applied op, `session_manager.py:3260`), `rename`, `delete` and
+`_ensure_meta_cache` (`session_store.py:1089-1146`); `writing()` holds
+`transaction()` only while it registers the writer (`:1158`), not around the
+persist. The file backend relies on per-file atomic replace for these. The
+PostgreSQL backend therefore runs every protocol method called outside a
+`transaction()` as one of its own: it enters `transaction()` (store lock,
+the bound connection or one checked out, the kind's advisory lock), runs the
+statement, and commits on exit. Inside an open `transaction()` or unit it
+joins it and does not commit. So every session or template read and write,
+on every path, runs under the store lock and the kind's advisory lock and on
+the one connection the store lock admits; the "at most one connection"
+claim above covers the op-persist path too. The lock order is unchanged:
+`SessionStore._lock` (lock 1) is taken before the store lock (lock 2) on
+these paths, as in `get()`.
 
 One lock for both kinds is what makes the paths that hold the session
 transaction and then enter the template transaction safe: `_creating_session`
@@ -447,9 +488,25 @@ in-memory undo with the unit instead of treating the persist as final, and
 graph events are held until commit. On rollback the in-memory undo runs (pure
 memory, cannot fail on I/O) and the held events are dropped. On a commit whose
 outcome is unknown (connection lost during `COMMIT`), the write token is read
-back with `read_write_evidence`; if it is still unknown, the existing
-`GraphWriteOutcomeUnknown` path re-reads the graph and the session is evicted
-from the cache.
+back with `read_write_evidence`: if it committed, the held callbacks run as
+on a normal commit; if it did not, the unit is handled as rolled back; if it
+is still unknown, the held callbacks are dropped, the existing
+`GraphWriteOutcomeUnknown` path re-reads the graph, and the session is
+evicted (cached session, op ring and a `resync` on its bus, see
+[The backends](#the-backends)), so its clients reload whatever the database
+holds.
+
+The session side needs the same hold. `_apply_op_sync` persists and then, on
+the same thread, runs `before_broadcast` (the staged events of an insertion
+into a staged session, `templates.py:1292-1296`) and publishes the op on the
+session bus (`session_manager.py:3275-3285`). Inside a unit that is before
+`COMMIT`, so a rolled-back or unknown commit would already have sent clients
+an op seq the database does not hold. While a unit is bound,
+`_apply_op_sync` therefore registers `before_broadcast` and the op publish
+with the unit as after-commit callbacks instead of running them, in the
+order it would have run them; they run after the graph events on commit and
+are dropped on rollback or unknown outcome like the graph events. Outside a
+unit nothing changes.
 
 The backends declare a new capability `cross_store_transactions`.
 `insert_template` checks it: when true, the copy path becomes
@@ -461,7 +518,8 @@ with unit_of_work():          # one connection, one transaction
     read template
     add_nodes / stage          # same connection
     _apply_op_sync             # session save on the same connection
-commit -> publish events, staged events, session broadcast
+commit -> held callbacks, in order: graph events, staged events
+          (before_broadcast), session op broadcast
 ```
 
 and the undo block at `templates.py:1296-1345` is not entered; the in-memory
@@ -485,12 +543,22 @@ the same backend and lock order.
 - **Cache freshness.** Each save sends `pg_notify` on a channel derived from
   the schema (as `_channel_for`, `postgres_backend.py:285`) with
   `{kind, record_id, row_version}`. The existing listening connection receives
-  it and `SessionStore` evicts the entry if its cached version is older. No new
-  connection is needed.
-- **Op rings** stay per instance and in memory (`session_store.py:920`). A
-  client reconnecting to another instance gets a full snapshot: `ops_since`
-  returns `None` when the ring cannot prove continuity
-  (`session_store.py:2142-2161`), and the caller already falls back to it.
+  it and, if the cached version is older, `SessionStore` evicts the session as
+  a CAS conflict does ([The backends](#the-backends)): cached session and op
+  ring together, then a `resync` on its bus. No new connection is needed.
+  When the listening connection is re-established, notifications sent while
+  it was down are lost, so the store evicts every cached session and ring.
+- **Op rings** stay per instance and in memory (`session_store.py:920`).
+  Dropping the ring with the session is what keeps catch-up correct: `get()`
+  only creates a ring when none exists (`setdefault`, `session_store.py:1083`)
+  and `ops_since` checks only `since_seq` against `session.seq` and the ring's
+  oldest seq (`:2142-2162`), so a ring kept across a reload would hide the
+  seqs a peer instance wrote and return an incomplete op list. With the ring
+  dropped, a client behind the reloaded `seq` meets an empty ring, or one
+  whose oldest seq is past its own, and `ops_since` returns `None`; the
+  caller falls back to a full snapshot (`catch_up`,
+  `session_manager.py:3391-3401`). A client reconnecting to another instance
+  gets the same, since that instance's ring never held its ops.
 - **Live fan-out** between instances is not provided: the core guarantees
   per-session serialization within one instance
   (`docs/MULTI_USER_SESSIONS_DESIGN.md:969`). Deployments with several
@@ -517,7 +585,10 @@ instances stopped (the same precondition as the offline backup):
    `FileSessionPersistenceBackend` under `transaction()`, and refuses if any
    document fails `Session.from_dict` or `validate_template`, if a session and
    a template share an id, or if `session_store_state.authority` is already
-   `postgres` with a different source fingerprint.
+   `postgres` with a different source fingerprint. It also refuses unless
+   `session_records` is empty, or `session_store_state.migration` records
+   the same source fingerprint (a resumed run over unchanged files); rows
+   left by any other run are never merged into a new migration.
 2. **Copy, resumable.** Inserts records in batches of 100, one transaction per
    batch, with `INSERT ... ON CONFLICT (record_id) DO NOTHING`. Each batch also
    upserts `session_store_state.migration` with the source fingerprint
@@ -526,16 +597,23 @@ instances stopped (the same precondition as the offline backup):
 3. **Idempotent and conflict-safe.** A row that exists with different bytes
    is a conflict: the script lists the ids and stops. It never overwrites
    unless `--replace-conflicting` is given.
-4. **Verify.** Re-reads every row and compares bytes with the file.
+4. **Verify.** Re-reads every row and compares bytes with the file, and
+   checks the reverse direction: a row with no source file fails the
+   verify, so the table holds exactly the directory's records.
 5. **Cut over.** Writes `session_store_state.authority = {"store": "postgres",
    "fingerprint": ...}` in the last transaction. Only then does a boot with
    `SESSION_BACKEND=postgres` accept the store.
 6. **Rollback**, with all instances stopped as for the migration. Steps 1-5
    never modify or delete the files. Because step 5 already wrote the
    authority row, every rollback clears it with `--release-authority` before
-   `SESSION_BACKEND=file` can boot (see the boot guards below). Before any
+   `SESSION_BACKEND=file` can boot (see the boot guards below). Release
+   always ends with the table empty: in its last transaction it deletes every
+   `session_records` row of the instance's scope and the `migration` and
+   `authority` rows together, so the files are the only copy while the file
+   backend is authoritative, and a later migration starts from an empty
+   table and cannot bring back a record deleted in file mode. Before any
    write through the new store, `--release-authority` alone is enough: it
-   re-reads every row, and clears the row only if the table still matches the
+   re-reads every row, and releases only if the table still matches the
    fingerprint recorded at cut-over, so the unchanged files are still current.
    After writes, the table no longer matches; the operator runs
    `--export-in-place --release-authority`. Under both file backends'
@@ -543,7 +621,7 @@ instances stopped (the same precondition as the offline backup):
    template row (tombstones included) to `<sessions_dir>/templates` (row
    bytes, atomic per file as the file backend writes), removes the session
    and template files whose ids the table no longer holds, verifies the
-   directory against the table, and clears the authority row last. The
+   directory against the table, and releases last, as above. The
    export stays in `sessions_dir` because that directory also holds stores
    that never moved and kept being written while PostgreSQL was
    authoritative: the shape library (`shape-library`, `server.py:556-557`),
@@ -552,15 +630,18 @@ instances stopped (the same precondition as the offline backup):
    `backend/ui/conversation_state.py:51`). The export touches only `*.json`
    session files at the top level and the `templates` directory, so those
    stores are kept as they are and `sessions_dir` is not repointed. A run
-   interrupted before the last step leaves the authority row set, so a file
-   boot is still refused and a re-run rewrites the same files.
+   interrupted before the last step leaves the authority row and the rows
+   set, so a file boot is still refused and a re-run rewrites the same files.
 
 Boot guards, so neither store is lost silently:
 
 - `SESSION_BACKEND=postgres`, no authority row, and `sessions_dir` holds a
   session file or a template file: refuse, naming the migration script.
-- `SESSION_BACKEND=postgres`, no authority row, and neither: claim authority
-  (fresh install). The other stores in the directory (shape library, user
+- `SESSION_BACKEND=postgres`, no authority row, and `session_records` holds
+  rows or a `migration` row exists (an interrupted migration): refuse, naming
+  the migration script.
+- `SESSION_BACKEND=postgres`, no authority row, and none of these: claim
+  authority (fresh install). The other stores in the directory (shape library, user
   preferences, conversation taint) do not count; they stay file-backed in
   either mode.
 - `SESSION_BACKEND=file` with a postgres graph whose authority row says
@@ -640,17 +721,25 @@ as the graph backend's tests do.
 
 1. **Atomic copy, direct target.** Inject a failure in the session save inside
    the unit: no node or edge row exists, no graph event fired, the in-memory
-   graph and session equal their pre-call state, and no NOTIFY was delivered.
+   graph and session equal their pre-call state, no NOTIFY was delivered, and
+   no subscriber of the session bus received the op. A second case fails the
+   `COMMIT` itself, after `_apply_op_sync` returned: still no op event and no
+   graph event.
 2. **Atomic copy, staged target.** Same, for a staged session: no layer entry,
-   no staged event.
+   no staged event (`before_broadcast` never ran), no op event.
 3. **Commit outcome unknown.** Drop the connection at `COMMIT`: the result is
-   `storage_error`, and after the evidence read the graph and the session in
-   memory match the database.
+   `storage_error`, no op, staged or graph event was published, and after the
+   evidence read the graph and the session in memory match the database; when
+   the evidence stays unknown, subscribers receive a `resync` and the next
+   catch-up is a full snapshot. With evidence that the commit landed, the
+   held events are published once, in order.
 4. **Never silent (file path).** Make one undo step fail: the response carries
    `rollback_incomplete: true` and the residue ids.
 5. **Protocol conformance.** Run the existing `SessionPersistenceBackend` and
    `TemplateStore` tests against both backends (parametrized), including
-   `transaction()` exclusivity from two processes.
+   `transaction()` exclusivity from two processes. With another process
+   holding `transaction()`, a `SessionStore.persist`, `rename`, `delete` and
+   `list_meta` (none of which enter `transaction()`) block until it ends.
 6. **Id collisions.** From a second instance, creating a session with a
    template's id raises `SessionRetired`, and the first instance's cached
    template is not evicted; creating a session whose id another instance
@@ -663,7 +752,12 @@ as the graph backend's tests do.
    unchanged. A session insert in a transaction without the template advisory
    lock fails its assertion.
 7. **CAS.** Two backends cache one session; the second save raises
-   `SessionWriteConflict` and the notification evicts the stale cache. After
+   `SessionWriteConflict` and the notification evicts the stale cache.
+   Through `SessionManager`, an op whose save conflicts is answered
+   `storage_error`, its subscribers receive a `resync`, and the next `get()`
+   returns the row's state. After instance B writes seqs 6-8 to a session
+   instance A holds at seq 5 with ops 1-5 in its ring, A's notify-driven
+   eviction makes `ops_since(id, 3)` return `None`, never `[4, 5]`. After
    one backend deletes the session, the other's save raises
    `SessionWriteConflict` and the row stays absent; a delete of a stale
    version fails likewise.
@@ -672,7 +766,8 @@ as the graph backend's tests do.
    With `pool_size=2`, eight concurrent copy insertions, a whole-graph save
    holding the graph write lock, and twenty threads calling
    `TemplateStore.get`, `SessionManager.create_session`, the shape library's
-   `usage_snapshot` and commit, and `SessionStore.writing` all complete
+   `usage_snapshot` and commit, `SessionStore.writing`, and `apply_ops`
+   (the op-persist path outside `transaction()`) all complete
    without a pool timeout. Instrumented locks record that no thread acquired
    an ordered in-process lock it did not already hold while holding a pooled
    connection, that every lock taken under a connection is a PostgreSQL lock,
@@ -684,7 +779,11 @@ as the graph backend's tests do.
    description unchanged.
 10. **Migration.** Interrupt after one batch and re-run: completes, no
     duplicates; a differing row stops with the conflict list; verify detects a
-    corrupted row; boot guards refuse the three mismatched states. After
+    corrupted row; boot guards refuse each mismatched state they list. After
+    `--release-authority` the table is empty; deleting a session file and a
+    template file in file mode and migrating again leaves neither id in the
+    table after cut-over, and a migration over rows left with a different
+    fingerprint is refused. After
     writes through the new store, `--export-in-place --release-authority`
     leaves `shape-library`, `user-preferences` and `conversation-taint`
     byte-identical, removes the file of a session deleted in PostgreSQL, and
@@ -730,9 +829,13 @@ outcomes.
    policy, DML-only role error; DDL and grants in `PERSISTENCE_BACKENDS.md`.
 2. `backend/core/postgres_session_store.py`: session and template backends,
    `transaction()` as the shared store lock, then one connection, then the
-   kind's advisory lock; CAS, `SessionWriteConflict` and `SessionIdTaken` (savepoint, hidden-row
-   case) and their handling in `SessionStore` and `save_template`.
-3. Cache eviction over the existing listener channel.
+   kind's advisory lock; protocol methods called outside it run as their own
+   `transaction()`; CAS, `SessionWriteConflict` (an `OSError`) and
+   `SessionIdTaken` (savepoint, hidden-row case) and their handling in
+   `SessionStore` and `save_template`.
+3. Session eviction (cached session and op ring together, then a `resync`
+   on the session bus) on a CAS conflict, over the existing listener channel,
+   and of every cached session when the listener reconnects.
 4. `SESSION_BACKEND` setting, boot validation, server wiring in
    `backend/api_host/server.py:534-552`, startup log line.
 5. Tests 5, 6, 7, 9 and 12.
@@ -749,7 +852,9 @@ sizing, and the unit of work.
    connection, retries disabled inside a unit, and the
    `cross_store_transactions` capability.
 8. `GraphStorage` unit seam: registered in-memory undo, events held until
-   commit, evidence read on unknown commit outcome.
+   commit, evidence read on unknown commit outcome; `_apply_op_sync`
+   registers `before_broadcast` and the op publish as after-commit callbacks
+   while a unit is bound.
 9. `insert_template` copy path: ordered locks, then the unit.
 10. Never-silent residue response on the compensating path;
     `TEMPLATES_CONTRACT.md` update.
@@ -758,9 +863,10 @@ sizing, and the unit of work.
 **Item C: migration, cut-over and rollback.** The authority marker, release,
 and keeping the stores that stay in `sessions_dir`.
 
-12. Authority guards at boot.
-13. `scripts/migrate_sessions_to_postgres.py` with resume, verify, in-place
-    export and release.
+12. Authority guards at boot, including the interrupted-migration guard.
+13. `scripts/migrate_sessions_to_postgres.py` with resume (same fingerprint
+    or empty table only), two-way verify, in-place export, and release that
+    empties `session_records` with the authority row.
 14. PostgreSQL backup and restore integrations; `SESSION_BACKUP.md` and the
     session backup threat model.
 15. Actor erasure for `session_records`.
