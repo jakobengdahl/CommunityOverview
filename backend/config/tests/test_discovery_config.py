@@ -89,6 +89,12 @@ def test_missing_file_is_off_and_the_example_loads_with_defaults(tmp_path):
             "public_base_url": "https://xn--a.example.org",
             "publisher_domain": "xn--a.example.org",
         },
+        {
+            "public_base_url": "https://ab--cd.example.org",
+            "publisher_domain": "ab--cd.example.org",
+        },
+        {"public_base_url": "HTTPS://graph.example.org"},
+        {"public_base_url": "https://Graph.example.org"},
         {"publisher_domain": "example.org"},
         {"publisher_domain": "org"},
         {"publisher_domain": "other.example.org"},

@@ -113,13 +113,17 @@ def air_urn_in_namespace(token: str, publisher_domain: str, slug: str) -> bool:
 
 
 def _is_valid_a_label(label: str) -> bool:
-    """True unless ``label`` is an ``xn--`` label that is not a valid A-label.
+    """True when ``label`` is an NR-LDH label or a valid IDNA 2008 A-label.
 
-    IDNA 2008 via ``idna``: the stdlib codec is IDNA 2003, whose nameprep
-    refuses valid A-labels such as ``xn--fa-hia`` (``faß``).
+    RFC 5890: "--" in positions 3-4 makes a reserved (R-LDH) label, of which
+    only valid ``xn--`` A-labels are allowed. IDNA 2008 via ``idna``: the
+    stdlib codec is IDNA 2003, whose nameprep refuses valid A-labels such as
+    ``xn--fa-hia`` (``faß``).
     """
-    if not label.startswith("xn--"):
+    if label[2:4] != "--":
         return True
+    if not label.startswith("xn--"):
+        return False
     try:
         return idna.encode(idna.decode(label)) == label.encode()
     except (idna.IDNAError, UnicodeError):
@@ -221,6 +225,9 @@ class DiscoverySettings(BaseModel):
             return value
         if not value.isascii() or any(ch.isspace() for ch in value):
             raise ValueError("must be an ASCII URL without whitespace")
+        # Returned verbatim into card URLs, whose pinned pattern is ^https?://.
+        if value != value.lower():
+            raise ValueError("scheme and host must be lower case")
         try:
             parts = urlsplit(value)
             parts.port  # noqa: B018 - raises on a malformed port
