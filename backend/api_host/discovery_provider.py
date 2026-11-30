@@ -104,14 +104,17 @@ def _plain_json(value: Any, depth: int = 0) -> Any:
     if depth > _MAX_DEPTH:
         raise _Invalid("too deep")
     if isinstance(value, Mapping):
-        if not all(isinstance(key, str) for key in value):
+        items = list(value.items())
+        if not all(type(key) is str for key, _ in items):
             raise _Invalid("non-string key")
-        return {key: _plain_json(item, depth + 1) for key, item in value.items()}
+        return {key: _plain_json(item, depth + 1) for key, item in items}
     if isinstance(value, (list, tuple)):
         return [_plain_json(item, depth + 1) for item in value]
-    if isinstance(value, float) and not math.isfinite(value):
+    # Exact types: a subclass could override the methods the checks call
+    # while json.dumps writes its real content.
+    if type(value) is float and not math.isfinite(value):
         raise _Invalid("non-finite number")
-    if value is None or isinstance(value, (str, bool, int, float)):
+    if value is None or type(value) in (str, bool, int, float):
         return value
     raise _Invalid("not JSON")
 
@@ -195,6 +198,8 @@ class _EntryValidator:
                 self._walk(item, (*path, None))
         elif path and path[-1] == "url":
             self._check_url(value)
+            if names_foreign_air_urn(value, self.publisher_domain, self.slug):
+                raise _Invalid("foreign urn:air in url")
         elif isinstance(value, str) and path not in _OWN_RULE_PATHS:
             self._check_text(value)
 
@@ -301,6 +306,9 @@ def apply_discovery_provider(
                 raise _Invalid("not a mapping")
             entry = _plain_json(raw)
             validator.check(entry)
+            # Also refuses what json.dumps cannot write, such as an int past
+            # the interpreter's digit limit.
+            _serialised_size([entry])
             # RFC 8141 equivalence: the checked prefix folds, the rest is exact.
             prefix = len(AIR_URN_PREFIX) + len(settings.publisher_domain) + 1
             identifier = entry["identifier"]
@@ -308,7 +316,7 @@ def apply_discovery_provider(
             if key in seen:
                 raise _Invalid("duplicate identifier")
             seen.add(key)
-        except (_Invalid, RecursionError):
+        except (_Invalid, RecursionError, ValueError):
             logger.warning(
                 "Discovery provider entry dropped: %s", _identifier_for_log(raw)
             )
@@ -316,15 +324,11 @@ def apply_discovery_provider(
         kept.append(entry)
 
     server_identifier = settings.server_identifier
+    core_server = next(e for e in core_entries if e["identifier"] == server_identifier)
     if not any(
         _air_urn_equivalent(entry["identifier"], server_identifier) for entry in kept
     ):
-        kept.insert(
-            0,
-            copy.deepcopy(
-                next(e for e in core_entries if e["identifier"] == server_identifier)
-            ),
-        )
+        kept.insert(0, copy.deepcopy(core_server))
     while len(kept) > MAX_ENTRIES or _serialised_size(kept) > MAX_MANIFEST_BYTES:
         for index in range(len(kept) - 1, -1, -1):
             if not _air_urn_equivalent(kept[index]["identifier"], server_identifier):
@@ -335,5 +339,10 @@ def apply_discovery_provider(
                 del kept[index]
                 break
         else:
-            break
+            # Only server entries are left: a provider's server entry that
+            # alone breaks the limits falls back to the core one.
+            if kept == [core_server]:
+                break
+            logger.warning("Discovery provider server entry exceeds the size limits")
+            kept = [copy.deepcopy(core_server)]
     return kept

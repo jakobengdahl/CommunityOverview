@@ -99,7 +99,8 @@ def _validate_against_pinned_schemas(manifest: Dict[str, Any]) -> None:
     try:
         Draft202012Validator({**ard, "$ref": "#/$defs/ArdManifest"}).validate(manifest)
         for entry in manifest["entries"]:
-            if entry["type"] == MCP_SERVER_CARD_MEDIA_TYPE:
+            # A card may also be given by ``url``, which core does not fetch.
+            if entry["type"] == MCP_SERVER_CARD_MEDIA_TYPE and "data" in entry:
                 card_validator.validate(entry["data"])
     except ValidationError:
         raise DiscoveryConfigError(

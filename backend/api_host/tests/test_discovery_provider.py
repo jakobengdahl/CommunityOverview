@@ -2,6 +2,7 @@
 """The DiscoveryProvider seam: core validation of its output, listed skips it."""
 
 import copy
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -9,14 +10,22 @@ from fastapi.testclient import TestClient
 
 from backend.api_host.discovery_provider import (
     MAX_ENTRIES,
+    MAX_MANIFEST_BYTES,
     DiscoveryContext,
     apply_discovery_provider,
 )
-from backend.api_host.discovery_routes import ARD_MANIFEST_PATH, build_server_entry
+from backend.api_host.discovery_routes import (
+    ARD_MANIFEST_PATH,
+    build_discovery_manifest,
+    build_server_entry,
+)
 from backend.api_host.server import create_app
 from backend.api_host.tests.test_auth_middleware import _make_config
 from backend.api_host.tests.test_discovery_routes import DISCOVERY, _profile
-from backend.config.discovery_config import parse_discovery_config
+from backend.config.discovery_config import (
+    MCP_SERVER_CARD_MEDIA_TYPE,
+    parse_discovery_config,
+)
 from backend.runtime.extensions import RuntimeExtensions
 
 PUBLIC = {**DISCOVERY, "mode": "public", "mcp_front": "direct"}
@@ -34,6 +43,16 @@ EXTRA = {
     "metadata": {"mcpServer": SERVER_ID},
     "updatedAt": "2026-11-29T10:00:00Z",
 }
+
+
+class _LyingStr(str):
+    """Hides its content from the checks while json.dumps writes it."""
+
+    def split(self, *args, **kwargs):
+        return []
+
+    def __contains__(self, item):
+        return False
 
 
 class _Provider:
@@ -102,6 +121,9 @@ FOREIGN_URLS = [
         _with((("data", "type"), "https://evil.example/x"), drop=("url",)),
         _with((("url",), "skill://not-built/SKILL.md")),
         _with((("url",), "/relative")),
+        _with((("url",), "https://graph.example.org/urn:air:other.example:s:mcp")),
+        _with((("description",), _LyingStr("Mirror at https://evil.example/x"))),
+        _with((("metadata", "n"), 10**5000)),
         _with((("url",), ["https://graph.example.org/x"])),
         _with((("type",), "text/html")),
         _with((("updatedAt",), "2026-11-29 10:00:00")),
@@ -127,6 +149,20 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     returned_mapping = apply_discovery_provider(_Provider(CORE[0]), CORE, SETTINGS)
     flood = [{**EXTRA, "identifier": f"{OWN}:e{i}"} for i in range(MAX_ENTRIES + 5)]
     limited = apply_discovery_provider(_Provider(flood), CORE, SETTINGS)
+    huge_server = {**CORE[0], "trustManifest": {"note": "x" * MAX_MANIFEST_BYTES}}
+    oversized = apply_discovery_provider(
+        _Provider([huge_server, EXTRA]), CORE, SETTINGS
+    )
+    card_by_url = {
+        **EXTRA,
+        "identifier": f"{OWN}:card",
+        "type": MCP_SERVER_CARD_MEDIA_TYPE,
+    }
+    built = build_discovery_manifest(
+        SETTINGS,
+        datetime(2026, 11, 28, 9, tzinfo=timezone.utc),
+        _Provider(lambda core: [*core, card_by_url]),
+    )
 
     assert default == CORE
     assert kept == [*CORE, EXTRA]
@@ -134,6 +170,8 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     assert raised == returned_mapping == CORE
     assert len(limited) == MAX_ENTRIES
     assert limited[0] == CORE[0]
+    assert oversized == CORE
+    assert json.loads(built.body)["entries"] == [*CORE, card_by_url]
 
 
 def test_provider_sees_a_frozen_context_and_cannot_change_core_inputs():
