@@ -56,7 +56,10 @@ created nodes before they are undone, because they were committed.
 Non-goals: moving the graph history sidecar (`graph.history.ndjson`), which
 exists only for the file graph backend (`backend/core/storage.py:728-731`
 returns no history store for any other backend); moving the shape library
-(`<sessions_dir>/shape-library`, `backend/api_host/server.py:555-562`); a
+(`<sessions_dir>/shape-library`, `backend/api_host/server.py:555-562`), user
+preferences (`<sessions_dir>/user-preferences`, `:656`) or the conversation
+taint registry (`<sessions_dir>/conversation-taint`, `:669`), which stay in
+`sessions_dir` in either mode; a
 cross-instance session event bus (out of scope for the open core,
 `docs/MULTI_USER_SESSIONS_DESIGN.md:347`).
 
@@ -249,7 +252,11 @@ session_store_state (
   template backend are two views of the table filtered by `kind`.
 - **Scope.** `scope_id` with the same policy as `SCOPED_TABLES` and
   `LAYER_TABLES`, so a scoped deployment keeps sessions as isolated as the
-  graph rows they reference. Unscoped stores leave it NULL.
+  graph rows they reference. Unscoped stores leave it NULL. The backend's own
+  predicate is the layer tables' stricter one, `scope_id IS NOT DISTINCT FROM`
+  the instance's scope (`PERSISTENCE_BACKENDS.md`, layer store), so a record
+  belongs to exactly the scope that wrote it. Ids stay unique across scopes;
+  see the id-taken rules under [The backends](#the-backends).
 - Document size stays bounded by `DEFAULT_MAX_SESSION_DOCUMENT_BYTES`
   (25 MiB, `backend/core/image_ingest.py:58`); TOAST holds it out of line.
 - A DML-only role gets a boot error naming the tables to provision, as
@@ -281,8 +288,9 @@ fails with the existing resync path.
 
 An `INSERT` that affects no row is a different case, because the id was taken
 rather than changed, and it is never routed to evict-and-resync. In the same
-transaction the backend reads the existing row's `kind` and raises
-`SessionIdTaken(kind)`:
+transaction the backend reads the existing row's `kind` under the same scope
+predicate as `load` and raises `SessionIdTaken(kind)`, where `kind` is
+`None` when that read finds no row:
 
 - `kind` differs (a session insert hit a template, or the reverse): creation
   fails as an id held by the other store does today. A session create raises
@@ -293,10 +301,28 @@ transaction the backend reads the existing row's `kind` and raises
   create reloads the row and returns `(existing, False)`, as
   `create_with_capacity` does for an existing id (`session_store.py:1003-1005`);
   a generated id is redrawn.
+- `kind` is `None` (the id is held by a row of another scope, or by an
+  unscoped row a scoped instance may not use, which the row-level policy or
+  the predicate hides): handled as the differing-kind case, so an
+  explicit-id session create raises `SessionRetired` and a generated session
+  or template id is redrawn. The error says only that the id is unavailable
+  and never which scope or kind holds it. This is the outcome
+  `record_staged` already gives for the same situation on
+  `graph_staged_sessions` (`postgres_backend.py:2300-2320`).
 
-Neither is retried inside the transaction. Both stores' advisory locks make the
-collision rare rather than possible only by races: every creation path holds
-the session and then the template transaction (`_creating_session`,
+The primary key is `record_id` alone, not `(scope_id, record_id)`, as
+`graph_staged_sessions` is keyed by `session_id` alone: a session id is also its staged-session record's key
+and the authorization key of a template, so two scopes in one schema must not
+hold the same id. The `INSERT` runs under a savepoint, so when row-level
+security rejects it outright (the privilege error `PERSISTENCE_BACKENDS.md`
+describes for the layer tables) the backend rolls back to the savepoint and
+takes the `kind` is `None` branch; the transaction, its advisory locks and,
+inside a unit, the graph writes survive.
+
+The taken id is never retried; a redraw inserts a fresh id in the same
+transaction, which the savepoint keeps usable. Both stores' advisory locks
+make a same-scope collision rare rather than possible only by races: every
+creation path holds the session and then the template transaction (`_creating_session`,
 `session_manager.py:990-997`; `save_template`, `templates.py:614-618`), so the
 `id_reserved` and `holds` checks run under both advisory locks across
 instances. The direct `SessionStore.create` / `get_or_create` entry points
@@ -316,12 +342,15 @@ That is the same store-wide exclusion `.sessions.lock` gives today, now across
 instances that share no filesystem, and released by commit or rollback so it
 cannot leak.
 
-As in the file backend (`session_store.py:535-554`), the backend first takes a
-per-store in-process `RLock` and only then checks out a connection; nested
-entries in the same thread increase a depth count and reuse the bound
-connection. So at most one thread per store (and kind) holds a pooled
-connection for a session or template transaction, and other threads wait on
-the in-process lock without holding a connection. Callers that enter
+The two PostgreSQL backends of one instance (session and template kind) share
+**one** in-process `RLock`, the *store lock*, instead of one per backend as
+the file backend has (`session_store.py:535-554`). `transaction()` on either
+backend takes the store lock and, on the outermost entry in the thread, checks
+out one connection; nested entries in the same thread, on either backend,
+re-enter the store lock and reuse the bound connection, taking that kind's
+advisory lock on it if not yet held. So at most one thread per instance holds
+a pooled connection for session or template work, and every other thread
+waits on the store lock without holding one. Callers that enter
 `transaction()` without an outer lock (`TemplateStore.get/list/save/delete`,
 `template_store.py:285-324`; `SessionStore.writing`, `session_store.py:1158`)
 therefore cannot drain the pool. The bound connection is published as the
@@ -330,47 +359,73 @@ the transaction (for example `staged_status` through `_run_layer`,
 `postgres_backend.py:2265`, called from `create_with_capacity`) run on it
 instead of checking out a second connection.
 
+One lock for both kinds is what makes the paths that hold the session
+transaction and then enter the template transaction safe: `_creating_session`
+(`session_manager.py:990-997`) and the shape library's `usage_snapshot` and
+commit (`shape_library.py:207`, `:373`) re-enter a lock they already hold
+instead of waiting for a second one with a connection checked out. The cost
+is that, within one instance, template reads wait behind session
+transactions and the reverse; across instances the two kinds still use
+separate advisory locks.
+
 Store-wide is deliberate for the first release: it is what the existing
 callers were written against (`SessionStore.writing`, the shape library's
 `is_writing` check, `create_with_capacity`'s capacity count). Narrowing it to
 a per-record row lock is an open question below.
 
-The rule that keeps the pool from draining: **no thread waits on an
-in-process lock while it holds a pooled connection.** Every in-process lock a
+The rule that keeps the pool from draining: **no thread waits on an ordered
+in-process lock while it holds a pooled connection.** Every ordered lock a
 path needs is taken first; only then is a connection checked out (by the
-backend's `transaction()` or by [`unit_of_work()`](#unit-of-work)), and only
-PostgreSQL locks are taken on it afterwards. The global order, which every
-path follows and a test asserts:
+backend's `transaction()` or by [`unit_of_work()`](#unit-of-work)). After
+that the thread takes only PostgreSQL locks, re-entries of ordered locks it
+already holds, and *leaf* locks. A leaf lock's holder never waits for a
+pooled connection or an ordered lock while holding it, so waiting on one is
+bounded by in-memory or local file work. The global order, which every path
+follows and a test asserts:
 
-In-process, all before any connection:
+Ordered in-process locks, all before any connection:
 
 1. session store lock (`SessionStore._lock`)
-2. session backend in-process lock
+2. the store lock (session and template backends)
 3. graph node-lifecycle lock and write lock (copy mode only)
-4. template backend in-process lock
 
 PostgreSQL, on the one connection checked out after them:
 
-5. session advisory lock (`kind='session'`)
-6. template advisory lock (`kind='template'`)
-7. graph shared save lock (`SAVE_LOCK_KEY`, taken by `apply_batch`)
-8. staged-session record row `FOR UPDATE`, then layer entry rows
-9. entity rows `FOR UPDATE`
+4. session advisory lock (`kind='session'`)
+5. template advisory lock (`kind='template'`)
+6. graph shared save lock (`SAVE_LOCK_KEY`, taken by `apply_batch`)
+7. staged-session record row `FOR UPDATE`, then layer entry rows
+8. entity rows `FOR UPDATE`
 
-Steps 1-4 are the in-process order `insert_template` already uses
-(`templates.py:942-947`). What changes is where the connection is taken: today
-the session backend's `transaction()` at step 2 would check one out before the
-graph locks at step 3. Under PostgreSQL the backend's `transaction()` is split
-into its in-process lock and its connection binding: the copy path takes locks
-1-4 bare, then opens the unit, and the backend `transaction()` calls inside it
-re-enter their (held, re-entrant) in-process locks, join the unit's connection
-and take locks 5 and 6 on it. Any other path that takes a graph lock after a
-session or template lock (staged writes) uses the same split. Template writes
-(`TemplateStore.save`) take only steps 4 and 6 and never wait on a graph lock.
-A whole-graph save holds lock 3 and takes lock 7 exclusively, and never
-lock 2 or 4. An insertion waiting for lock 3 holds no connection, so the save that holds
-lock 3 always finds one (see pool sizing below), and the two cannot form a
-cycle through the pool or through the locks.
+Leaf locks, which may be taken while a connection is held:
+
+- `SessionStore._writers_lock` (`session_store.py:926`), held only for the
+  writer-count bookkeeping (`:1158-1170`, `:1180`, `:1191`); callbacks run
+  after it is released.
+- the shape library backend's `RLock` and its `library.lock` file lock
+  (`shape_library.py:61-93`). Its holders either only read or write
+  `library.json` (`revision`, `snapshot`, `templates.py:1028`), or run a
+  commit's `change` (`shape_library.py:326-368`), whose usage reads go
+  through `sessions.transaction()` and the template transaction that the
+  enclosing commit (`:373`) already holds, so they re-enter the store lock
+  and reuse its connection.
+
+`insert_template` today takes the session store lock, the session backend
+transaction, the graph locks, then the template backend transaction
+(`templates.py:942-947`). Under PostgreSQL the backend's `transaction()` is
+split into the store lock and the connection binding: the copy path takes
+locks 1-3 bare, then opens the unit, and the backend `transaction()` calls
+inside it re-enter the held store lock, join the unit's connection and take
+locks 4 and 5 on it. Any other path that takes a graph lock after the store
+lock (staged writes) uses the same split. Every other path takes no graph
+lock, so a plain `transaction()` (store lock, then connection) already
+follows the rule: `_creating_session` re-enters the store lock for the
+template kind, the shape library takes leaf locks only, and
+`SessionStore.writing` takes the leaf `_writers_lock`. A whole-graph save
+holds lock 3 and takes lock 6 exclusively, and never lock 2. An insertion
+waiting for lock 3 holds no connection, so the save that holds lock 3 always
+finds one (see pool sizing below), and the two cannot form a cycle through
+the pool or through the locks.
 
 ### Unit of work
 
@@ -400,9 +455,9 @@ The backends declare a new capability `cross_store_transactions`.
 `insert_template` checks it: when true, the copy path becomes
 
 ```
-in-process locks 1-4           # no connection held while waiting
+in-process locks 1-3           # no connection held while waiting
 with unit_of_work():          # one connection, one transaction
-    advisory locks 5-6         # backend transaction() joins the unit
+    advisory locks 4-5         # backend transaction() joins the unit
     read template
     add_nodes / stage          # same connection
     _apply_op_sync             # session save on the same connection
@@ -442,15 +497,16 @@ the same backend and lock order.
   instances keep using sticky routing per session or a hosted event bus.
 - **Pool sizing.** Session and template transactions now draw from the graph
   pool. The server-wide formula `instance_count * (pool_size + 1)`
-  (`postgres_backend.py:182-198`) still bounds connections, but up to two of
-  an instance's `pool_size` connections can be held by the session stores:
-  one by the holder of lock 2 (a session transaction, or an insertion's unit,
-  whose holder also holds lock 4) and one by a holder of lock 4 alone (a
-  template transaction). Threads waiting on locks 1-4 hold none, by the rule
-  above, so any number of concurrent insertions still hold at most one
-  connection between them, leaving `pool_size - 2` for graph writers. With
-  `SESSION_BACKEND=postgres` the default pool rises to 6 and boot refuses a
-  pool smaller than 3; `PERSISTENCE_BACKENDS.md` documents both.
+  (`postgres_backend.py:182-198`) still bounds connections, but one of an
+  instance's `pool_size` connections can be held by the session stores: the
+  one bound by the holder of the store lock (a session or template
+  transaction, or an insertion's unit). Threads waiting on locks 1-3 hold
+  none, by the rule above, so any number of concurrent insertions, session
+  creations, shape library commits and template reads hold at most one
+  connection between them, leaving `pool_size - 1` for graph writers. With
+  `SESSION_BACKEND=postgres` the default pool rises to 5, so graph writers
+  keep the four they have today, and boot refuses a pool smaller than 2;
+  `PERSISTENCE_BACKENDS.md` documents both.
 
 ### Migration from file-backed stores
 
@@ -474,24 +530,39 @@ instances stopped (the same precondition as the offline backup):
 5. **Cut over.** Writes `session_store_state.authority = {"store": "postgres",
    "fingerprint": ...}` in the last transaction. Only then does a boot with
    `SESSION_BACKEND=postgres` accept the store.
-6. **Rollback.** The script never modifies or deletes the files. Because
-   step 5 already wrote the authority row, every rollback clears it with
-   `--release-authority` before `SESSION_BACKEND=file` can boot (see the boot
-   guards below). Before any write through the new store,
-   `--release-authority` alone is enough: it re-reads every row, and clears
-   the row only if the table still matches the fingerprint recorded at
-   cut-over, so the unchanged files are still current. After writes, the
-   table no longer matches; the operator runs `--export-to-dir <empty dir>
-   --release-authority`, which writes the file layout (atomic per file, the
-   same bytes) and clears the row in the same run, and points `sessions_dir`
-   at the exported directory.
+6. **Rollback**, with all instances stopped as for the migration. Steps 1-5
+   never modify or delete the files. Because step 5 already wrote the
+   authority row, every rollback clears it with `--release-authority` before
+   `SESSION_BACKEND=file` can boot (see the boot guards below). Before any
+   write through the new store, `--release-authority` alone is enough: it
+   re-reads every row, and clears the row only if the table still matches the
+   fingerprint recorded at cut-over, so the unchanged files are still current.
+   After writes, the table no longer matches; the operator runs
+   `--export-in-place --release-authority`. Under both file backends'
+   `transaction()` it writes every session row to `<sessions_dir>` and every
+   template row (tombstones included) to `<sessions_dir>/templates` (row
+   bytes, atomic per file as the file backend writes), removes the session
+   and template files whose ids the table no longer holds, verifies the
+   directory against the table, and clears the authority row last. The
+   export stays in `sessions_dir` because that directory also holds stores
+   that never moved and kept being written while PostgreSQL was
+   authoritative: the shape library (`shape-library`, `server.py:556-557`),
+   user preferences (`user-preferences`, `:656`) and the conversation taint
+   registry (`conversation-taint`, `:669`;
+   `backend/ui/conversation_state.py:51`). The export touches only `*.json`
+   session files at the top level and the `templates` directory, so those
+   stores are kept as they are and `sessions_dir` is not repointed. A run
+   interrupted before the last step leaves the authority row set, so a file
+   boot is still refused and a re-run rewrites the same files.
 
 Boot guards, so neither store is lost silently:
 
-- `SESSION_BACKEND=postgres`, no authority row, non-empty `sessions_dir`:
-  refuse, naming the migration script.
-- `SESSION_BACKEND=postgres`, no authority row, empty directory: claim
-  authority (fresh install).
+- `SESSION_BACKEND=postgres`, no authority row, and `sessions_dir` holds a
+  session file or a template file: refuse, naming the migration script.
+- `SESSION_BACKEND=postgres`, no authority row, and neither: claim authority
+  (fresh install). The other stores in the directory (shape library, user
+  preferences, conversation taint) do not count; they stay file-backed in
+  either mode.
 - `SESSION_BACKEND=file` with a postgres graph whose authority row says
   `postgres`: refuse, naming `--release-authority`.
 
@@ -585,9 +656,12 @@ as the graph backend's tests do.
    template is not evicted; creating a session whose id another instance
    created first returns `(existing, False)`. With the `id_reserved` check
    stubbed to pass, the same two inserts reach the primary key and give the
-   same two outcomes (`SessionIdTaken`, never `SessionWriteConflict`). A
-   session insert in a transaction without the template advisory lock fails
-   its assertion.
+   same two outcomes (`SessionIdTaken`, never `SessionWriteConflict`). With
+   two scopes in one schema, an explicit-id session create of an id the other
+   scope holds raises `SessionRetired`, a template save whose generated id the
+   other scope holds commits under a redrawn id, and the other scope's row is
+   unchanged. A session insert in a transaction without the template advisory
+   lock fails its assertion.
 7. **CAS.** Two backends cache one session; the second save raises
    `SessionWriteConflict` and the notification evicts the stale cache. After
    one backend deletes the session, the other's save raises
@@ -595,19 +669,27 @@ as the graph backend's tests do.
    version fails likewise.
 8. **Lock order and pool.** An insertion and a whole-graph save run
    concurrently without deadlock; an insertion and a template save likewise.
-   With `pool_size=3`, eight concurrent copy insertions, a whole-graph save
+   With `pool_size=2`, eight concurrent copy insertions, a whole-graph save
    holding the graph write lock, and twenty threads calling
-   `TemplateStore.get` and `create_with_capacity` all complete without a pool
-   timeout, and instrumented locks record that no thread acquired an
-   in-process lock while holding a pooled connection and that the session
-   stores never held more than two connections.
+   `TemplateStore.get`, `SessionManager.create_session`, the shape library's
+   `usage_snapshot` and commit, and `SessionStore.writing` all complete
+   without a pool timeout. Instrumented locks record that no thread acquired
+   an ordered in-process lock it did not already hold while holding a pooled
+   connection, that every lock taken under a connection is a PostgreSQL lock,
+   a re-entry or a listed leaf lock, and that the session stores never held
+   more than one connection.
 9. **Round trip of hostile bytes.** A session with `\u0000` and non-ASCII text
    in an annotation, in its `name` and in its `description` is byte-identical
    after save/load and after migration, and `list_meta` returns the name and
    description unchanged.
 10. **Migration.** Interrupt after one batch and re-run: completes, no
     duplicates; a differing row stops with the conflict list; verify detects a
-    corrupted row; boot guards refuse the three mismatched states.
+    corrupted row; boot guards refuse the three mismatched states. After
+    writes through the new store, `--export-in-place --release-authority`
+    leaves `shape-library`, `user-preferences` and `conversation-taint`
+    byte-identical, removes the file of a session deleted in PostgreSQL, and
+    a file boot then serves the table's sessions, templates and the same
+    shape library.
 11. **Backup snapshot.** One transaction updates a session record and a
     template record; with a barrier between the integration's session read
     and its template read, a backup taken while it commits contains either
@@ -636,27 +718,50 @@ as the graph backend's tests do.
 
 ## Build tasks
 
-1. `PostgresGraphPersistenceBackend.unit_of_work()` with the thread-local
+Delivered as three items, each with its own PR and review, in this order.
+The design above stays one document so the items share one lock order and
+one table definition.
+
+**Item A: schema and write rules.** Tables, keys and scope rules; the
+conditional update and delete; `text` columns for documents; the id-taken
+outcomes.
+
+1. Tables and boot migration (`session_records`, `session_store_state`), scope
+   policy, DML-only role error; DDL and grants in `PERSISTENCE_BACKENDS.md`.
+2. `backend/core/postgres_session_store.py`: session and template backends,
+   `transaction()` as the shared store lock, then one connection, then the
+   kind's advisory lock; CAS, `SessionWriteConflict` and `SessionIdTaken` (savepoint, hidden-row
+   case) and their handling in `SessionStore` and `save_template`.
+3. Cache eviction over the existing listener channel.
+4. `SESSION_BACKEND` setting, boot validation, server wiring in
+   `backend/api_host/server.py:534-552`, startup log line.
+5. Tests 5, 6, 7, 9 and 12.
+
+**Item B: locking and connection order.** One global lock order across every
+path that touches a session, a template or the shape library, the pool
+sizing, and the unit of work.
+
+6. `transaction()` split into store lock and connection binding for paths
+   that take graph locks; leaf-lock declarations; lock-order instrumentation
+   ("no ordered in-process lock wait while holding a connection"); pool
+   default and minimum.
+7. `PostgresGraphPersistenceBackend.unit_of_work()` with the thread-local
    connection, retries disabled inside a unit, and the
    `cross_store_transactions` capability.
-2. `GraphStorage` unit seam: registered in-memory undo, events held until
+8. `GraphStorage` unit seam: registered in-memory undo, events held until
    commit, evidence read on unknown commit outcome.
-3. Tables and boot migration (`session_records`, `session_store_state`), scope
-   policy, DML-only role error; DDL and grants in `PERSISTENCE_BACKENDS.md`.
-4. `backend/core/postgres_session_store.py`: session and template backends,
-   advisory-lock `transaction()` split into in-process lock and connection
-   binding, CAS, `SessionWriteConflict` and `SessionIdTaken` and their
-   handling in `SessionStore` and `save_template`.
-5. Cache eviction over the existing listener channel.
-6. `SESSION_BACKEND` setting, boot validation, authority guards, server wiring
-   in `backend/api_host/server.py:534-552`, startup log line.
-7. `insert_template` copy path: in-process locks, then the unit; lock-order
-   assertion including "no in-process lock wait while holding a connection".
-8. Never-silent residue response on the compensating path;
-   `TEMPLATES_CONTRACT.md` update.
-9. `scripts/migrate_sessions_to_postgres.py` with resume, verify, export and
-   release.
-10. PostgreSQL backup and restore integrations; `SESSION_BACKUP.md` and the
+9. `insert_template` copy path: ordered locks, then the unit.
+10. Never-silent residue response on the compensating path;
+    `TEMPLATES_CONTRACT.md` update.
+11. Tests 1, 2, 3, 4 and 8.
+
+**Item C: migration, cut-over and rollback.** The authority marker, release,
+and keeping the stores that stay in `sessions_dir`.
+
+12. Authority guards at boot.
+13. `scripts/migrate_sessions_to_postgres.py` with resume, verify, in-place
+    export and release.
+14. PostgreSQL backup and restore integrations; `SESSION_BACKUP.md` and the
     session backup threat model.
-11. Actor erasure for `session_records`.
-12. Tests 1-12 above; `backend/DEVELOPMENT.md` and release notes.
+15. Actor erasure for `session_records`.
+16. Tests 10 and 11; `backend/DEVELOPMENT.md` and release notes.
