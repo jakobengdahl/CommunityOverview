@@ -496,16 +496,39 @@ def add_auth_middleware(
         return await call_next(request)
 
 
-def add_cors_middleware(app: FastAPI, config: AppConfig) -> None:
+class _CORSExceptPath:
+    """CORS on every path but ``exempt_path``, which gets no CORS headers.
+
+    The exempt path goes straight to the inner app, so a preflight there is
+    not answered here and meets the auth middleware like any other request.
+    """
+
+    def __init__(self, app: ASGIApp, exempt_path: str | None, **cors_options):
+        self.app = app
+        self.exempt_path = exempt_path
+        self.cors = CORSMiddleware(app, **cors_options)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] == "http" and scope.get("path") == self.exempt_path:
+            await self.app(scope, receive, send)
+        else:
+            await self.cors(scope, receive, send)
+
+
+def add_cors_middleware(
+    app: FastAPI, config: AppConfig, *, exempt_path: str | None = None
+) -> None:
     """Add CORS middleware to allow external clients (like the ChatGPT MCP connector).
 
     Credentials cannot be allowed when wildcard origins are used, for security.
+    ``exempt_path`` (the ARD manifest when discovery is on) gets no CORS.
     """
     cors_origins = config.cors_allowed_origins
     allow_credentials = "*" not in cors_origins
 
     app.add_middleware(
-        CORSMiddleware,
+        _CORSExceptPath,
+        exempt_path=exempt_path,
         allow_origins=cors_origins,
         allow_credentials=allow_credentials,
         allow_methods=["*"],  # Allow all methods (GET, POST, OPTIONS, etc.)

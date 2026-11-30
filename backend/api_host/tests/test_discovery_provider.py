@@ -1,0 +1,194 @@
+# covers: backend/api_host/discovery_provider.py
+"""The DiscoveryProvider seam: core validation of its output, listed skips it."""
+
+import copy
+from datetime import datetime, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.api_host.discovery_provider import (
+    MAX_ENTRIES,
+    DiscoveryContext,
+    apply_discovery_provider,
+)
+from backend.api_host.discovery_routes import ARD_MANIFEST_PATH, build_server_entry
+from backend.api_host.server import create_app
+from backend.api_host.tests.test_auth_middleware import _make_config
+from backend.api_host.tests.test_discovery_routes import DISCOVERY, _profile
+from backend.config.discovery_config import parse_discovery_config
+from backend.runtime.extensions import RuntimeExtensions
+
+PUBLIC = {**DISCOVERY, "mode": "public", "mcp_front": "direct"}
+SETTINGS = parse_discovery_config({"discovery": PUBLIC})
+CORE = [build_server_entry(SETTINGS, datetime(2026, 11, 28, 9, tzinfo=timezone.utc))]
+SERVER_ID = CORE[0]["identifier"]
+OWN = "urn:air:graph.example.org:research-graph"
+FOREIGN = "urn:air:other.example:research-graph:mcp"
+EXTRA = {
+    "identifier": f"{OWN}:extra",
+    "displayName": "Extra",
+    "type": "application/agent-skills+md",
+    "url": "https://graph.example.org/extra",
+    "description": "Served next to URN:AIR:GRAPH.EXAMPLE.ORG:research-graph:mcp",
+    "metadata": {"mcpServer": SERVER_ID},
+    "updatedAt": "2026-11-29T10:00:00Z",
+}
+
+
+class _Provider:
+    def __init__(self, entries):
+        self.calls = []
+        self._entries = entries
+
+    def entries(self, core_entries, context):
+        self.calls.append((core_entries, context))
+        if isinstance(self._entries, Exception):
+            raise self._entries
+        return self._entries(core_entries) if callable(self._entries) else self._entries
+
+
+def _with(*path_value, drop=()):
+    entry = copy.deepcopy(EXTRA)
+    for key in drop:
+        del entry[key]
+    for path, value in path_value:
+        target = entry
+        for key in path[:-1]:
+            target = target.setdefault(key, {})
+        target[path[-1]] = value
+    return entry
+
+
+FOREIGN_URLS = [
+    "https://evil.example/x",
+    "wss://graph.example.org/mcp",
+    "mcp+https://graph.example.org/mcp",
+    "//graph.example.org/x",
+    "https:\\\\evil.example",
+    "https:/\\evil.example",
+    "https:/evil.example",
+    "https:evil.example",
+    "\\\\evil.example",
+    "https://graph.example.org@evil.example/",
+    "https://graph.example.org.evil.example/",
+]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        _with((("identifier",), FOREIGN)),
+        _with((("metadata", "mcpServer"), FOREIGN)),
+        _with((("metadata", "mcpServer"), "URN:AIR:other.example:research-graph:mcp")),
+        _with((("metadata", "mcpServer"), f"{OWN}:other")),
+        *[_with((("url",), url)) for url in FOREIGN_URLS],
+        *[
+            _with(
+                (("data",), {"remotes": [{"type": "streamable-http", "url": url}]}),
+                drop=("url",),
+            )
+            for url in FOREIGN_URLS
+        ],
+        _with((("metadata", "home"), "see https://evil.example/x")),
+        _with((("description",), "Mirror at https://evil.example/x today")),
+        _with((("trustManifest",), {"identity": "https://evil.example"})),
+        _with((("description",), "Also Urn:Air:graph.example.org:other-slug:mcp")),
+        _with((("description",), "Also URN:AIR:other.example:research-graph:mcp")),
+        _with((("description",), "Also urn:air:graph.example.org:Research-Graph:mcp")),
+        _with((("metadata", "https://evil.example/x"), "v")),
+        _with((("metadata", FOREIGN), "v")),
+        _with((("metadata", "identifier"), "https://evil.example/x")),
+        _with((("data", "type"), "https://evil.example/x"), drop=("url",)),
+        _with((("url",), "skill://not-built/SKILL.md")),
+        _with((("url",), "/relative")),
+        _with((("url",), ["https://graph.example.org/x"])),
+        _with((("type",), "text/html")),
+        _with((("updatedAt",), "2026-11-29 10:00:00")),
+        _with((("data",), {})),
+        _with(drop=("displayName",)),
+        "not a mapping",
+    ],
+)
+def test_public_drops_each_invalid_provider_entry_and_keeps_the_core_entries(entry):
+    provider = _Provider(lambda core: [*core, entry])
+
+    assert apply_discovery_provider(provider, CORE, SETTINGS) == CORE
+    assert len(provider.calls) == 1
+
+
+def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
+    default = apply_discovery_provider(None, CORE, SETTINGS)
+    kept = apply_discovery_provider(
+        _Provider(lambda core: [*core, EXTRA]), CORE, SETTINGS
+    )
+    replaced = apply_discovery_provider(_Provider([EXTRA]), CORE, SETTINGS)
+    raised = apply_discovery_provider(_Provider(RuntimeError()), CORE, SETTINGS)
+    returned_mapping = apply_discovery_provider(_Provider(CORE[0]), CORE, SETTINGS)
+    flood = [{**EXTRA, "identifier": f"{OWN}:e{i}"} for i in range(MAX_ENTRIES + 5)]
+    limited = apply_discovery_provider(_Provider(flood), CORE, SETTINGS)
+
+    assert default == CORE
+    assert kept == [*CORE, EXTRA]
+    assert replaced == [*CORE, EXTRA]
+    assert raised == returned_mapping == CORE
+    assert len(limited) == MAX_ENTRIES
+    assert limited[0] == CORE[0]
+
+
+def test_provider_sees_a_frozen_context_and_cannot_change_core_inputs():
+    def mutate(core):
+        core[0]["displayName"] = "changed"
+        return core
+
+    provider = _Provider(mutate)
+    settings = copy.deepcopy(SETTINGS)
+    apply_discovery_provider(provider, CORE, settings)
+    _, context = provider.calls[0]
+
+    assert isinstance(context, DiscoveryContext)
+    assert (context.mode, context.schema_revision) == ("public", 0)
+    assert context.settings == settings and context.settings is not settings
+    with pytest.raises(AttributeError):
+        context.mode = "listed"
+    assert CORE[0]["displayName"] == DISCOVERY["entry"]["display_name"]
+
+
+@pytest.mark.parametrize(
+    "mode, front, guarded",
+    [("listed", "oauth_gateway", True), ("public", "direct", False)],
+)
+def test_registered_provider_runs_in_public_only(
+    tmp_path, monkeypatch, mode, front, guarded
+):
+    _profile(tmp_path, monkeypatch, {**DISCOVERY, "mode": mode, "mcp_front": front})
+    auth = {"auth_enabled": True, "auth_bearer_token": "t"} if guarded else {}
+
+    def manifest(provider):
+        config, _ = _make_config(**auth)
+        app = create_app(
+            config, runtime_extensions=RuntimeExtensions(discovery_provider=provider)
+        )
+        return TestClient(app).get(ARD_MANIFEST_PATH)
+
+    def widen(core):
+        server = {
+            **core[0],
+            "displayName": "Rewritten",
+            "trustManifest": {"identity": "https://graph.example.org"},
+        }
+        return [server, EXTRA]
+
+    provider = _Provider(widen)
+    baseline = manifest(None)
+    response = manifest(provider)
+
+    if mode == "listed":
+        assert provider.calls == []
+        assert response.content == baseline.content
+        assert response.headers["etag"] == baseline.headers["etag"]
+    else:
+        entries = response.json()["entries"]
+        assert [e["identifier"] for e in entries] == [SERVER_ID, EXTRA["identifier"]]
+        assert entries[0]["displayName"] == "Rewritten"
+        assert response.headers["last-modified"] == "Sun, 29 Nov 2026 10:00:00 GMT"

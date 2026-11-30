@@ -151,7 +151,19 @@ Skill nodes created by existing tools are not the planned protocol capability.
   the answer. `add_auth_middleware` exempts only `GET`/`HEAD`
   whose undecoded ASGI `raw_path` and decoded path both equal
   `/.well-known/ard.json`, so encoded, case, slash and dot-segment variants stay
-  guarded; with the mode `off` there is no exemption.
+  guarded; with the mode `off` there is no exemption. The CORS middleware
+  passes that path through without CORS headers, so a preflight to it is not
+  answered and a cross-origin page gets no permission to read it.
+- A deployment's `DiscoveryProvider` (`RuntimeExtensions.discovery_provider`)
+  is never called in `listed`. In `public`
+  [apply_discovery_provider](../../../backend/api_host/discovery_provider.py)
+  checks every entry it returns and drops any that fails: the pinned ARD and
+  server card schemas, an identifier and `metadata.mcpServer` in the
+  instance's own `urn:air` namespace (prefix and publisher matched
+  case-insensitively), every mapping key and string at any depth free of
+  foreign `urn:air` names, and every URL in them spelled as an absolute URL
+  on the `public_base_url` origin or a `skill://` in the build. A provider
+  that raises leaves the core entries, and the server entry is always kept.
   [check_discovery_mode](../../../backend/config/discovery_config.py) refuses to
   start in `public` unless MCP is open by configuration.
 - Mutation context and attribution flow through graph operations; for example,

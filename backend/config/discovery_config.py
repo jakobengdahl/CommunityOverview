@@ -134,6 +134,20 @@ def air_urn_in_namespace(token: str, publisher_domain: str, slug: str) -> bool:
     return sep == ":" and name == slug and _AIR_URN_TAIL_RE.fullmatch(rest) is not None
 
 
+def names_foreign_air_urn(text: str, publisher_domain: str, slug: str) -> bool:
+    """True when any ``urn:air:`` occurrence in ``text`` is outside the namespace.
+
+    Occurrences are found anywhere, in any casing, after NFKC, which folds
+    compatibility look-alikes (fullwidth ``ｕｒｎ：ａｉｒ：``) that a consumer
+    may normalise into an urn:air token.
+    """
+    normalized = unicodedata.normalize("NFKC", text)
+    return any(
+        not air_urn_in_namespace(match.group(1), publisher_domain, slug)
+        for match in _AIR_URN_ANYWHERE_RE.finditer(normalized)
+    )
+
+
 def _is_valid_a_label(label: str) -> bool:
     """True when ``label`` is an NR-LDH label or a valid IDNA 2008 A-label.
 
@@ -299,17 +313,11 @@ class DiscoverySettings(BaseModel):
                 f"name limit of {SERVER_CARD_NAME_MAX_LENGTH} characters"
             )
         for text in self.entry.texts():
-            # NFKC folds compatibility look-alikes (fullwidth ``ｕｒｎ：ａｉｒ：``)
-            # that a consumer may normalise into an urn:air token.
-            normalized = unicodedata.normalize("NFKC", text)
-            for match in _AIR_URN_ANYWHERE_RE.finditer(normalized):
-                if not air_urn_in_namespace(
-                    match.group(1), self.publisher_domain, self.entry.slug
-                ):
-                    raise ValueError(
-                        "entry text names an urn:air identifier outside "
-                        "urn:air:<publisher_domain>:<slug>:"
-                    )
+            if names_foreign_air_urn(text, self.publisher_domain, self.entry.slug):
+                raise ValueError(
+                    "entry text names an urn:air identifier outside "
+                    "urn:air:<publisher_domain>:<slug>:"
+                )
         return self
 
     @property
