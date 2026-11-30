@@ -55,6 +55,16 @@ class _LyingStr(str):
         return False
 
 
+class _RaisingMapping(dict):
+    def items(self):
+        raise RuntimeError("provider bug")
+
+
+class _RaisingList(list):
+    def __iter__(self):
+        raise RuntimeError("provider bug")
+
+
 class _Provider:
     def __init__(self, entries):
         self.calls = []
@@ -112,6 +122,10 @@ FOREIGN_URLS = [
         _with((("metadata", "home"), "see https://evil.example/x")),
         _with((("description",), "Mirror at https://evil.example/x today")),
         _with((("trustManifest",), {"identity": "https://evil.example"})),
+        _with((("websiteUrl",), "https://graph.example.org\t@evil.example/")),
+        _with((("websiteUrl",), "https://graph.example.org @evil.example/")),
+        _with((("trustManifest",), {"identity": "https://graph.example.org\n@e/"})),
+        _with((("icons",), [{"src": " https://graph.example.org\r@evil.example/"}])),
         _with((("description",), "Also Urn:Air:graph.example.org:other-slug:mcp")),
         _with((("description",), "Also URN:AIR:other.example:research-graph:mcp")),
         _with((("description",), "Also urn:air:graph.example.org:Research-Graph:mcp")),
@@ -129,6 +143,8 @@ FOREIGN_URLS = [
         _with((("updatedAt",), "2026-11-29 10:00:00")),
         _with((("data",), {})),
         _with(drop=("displayName",)),
+        _RaisingMapping(EXTRA),
+        _with((("metadata", "tags"), _RaisingList(["a"]))),
         "not a mapping",
     ],
 )

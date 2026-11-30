@@ -60,6 +60,8 @@ _URL_CANDIDATE_RE = re.compile(
     r"[A-Za-z][A-Za-z0-9+.-]*:[/\\]|(?:https?|wss?|ftp|file):|[/\\][/\\]",
     re.IGNORECASE | re.ASCII,
 )
+# What a WHATWG parser strips from both ends of the input: C0 controls and space.
+_C0_OR_SPACE = "".join(map(chr, range(0x21)))
 _ABSOLUTE_HTTP_RE = re.compile(r"(https?)://([^/?#]*)", re.ASCII)
 _SKILL_URL_PREFIX = "skill://"
 _DEFAULT_PORTS = {"http": "80", "https": "443"}
@@ -206,6 +208,11 @@ class _EntryValidator:
     def _check_text(self, text: str) -> None:
         if names_foreign_air_urn(text, self.publisher_domain, self.slug):
             raise _Invalid("foreign urn:air")
+        # A string a client would parse as one URL is one candidate as a
+        # whole: a WHATWG parser drops TAB and newlines and keeps a space in
+        # the user info, so a split could hide its real host.
+        if _URL_CANDIDATE_RE.match(text.lstrip(_C0_OR_SPACE)):
+            self._check_url(text)
         for token in text.split():
             if is_air_urn(token):
                 if not air_urn_in_namespace(token, self.publisher_domain, self.slug):
@@ -316,7 +323,8 @@ def apply_discovery_provider(
             if key in seen:
                 raise _Invalid("duplicate identifier")
             seen.add(key)
-        except (_Invalid, RecursionError, ValueError):
+        except Exception:
+            # Includes a provider Mapping or list whose methods raise.
             logger.warning(
                 "Discovery provider entry dropped: %s", _identifier_for_log(raw)
             )
