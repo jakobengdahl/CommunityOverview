@@ -43,10 +43,11 @@ source could not be read, the fact is marked unverified.
   have several colon-separated segments.
 - **Normative schema (Appendix D).** Appendix D.1 names
   `spec/schemas/ard-entry.schema.json` (JSON Schema 2020-12, `ArdEntry` and
-  `ArdManifest`, `additionalProperties: true` by design) as authoritative. The
-  schema file itself returned HTTP 503 on 2026-11-28, so field types, the
-  `updatedAt` format and whether `url` must be an HTTP(S) URL are, as of
-  2026-11-28, unverified. The first implementation task pins them.
+  `ArdManifest`, `additionalProperties: true` by design) as authoritative. It
+  returned HTTP 503 on 2026-11-28; a copy fetched on 2026-11-30 at a fixed
+  commit is vendored under `backend/config/discovery_schemas/` (source URL and
+  sha256 in `backend/config/discovery_config.py`). It types `updatedAt` as a
+  `date-time` string and `url` as any `uri`, not only HTTP(S).
 - **Media types (§3.3).** ARD lists `application/mcp-server-card+json`,
   `application/agent-skills+md` (or `text/markdown;
   profile="urn:air:agent-skills"`), `application/agent-skills+json` and others,
@@ -63,8 +64,11 @@ source could not be read, the fact is marked unverified.
   extension is listed as Beta [MCP-EXT], its repository README says
   "Experimental … not an accepted or official MCP extension" [SERVER-CARD], and
   its draft discovery document uses `application/mcp-server-card+json` with the
-  card at `<streamable-http-url>/server-card`. The card's field schema was not
-  read and is, as of 2026-11-28, unverified.
+  card at `<streamable-http-url>/server-card`. The card's schema, fetched on
+  2026-11-30 at a fixed commit, is vendored next to the ARD schema. A
+  `ServerCard` requires `$schema` (the fixed `/v1/` server card schema URL),
+  `name` (`<namespace>/<name>`, at most 200 characters), `version` and
+  `description` (at most 100 characters); `title` (at most 100) is optional.
 - **Restricted collections.** ARD v0.91 defines no restricted, private or
   access-controlled collection or entry. It says "Authentication is Delegated:
   agent authentication is handled by the specific artifact protocol, not the
@@ -78,8 +82,10 @@ source could not be read, the fact is marked unverified.
 
 ## Configuration
 
-Discovery has its own file, `config/<profile>/discovery_config.json`, next to
-`federation_config.json`. It is not part of `schema_config.json`, so no schema
+Discovery has its own file, `config/<profile>/discovery_config.json`, in the
+directory of the selected profile's `schema_config.json` (`SCHEMA_FILE`, or the
+tenant config directory). The federation config does not locate it: it stays in
+`config/default` whichever profile is selected. It is not part of `schema_config.json`, so no schema
 or profile text can reach the manifest by mistake. A missing file means `off`.
 
 ```json
@@ -108,20 +114,24 @@ or profile text can reach the manifest by mistake. A missing file means `off`.
 |---|---|---|
 | `mode` | `off` | `off`, `listed` or `public`. Anything else fails startup. |
 | `mcp_front` | none; required unless `off` | `direct` or `oauth_gateway`: what clients reach the MCP endpoint through. The backend cannot detect a gateway in front of it, so the operator states it. |
-| `public_base_url` | none; required unless `off` | Absolute `https` origin without path, query or fragment (`http` only for `localhost`). The MCP URL is `<public_base_url>/mcp`. Never derived from the request's `Host` header. |
-| `publisher_domain` | none; required unless `off` | Lower-case FQDN (IDNA A-labels, no port). Must equal the host of `public_base_url` exactly; a parent domain is refused. Sibling hosts under a shared parent, or under a public suffix, therefore get distinct publishers and cannot mint each other's identifiers. This only binds the identifier to the host that serves the manifest over `https`; it proves nothing about the wider domain, which is left to a later `trustManifest`. |
-| `entry.slug` | none; required unless `off` | `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 63 characters. It is the namespace for every identifier this instance publishes. |
+| `public_base_url` | none; required unless `off` | Absolute `https` origin without path, query, fragment or user info (`http` only for `localhost`), in lower case: an upper-case scheme or host is refused, not normalised, because the value is copied verbatim into the published URLs. The host is a DNS name (IDNA 2008 A-labels), not an IP address. The MCP URL is `<public_base_url>/mcp`. Never derived from the request's `Host` header. |
+| `publisher_domain` | none; required unless `off` | Lower-case FQDN (IDNA 2008 A-labels, no port). Must equal the host of `public_base_url` exactly; a parent domain is refused. Sibling hosts under a shared parent, or under a public suffix, therefore get distinct publishers and cannot mint each other's identifiers. This only binds the identifier to the host that serves the manifest over `https`; it proves nothing about the wider domain, which is left to a later `trustManifest`. |
+| `entry.slug` | none; required unless `off` | `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 63 characters. It is the namespace for every identifier this instance publishes. `<publisher_domain>/<slug>` is the inline server card's `name`, so together they are at most 200 characters (the card schema's limit). |
 | `entry.display_name` | none; required | 1–100 characters. |
-| `entry.description` | none; required | 1–500 characters. |
+| `entry.description` | none; required | 1–100 characters: it is also the inline server card's `description`, which the card schema caps at 100. |
 | `entry.representative_queries` | none; required | 2–5 items, each 1–200 characters (ARD's SHOULD, enforced). |
 | `entry.tags` | `[]` | At most 10 items matching the slug pattern, each at most 40 characters. |
 | `cache_max_age_seconds` | `300` | 0–86400. |
 
 All `entry` text is plain text. It goes through the same checks as
 `SkillsLoader` content (the prompt-injection patterns and dangerous-HTML
-removal in `backend/skills/loader.py`), and control characters are rejected. A
-value that fails is a startup error, never silently cleaned. The entry text is
-the only free text in a `listed` manifest.
+removal in `backend/skills/loader.py`), and every character must be a
+letter, number, punctuation, symbol, combining mark (Mn, Mc) or U+0020 SPACE,
+the only whitespace allowed; Unicode default-ignorable characters (variation
+selectors, Hangul fillers, soft hyphen and the like), `<`, `>` and `urn:air:`
+identifiers outside the server's own namespace are rejected as well. A value that fails is a startup error,
+never silently cleaned. The entry text is the only free text in a `listed`
+manifest.
 
 ### Validation matrix
 
@@ -177,7 +187,10 @@ Identifiers are `urn:air:<publisher_domain>:<slug>:mcp` for the server and
       "displayName": "Research knowledge graph",
       "type": "application/mcp-server-card+json",
       "data": {
-        "name": "Research knowledge graph",
+        "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+        "name": "graph.example.org/research-graph",
+        "version": "1.0.0",
+        "title": "Research knowledge graph",
         "description": "Knowledge graph of research actors, initiatives and resources.",
         "remotes": [
           {"type": "streamable-http", "url": "https://graph.example.org/mcp"}
@@ -195,10 +208,10 @@ Identifiers are `urn:air:<publisher_domain>:<slug>:mcp` for the server and
 }
 ```
 
-The `data` object is an inline server card holding only a name, a description
-and the remote endpoint. Its field names follow the server card schema, which
-was not verified (see above). The implementation pins them to the server card
-extension's schema at that point, keeping the same three facts. The card never
+The `data` object is an inline server card validated against the pinned server
+card schema (see above): its `name` is `<publisher_domain>/<slug>`, its `title`
+the display name, its `description` the entry description, and `remotes` the
+MCP endpoint; `$schema` and `version` are required by the schema. The card never
 carries tools, resources, prompts, instructions or capabilities, in either
 mode. Clients get those by connecting, and on a `listed` instance the endpoint
 answers with its normal `401` and, behind the gateway, its OAuth metadata.
@@ -241,9 +254,10 @@ and `metadata.mcpServer` names the server entry that resolves it. The `sha256`
 is the digest the skills extension already advertises, so a host can tell
 whether the file it approved has changed. Plain HTTP URLs to `SKILL.md` files
 are not offered (see [C3](#changes-to-the-direction-owner-decision-needed)).
-Whether ARD accepts a non-HTTP URI in `url` is unverified; if the schema
-requires HTTP(S), the fallback is `data` with an `application/agent-skills+json`
-descriptor carrying the same name, `skill://` URI and digest.
+The pinned ARD schema types `url` as any `uri`, so a `skill://` URI is valid
+there; a consumer that still requires HTTP(S) would need `data` with an
+`application/agent-skills+json` descriptor carrying the same name, `skill://`
+URI and digest.
 
 ## The `discoverable` flag on Skill nodes
 
@@ -594,8 +608,8 @@ All read on 2026-11-28.
 
 - [ARD] Agentic Resource Discovery specification v0.91:
   <https://agenticresourcediscovery.org/spec/>. Schema named in Appendix D.1,
-  not retrievable on that date:
-  <https://github.com/ards-project/ard-spec/blob/main/spec/schemas/ard-entry.schema.json>
+  not retrievable on that date; vendored on 2026-11-30 from the pinned commit
+  named in `backend/config/discovery_config.py`.
 - [EXT-SKILLS] MCP skills extension, beta specification:
   <https://github.com/modelcontextprotocol/ext-skills/blob/main/specification/beta/skills.mdx>;
   overview: <https://modelcontextprotocol.io/extensions/skills/overview.md>

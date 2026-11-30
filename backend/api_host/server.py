@@ -41,6 +41,11 @@ from fastapi.staticfiles import StaticFiles
 # backend.api_host.server.MCPServer in tests that stub the MCP transport.
 from mcp.server.mcpserver import MCPServer
 
+from backend.config.discovery_config import (
+    McpAuthFlags,
+    check_discovery_mode,
+    load_discovery_config,
+)
 from backend.core.session_auto_add import (
     SessionAutoAddRegistry,
     build_node_create_listener,
@@ -344,8 +349,20 @@ def create_app(
         not compute_auth_active(config) or config.mcp_auth_enabled is False
     ):
         raise ValueError("MCP_ATTACHMENT_TOOLS requires authenticated MCP paths")
+    discovery = load_discovery_config()
+    discovery_warnings = check_discovery_mode(
+        discovery,
+        McpAuthFlags(
+            auth_enabled=config.auth_enabled,
+            mcp_basic_auth=config.mcp_basic_auth,
+            mcp_auth_enabled=config.mcp_auth_enabled,
+            trust_front_layer_actor=config.trust_front_layer_actor,
+        ),
+    )
     extensions = _select_extensions(graph_storage, runtime_extensions)
     configure_root_logging(config.log_format)
+    for warning in discovery_warnings:
+        logger.warning(warning)
     # Bind only for construction; do not change the process default. Background
     # work retains the explicit instance via storage or AppRuntime.run_function().
     with bind_runtime_extensions(extensions):

@@ -13,6 +13,8 @@ python-dateutil>=2.8.0
 # HTTP clients: httpx2 for the MCP SDK and httpx for backend integrations.
 httpx2>=2.0.0
 httpx>=0.27.0
+# IDNA 2008 A-label checks for discovery host names (backend/config).
+idna>=3.0
 pyyaml>=6.0
 
 # Document processing
