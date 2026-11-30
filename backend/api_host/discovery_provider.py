@@ -1,10 +1,10 @@
 """The ``DiscoveryProvider`` seam and core validation of what it returns.
 
 A deployment registers a provider as ``RuntimeExtensions(discovery_provider=...)``
-to adjust the manifest in ``public`` mode, for example to add a
-``trustManifest``. Core calls it only in ``public``, once per build, and keeps
-only the entries that pass every check below; anything that fails is dropped,
-and a provider that raises or returns garbage leaves the core entries. See
+to adjust the manifest in ``public`` mode, for example to adjust tags. Core
+calls it only in ``public``, once per build, and keeps only the entries that
+pass every check below; anything that fails is dropped, and a provider that
+raises or returns garbage leaves the core entries. See
 docs/design/ard-discovery.md (``DiscoveryProvider`` seam).
 """
 
@@ -161,6 +161,10 @@ class _EntryValidator:
     def check(self, entry: Dict[str, Any]) -> None:
         if not self.entry_schema.is_valid(entry):
             raise _Invalid("ARD entry schema")
+        # Fail closed until core checks trustManifest.identity against the
+        # publisher domain (docs/design/ard-discovery.md, task 8).
+        if "trustManifest" in entry:
+            raise _Invalid("trustManifest")
         if ("url" in entry) == ("data" in entry):
             raise _Invalid("needs exactly one of url and data")
         if not air_urn_in_namespace(

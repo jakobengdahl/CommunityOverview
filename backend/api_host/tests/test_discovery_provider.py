@@ -132,10 +132,11 @@ FOREIGN_URLS = [
         ],
         _with((("metadata", "home"), "see https://evil.example/x")),
         _with((("description",), "Mirror at https://evil.example/x today")),
-        _with((("trustManifest",), {"identity": "https://evil.example"})),
+        _with((("metadata", "trust"), {"identity": "https://evil.example"})),
         _with((("websiteUrl",), "https://graph.example.org\t@evil.example/")),
         _with((("websiteUrl",), "https://graph.example.org @evil.example/")),
-        _with((("trustManifest",), {"identity": "https://graph.example.org\n@e/"})),
+        _with((("metadata", "trust"), {"identity": "https://graph.example.org\n@e/"})),
+        _with((("trustManifest",), {"identity": "graph.example.org"})),
         _with((("icons",), [{"src": " https://graph.example.org\r@evil.example/"}])),
         _with((("description",), "Also Urn:Air:graph.example.org:other-slug:mcp")),
         _with((("description",), "Also URN:AIR:other.example:research-graph:mcp")),
@@ -177,9 +178,13 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     returned_mapping = apply_discovery_provider(_Provider(CORE[0]), CORE, SETTINGS)
     flood = [{**EXTRA, "identifier": f"{OWN}:e{i}"} for i in range(MAX_ENTRIES + 5)]
     limited = apply_discovery_provider(_Provider(flood), CORE, SETTINGS)
-    huge_server = {**CORE[0], "trustManifest": {"note": "x" * MAX_MANIFEST_BYTES}}
+    huge_server = {**CORE[0], "metadata": {"note": "x" * MAX_MANIFEST_BYTES}}
     oversized = apply_discovery_provider(
         _Provider([huge_server, EXTRA]), CORE, SETTINGS
+    )
+    trusted_server = {**CORE[0], "trustManifest": {"identity": "graph.example.org"}}
+    untrusted = apply_discovery_provider(
+        _Provider([trusted_server, EXTRA]), CORE, SETTINGS
     )
     card_by_url = {
         **EXTRA,
@@ -199,6 +204,7 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     assert len(limited) == MAX_ENTRIES
     assert limited[0] == CORE[0]
     assert oversized == CORE
+    assert untrusted == [*CORE, EXTRA]
     assert json.loads(built.body)["entries"] == [*CORE, card_by_url]
 
 
@@ -241,7 +247,7 @@ def test_registered_provider_runs_in_public_only(
         server = {
             **core[0],
             "displayName": "Rewritten",
-            "trustManifest": {"identity": "https://graph.example.org"},
+            "tags": ["rewritten"],
         }
         return [server, EXTRA]
 

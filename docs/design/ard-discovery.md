@@ -542,7 +542,9 @@ ARD's `trustManifest` can carry identity binding and attestations, verified by
 whatever trust framework it declares. Core does not emit one. A deployment that
 needs one adds it through its `DiscoveryProvider`, in `public` only (C5).
 Core validation then checks that `trustManifest.identity` names `publisher_domain`, so the identity matches
-the identifier as ARD requires. Signing stays outside core.
+the identifier as ARD requires. Signing stays outside core. Until that check
+exists (task 8), core fails closed: a provider entry that carries a
+`trustManifest` is dropped like any other invalid entry.
 
 ## Changes to the direction (owner decision needed)
 
