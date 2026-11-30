@@ -434,6 +434,24 @@ and `delete`) is checked against the version read in the same transaction.
    pending entries are discarded and every session the transaction wrote is
    evicted (below), so the next `get()` reloads the row and its version
    together.
+
+   `SessionStore`'s cache fill is not transactional: `get` and
+   `create_with_capacity` put the session in `_sessions` whatever the
+   enclosing transaction's outcome, and a `get()` can run nested in a
+   transaction that later rolls back (copy insertion's `get_session`,
+   `templates.py:956`, inside the session transaction opened at `:943`) or
+   be the read-only transaction whose `COMMIT` outcome is unknown. A cached
+   session without a remembered version would take the `INSERT` path on its
+   next persist, hit its own row and raise `SessionIdTaken`, which is never
+   routed to eviction, so every later save of it would fail. So when the
+   outermost transaction rolls back or its `COMMIT` outcome is unknown, the
+   backend hands `SessionStore` every id whose pending `remember` it
+   discarded, and `SessionStore` evicts (below) each of them that is still
+   cached with no remembered version, after the transaction ends and under
+   `SessionStore._lock` (an `RLock`, already held by the paths that fill the
+   cache). An id another thread reloaded and remembered in the meantime keeps
+   its entry. The invariant is that a cached session always has a remembered
+   version once its filling transaction has ended.
 2. **Read-modify-write runs in one transaction.** `SessionStore.delete`
    (`session_store.py:1116-1126`) runs its existence load and its delete in
    one `transaction()`, and `erase_actor` (`:2166-2206`) runs each id's load
@@ -868,7 +886,11 @@ backend's tests do. Each names the guarantee it falsifies.
 5. **Versions after rollback.** A save inside a transaction that rolls back,
    and one whose `COMMIT` outcome is unknown, leave the remembered version at
    the committed row's, so the next save on that session commits without
-   `SessionWriteConflict`.
+   `SessionWriteConflict`. A `get()` that fills the cache inside a
+   transaction that rolls back (a copy insertion failing after its
+   `get_session`), and a `get()` whose `COMMIT` outcome is unknown, leave the
+   session uncached, so the next `get()` reloads it and its persist commits
+   an `UPDATE` without `SessionIdTaken`.
 6. **Loads do not advance.** With a session cached at one version, B saves a
    newer one and A runs `erase_actor`: erasure succeeds, the row keeps B's
    write with the actor scrubbed, and A's persist of its old cached object
@@ -986,7 +1008,8 @@ Three items, each its own PR and review, in this order.
    session saves through `persist_snapshot(source=...)` under
    `SessionStore._lock` taken before its transactions; `SessionIdTaken`
    handling in session creation and `save_template`; `remember` on session
-   creation's cache fill.
+   creation's cache fill, and eviction of cache fills whose `remember` a
+   rollback or unknown `COMMIT` outcome discarded.
 4. Tests 1-8.
 
 **Part 2: concurrency, unit of work, multi-instance.**
