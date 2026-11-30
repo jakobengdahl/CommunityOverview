@@ -136,7 +136,10 @@ FOREIGN_URLS = [
         _with((("websiteUrl",), "https://graph.example.org\t@evil.example/")),
         _with((("websiteUrl",), "https://graph.example.org @evil.example/")),
         _with((("metadata", "trust"), {"identity": "https://graph.example.org\n@e/"})),
-        _with((("trustManifest",), {"identity": "graph.example.org"})),
+        *[
+            _with(((key,), {"identity": "graph.example.org"}))
+            for key in ("trustManifest", "TrustManifest", "TRUSTMANIFEST")
+        ],
         _with((("icons",), [{"src": " https://graph.example.org\r@evil.example/"}])),
         _with((("websiteUrl",), "\u00a0https://graph.example.org\u00a0@evil.example/")),
         _with((("websiteUrl",), "\ufeffhttps://graph.example.org\t@evil.example/")),

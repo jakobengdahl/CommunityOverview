@@ -160,8 +160,11 @@ class _EntryValidator:
         if not self.entry_schema.is_valid(entry):
             raise _Invalid("ARD entry schema")
         # Fail closed until core checks trustManifest.identity against the
-        # publisher domain (docs/design/ard-discovery.md, task 8).
-        if "trustManifest" in entry:
+        # publisher domain (docs/design/ard-discovery.md, task 8). Any casing:
+        # the pinned schema names it TrustManifest and allows extra keys.
+        if any(
+            isinstance(key, str) and key.casefold() == "trustmanifest" for key in entry
+        ):
             raise _Invalid("trustManifest")
         if ("url" in entry) == ("data" in entry):
             raise _Invalid("needs exactly one of url and data")
