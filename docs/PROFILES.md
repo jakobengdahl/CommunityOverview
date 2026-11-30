@@ -548,7 +548,7 @@ discovery file has discovery `off`. The file is kept apart from
 | `mode` | `off` | `off`: no manifest and no route. `listed`: the manifest is served without authentication and lists one MCP server entry built from this file only. `public`: the same today (skill entries are not built yet), allowed only when MCP is open (see below). |
 | `mcp_front` | none; required unless `off` | `direct` or `oauth_gateway`: what clients reach the MCP endpoint through. The backend cannot detect a gateway in front of it. |
 | `public_base_url` | none; required unless `off` | `https://<host>[:<port>]` exactly: lower-case scheme and host, no path (not even `/`), query, fragment or user info, port 1–65535 without leading zeros. `http` only for `localhost`. The host is a DNS name of at least two labels (IDNA 2008 A-labels) or `localhost`, never an IP address. The MCP URL published is `<public_base_url>/mcp`; nothing is taken from the request's `Host` header. |
-| `publisher_domain` | none; required unless `off` | Lower-case FQDN (IDNA 2008 A-labels, no port), equal to the host of `public_base_url`; a parent domain is refused. |
+| `publisher_domain` | none; required unless `off` | Lower-case FQDN of at least two labels (IDNA 2008 A-labels, no port) or `localhost`, equal to the host of `public_base_url`; a parent domain is refused. |
 | `entry.slug` | none; required unless `off` | `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 63 characters. `<publisher_domain>/<slug>` is the server card `name` and must fit in 200 characters. The server identifier is `urn:air:<publisher_domain>:<slug>:mcp`. |
 | `entry.display_name` | none; required | 1–100 characters of plain text. |
 | `entry.description` | none; required | 1–100 characters of plain text (also the server card description). |
@@ -565,10 +565,13 @@ marks (Mn, Mc) and U+0020 SPACE; no Unicode default-ignorable characters, no
 outside `urn:air:<publisher_domain>:<slug>:`. Text that fails is refused, never
 cleaned.
 
-**Validation matrix.** MCP is *open by configuration* when
-`MCP_AUTH_ENABLED=false`, or when `AUTH_ENABLED` and `MCP_BASIC_AUTH` are both
-false. The check reads these flags, not whether credentials are set, so
-`AUTH_ENABLED=true` without a password still counts as protected.
+**Validation matrix.** Each flag is on only when set to `true` (any case);
+any other value counts as false. MCP is *open by configuration* when
+`MCP_AUTH_ENABLED` is set to anything but `true` (so `MCP_AUTH_ENABLED=1` opens
+it), or when `AUTH_ENABLED` and `MCP_BASIC_AUTH` are both false. The check reads
+these flags, not whether credentials are set, so `AUTH_ENABLED=true` without a
+password still counts as protected. In the table, *false* for
+`MCP_AUTH_ENABLED` means set to any value other than `true`.
 
 | `AUTH_ENABLED` | `MCP_BASIC_AUTH` | `MCP_AUTH_ENABLED` | `mcp_front` | MCP open | `public` | `listed` |
 |---|---|---|---|---|---|---|

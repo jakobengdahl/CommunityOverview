@@ -103,12 +103,14 @@ origin, or the gateway's when clients reach MCP through the OAuth gateway.
 
 | Deployment | `mode` | `mcp_front` | Also set |
 |---|---|---|---|
-| MCP requires credentials on the backend (`AUTH_ENABLED=true` or `MCP_BASIC_AUTH=true`, and `MCP_AUTH_ENABLED` not `false`) | `listed` | `direct` | — |
-| MCP open on the backend (`MCP_AUTH_ENABLED=false`, or `AUTH_ENABLED` and `MCP_BASIC_AUTH` both false), `TRUST_FRONT_LAYER_ACTOR` not `true` | `public` (or `listed`, with a startup warning) | `direct` | — |
+| MCP requires credentials on the backend (`AUTH_ENABLED=true` or `MCP_BASIC_AUTH=true`, and `MCP_AUTH_ENABLED` unset or `true`) | `listed` | `direct` | — |
+| MCP open on the backend (`MCP_AUTH_ENABLED` set to anything but `true`, or `AUTH_ENABLED` and `MCP_BASIC_AUTH` both not `true`), `TRUST_FRONT_LAYER_ACTOR` not `true` | `public` (or `listed`, with a startup warning) | `direct` | — |
 | Clients reach MCP through the [MCP OAuth gateway](mcp-oauth-gateway.md) | `listed` | `oauth_gateway` | `ARD_DISCOVERY_PASSTHROUGH=true` on the gateway |
 
-`public` is refused at startup behind the gateway, with
-`TRUST_FRONT_LAYER_ACTOR=true`, and whenever MCP is not open by configuration.
+These flags count as on only when set to `true` (any case): `MCP_AUTH_ENABLED=1`
+or `=yes` turns MCP auth *off* and makes MCP open. `public` is refused at
+startup behind the gateway, with `TRUST_FRONT_LAYER_ACTOR=true`, and whenever
+MCP is not open by configuration.
 Today `public` publishes the same single MCP server entry as `listed`.
 
 Behind the gateway, the backend still builds and serves the manifest; the
@@ -116,7 +118,9 @@ gateway answers `/.well-known/ard.json` with `404` unless
 `ARD_DISCOVERY_PASSTHROUGH` is `true`. With it on, the gateway forwards
 `GET`/`HEAD` of the exact path to the upstream without a gateway token, sending
 only `If-None-Match` (and its own upstream ID token when `UPSTREAM_USE_ID_TOKEN`
-is on), and relays only the status, body and caching headers; see
+is on), and relays only the status, body, `Content-Type` and the caching
+headers (`Cache-Control`, `ETag`, `Last-Modified`), adding
+`X-Content-Type-Options: nosniff` itself; see
 [mcp-oauth-gateway.md](mcp-oauth-gateway.md#ard-discovery-manifest). The
 gateway cannot see the upstream's discovery mode, so turn the flag on only when
 the backend runs `listed`; otherwise it relays whatever the backend answers on
