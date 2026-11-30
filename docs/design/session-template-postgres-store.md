@@ -894,10 +894,13 @@ backend's tests do. Each names the guarantee it falsifies.
 6. **Loads do not advance.** With a session cached at one version, B saves a
    newer one and A runs `erase_actor`: erasure succeeds, the row keeps B's
    write with the actor scrubbed, and A's persist of its old cached object
-   raises `SessionWriteConflict` with B's write still in the row. After
-   `ShapeLibrary.references` and an uncached `SessionStore.delete` existence
-   load of session X, B saves X, A's `get()` caches B's row, and A's next
-   persist of X commits. After A's `erase_actor` saves an uncached session
+   raises `SessionWriteConflict` with B's write still in the row. With
+   session X cached at one version and B saving a newer one, A's
+   `ShapeLibrary.references` load of X leaves A's persist of its cached X
+   raising `SessionWriteConflict` with B's write still in the row; with X
+   reloaded and cached and B saving again, A's `SessionStore.delete` of X
+   raises `SessionWriteConflict` after its existence load and the row keeps
+   B's write. After A's `erase_actor` saves an uncached session
    Y, and after its evict-and-re-save of a conflicting cached session Z, B
    saves Y and Z, and A's `SessionStore.delete` of each commits.
 7. **Eviction.** Through `SessionManager`, an op whose save conflicts is
