@@ -345,9 +345,23 @@ COALESCE(scope, '') || ':' || kind))`. A template transaction takes the
 `session` key first and then the `template` key, so every transaction that
 can insert a `session_records` row of the scope holds the `session` key, and
 two inserts of one key never wait on each other's uncommitted row. A hash
-collision between two scopes only makes them wait for each other. How that
-transaction obtains and shares its connection, and its place in the lock
-order, is [part 2](#what-replaces-sessionslock).
+collision between two scopes only makes them wait for each other.
+
+The session and template backends of one instance share one in-process
+`RLock`, the *store lock*, and one connection per thread. The outermost
+`transaction()` on either backend takes the store lock, then checks out a
+connection and takes its advisory keys; a nested `transaction()` on either
+backend joins that connection and takes only a key not yet held. So the
+paths that open the template transaction inside the session one (a shape
+library commit, `shape_library.py:205-207`, `:371-373`; `save_template`;
+copy insertion; `_creating_session`, `session_manager.py:991`) take the
+`template` key on the connection that already holds the `session` key,
+instead of waiting on a second connection for a key their own thread
+holds. The store lock is taken before the checkout, so an instance holds at
+most one connection for session and template transactions; layer-store
+calls made under it still use their own in part 1. Lazy checkout, layer
+calls joining the connection and the full lock order are
+[part 2](#what-replaces-sessionslock).
 
 | Method | Statement (all with *S* and `kind = %s`) |
 |---|---|
@@ -381,16 +395,23 @@ HTTP 503 per `rest_api.py:738`).
 Each backend keeps two maps from record id to `row_version`:
 
 - **`loaded`**, transaction-local: every `load` inside a `transaction()`
-  records the version it read (or that the id was absent). The map is
+  records the version it read (or that the id was absent), and every
+  successful `save` the version its statement returned. The map is
   dropped when the outermost transaction ends; a `load` outside any
   `transaction()` records nothing. So a load that only reads
   (`ShapeLibrary.references`, `shape_library.py:231-240`; `_new_id`,
   `session_store.py:941-956`) never leaves a version behind.
-- **`remembered`**, the version of the document `SessionStore` caches. Only
-  two things set it: `remember(id)`, which `SessionStore.get` calls inside
-  the transaction that loaded the row it caches (`session_store.py:1077-1083`),
-  copying that transaction's `loaded` entry; and a successful session
-  `save`, which records the version its statement returned. The template
+- **`remembered`**, the version of the document `SessionStore` caches, kept
+  only for cached ids. Only two things set it: `remember(id)`, which
+  `SessionStore` calls inside the transaction that loaded or created the
+  session it caches (`get`, `session_store.py:1077-1083`;
+  `create_with_capacity`, `:1027`), copying that transaction's `loaded`
+  entry; and a successful session `save` of an id that already has an
+  entry, which replaces it with the version its statement returned. A save
+  of an id with no entry (an uncached id in `erase_actor`, or its re-save
+  after eviction removed the entry) records only into `loaded`, so no
+  version outlives the transaction for a session `SessionStore` does not
+  cache. The template
   backend's `save` never records into `remembered`, so its map stays empty
   and a template write after another instance updated the row is checked
   against the version loaded in the same transaction, not one this instance
@@ -535,13 +556,14 @@ filesystem; commit or rollback releases it, so a crashed process cannot
 leave it held. The shared per-file read lock has no counterpart: one
 `SELECT` sees one committed row.
 
-The session and template backends of one instance share **one** in-process
-`RLock`, the *store lock*, where the file backends have one each
-(`session_store.py:536-555`). The outermost `transaction()` in a thread takes
-the store lock but checks out its connection only at its first statement
-(lazy checkout), when it also sets the isolation level and takes the
-advisory locks; nested entries on either backend re-enter it and reuse that
-connection, taking an advisory lock not yet held in the order below.
+The session and template backends of one instance share **one** store lock
+and one connection per thread (part 1, [The backends](#the-backends)), where
+the file backends have one lock each (`session_store.py:536-555`). Part 2
+makes the checkout lazy: the outermost `transaction()` in a thread takes
+the store lock but checks out its connection only at its first statement,
+when it also sets the isolation level and takes the advisory locks; nested
+entries on either backend re-enter it and reuse that connection, taking an
+advisory lock not yet held in the order below.
 
 From that checkout until the outermost `transaction()` ends, the connection
 is bound to the thread, and every layer-store call the thread makes joins it
@@ -853,7 +875,9 @@ backend's tests do. Each names the guarantee it falsifies.
    raises `SessionWriteConflict` with B's write still in the row. After
    `ShapeLibrary.references` and an uncached `SessionStore.delete` existence
    load of session X, B saves X, A's `get()` caches B's row, and A's next
-   persist of X commits.
+   persist of X commits. After A's `erase_actor` saves an uncached session
+   Y, and after its evict-and-re-save of a conflicting cached session Z, B
+   saves Y and Z, and A's `SessionStore.delete` of each commits.
 7. **Eviction.** Through `SessionManager`, an op whose save conflicts is
    answered `storage_error`, subscribers receive a `resync`, the next `get()`
    returns the row's state, and `ops_since(id, 3)` on a session A held at
@@ -864,8 +888,9 @@ backend's tests do. Each names the guarantee it falsifies.
    A shape library commit whose session save conflicts evicts and publishes
    `resync`, and one given an evicted `Session` raises without a statement.
    On the file and PostgreSQL backends, shape library commits with a session
-   run concurrently with `get()` of uncached sessions and session creation
-   without deadlock.
+   and `save_template` run concurrently with `get()` of uncached sessions
+   and session creation without deadlock, each nested template transaction
+   on its thread's one connection.
 8. **Id taken.** With `id_reserved` stubbed to pass, a session insert over
    a template's id raises `SessionRetired` and evicts nothing, and a
    generated id that hits the key fails the create without a second id being
@@ -951,19 +976,22 @@ Three items, each its own PR and review, in this order.
 1. Tables, sequence and boot migration behind the catalog guard; scope
    policy; DML-only role error; DDL and grants in `PERSISTENCE_BACKENDS.md`.
 2. `backend/core/postgres_session_store.py`: both backends, the statements
-   above, `SessionWriteConflict`, `SessionIdTaken`, `SessionStoreError`, and
-   the remembered `row_version` promoted only on commit.
+   above, `SessionWriteConflict`, `SessionIdTaken`, `SessionStoreError`,
+   the shared store lock and one connection per thread joined by nested
+   transactions, and the remembered `row_version` kept for cached ids and
+   promoted only on commit.
 3. `SessionStore` eviction, the detached-object guard, `restore_ring`'s
    `source` guard and `remember` on cache fill; `SessionStore.delete` and `erase_actor` in one transaction per id,
    with `erase_actor` evicting and re-saving on conflict; `ShapeLibrary`
    session saves through `persist_snapshot(source=...)` under
    `SessionStore._lock` taken before its transactions; `SessionIdTaken`
-   handling in session creation and `save_template`.
+   handling in session creation and `save_template`; `remember` on session
+   creation's cache fill.
 4. Tests 1-8.
 
 **Part 2: concurrency, unit of work, multi-instance.**
 
-5. Shared store lock, lazy connection checkout at the first statement,
+5. Lazy connection checkout at the first statement,
    connection binding with layer-store calls joining the bound connection
    in a savepoint, lock-order instrumentation, pool default and minimum;
    audit the staged write path (`service.py:165-169`) and copy insertion
