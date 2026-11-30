@@ -498,10 +498,16 @@ and, before re-raising, *evicts* the session under `SessionStore._lock`:
   passes the inserted-into `session`. That undo then calls
   `manager.store.persist(session)` (`:1315-1318`), which after an eviction
   meets the detached-object guard below and raises without a statement. The
-  insertion records whether `_apply_op_sync` returned, i.e. the op was
-  persisted. If it did not, the row never held the op, so the guarded
-  `persist` is not a failed undo step and adds no residue. If it did, the
-  op stays in the row (or a peer's later write does) and the step is a failed
+  insertion records whether the op's `store.persist` succeeded, not whether
+  `_apply_op_sync` returned: that call persists inside its rollback `try`
+  (`session_manager.py:3260`) but runs `before_broadcast`, for a staged
+  target `publish_staged_events` (`templates.py:1292-1296`), after it and
+  outside it (`:3275-3276`), so a raising `before_broadcast` leaves the op in
+  the row although `_apply_op_sync` never returned. `_apply_op_sync` therefore
+  takes an `on_persisted` callback it calls right after `store.persist`
+  returns, and the insertion sets its flag there. If the flag is unset, the
+  row never held the op, so the guarded `persist` is not a failed undo step
+  and adds no residue. If it is set, the op stays in the row (or a peer's later write does) and the step is a failed
   one: the residue reports the session as not re-persisted, and the
   response is `storage_error` with `rollback_incomplete: true` (as under
   "File-backed graph" above);
@@ -943,7 +949,9 @@ backend's tests do. Each names the guarantee it falsifies.
    `restore_ring` (through `_apply_op_sync`, `apply_ops` and copy
    insertion's undo). A copy insertion whose op persisted, then failed, on a
    session evicted before its undo answers `storage_error` with
-   `rollback_incomplete: true` and the session reported not re-persisted;
+   `rollback_incomplete: true` and the session reported not re-persisted,
+   also when the failure is a raising `before_broadcast` (staged target's
+   `publish_staged_events`) after the persist;
    one whose op save conflicted answers its original error. A `persist`
    or `persist_snapshot` of the evicted object raises and issues no statement.
    A shape library commit whose session save conflicts evicts and publishes
