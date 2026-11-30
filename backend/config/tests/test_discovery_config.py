@@ -133,6 +133,11 @@ def test_missing_file_is_off_and_the_example_loads_with_defaults(tmp_path):
         {"entry__display_name": "Graph\u180b\u180f"},
         {"entry__display_name": "Graph \ue000"},
         {"entry__display_name": "Graph \U000e0080"},
+        *(
+            {"entry__description": f"Graph{ch}text"}
+            for ch in "\u180b\u180e\u2028\u2029\u115f\u1160\u3164\uffa0"
+            "\u200b\u200d\u2060\ufeff\u00ad\u034f\u00a0\t"
+        ),
         {"entry__description": "Graph <img src=x onerror=alert(1)>"},
         {"entry__representative_queries": ["one", "see <a href=x>two"]},
         {"entry__description": "Graph -> more"},
@@ -164,6 +169,15 @@ def test_refusal_does_not_echo_configured_values(tmp_path):
         load_discovery_config(path)
     assert excinfo.value.rule == "unreadable"
     assert sentinel not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Forskningsgraf för Göteborg", "研究知识图谱", "Cafe\u0301 नमस्ते", "a+b=c, 5€!"],
+)
+def test_letters_marks_symbols_and_space_are_plain_text(text):
+    settings = parse_discovery_config(_with(entry__display_name=text))
+    assert settings.entry.display_name == text
 
 
 def test_http_localhost_idna2008_a_labels_and_own_namespace_urn_are_accepted():

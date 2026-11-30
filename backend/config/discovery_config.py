@@ -79,9 +79,17 @@ _AIR_URN_TAIL_RE = re.compile(r"[A-Za-z0-9._:-]+")
 _AIR_URN_ANYWHERE_RE = re.compile(
     r"(?=(urn:air:[A-Za-z0-9._:-]*))", re.IGNORECASE | re.ASCII
 )
-# Variation selectors (Mn) can carry an invisible payload aimed at agents:
-# the Mongolian free selectors, VS1-16 and VS17-256.
-_VARIATION_SELECTOR_RE = re.compile("[\u180b-\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+# Entry text: letters, numbers, punctuation, symbols, combining marks and
+# U+0020 as the only whitespace.
+_TEXT_CATEGORIES = ("L", "N", "P", "S", "Mn", "Mc")
+# Unicode Default_Ignorable_Code_Point (absent from unicodedata), refused even
+# where the category is allowed: variation selectors and Hangul fillers render
+# invisibly and can carry a payload aimed at agents.
+_DEFAULT_IGNORABLE_RE = re.compile(
+    "[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f"
+    "\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+)
 # The whole raw public_base_url: lower-case scheme, LDH host, optional port.
 _BASE_URL_RE = re.compile(r"https?://[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?")
 
@@ -162,15 +170,11 @@ def _check_plain_text(value: str) -> str:
         raise ValueError("must not be blank")
     if value != value.strip():
         raise ValueError("must not have leading or trailing whitespace")
-    # Cs: a lone surrogate (JSON "\ud800" escape) cannot be encoded as UTF-8.
-    # Co and Cn: private-use and unassigned code points have no visible meaning.
-    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn") for ch in value):
-        raise ValueError(
-            "must not contain control, format, surrogate, private-use or "
-            "unassigned characters"
-        )
-    if _VARIATION_SELECTOR_RE.search(value):
-        raise ValueError("must not contain variation selectors")
+    if _DEFAULT_IGNORABLE_RE.search(value) or not all(
+        ch == " " or unicodedata.category(ch).startswith(_TEXT_CATEGORIES)
+        for ch in value
+    ):
+        raise ValueError("contains a character outside the plain-text allowlist")
     if _INJECTION_RE.search(value):
         raise ValueError("matches a prompt-injection pattern")
     # Plain text per the spec; registries may render it as HTML.

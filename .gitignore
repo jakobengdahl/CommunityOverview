@@ -112,3 +112,7 @@ data/federated-*/
 dummy.json
 benchmark_search.py
 benchmark_search_real.py
+
+# Runtime state written by the app and its tests
+import_jobs.db
+sessions/**/.sessions.lock

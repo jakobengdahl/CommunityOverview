@@ -125,8 +125,11 @@ or profile text can reach the manifest by mistake. A missing file means `off`.
 
 All `entry` text is plain text. It goes through the same checks as
 `SkillsLoader` content (the prompt-injection patterns and dangerous-HTML
-removal in `backend/skills/loader.py`), and control, format and lone
-surrogate characters are rejected. A value that fails is a startup error,
+removal in `backend/skills/loader.py`), and every character must be a
+letter, number, punctuation, symbol, combining mark (Mn, Mc) or U+0020 SPACE,
+the only whitespace allowed; Unicode default-ignorable characters (variation
+selectors, Hangul fillers, soft hyphen and the like), `<`, `>` and `urn:air:`
+identifiers outside the server's own namespace are rejected as well. A value that fails is a startup error,
 never silently cleaned. The entry text is the only free text in a `listed`
 manifest.
 
