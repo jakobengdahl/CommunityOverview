@@ -568,6 +568,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | GET | `/api/stats` | Get graph statistics |
 | POST | `/api/similar` | Find similar nodes |
 | POST | `/api/similar/batch` | Batch similarity search |
+| GET, HEAD | `/.well-known/ard.json` | ARD discovery manifest at the origin root, outside `API_PREFIX`; exists only when `discovery.mode` in the profile's `discovery_config.json` is `listed` or `public`, and is then served without authentication. See [Authentication and the unauthenticated read surface](#authentication-and-the-unauthenticated-read-surface) and [PROFILES.md](../docs/PROFILES.md#ard-discovery-discovery_configjson) |
 | POST | `/api/federation/adopt` | Adopt a federated node into the local graph |
 | GET | `/federation/v1/graph` | Published graph (`nodes`, `edges`) for federation consumers; exists only while `federation.enabled` and `federation.publish.enabled` are on; checks its own federation key, `401` on any refusal. See [FEDERATED_GRAPH_DESIGN.md](../docs/FEDERATED_GRAPH_DESIGN.md#1a-access-switch-read-only-rule-publishing-modes-outbound-auth) |
 | POST | `/api/federation/teleport` | Resolve the canonical route from a node to the graph that owns it. Returns a `status` of `ok`, `local`, `permission_denied`, `graph_unavailable` or `unknown_node`; a `route` only for `ok`. Graph visibility comes from the request's existing graph-access narrowing, so a caller who may not see the source graph is told nothing about it. See [FEDERATED_GRAPH_DESIGN.md](../docs/FEDERATED_GRAPH_DESIGN.md#teleport-navigation-contract) |
@@ -1264,6 +1265,33 @@ bearer token (`AUTH_BEARER_TOKEN`) is configured together with an activation fla
 
 When auth is **active**, the middleware guards all endpoints except the public
 health/readiness/info routes and the id-protected session SSE streams.
+
+The ARD discovery manifest, `GET`/`HEAD /.well-known/ard.json`
+(`backend/api_host/discovery_routes.py`), is public too when
+`discovery.mode` is `listed` or `public`; with `off` (the default, also when
+`discovery_config.json` is missing) the route does not exist and the path
+answers like any other unknown path. Auth exempts only `GET` and `HEAD` whose
+undecoded ASGI `raw_path` and decoded path both equal `/.well-known/ard.json`,
+so percent-encoded, case, trailing-slash, double-slash and dot-segment variants,
+and any other method on the exact path, get no exemption: the middleware
+treats them like any other path (`401` without credentials when
+`AUTH_ENABLED=true`). Where the middleware lets them through, other methods
+on the exact path get `405`. The session-binding middleware passes the path
+through without reading session headers.
+
+The manifest is built once at startup from `discovery_config.json` and fixed
+core strings, validated against the pinned ARD entry and MCP server card
+schemas, and served from memory: one MCP server entry with
+`identifier` `urn:air:<publisher_domain>:<slug>:mcp`, the configured text and an
+inline server card whose only remote is `<public_base_url>/mcp`
+(streamable HTTP). `public` currently lists the same single entry. A request
+never touches storage, and credentials, cookies, actor and `Host` headers do not
+change the response. Responses are `application/json` with
+`Cache-Control: public, max-age=<cache_max_age_seconds>`, a strong `ETag` (the
+SHA-256 of the body), `Last-Modified` (the discovery file's modification
+time) and `X-Content-Type-Options: nosniff`; a matching `If-None-Match`
+(weak comparison, or `*`) gets `304` with the same headers. The route adds no
+CORS headers of its own.
 
 Unsafe requests authenticated with Basic credentials require `Sec-Fetch-Site: same-origin`
 or `Sec-Fetch-Site: none`, or a non-empty `X-Requested-With` header (for example,

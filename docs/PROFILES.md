@@ -509,6 +509,93 @@ per replica and stay off the shared bus. A
 worker-only runtime (`create_worker_runtime`) follows the source too, so its
 loader and search use the new schema.
 
+### ARD discovery (`discovery_config.json`)
+
+An instance can publish an [Agentic Resource Discovery](design/ard-discovery.md)
+(ARD) manifest at `/.well-known/ard.json`, so crawlers and agent hosts can find
+its MCP server. It is opt-in and configured in its own file,
+`discovery_config.json`, read from the directory of the `schema_config.json`
+in use: the one `SCHEMA_FILE` (or `GRAPH_SCHEMA_CONFIG`) names, else
+`COMMUNITYOVERVIEW_TENANT_CONFIG_DIR`, else `config/default/`. There is no
+separate fallback chain: a profile with its own `schema_config.json` but no
+discovery file has discovery `off`. The file is kept apart from
+`schema_config.json` so no schema or presentation text can reach the manifest.
+
+```json
+{
+  "discovery": {
+    "mode": "listed",
+    "mcp_front": "oauth_gateway",
+    "public_base_url": "https://graph.example.org",
+    "publisher_domain": "graph.example.org",
+    "entry": {
+      "slug": "research-graph",
+      "display_name": "Research knowledge graph",
+      "description": "Knowledge graph of research actors, initiatives and resources.",
+      "representative_queries": [
+        "Which initiatives work on open research data?",
+        "Find guidelines about data sharing"
+      ],
+      "tags": ["knowledge-graph"]
+    },
+    "cache_max_age_seconds": 300
+  }
+}
+```
+
+| Key | Default | Rule |
+|---|---|---|
+| `mode` | `off` | `off`: no manifest and no route. `listed`: the manifest is served without authentication and lists one MCP server entry built from this file only. `public`: the same today (skill entries are not built yet), allowed only when MCP is open (see below). |
+| `mcp_front` | none; required unless `off` | `direct` or `oauth_gateway`: what clients reach the MCP endpoint through. The backend cannot detect a gateway in front of it. |
+| `public_base_url` | none; required unless `off` | `https://<host>[:<port>]` exactly: lower-case scheme and host, no path (not even `/`), query, fragment or user info, port 1–65535 without leading zeros. `http` only for `localhost`. The host is a DNS name of at least two labels (IDNA 2008 A-labels) or `localhost`, never an IP address. The MCP URL published is `<public_base_url>/mcp`; nothing is taken from the request's `Host` header. |
+| `publisher_domain` | none; required unless `off` | Lower-case FQDN (IDNA 2008 A-labels, no port), equal to the host of `public_base_url`; a parent domain is refused. |
+| `entry.slug` | none; required unless `off` | `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 63 characters. `<publisher_domain>/<slug>` is the server card `name` and must fit in 200 characters. The server identifier is `urn:air:<publisher_domain>:<slug>:mcp`. |
+| `entry.display_name` | none; required | 1–100 characters of plain text. |
+| `entry.description` | none; required | 1–100 characters of plain text (also the server card description). |
+| `entry.representative_queries` | none; required | 2–5 items, each 1–200 characters of plain text. |
+| `entry.tags` | `[]` | At most 10, each matching the slug pattern and at most 40 characters. |
+| `cache_max_age_seconds` | `300` | Integer 0–86400, the `max-age` of the response. |
+
+Unknown keys are refused at every level. Plain text means: no leading or
+trailing whitespace; only letters, numbers, punctuation, symbols, combining
+marks (Mn, Mc) and U+0020 SPACE; no Unicode default-ignorable characters, no
+`<` or `>`, nothing matching the skills loader's prompt-injection patterns
+(`backend/skills/loader.py`). No entry text, tags included, may name an
+`urn:air:` identifier (in any ASCII case, also after NFKC normalisation)
+outside `urn:air:<publisher_domain>:<slug>:`. Text that fails is refused, never
+cleaned.
+
+**Validation matrix.** MCP is *open by configuration* when
+`MCP_AUTH_ENABLED=false`, or when `AUTH_ENABLED` and `MCP_BASIC_AUTH` are both
+false. The check reads these flags, not whether credentials are set, so
+`AUTH_ENABLED=true` without a password still counts as protected.
+
+| `AUTH_ENABLED` | `MCP_BASIC_AUTH` | `MCP_AUTH_ENABLED` | `mcp_front` | MCP open | `public` | `listed` |
+|---|---|---|---|---|---|---|
+| false | false | unset / true / false | `direct` | yes | allowed | allowed, warning |
+| true | any | unset / true | `direct` | no | **refused** | allowed |
+| true | any | false | `direct` | yes | allowed | allowed, warning |
+| false | true | unset / true | `direct` | no | **refused** | allowed |
+| false | true | false | `direct` | yes | allowed | allowed, warning |
+| any | any | any | `oauth_gateway` | no (gateway) | **refused** | allowed |
+
+`TRUST_FRONT_LAYER_ACTOR=true` also refuses `public`, and suppresses the
+`listed` warning. *Refused* means the app does not start: `create_app` raises a
+configuration error naming the rule, and never falls back to another mode. The
+same happens for an unreadable or non-JSON file, any invalid key or value (the
+error names the fields, never their values) and a built manifest that does not
+validate against the pinned ARD entry and server card schemas in
+`backend/config/discovery_schemas/`. *Allowed, warning* logs a startup warning
+that `public` would describe the open server more fully.
+
+The manifest is built once at startup and served from memory; edit the file
+and restart to change it. The entry's `updatedAt` and the `Last-Modified`
+header are the file's modification time, so a restart with an unchanged file
+keeps the same ETag. The endpoint is described in
+[backend/DEVELOPMENT.md](../backend/DEVELOPMENT.md#authentication-and-the-unauthenticated-read-surface);
+deployment, including behind the OAuth gateway, in the
+[deployment guide](DEPLOYMENT_GUIDE.md#ard-discovery-manifest).
+
 ## Example: SCB Profile
 
 The `config/scb/` profile demonstrates a domain-specific configuration for Statistics Sweden (SCB). It adds node types like:
