@@ -27,6 +27,8 @@ from backend.runtime.authorization import (
     GRAPH_OPERATION_STAGE,
     GraphAuthorizationDecision,
 )
+from backend.skills import lock as skill_lock
+from backend.skills.lock import SkillNodeLocked
 
 from . import access
 from .staging import sent_metadata_keys
@@ -77,7 +79,12 @@ _NODE_MODEL_FIELDS = {
 _SERVER_OWNED_FIELDS = frozenset({"revision"})
 
 # What a direct write can be refused or fail with, beyond validation.
-_WRITE_ERRORS = (EntityRevisionConflict, GraphWriteFailed, GraphWriteOutcomeUnknown)
+_WRITE_ERRORS = (
+    EntityRevisionConflict,
+    GraphWriteFailed,
+    GraphWriteOutcomeUnknown,
+    SkillNodeLocked,
+)
 
 
 # Marks a refusal of the request's content, so a transport can tell it from a
@@ -195,6 +202,8 @@ def add_nodes(
                         "added_edge_ids": [],
                     }
             node_objects.append(node)
+        for node in node_objects:
+            skill_lock.check(None, node)
         edge_objects = []
         for e in edges:
             edge = Edge(
@@ -204,6 +213,8 @@ def add_nodes(
             if depth_error:
                 raise ValueError(depth_error)
             edge_objects.append(edge)
+    except SkillNodeLocked as e:
+        return write_error_result(e, added_node_ids=[], added_edge_ids=[])
     except Exception as e:
         return {
             "success": False,
@@ -308,7 +319,7 @@ def update_node(
                 graph_access=decision.graph_access,
                 event_context=event_context,
             )
-        except EntityRevisionConflict as e:
+        except (EntityRevisionConflict, SkillNodeLocked) as e:
             return write_error_result(e)
         except StaleUpdateError as e:
             return {
@@ -352,8 +363,11 @@ def update_node(
                 expected_updated_at=expected_updated_at,
                 expected_revision=expected_revision,
                 # Under the storage lock, on the node the update replaces.
-                validate=lambda before, after: saved_view_write_error(
-                    before, after, sent_metadata_keys(updates)
+                validate=lambda before, after: (
+                    skill_lock.check(before, after)
+                    or saved_view_write_error(
+                        before, after, sent_metadata_keys(updates)
+                    )
                 ),
             )
         except _WRITE_ERRORS as e:
@@ -629,7 +643,7 @@ def delete_nodes(
                 graph_access=decision.graph_access,
                 event_context=event_context,
             )
-        except EntityRevisionConflict as e:
+        except (EntityRevisionConflict, SkillNodeLocked) as e:
             return write_error_result(e, deleted_node_ids=[], affected_edge_ids=[])
 
     if decision.graph_access.enabled:
@@ -653,12 +667,16 @@ def delete_nodes(
                 affected_edge_ids=[],
             )
     try:
-        result = storage.delete_nodes(
-            node_ids,
-            confirmed,
-            event_context=event_context,
-            expected_revisions=expected_revisions,
-        )
+        # The lock is judged on the nodes the delete removes, under its lock.
+        with storage.write_lock:
+            for nid in node_ids:
+                skill_lock.check(storage.get_node(nid), None)
+            result = storage.delete_nodes(
+                node_ids,
+                confirmed,
+                event_context=event_context,
+                expected_revisions=expected_revisions,
+            )
     except _WRITE_ERRORS as e:
         return write_error_result(e, deleted_node_ids=[], affected_edge_ids=[])
     return access.attach_mutation_attribution(
@@ -697,12 +715,15 @@ def set_nodes_archived(
     )
 
     if staging is not None:
-        return staging.set_nodes_archived(
-            node_ids,
-            archived,
-            graph_access=decision.graph_access,
-            event_context=event_context,
-        )
+        try:
+            return staging.set_nodes_archived(
+                node_ids,
+                archived,
+                graph_access=decision.graph_access,
+                event_context=event_context,
+            )
+        except SkillNodeLocked as e:
+            return write_error_result(e, node_ids=[])
 
     if decision.graph_access.enabled:
         node_ids = [
@@ -712,9 +733,12 @@ def set_nodes_archived(
         ]
 
     try:
-        nodes = storage.set_nodes_archived(
-            node_ids, archived, event_context=event_context
-        )
+        with storage.write_lock:
+            for nid in node_ids:
+                skill_lock.check(storage.get_node(nid), None)
+            nodes = storage.set_nodes_archived(
+                node_ids, archived, event_context=event_context
+            )
     except _WRITE_ERRORS as e:
         return write_error_result(e, node_ids=[])
     return access.attach_mutation_attribution(
@@ -1236,6 +1260,11 @@ def adopt_federated_node(
         aliases=list(source_node.aliases),
         metadata=metadata,
     )
+
+    try:
+        skill_lock.check(None, local_node)
+    except SkillNodeLocked as e:
+        return write_error_result(e, added_node_ids=[], added_edge_ids=[])
 
     # The source reference below copies the same metadata, so this covers it.
     depth_error = metadata_depth_error(local_node.metadata)

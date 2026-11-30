@@ -1,6 +1,6 @@
 # User Function Contract
 
-**Contract versions:** 1, 2 and 3
+**Contract versions:** 1, 2, 3, 4, 5 and 6
 **Status:** Draft contract, adopted by
 [ADR 0011](adr/0011-sandboxed-user-functions.md). It is normative for the first
 implementation slices. Implemented so far, in `backend/functions/`: the broker
@@ -8,7 +8,7 @@ and its protocol session (§6, §7, §9 attribution, the per-message and tool-ca
 limits of §8), and the default hardened-subprocess runner of ADR 0012 with the
 Python helper library (§3.1, the time, memory, disk and log limits of §8, §10). Also implemented: manifest validation, manual REST and CLI invocation through a
 shared admission service, graph-bound inbound webhooks, and function run records in the existing history store.
-**Scope:** Open-source core. These versions cover manual and webhook invocation of functions that
+**Scope:** Open-source core. These versions cover manual, webhook, scheduled and graph-change invocation of functions that
 read and write the graph through a broker. Other triggers, tools and bindings
 is out of scope (see [§13](#13-reserved-for-later-versions)); the fields they
 will need are reserved here so that adding them is not a breaking change.
@@ -23,7 +23,7 @@ origin-based loop prevention reused here),
 [`SECRET_PROVIDER_CONTRACT.md`](SECRET_PROVIDER_CONTRACT.md) (the seam a later
 version binds secrets through),
 [`SESSION_OVERLAY_CONTRACT.md`](SESSION_OVERLAY_CONTRACT.md) (the staged-write
-model a later `write_target: session` follows),
+model `write_target: session` follows),
 [`EXTERNAL_ADMIN_AND_AUTOMATION_SEAMS.md`](EXTERNAL_ADMIN_AND_AUTOMATION_SEAMS.md)
 (actor classes and correlation forwarding).
 
@@ -182,7 +182,7 @@ of a function that is enabled (§4.4).
 
 | Field | Required | Meaning |
 |---|---|---|
-| `contract_version` | yes | The version of this contract the manifest targets: `"1"`, `"2"` or `"3"`. |
+| `contract_version` | yes | The version of this contract the manifest targets: `"1"` through `"5"`. |
 | `id` | yes | Stable identifier: lowercase letters, digits and `-`, 3–64 characters. Equals the directory name. |
 | `version` | yes | Semantic version of the function. Recorded on every run. |
 | `name` | yes | Human-readable name. |
@@ -191,11 +191,11 @@ of a function that is enabled (§4.4).
 | `entry_point` | yes | Path, relative to the function directory, of the file the runner starts. Must not leave the directory. |
 | `input_schema` | no | JSON Schema the invocation `input` is validated against before the run starts. Absent means `input` must be an empty object. |
 | `output_schema` | no | JSON Schema the function's `result.output` is validated against. A mismatch fails the run. |
-| `triggers` | yes | List of trigger objects. Version 1 accepts exactly `[{"kind": "manual"}]`. Version 2 also accepts `webhook`, alone or alongside `manual` (§12). |
+| `triggers` | yes | List of trigger objects. Version 1 accepts exactly `[{"kind": "manual"}]`. Version 2 adds `webhook`; version 5 adds `schedule` and version 6 adds `graph_change`; version 7 adds batching (§12). |
 | `grants` | yes | List of grants the function needs (§7). May be empty. |
-| `write_target` | no | Where writes land. Version 1 accepts only `"graph"`, the default (§13). |
+| `write_target` | no | Where writes land. Versions 1–3 accept only `"graph"`, the default; version 4 also accepts `"session"` (§12). |
 | `limits` | no | Per-function limits, each at most the platform maximum (§8). |
-| `retry` | reserved | Retry policy for non-manual triggers (§13). Must be absent in version 1. |
+| `retry` | no | Version 5/6 trigger retry policy (§12); absent in earlier versions. |
 | `secrets` | reserved | Secret references (§13). Must be absent in version 1. |
 | `egress` | reserved | Outbound network allowlist (§13). Must be absent in version 1. |
 
@@ -207,7 +207,7 @@ A manifest is **rejected**, and the function cannot run, when:
 - `contract_version` is not one the host supports;
 - a required field is missing, or a field has the wrong type;
 - a field holds a value this contract version does not allow, such as a trigger
-  kind unsupported by the declared version, a `write_target` other than `graph`, an unknown
+  kind unsupported by the declared version, a `write_target` unsupported by the declared version, an unknown
   grant, a limit above the contract maximum in §8, or any reserved field;
 - `entry_point` does not resolve to a file inside the function directory.
 
@@ -273,14 +273,16 @@ block:
 }
 ```
 
-- `entity` is `null` for a manual invocation. Graph-change triggers (§13) fill
-  it with the triggering entity's `before`, `after` and `patch`, unchanged from
+- `entity` is `null` for a manual invocation. Graph-change triggers (§12) fill
+  it with declared, non-sensitive triggering entity fields from
   the event payload.
 - `origin` describes **who started the run**. The origin the run's own writes
   carry is defined in §9.
 - `deadline` is informative: the function may use it to stop early. The runner
   enforces the limit regardless (§8).
-- The envelope never contains a secret, a credential or a token.
+- Secrets resolved by the runtime never enter the envelope. For graph-change
+  values, operators must mark sensitive schema paths and avoid declaring fields
+  that contain secrets (§12).
 
 ### 5.3 Idempotency
 
@@ -292,7 +294,9 @@ a key returns the existing run instead of starting a new one, in any state,
 until retention purges that run. Callers that retry a manual invocation after a
 network failure therefore pass the same key. A `rejected` run also holds its
 key: after fixing the cause (for example, enabling the function), invoke with a
-new key.
+new key. The host validates the write target and session binding before replay; a
+key previously used with a different target or session is refused. A graph-targeted
+invocation carrying a session is refused before a run or key is recorded.
 
 ## 6. Broker protocol (ABI)
 
@@ -475,8 +479,7 @@ Every write a run makes carries an event context set by the host:
 - `event_session_id` = `null` in version 1;
 - `attribution` = the invoking actor and scope.
 
-This gives a later graph-change trigger what it needs to avoid loops, and fixes
-the rules it must follow:
+Graph-change triggers follow these loop prevention rules:
 
 - **Self-exclusion is mandatory.** A function is never triggered by an event
   whose origin is its own `function:<id>@…`. Unlike event subscriptions, where
@@ -488,7 +491,7 @@ the rules it must follow:
 - **Correlation is forwarded, not regenerated**, so a chain of runs can be
   traced through one id (as in `EXTERNAL_ADMIN_AND_AUTOMATION_SEAMS.md`).
 
-For manual and webhook triggers, `chain_depth` is always 0. The rules are
+For manual, webhook and schedule triggers, `chain_depth` is always 0. The rules are
 part of this version so that the trigger slice implements them, not designs them.
 
 ## 10. Runtimes
@@ -650,6 +653,106 @@ attachment audit. Attachment content remains untrusted. File ids are scoped
 to the run; filesystem paths and files belonging to another run are not accepted.
 Accepting files into a run does not require the write switch.
 
+### Version 4: session-staged writes
+
+A manifest may set `write_target` to `"session"`. The host binds the staged
+session from the authenticated invocation request context; function arguments
+and output cannot select or change it. Admission requires an existing staged
+session and authorization to write in it. The broker acts in that session for
+all graph calls, and every staged entry records the function id and version,
+run id and correlation id. The main graph changes only through the session's
+existing review and merge path. Attachment writes cannot be staged and are
+refused for session-targeted runs. Webhooks do not bind a session and therefore
+cannot invoke a session-targeted function.
+
+### Version 5: schedule slots and retries
+
+Version 5 adds `{"kind": "schedule", "interval_seconds": 60}`; the interval
+is an integer from 1 to 86400 seconds. The optional `retry` object contains
+`max_attempts` (integer 1–10), `base_seconds` (0–86400), `factor` (1–10),
+and `max_seconds` (0–86400). Backoff after attempt N is
+`min(base_seconds * factor ** (N - 1), max_seconds)`. Without `retry`, a
+failed slot is attempted once. Only confirmed failed or timed-out attempts
+are eligible for retry; rejected attempts are terminal. Each attempt is a
+separate run, with the slot correlation id and depth zero. A successful slot
+never runs again. Slot identities are retained separately from run history.
+An attempt with an uncertain outcome after a crash is not automatically reclaimed.
+Schedule triggers require the graph write target; a session-targeted manifest
+cannot declare a schedule trigger.
+
+The ledger admits at most 60 scheduled attempts per function per rolling minute by
+default; a rate-limited initial slot is recorded as skipped. A retry waits pending
+until budget is available. On recovery the latest due initial slot per function is selected,
+and older due slots, including those subsequently queued through the recovery
+time, are recorded as skipped. Pending retries remain independent.
+
+The application scheduler discovers enabled functions with configured graph bindings.
+Fire times are aligned to the Unix epoch at the declared interval; each poll
+generates only the latest due slot. The scheduler starts and stops with the
+application and uses a graph-bound `function_schedule` system actor.
+
+### Version 6: graph-change triggers
+
+Version 6 adds `{"kind": "graph_change", "node_types": ["Task"],
+"fields": ["metadata.status"], "before": {"metadata.status": "open"},
+"after": {"metadata.status": "done"}}`. `node_types` and `fields` are
+nonempty lists. Fields and predicate keys are dot-separated paths into the
+node snapshots. At least one listed field must change, and all optional
+`before` and `after` equality predicates must match. A missing path is distinct
+from null. Creates and deletes match when a listed field changes between absent
+and present; edge events do not match. The trigger requires a graph target and the `graph:read` grant. Fields and
+predicate paths may not overlap a schema-sensitive path, including its parents
+and descendants; triggers are checked against the current schema at delivery.
+A queued event whose trigger has changed since it was queued is matched again
+only when every path the changed trigger reads lies within a declared path the
+stored projection holds whole (no omitted sensitive part at, above or below it);
+otherwise it is skipped with reason `trigger_changed`.
+
+The invocation entity carries the entity kind, id, type and `changed_fields`
+(dot-separated names of changed paths, stopping at sensitive paths). Its `data.before`, `data.after` and
+`data.patch` contain only paths declared in the matching triggers' `fields` or
+predicate keys. Values are preserved, except that paths listed in the node type's
+schema `sensitive_fields` are omitted, including from declared parent objects.
+Operators must mark sensitive paths and avoid declaring fields containing secrets.
+The projection is applied before persistence. Both present snapshots must have
+an origin graph tag matching the bound graph; untagged snapshots are excluded.
+Self-originated writes are excluded across all
+versions of the same function. A function-origin event forwards its correlation
+id and increases the causing run's depth by one. Agent-origin events also
+increase the causing event's depth by one; other events start at depth zero.
+Admission records refusals above the configured depth limit. One event has one
+durable delivery identity per function, retained independently of run history.
+A delivery that has finished (succeeded, dead-lettered or skipped, including
+rate-limited) is deleted with its identity 30 days after it finished; pending,
+running and uncertain deliveries are kept. Only events emitted by writes on the
+instance that runs the scheduler are delivered: changes reported from another
+writer (`external-change`) carry no reliable causation and never trigger a function.
+Graph events use the same retry policy, rate budget and delivery ledger as
+schedules; triggers without batching deliver each matching event individually. Enabled functions use the configured schedule graph binding and
+are restricted to events in that graph.
+
+### Version 7: graph-change batching
+
+A graph-change trigger may opt in by declaring both integer fields
+`debounce_seconds` (1–300) and `batch_size` (1–100). A batch closes when
+its fixed window from the first event elapses or it reaches its declared size,
+whichever comes first. Further events start another batch. An open batch is
+persisted and remains eligible for delivery after restart.
+
+The invocation `entity` is `{"events": [{"event_id": "...",
+"correlation_id": "...", "entity": {...}}]}`. Each inner entity has the
+version 6 projected shape, except sensitive changed-field names are omitted.
+Only declared values are persisted, and no batch summary contains sensitive
+paths. The run record includes all member correlation IDs in `correlation_ids`.
+While its batch is retained, each event belongs to at most one durable batch per
+function; the batch has one stable delivery identity independent of run history.
+Batches follow the version 6 retention rule: a finished batch is deleted with its
+member event identities 30 days after it finished, after which a re-seen event
+may join a new batch; pending, running and uncertain batches are kept. The existing retry and
+rate-limit rules apply to the batch. Self-origin events are excluded before
+batching; its chain depth is the maximum derived member depth and the normal
+admission limit applies. Triggers without these fields retain version 6 behavior.
+
 ## 13. Reserved for later versions
 
 These are deliberately outside version 1. Each is listed with the field or rule
@@ -658,9 +761,6 @@ already reserved for it, so that adding it is an additive contract version
 
 | Capability | Reserved now | Constraint already fixed |
 |---|---|---|
-| Scheduled triggers | `triggers[].kind = "schedule"`, `retry` | Idempotency per fire time, as in `DURABLE_EXECUTION_CONTRACT.md` §5. |
-| Graph-change triggers | `triggers[].kind = "graph_change"`, the `entity` envelope field, `chain_depth` | §9: mandatory self-exclusion, bounded chain depth, forwarded correlation. |
-| Session-staged writes | `write_target = "session"` | Writes land in a session overlay and reach the graph only through that contract's review and merge (`SESSION_OVERLAY_CONTRACT.md`). |
 | Deletion | grant `graph:delete` | A separate grant, never implied by `graph:write`. |
 | Outbound network | `egress`, a broker HTTP tool | Through the broker only, with a per-function allowlist and the existing SSRF guard; never raw sockets. |
 | Secrets | `secrets` | References resolved by the broker at the point of use through the `SecretProvider` seam; never placed in the envelope, the environment of the function process, logs or run records. |

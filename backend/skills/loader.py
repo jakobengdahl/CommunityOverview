@@ -32,12 +32,12 @@ import logging
 import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 from enum import Enum
 from urllib.parse import urlparse, urljoin
 
 import httpx2 as httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator
 
 from backend.core.events.delivery import (
     MAX_REDIRECTS,
@@ -115,9 +115,36 @@ def _drop_authorization(headers: Dict[str, str]) -> None:
         del headers[name]
 
 
+class MCPSkillHints(BaseModel):
+    ttlMs: int = Field(default=0, ge=0)
+    cacheScope: Literal["private", "public"] = "private"
+
+
+class MCPSkillsConfig(MCPSkillHints):
+    enabled: bool = False
+    fallback: bool = True
+    graphSemantics: MCPSkillHints = Field(default_factory=MCPSkillHints)
+
+    @field_validator("graphSemantics", mode="before")
+    @classmethod
+    def _ignore_invalid_disabled_graph_hints(
+        cls, value: Any, info: ValidationInfo
+    ) -> Any:
+        if not info.data.get("enabled", False):
+            try:
+                return MCPSkillHints.model_validate(value)
+            except ValidationError:
+                logger.warning(
+                    "Ignoring invalid graphSemantics hints while MCP skills are disabled"
+                )
+                return MCPSkillHints()
+        return value
+
+
 class SkillsConfig(BaseModel):
     """Configuration for the skills loading system."""
 
+    mcp: MCPSkillsConfig = Field(default_factory=MCPSkillsConfig)
     skills_dir: str = "config/default/skills"
     allow_external_skills: bool = True
     trusted_domains: List[str] = Field(

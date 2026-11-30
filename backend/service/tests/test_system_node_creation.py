@@ -4,7 +4,7 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from backend.agents.config import AgentConfig
 from backend.core import GraphStorage, Node
@@ -78,18 +78,24 @@ def test_agent_can_be_created_disabled(client):
     assert storage.get_node(result["created_node_id"]).metadata["enabled"] is False
 
 
-def test_event_subscription_has_loadable_filters_and_delivery(client):
+@pytest.mark.parametrize("kind", ["node", "schema"])
+def test_event_subscription_has_loadable_filters_and_delivery(client, kind):
     tools, _, storage, _ = client
     result = tools["create_event_subscription"](
         config={
             "name": "Webhook",
             "webhook_url": "https://8.8.8.8/events",
-            "filters": {"operations": ["update"], "keywords": {"any": ["review"]}},
+            "filters": {
+                "target": {"entity_kind": kind},
+                "operations": ["update"],
+                "keywords": {"any": ["review"]},
+            },
             "ignore_origins": ["integration"],
         }
     )
     assert result["success"], result
     subscription = EventDispatcher(storage)._load_subscriptions()[0]
+    assert subscription["filters"].target.entity_kind == kind
     assert subscription["filters"].operations == ["update"]
     assert subscription["filters"].keywords.any == ["review"]
     assert subscription["delivery"].ignore_origins == ["integration"]
@@ -364,7 +370,7 @@ def test_system_creates_cannot_bypass_collection_mode_permissions(client):
 
 
 def test_real_mcp_and_assistant_advertise_matching_creation_models(empty_service):
-    mcp = FastMCP("system-node-tests")
+    mcp = MCPServer("system-node-tests")
     register_mcp_tools(mcp, empty_service)
     advertised = {tool.name: tool.parameters for tool in mcp._tool_manager.list_tools()}
     with patch("backend.ui.chat_logic.create_provider"):

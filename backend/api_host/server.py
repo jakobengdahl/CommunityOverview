@@ -3,7 +3,7 @@ App Host Server - Unified FastAPI application exposing GraphService.
 
 This module provides create_app() which builds a FastAPI application that:
 - Exposes GraphService via REST API endpoints
-- Registers MCP tools via FastMCP
+- Registers MCP tools via MCPServer
 - Serves static files for web app and widget
 - Does NOT include LLM calls or chat logic (handled in later steps)
 
@@ -31,15 +31,15 @@ import threading
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-# FastMCP is imported here (not only in mcp_mount) so it stays patchable as
-# backend.api_host.server.FastMCP in tests that stub the MCP transport.
-from mcp.server.fastmcp import FastMCP
+# MCPServer is imported here (not only in mcp_mount) so it stays patchable as
+# backend.api_host.server.MCPServer in tests that stub the MCP transport.
+from mcp.server.mcpserver import MCPServer
 
 from backend.core.session_auto_add import (
     SessionAutoAddRegistry,
@@ -68,6 +68,7 @@ from backend.ui import ChatService, DocumentService, create_ui_router
 from backend.agents import AgentRegistry, AgentsSettings
 from backend.agents.execution import SqliteExecutionStore
 from backend.agents.execution.import_worker import recover_import_jobs
+from backend.skills.graph import GraphSkillProvider
 from backend.federation import (
     FederationFileConfig,
     FederationManager,
@@ -100,6 +101,9 @@ from .system_routes import register_system_routes
 from .agent_routes import register_agent_routes
 from .federation_routes import register_federation_routes
 
+if TYPE_CHECKING:
+    from backend.service.schema_changes import SchemaChangeCoordinator
+
 logger = logging.getLogger(__name__)
 
 
@@ -118,6 +122,8 @@ class AppRuntime:
     federation_summary: dict
     federation_manager: FederationManager
     agent_registry: AgentRegistry
+    skill_provider: GraphSkillProvider
+    schema_changes: "SchemaChangeCoordinator"
 
     def stop(self) -> None:
         """Stop background work and flush storage."""
@@ -176,6 +182,13 @@ def create_worker_runtime(
 def _build_runtime(config, graph_storage, authorization_hook, runtime_extensions):
     # Extensions are bound before any store, delivery worker or registry is built.
     # Storage receives them explicitly; dispatchers and agent workers inherit them.
+    if runtime_extensions.schema_source is not None:
+        from backend.config.config_loader import set_schema_source
+
+        set_schema_source(runtime_extensions.schema_source)
+        if graph_storage is not None:
+            # Pre-built storage derived its search text from the file schema.
+            graph_storage.refresh_schema_search()
     federation_config = load_federation_config()
     federation_summary = summarize_federation_config(federation_config)
 
@@ -229,12 +242,26 @@ def _build_runtime(config, graph_storage, authorization_hook, runtime_extensions
     federation_manager.sync_on_startup()
     federation_manager.start()
 
+    # One Skill node provider for agents, the assistant and the MCP catalog.
+    from backend.config.config_loader import get_skills_config
+    from backend.runtime.attachment_access import attachment_tool_allowed
+
+    skill_provider = GraphSkillProvider(
+        graph_storage,
+        graph_service.authorization_hook,
+        graph_service.attachment_settings
+        if attachment_tool_allowed("read_node_attachment", config.mcp_attachment_tools)
+        else None,
+        get_skills_config().mcp.ttlMs,
+    )
+
     # Initialize Agent Registry for background agent workers
     agent_settings = AgentsSettings.from_env()
     agent_registry = AgentRegistry(
         settings=agent_settings,
         graph_storage=graph_storage,
         graph_service=graph_service,
+        skill_provider=skill_provider,
     )
 
     # Connect agent delivery callback to event system
@@ -269,6 +296,14 @@ def _build_runtime(config, graph_storage, authorization_hook, runtime_extensions
 
     graph_storage.add_system_listener(agent_lifecycle_listener)
 
+    # Live schema changes reach every runtime, worker-only included; the HTTP
+    # app adds its MCP listener to this coordinator.
+    from backend.config.config_loader import get_schema_source
+    from backend.service.schema_changes import SchemaChangeCoordinator
+
+    schema_changes = SchemaChangeCoordinator(graph_storage)
+    schema_changes.attach(get_schema_source())
+
     return AppRuntime(
         config=config,
         graph_storage=graph_storage,
@@ -278,6 +313,8 @@ def _build_runtime(config, graph_storage, authorization_hook, runtime_extensions
         federation_summary=federation_summary,
         federation_manager=federation_manager,
         agent_registry=agent_registry,
+        skill_provider=skill_provider,
+        schema_changes=schema_changes,
     )
 
 
@@ -320,7 +357,13 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
     # Startup failing before the try skips shutdown, as with on_startup hooks.
     @contextlib.asynccontextmanager
     async def lifespan(app):
+        if profile_publisher is not None:
+            import asyncio
+
+            profile_publisher.loop = asyncio.get_running_loop()
         await start_session_registry()
+        if function_scheduler is not None:
+            function_scheduler.start()
         try:
             async with streamable_session_lifecycle():
                 yield
@@ -521,6 +564,45 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
     ):
         raise ValueError("Invalid webhook graph bindings")
     app.state.function_invocation_service = function_invocation_service
+    schedule_graphs = json.loads(
+        os.getenv("COMMUNITYOVERVIEW_FUNCTIONS_SCHEDULE_GRAPHS", "{}")
+    )
+    if not isinstance(schedule_graphs, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str) or not value.strip()
+        for key, value in schedule_graphs.items()
+    ):
+        raise ValueError("Invalid schedule graph bindings")
+    function_scheduler = None
+    if any(key in function_invocation_service.enabled for key in schedule_graphs):
+        from backend.functions.schedule_slots import ScheduleSlots
+        from backend.functions.scheduler import FunctionScheduler
+
+        ledger_path = Path(token_path).with_name("webhook_tokens.schedule_slots.db")
+        execution_paths = [Path(import_job_store.db_path)]
+        history_path = getattr(agent_registry.run_history_store, "db_path", None)
+        if history_path and history_path != ":memory:":
+            execution_paths.append(Path(history_path))
+        if any(
+            ledger_path.resolve() == path.resolve()
+            or (ledger_path.exists() and path.exists() and ledger_path.samefile(path))
+            for path in execution_paths
+        ):
+            raise ValueError("Schedule ledger and execution databases must be separate")
+        ledger_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        from backend.config.config_loader import get_schema
+
+        function_scheduler = FunctionScheduler(
+            function_invocation_service,
+            ScheduleSlots(ledger_path),
+            schedule_graphs,
+            local_graph_id=graph_storage.get_graph_name(),
+            sensitive_fields=lambda: {
+                name: node.get("sensitive_fields", [])
+                for name, node in get_schema()["node_types"].items()
+            },
+        )
+        graph_storage.add_system_listener(function_scheduler.on_graph_event)
+    app.state.function_scheduler = function_scheduler
     from backend.functions.token_store import WebhookTokenStore
 
     function_invocation_service.webhook_token_store = WebhookTokenStore(token_path)
@@ -545,10 +627,11 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
         graph_service,
         assistant_attachment_access=config.assistant_attachment_access,
         conversation_registry=FileTaintRegistry(sessions_dir),
+        skill_provider=runtime.skill_provider,
     )
     document_service = DocumentService()
 
-    # Load skills for expert agents that have skills_urls configured.
+    # Load skills for expert agents with skills_urls or skill_node_ids.
     # Runs once synchronously at startup (a new event loop is created so this
     # is safe regardless of whether the caller is inside an async context).
     try:
@@ -558,11 +641,11 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
         )
 
         _expert_configs = get_expert_agent_configs()
-        if any(e.skills_urls for e in _expert_configs):
+        if any(e.skills_urls or e.skill_node_ids for e in _expert_configs):
             chat_service.load_expert_skills_sync(_expert_configs, get_skills_config())
             logger.info(
-                "Expert agent skills loaded for %d expert(s) with skills_urls",
-                sum(1 for e in _expert_configs if e.skills_urls),
+                "Expert agent skills loaded for %d expert(s)",
+                sum(1 for e in _expert_configs if e.skills_urls or e.skill_node_ids),
             )
     except Exception as _exc:
         logger.warning("Expert agent skills startup load failed (non-fatal): %s", _exc)
@@ -617,19 +700,61 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
         auto_add_registry=auto_add_registry,
     )
 
-    # Initialize FastMCP with dynamic instructions built from schema configuration
-    mcp = FastMCP(
+    # Initialize the catalog and its resource bindings from the same snapshot.
+    from backend.config.config_loader import _get_loader, get_skills_config
+
+    skills_config = get_skills_config().mcp
+    mcp_extensions = []
+    if skills_config.enabled:
+        from backend.skills.mcp import (
+            CoreSkillProvider,
+            GraphSemanticsProvider,
+            SkillsExtension,
+            graph_semantics_inputs,
+        )
+
+        enabled_tools = {"describe_graph"}
+        if runtime.skill_provider.attachment_settings is not None:
+            enabled_tools.add("read_node_attachment")
+        mcp_extensions.append(
+            SkillsExtension(
+                [
+                    CoreSkillProvider(enabled_tools),
+                    GraphSemanticsProvider(
+                        *graph_semantics_inputs(_get_loader().config),
+                        skills_config.graphSemantics.ttlMs,
+                        skills_config.graphSemantics.cacheScope,
+                    ),
+                    runtime.skill_provider,
+                ],
+                skills_config.ttlMs,
+                skills_config.cacheScope,
+            )
+        )
+
+    profile_publisher = None
+    if mcp_extensions:
+        from mcp.server.subscriptions import InMemorySubscriptionBus
+        from backend.service.graph_profile import ProfileChangePublisher
+
+        profile_publisher = ProfileChangePublisher(
+            graph_storage,
+            runtime_extensions.subscription_bus or InMemorySubscriptionBus(),
+            graph_service.authorization_hook,
+        )
+        graph_storage.add_system_listener(profile_publisher.on_event)
+        graph_storage.add_reload_listener(profile_publisher.on_event)
+
+    # Initialize MCPServer with dynamic instructions built from schema configuration
+    mcp = MCPServer(
         config.mcp_name,
         instructions=build_mcp_instructions(),
-        # Disable DNS rebinding protection: the default host="127.0.0.1"
-        # auto-enables it, which rejects any Host header that isn't localhost.
-        # In production (Cloud Run) the Host header is the public URL, so
-        # requests get a 421 "Invalid Host header". Authentication is handled
-        # by the gateway / Cloud Run IAP, so this check is not needed.
-        # FastMCP only reads this to decide DNS rebinding protection; the app
-        # is mounted into the host ASGI app, so no socket is bound here.
-        host="0.0.0.0",  # nosec B104
+        subscriptions=profile_publisher if mcp_extensions else False,
+        **({"extensions": mcp_extensions} if mcp_extensions else {}),
     )
+    if mcp_extensions:
+        mcp.middleware.append(mcp_extensions[0].resource_access)
+        mcp.middleware.append(profile_publisher.listen_filter)
     tools_map = register_mcp_tools(
         mcp,
         graph_service,
@@ -638,7 +763,32 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
         auto_add_registry=auto_add_registry,
         widget_dist_path=config.widget_static_path,
         attachment_access=config.mcp_attachment_tools,
+        profile_publisher=profile_publisher,
     )
+
+    if mcp_extensions:
+        from backend.skills.mcp import register_skill_tools
+
+        register_skill_tools(
+            mcp,
+            mcp_extensions[0],
+            graph_service.authorization_hook,
+            skills_config.fallback,
+        )
+
+    # Live schema changes: the runtime's coordinator validates and activates;
+    # this listener recomputes instructions and schema-derived skills.
+    from backend.service.schema_changes import mcp_schema_listener
+
+    schema_changes = runtime.schema_changes
+    schema_changes.add_listener(
+        mcp_schema_listener(
+            mcp,
+            build_mcp_instructions,
+            mcp_extensions[0] if mcp_extensions else None,
+        )
+    )
+    app.state.schema_changes = schema_changes
 
     # Store MCP instance and tools map on app state
     app.state.mcp = mcp
@@ -685,6 +835,10 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
             app.state.session_cleanup_task.cancel()
         if merge_record_retention is not None:
             merge_record_retention.stop()
+        if function_scheduler is not None:
+            function_scheduler.stop()
+        if profile_publisher is not None:
+            profile_publisher.loop = None
         runtime.stop()
 
     return app

@@ -591,6 +591,7 @@ class GraphStorage:
         self._delivery_worker: Optional["DeliveryWorker"] = None
         self._events_enabled = False
         self._system_listeners: List[Callable[["Event"], None]] = []
+        self._reload_listeners: List[Callable[[], None]] = []
 
         # Listening starts BEFORE the load, and the gate keeps the seam's
         # promise that nothing is reported against a model that does not exist
@@ -744,15 +745,33 @@ class GraphStorage:
             from backend.config.config_loader import get_schema
 
             schema = get_schema()
+            type_text = {}
             for type_name, type_config in schema.get("node_types", {}).items():
                 labels = type_config.get("labels", {})
                 label_values = " ".join(labels.values()) if labels else ""
-                self._type_searchable_text[type_name] = (
-                    f"{type_name} {label_values}".lower().strip()
-                )
+                type_text[type_name] = f"{type_name} {label_values}".lower().strip()
+            # One swap, so a search during a live schema change sees either map.
+            self._type_searchable_text = type_text
         except Exception:
             # Config not available; type matching will use type name only
             pass
+
+    def refresh_schema_search(self) -> None:
+        """Rebuild what search derives from the schema after a live change.
+
+        Type names and labels are part of every node's match fields, so the
+        per-node index is rebuilt too, in ``nodes`` order (see ``load``).
+        """
+        with self._lock:
+            self._build_type_searchable_text()
+            searchable = storage_search.LexicalIndex()
+            searchable.update(
+                {
+                    node.id: self._build_match_fields(node)
+                    for node in self.nodes.values()
+                }
+            )
+            self._searchable_text_cache = searchable
 
     def _build_match_fields(self, node: "Node") -> storage_search.MatchFields:
         """Prepare everything search matches and ranks a node on, lowered once.
@@ -771,6 +790,23 @@ class GraphStorage:
         """
         with self._lock:
             self._system_listeners.append(listener)
+
+    def add_reload_listener(self, listener: Callable[[], None]) -> None:
+        """Call `listener` after every successful load or whole-graph replace.
+
+        Neither emits events, so a component that follows graph content
+        through system listeners needs this as well. Runs under _lock: the
+        listener must be quick and must not call back into storage.
+        """
+        with self._lock:
+            self._reload_listeners.append(listener)
+
+    def _notify_reload_listeners(self) -> None:
+        for listener in self._reload_listeners:
+            try:
+                listener()
+            except Exception:
+                logger.exception("Reload listener failed")
 
     def setup_events(
         self,
@@ -937,6 +973,17 @@ class GraphStorage:
             after=after,
             context=context,
         )
+
+    def dispatch_event(self, event: "Event") -> int:
+        """Send a non-mutation event, such as a schema change, to subscriptions.
+
+        Unlike graph writes it is not recorded in history nor passed to system
+        listeners.
+        """
+        dispatcher = self._event_dispatcher
+        if not self._events_enabled or dispatcher is None:
+            return 0
+        return dispatcher.dispatch(event)
 
     def emit_federated_node_event(
         self,
@@ -1174,6 +1221,7 @@ class GraphStorage:
                     f"Loaded {len(self.nodes)} nodes and {len(self.edges)} edges from "
                     f"{self._persistence_destination()}"
                 )
+                self._notify_reload_listeners()
 
             except Exception as e:
                 logger.error(f"Error loading graph: {e}")
@@ -3656,6 +3704,8 @@ class GraphStorage:
             except Exception:
                 _restore()
                 raise
+            # A replace emits no events either; reload listeners must see it.
+            self._notify_reload_listeners()
 
     def commit_generation_embeddings(
         self, generation: Optional[int], vectors: Dict[str, Any]

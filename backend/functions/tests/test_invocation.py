@@ -314,7 +314,7 @@ def test_crashed_run_is_never_claimed_or_executed_again(host):
         ("version", "1.1٢.0"),
         ("version", "1.0.1٢"),
         ("entry_point", "../outside.py"),
-        ("contract_version", "4"),
+        ("contract_version", "8"),
         ("limits", {"timeout_seconds": 121}),
         ("limits", {"memory_mib": True}),
         ("triggers", [{"kind": "webhook"}]),
@@ -335,6 +335,49 @@ def test_invalid_manifest_is_rejected_and_its_delivery_key_is_retained(
     (directory / "function.json").write_text(json.dumps(manifest))
     assert invoke(service, idempotency_key="delivery").id == rejected.id
     assert invoke(service, idempotency_key="fixed").state == ExecutionState.SUCCEEDED
+
+
+@pytest.mark.parametrize("version", ["1", "2", "3"])
+@pytest.mark.parametrize("target", [None, "graph"])
+def test_invalid_graph_manifest_replays_before_validation(host, version, target):
+    service, execute, manifest, directory = host
+    manifest.update(contract_version=version, limits={"timeout_seconds": 121})
+    if target is not None:
+        manifest["write_target"] = target
+    (directory / "function.json").write_text(json.dumps(manifest))
+    rejected = invoke(service, idempotency_key="delivery")
+    assert rejected.result["error"]["code"] == "invalid_manifest"
+    assert invoke(service, idempotency_key="delivery").id == rejected.id
+    binding = {"actor_id": "operator"}
+    assert service.replay_webhook("example", "delivery", binding).id == rejected.id
+    assert (
+        service.refuse(
+            "example",
+            "invalid_manifest",
+            actor_binding=binding,
+            idempotency_key="delivery",
+        ).id
+        == rejected.id
+    )
+    execute.assert_not_called()
+
+
+def test_write_target_change_during_admission_is_refused(host, monkeypatch):
+    service, execute, manifest, directory = host
+    manifest.update(contract_version="4", write_target="graph")
+    path = directory / "function.json"
+    path.write_text(json.dumps(manifest))
+    refusal = service._refusal
+
+    def change_target(*args):
+        path.write_text(json.dumps({**manifest, "write_target": "session"}))
+        return refusal(*args)
+
+    monkeypatch.setattr(service, "_refusal", change_target)
+    with pytest.raises(PermissionError, match="binding changed"):
+        invoke(service, idempotency_key="delivery")
+    assert not service.store.list_jobs(kind=ExecutionKind.FUNCTION)
+    execute.assert_not_called()
 
 
 @pytest.mark.parametrize("target", ["directory", "manifest", "entry", "package"])
@@ -529,3 +572,468 @@ def test_webhook_version_and_write_switch_use_bound_actor(host):
     assert context.grant_enabled("graph:write")
     service.webhook_policy.get.return_value = (False, True)
     assert not context.grant_enabled("graph:write")
+
+
+def test_session_binding_stages_and_replay_requires_the_same_target_and_session(
+    host, tmp_path
+):
+    from backend.core import GraphStorage
+    from backend.core.storage_backends import FileGraphPersistenceBackend
+    from backend.runtime.session_context import SessionRefused, bind_session
+    from backend.service.tests.test_staged_writes import World, _seed
+
+    service, execute, manifest, directory = host
+    storage = GraphStorage(
+        str(tmp_path / "graph.json"),
+        persistence_backend=FileGraphPersistenceBackend(
+            tmp_path / "graph.json", staged_sessions=True
+        ),
+    )
+    _seed(storage)
+    world = World(storage)
+    service.graph_service = world.service
+    sid, other = world.staged_session(), world.staged_session()
+    manifest.update(contract_version="4", write_target="session")
+    (directory / "function.json").write_text(json.dumps(manifest))
+
+    def run(_runner, _spec, broker, _envelope):
+        def call(arguments):
+            return broker.handle_request(
+                {
+                    "id": 1,
+                    "params": {"name": "graph.update_node", "arguments": arguments},
+                }
+            )
+
+        assert "error" in call(
+            {"node_id": "a", "updates": {"name": "Bad"}, "session_id": other}
+        )
+        assert "result" in call({"node_id": "a", "updates": {"name": "Staged"}})
+        return FunctionRunResult("succeeded", output={}, wall_ms=1)
+
+    execute.side_effect = run
+    with bind_session(sid):
+        job = invoke(service, idempotency_key="one", correlation_id="corr")
+        assert invoke(service, idempotency_key="one").id == job.id
+    assert storage.get_node("a").name == "Alpha"
+    assert world.layer(other) == {}
+    assert world.layer(sid)[("node", "a")]["function_origin"] == {
+        "function_id": "example",
+        "function_version": "1.0.0",
+        "run_id": job.id,
+        "correlation_id": "corr",
+    }
+    with bind_session(other), pytest.raises(PermissionError):
+        invoke(service, idempotency_key="one")
+    with pytest.raises(ValueError):
+        invoke(service, idempotency_key="one")
+    assert service.store.redact([job.id]) == 1
+    manifest["write_target"] = "graph"
+    (directory / "function.json").write_text(json.dumps(manifest))
+    with pytest.raises(PermissionError):
+        invoke(service, idempotency_key="one")
+    with bind_session(sid), pytest.raises(SessionRefused):
+        invoke(service, idempotency_key="new")
+    assert len(service.store.list_jobs(kind=ExecutionKind.FUNCTION)) == 1
+    assert world.service.merge_staged_changes(sid, "merge")["success"]
+    assert storage.get_node("a").name == "Staged"
+    storage.shutdown_events()
+
+
+@pytest.mark.parametrize("version", ["1", "2", "3"])
+def test_session_target_requires_version_four(host, version):
+    service, execute, manifest, directory = host
+    original = invoke(service, idempotency_key="existing")
+    manifest.update(contract_version=version, write_target="session")
+    (directory / "function.json").write_text(json.dumps(manifest))
+    with pytest.raises(PermissionError):
+        invoke(service, idempotency_key="existing")
+    with pytest.raises(PermissionError):
+        service.replay_webhook("example", "existing", {"actor_id": "operator"})
+    with pytest.raises(PermissionError):
+        service.refuse(
+            "example",
+            "invalid_manifest",
+            actor_binding={"actor_id": "operator"},
+            idempotency_key="existing",
+        )
+    assert invoke(service).result["error"]["code"] == "invalid_manifest"
+    assert execute.call_count == 1
+    assert service.store.get(original.id).state == ExecutionState.SUCCEEDED
+
+
+def test_session_admission_refuses_unauthorized_or_direct_sessions(host):
+    from backend.runtime.session_context import bind_session
+
+    service, execute, manifest, directory = host
+    manifest.update(contract_version="4", write_target="session")
+    (directory / "function.json").write_text(json.dumps(manifest))
+    service.graph_service.session_gate = Mock()
+    service.graph_service.session_gate.named_mode.return_value = "direct"
+    with bind_session("session"), pytest.raises(ValueError):
+        invoke(service, idempotency_key="key")
+    service.graph_service.session_gate.named_mode.return_value = "staged"
+    service.graph_service.authorization_hook.evaluate.side_effect = lambda context: (
+        GraphAuthorizationDecision(allowed=context.graph_operation != "stage")
+    )
+    with bind_session("session"), pytest.raises(PermissionError):
+        invoke(service, idempotency_key="key")
+    context = service.graph_service.authorization_hook.evaluate.call_args.args[0]
+    assert (
+        context.action,
+        context.target,
+        context.graph_operation,
+        context.session_id,
+    ) == ("mutate", "invoke_function", "stage", "session")
+    assert service.store.list_jobs(kind=ExecutionKind.FUNCTION) == []
+    execute.assert_not_called()
+
+
+def test_http_session_refusal_does_not_consume_graph_delivery_key(host):
+    from backend.api_host.session_binding import add_session_binding_middleware
+    from backend.runtime.session_context import SESSION_ID_HEADER
+
+    service, execute, manifest, directory = host
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def bind_actor(request, call_next):
+        request.scope["communityoverview.authenticated_actor"] = {
+            "actor_id": "operator"
+        }
+        return await call_next(request)
+
+    router = APIRouter()
+    register_function_routes(router, service)
+    app.include_router(router, prefix="/api")
+    add_session_binding_middleware(app, api_prefix="/api", is_retired=lambda _: False)
+    headers = {SESSION_ID_HEADER: "session", "Idempotency-Key": "delivery"}
+    with TestClient(app) as client:
+        assert (
+            client.post(
+                "/api/functions/example/invoke", json={}, headers=headers
+            ).status_code
+            == 400
+        )
+        assert service.store.list_jobs(kind=ExecutionKind.FUNCTION) == []
+        headers.pop(SESSION_ID_HEADER)
+        response = client.post(
+            "/api/functions/example/invoke", json={}, headers=headers
+        )
+        assert response.status_code == 200
+        manifest.update(contract_version="4", write_target="session")
+        (directory / "function.json").write_text(json.dumps(manifest))
+        service.graph_service.session_gate = Mock()
+        service.graph_service.session_gate.named_mode.return_value = "staged"
+        response = client.post(
+            "/api/functions/example/invoke",
+            json={},
+            headers={SESSION_ID_HEADER: "session", "Idempotency-Key": "staged"},
+        )
+        assert response.status_code == 200
+        assert execute.call_args.args[2].context.session_id == "session"
+    assert execute.call_count == 2
+
+
+def test_shared_trigger_forwards_context_and_refuses_excess_depth(host, monkeypatch):
+    service, execute, _, _ = host
+    refusal = service._refusal
+    monkeypatch.setattr(
+        service,
+        "_refusal",
+        lambda function_id, binding, trigger, input: refusal(
+            function_id, binding, "manual", input
+        ),
+    )
+    binding = {"actor_id": "operator"}
+    accepted = service.invoke(
+        "example",
+        {},
+        trigger="future",
+        actor_binding=binding,
+        correlation_id="chain",
+        chain_depth=3,
+    )
+    envelope = execute.call_args.args[3]
+    assert accepted.state == ExecutionState.SUCCEEDED
+    assert envelope["invocation"]["trigger"] == "future"
+    assert envelope["invocation"]["chain_depth"] == 3
+    assert envelope["origin"]["event_correlation_id"] == "chain"
+    rejected = service.invoke(
+        "example",
+        {},
+        trigger="future",
+        actor_binding=binding,
+        correlation_id="chain",
+        chain_depth=4,
+    )
+    assert rejected.result["error"]["code"] == "chain_depth_exceeded"
+    assert rejected.payload["chain_depth"] == 4
+    assert rejected.correlation_id == "chain"
+    assert execute.call_count == 1
+
+
+@pytest.mark.parametrize("remove_schedule", [False, True])
+def test_schedule_slot_dispatch_uses_shared_admission(host, tmp_path, remove_schedule):
+    from datetime import datetime, timedelta, timezone
+    from backend.functions.schedule_slots import ScheduleSlots
+
+    service, execute, manifest, directory = host
+    manifest["contract_version"] = "5"
+    manifest["triggers"] = [
+        {"kind": "schedule", "interval_seconds": 60},
+        {"kind": "manual"},
+    ]
+    (directory / "function.json").write_text(json.dumps(manifest))
+    now = datetime.now(timezone.utc)
+    slots = ScheduleSlots(tmp_path / "slots.db")
+    try:
+        slot = slots.enqueue_manifest(tmp_path, "example", now)
+        manual = service.invoke(
+            "example",
+            {},
+            actor_binding={"actor_id": "operator"},
+            idempotency_key=f"{slot.idempotency_key}:attempt:1",
+        )
+        assert manual.state == ExecutionState.SUCCEEDED
+        result = slots.dispatch(
+            service,
+            "w",
+            actor_binding={"actor_id": "operator"},
+            now=now,
+            lease_seconds=10,
+        )
+        envelope = execute.call_args.args[3]
+        assert result.state == ExecutionState.SUCCEEDED
+        assert envelope["invocation"]["trigger"] == "schedule"
+        assert envelope["invocation"]["chain_depth"] == 0
+        assert envelope["origin"]["event_correlation_id"] == slot.correlation_id
+        assert (
+            slots.enqueue_manifest(tmp_path, "example", now).state
+            == ExecutionState.SUCCEEDED
+        )
+        service.graph_service.authorization_hook.evaluate.return_value = (
+            GraphAuthorizationDecision(
+                allowed=True,
+                graph_access=GraphAccessNarrowing(
+                    enabled=True, allow_local_graph=False, include_graph_ids=("other",)
+                ),
+            )
+        )
+        denied = service.invoke(
+            "example",
+            {},
+            trigger="schedule",
+            actor_binding={"actor_id": "scheduler", "graph_id": "graph"},
+        )
+        assert denied.result["error"]["code"] == "access_denied"
+        assert execute.call_count == 2
+        # A queued slot must be refused and finished if its manifest changes
+        # to a session target after enqueue, and new slots must be rejected.
+        next_time = now + timedelta(seconds=1)
+        slots.enqueue_manifest(tmp_path, "example", next_time)
+        manifest["write_target"] = "session"
+        if remove_schedule:
+            manifest["triggers"] = [{"kind": "manual"}]
+        (directory / "function.json").write_text(json.dumps(manifest))
+        with pytest.raises(ValueError):
+            slots.enqueue_manifest(tmp_path, "example", next_time)
+        refused = slots.dispatch(
+            service,
+            "w",
+            actor_binding={"actor_id": "operator"},
+            now=next_time,
+            lease_seconds=10,
+        )
+        assert refused.state == ExecutionState.CANCELLED
+        assert refused.result["error"]["code"] == "invalid_manifest"
+        assert slots.enqueue("example", next_time).state == ExecutionState.DEAD_LETTER
+        assert execute.call_count == 2
+        del manifest["write_target"]
+        manifest["triggers"] = [{"kind": "schedule", "interval_seconds": 60}]
+        for version in ("1", "2", "3", "4"):
+            manifest["contract_version"] = version
+            (directory / "function.json").write_text(json.dumps(manifest))
+            with pytest.raises(ValueError):
+                slots.enqueue_manifest(tmp_path, "example", now)
+    finally:
+        slots.close()
+
+
+def test_schedule_reconciles_failed_run_after_restart(host, tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from backend.functions.schedule_slots import ScheduleSlots
+    from backend.functions.scheduler import FunctionScheduler
+
+    service, execute, manifest, directory = host
+    manifest["contract_version"] = "5"
+    manifest["triggers"] = [{"kind": "schedule", "interval_seconds": 60}]
+    manifest["retry"] = {
+        "max_attempts": 2,
+        "base_seconds": 0,
+        "factor": 2,
+        "max_seconds": 300,
+    }
+    (directory / "function.json").write_text(json.dumps(manifest))
+    execute.side_effect = [
+        FunctionRunResult("failed", code="runner_lost", wall_ms=1),
+        FunctionRunResult("succeeded", output={}, wall_ms=1),
+    ]
+    now = datetime.now(timezone.utc)
+    path = tmp_path / "slots.db"
+    slots = ScheduleSlots(path)
+    slot = slots.enqueue_manifest(tmp_path, "example", now)
+    monkeypatch.setattr(
+        slots, "_finish_result", Mock(side_effect=RuntimeError("crash"))
+    )
+    with pytest.raises(RuntimeError, match="crash"):
+        slots.dispatch(
+            service,
+            "w",
+            actor_binding={"actor_id": "operator"},
+            now=now,
+            lease_seconds=10,
+        )
+    slots.close()
+    slots = ScheduleSlots(path)
+    scheduler = FunctionScheduler(service, slots, {"example": "graph"})
+    scheduler.tick(now)
+    scheduler.tick(now)
+    recovered = slots.enqueue_manifest(tmp_path, "example", now)
+    assert recovered.id == slot.id
+    assert recovered.state == ExecutionState.SUCCEEDED
+    assert recovered.attempts == 2
+    assert execute.call_count == 2
+    scheduler.stop()
+
+
+def test_graph_trigger_version_and_envelope(host):
+    service, execute, manifest, directory = host
+    trigger = {
+        "kind": "graph_change",
+        "node_types": ["Task"],
+        "fields": ["metadata.status"],
+    }
+    manifest["grants"].append("graph:read")
+    service.enabled["example"].append("graph:read")
+    manifest.update(contract_version="5", triggers=[trigger])
+    (directory / "function.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError):
+        invocation.load_manifest(service.root, "example")
+    manifest["contract_version"] = "6"
+    (directory / "function.json").write_text(json.dumps(manifest))
+    entity = {
+        "kind": "node",
+        "id": "n",
+        "type": "Task",
+        "data": {"before": {"x": 1}, "after": {"x": 2}, "patch": {"x": 2}},
+    }
+    result = service.invoke(
+        "example",
+        {},
+        trigger="graph_change",
+        actor_binding={"actor_id": "system", "graph_id": "g"},
+        correlation_id="corr",
+        chain_depth=1,
+        entity=entity,
+    )
+    assert result.state == ExecutionState.SUCCEEDED
+    envelope = execute.call_args.args[3]
+    assert envelope["entity"] == entity
+    assert envelope["invocation"]["chain_depth"] == 1
+    assert envelope["origin"]["event_correlation_id"] == "corr"
+
+
+@pytest.mark.parametrize("batching", [False, True])
+def test_graph_delivery_records_depth_refusal_and_retries(host, tmp_path, batching):
+    from backend.core.events.models import (
+        Event,
+        EventContext,
+        EntityData,
+        EntityKind,
+        EventType,
+    )
+    from backend.core.events.causation import (
+        agent_mutation_context,
+        current_agent_mutation_context,
+    )
+    from backend.functions.schedule_slots import ScheduleSlots
+    from backend.functions.scheduler import FunctionScheduler
+
+    service, execute, manifest, directory = host
+    manifest["grants"].append("graph:read")
+    service.enabled["example"].append("graph:read")
+    manifest.update(
+        contract_version="7" if batching else "6",
+        triggers=[
+            {
+                "kind": "graph_change",
+                "node_types": ["Task"],
+                "fields": ["name"],
+                **({"debounce_seconds": 5, "batch_size": 1} if batching else {}),
+            }
+        ],
+        retry={"max_attempts": 2, "base_seconds": 0, "factor": 1, "max_seconds": 0},
+    )
+    (directory / "function.json").write_text(json.dumps(manifest))
+    scheduler = FunctionScheduler(
+        service, ScheduleSlots(tmp_path / "graph-slots.db"), {"example": "g"}
+    )
+    event = Event(
+        event_type=EventType.NODE_UPDATE,
+        origin=EventContext(
+            event_origin="function:example@1.0.0",
+            event_correlation_id="corr",
+            event_causation_depth=2,
+        ),
+        entity=EntityData(
+            kind=EntityKind.NODE,
+            id="n",
+            type="Task",
+            before={"name": "a", "metadata": {"origin_graph_id": "g"}},
+            after={"name": "b", "metadata": {"origin_graph_id": "g"}},
+        ),
+    )
+    # The agent observes the function's write and emits the next graph event.
+    with agent_mutation_context("example-agent", event.to_webhook_payload()):
+        event.origin = current_agent_mutation_context().model_copy()
+    assert event.origin.event_causation_depth == 3
+    scheduler.on_graph_event(event)
+    scheduler.tick(invocation.utcnow())
+    records = service.store.list_jobs(agent_id="example", kind=ExecutionKind.FUNCTION)
+    assert (
+        len(records) == 1
+        and records[0].result["error"]["code"] == "chain_depth_exceeded"
+    )
+    assert (
+        records[0].correlation_id == "corr" and records[0].payload["chain_depth"] == 4
+    )
+    if batching:
+        assert records[0].payload["correlation_ids"] == ["corr"]
+    execute.assert_not_called()
+    event.event_id = "new-event"
+    event.origin.event_causation_depth = 0
+    execute.side_effect = [
+        FunctionRunResult("failed", code="function_error", wall_ms=1),
+        FunctionRunResult("succeeded", output={"done": True}, wall_ms=1),
+    ]
+    scheduler.on_graph_event(event)
+    scheduler.tick(invocation.utcnow())
+    scheduler.tick(invocation.utcnow())
+    assert execute.call_count == 2
+    scheduler.on_graph_event(event)
+    scheduler.tick(invocation.utcnow())
+    assert execute.call_count == 2
+    scheduler.stop()
+
+
+def test_graph_change_requires_read_grant(host):
+    service, _, manifest, directory = host
+    manifest.update(
+        contract_version="6",
+        grants=[],
+        triggers=[{"kind": "graph_change", "node_types": ["Task"], "fields": ["name"]}],
+    )
+    (directory / "function.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError):
+        invocation.load_manifest(service.root, "example")

@@ -61,6 +61,11 @@ ERR_CONCURRENT_CALL = "concurrent_call"
 MAX_TOOL_CALLS = 200
 MAX_MESSAGE_BYTES = 1024 * 1024
 
+# These system actors are confined to the graph that authorized the trigger.
+_GRAPH_BOUND_ACTORS = frozenset(
+    {"function_webhook", "function_schedule", "function_graph_change"}
+)
+
 # Arguments a function may never pass: scope is fixed by the host (§3, §6.3).
 SCOPE_ARGUMENTS = frozenset(
     {
@@ -190,6 +195,8 @@ class BrokerContext:
     # backend.functions.run_files.RunFiles of a webhook call with files.
     run_files: Any = None
     contract_version: str = "1"
+    session_id: str | None = None
+    chain_depth: int = 0
 
 
 @dataclass
@@ -318,7 +325,15 @@ class FunctionBroker:
         spec = TOOLS.get(name)
         if spec is None:
             raise BrokerError(ERR_UNKNOWN_TOOL, f"Unknown tool: {name[:100]}")
-        if name == "graph.attach_run_file" and ctx.contract_version != "3":
+        if name == "graph.attach_run_file" and ctx.session_id:
+            raise BrokerError(ERR_ACCESS_DENIED, "Attachments cannot be staged.")
+        if name == "graph.attach_run_file" and ctx.contract_version not in {
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+        }:
             raise BrokerError(ERR_UNKNOWN_TOOL, "Unknown tool.")
 
         if spec.grant is not None and (
@@ -338,7 +353,7 @@ class FunctionBroker:
         if spec.method == "add_nodes":
             call_args.setdefault("edges", [])
             call_args["allow_federated_endpoints"] = False
-            if ctx.authorization_inputs.get("actor_type") == "function_webhook":
+            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS:
                 graph_id = ctx.authorization_inputs.get("graph_id") or ""
                 call_args["nodes"] = [
                     {
@@ -355,15 +370,33 @@ class FunctionBroker:
             access.restrict_function_graph(
                 ctx.authorization_inputs.get("graph_id") or ""
             )
-            if ctx.authorization_inputs.get("actor_type") == "function_webhook"
+            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS
             else nullcontext()
         )
+        from backend.runtime.session_context import bind_function_origin, bind_session
+
         with (
+            bind_session(ctx.session_id),
+            bind_function_origin(
+                {
+                    "function_id": ctx.function_id,
+                    "function_version": ctx.function_version,
+                    "run_id": ctx.run_id,
+                    "correlation_id": ctx.correlation_id,
+                }
+                if ctx.session_id
+                else None
+            ),
             use_request_authorization(
                 **_authorization_kwargs(ctx.authorization_inputs)
             ),
             scope,
         ):
+            if (
+                ctx.session_id
+                and self._service.session_gate.named_mode(ctx.session_id) != "staged"
+            ):
+                raise BrokerError(ERR_ACCESS_DENIED, "Staged session required.")
             decision = access.evaluate_graph_access(
                 self._service.authorization_hook,
                 action=spec.action,
@@ -376,7 +409,7 @@ class FunctionBroker:
                 )
             if ctx.authorization_inputs.get(
                 "actor_type"
-            ) == "function_webhook" and not decision.graph_access.matches(
+            ) in _GRAPH_BOUND_ACTORS and not decision.graph_access.matches(
                 graph_id=ctx.authorization_inputs.get("graph_id") or ""
             ):
                 raise BrokerError(ERR_ACCESS_DENIED, "Graph access denied.")
@@ -396,8 +429,15 @@ class FunctionBroker:
                 ):
                     result = attach_run_file(self._service, ctx.run_files, **call_args)
             else:
+                from backend.core.events.causation import function_mutation_context
+
                 try:
-                    result = getattr(self._service, spec.method)(**call_args)
+                    with function_mutation_context(
+                        function_origin(ctx.function_id, ctx.function_version),
+                        ctx.correlation_id,
+                        ctx.chain_depth,
+                    ):
+                        result = getattr(self._service, spec.method)(**call_args)
                 except Exception:
                     # Never forward internal exception text to function code.
                     logger.exception(

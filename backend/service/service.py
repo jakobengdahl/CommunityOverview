@@ -37,6 +37,7 @@ from backend.runtime.authorization import (
 )
 from backend.federation import FederationManager
 from backend.runtime import session_context
+from backend.skills import lock as skill_lock
 
 from . import access, attachments, queries, mutations, views, import_service
 from . import attachment_tools, staged_review
@@ -346,6 +347,11 @@ class GraphService:
                 merge_id=merge_id,
                 expected=staged_review.expected_versions(entries),
             )
+            for write in plan.writes:
+                if write.kind == "node":
+                    skill_lock.check(
+                        self._storage.get_node(write.entity_id), write.payload
+                    )
             planned["results"] = results
             planned["plan"] = plan
             planned["leftovers"] = attachments.leftover_attachments_of_absent_nodes(

@@ -832,7 +832,12 @@ about those nodes without you having to name them.
 You can switch skills or change the selection mid-conversation without starting over.
 
 Skill nodes are created from the left toolbar (Skill node type) and edited like any
-other node.
+other node. Set the metadata field `locked` to `true` to keep agents from
+changing, deleting or archiving a skill you curate, or its attachments; you can
+still edit it yourself, and only a person can remove the lock. The chat
+assistant counts as an agent here, so edit a locked skill directly rather than
+asking the assistant. A locked skill is
+also served in place of any unlocked skill with the same name.
 
 ### 4.5 Node marking
 
@@ -1304,6 +1309,16 @@ conflicting change, **Enter the values** yourself.
 *The review: a change ready to merge, and a conflict with the graph's newer
 value shown beside yours.*
 
+**Running a function into a staged session.** Invoke a version 4 function whose
+`write_target` is `session` using a manual invocation bound to an existing staged
+session, as described in the [function contract](USER_FUNCTION_CONTRACT.md#version-4-session-staged-writes).
+Its graph changes stay in that session, including changes made before a failed run.
+The review identifies each function change by function id, version and run id.
+Use the run checkbox to select or deselect its changes together; dependencies may
+also be selected or deselected. Review conflicts and merge or discard the selection
+as usual. Merging remains a reviewer action. Webhooks cannot bind a session, and
+session-targeted runs cannot attach run files.
+
 **Merging and discarding.** Tick the changes to merge or discard. Ticking a
 connection also ticks the new nodes it needs; unticking a node unticks what
 depends on it. **Merge** applies the ticked changes to the graph as one step —
@@ -1425,6 +1440,7 @@ interface.
 | `create_collection_response` | Store answers linked to a collection by ID |
 | `update_node` | Update node properties |
 | `delete_nodes` | Delete nodes by ID |
+| `describe_graph` | Describe visible graph content and relationship patterns |
 | `get_graph_stats` | Get summary statistics about the graph |
 | `preview_graph_merge` | Preview what merging a small graph document into the graph would add, overwrite, skip or reject — writes nothing (see [DATA_MANAGEMENT.md](DATA_MANAGEMENT.md#previewing-a-merge-import)) |
 | `save_session_view` | Save a session at a specified revision and return its link |
@@ -1709,6 +1725,15 @@ before a failed or timed-out run remain in the graph.
 Webhook credentials can be minted, rotated and revoked through the function API.
 The token is shown only on mint or rotation; save it securely. A graph-admin
 authorization hook is required. Webhook invocation is not yet available.
+
+Version 4 functions can write into a staged session when the caller supplies
+that session on the manual invocation. Their changes stay in the session until
+reviewed and merged; see the [function contract](USER_FUNCTION_CONTRACT.md#version-4-session-staged-writes).
+
+Graph-change triggers can group bursts into bounded batches with contract version 7.
+Set a debounce window and batch size in the trigger; events are delivered when
+the window expires or the batch fills. See the [function contract](USER_FUNCTION_CONTRACT.md#version-7-graph-change-batching)
+for limits and the invocation envelope.
 
 ### Inbound user-function webhooks
 

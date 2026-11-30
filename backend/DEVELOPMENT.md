@@ -190,8 +190,14 @@ uvicorn backend.api_host.server:get_app --factory --reload --port 8000
 The server will be available at:
 - REST API: http://localhost:8000/api/
 - UI Backend (chat): http://localhost:8000/ui/
-- MCP endpoint: http://localhost:8000/mcp  (also `/mcp/sse` for legacy SSE clients)
+- MCP endpoint: http://localhost:8000/mcp  (also `/mcp/sse` for legacy SSE clients). The same server supports protocol 2026-07-28 and legacy clients.
 - Health check: http://localhost:8000/health
+
+The backend uses the MCP 2.x SDK's `MCPServer` class. One instance registers
+the tools, resources, and schema-derived instructions shared by both protocol
+generations. Its Streamable HTTP transport serves clients including protocol
+2026-07-28 at `/mcp`; its legacy SSE transport is available at `/mcp/sse`.
+The mount routes requests to the appropriate transport on that same instance.
 
 ### Production Mode
 
@@ -539,9 +545,9 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/api/search` | Search nodes |
-| POST | `/api/functions/{function_id}/webhook` | Run with the graph-bound function bearer token and JSON input, or multipart JSON input plus run-scoped files for version 3 functions (see User Function Contract §12) |
+| POST | `/api/functions/{function_id}/webhook` | Run with the graph-bound function bearer token and JSON input, or multipart JSON input plus run-scoped files for version 3 or later functions (see User Function Contract §12) |
 | PUT | `/api/functions/{function_id}/webhook-settings` | Graph admin sets `enabled` and `allow_write` |
-| POST | `/api/functions/{function_id}/invoke` | Manually run an enabled operator function; accepts `input`, optional `correlation_id`, and `Idempotency-Key`; returns a run record (see *Manual user functions*) |
+| POST | `/api/functions/{function_id}/invoke` | Manually run an enabled operator function; accepts `input`, optional `correlation_id`, and `Idempotency-Key`; returns a run record; version 4 session-targeted functions require the staged-session header (see *Manual user functions*) |
 | GET | `/api/nodes/{id}` | Get node details |
 | POST | `/api/nodes/{id}/related` | Get related nodes |
 | POST | `/api/nodes` | Add nodes and edges (`expect_absent` optional; see *Entity revisions*) |
@@ -1029,7 +1035,8 @@ entity main no longer holds) or `none`; `revision` is main's, or `0` for
 `POST /api/similar` and `/api/similar/batch`, `GET /api/stats`,
 `GET /api/meta/subtypes`, `GET /api/meta/relationship-applicability/audit`,
 `GET /api/export` and `/export_graph`,
-the config-driven typed interfaces, their MCP tools (`show_graph_widget` included)
+the config-driven typed interfaces, their MCP tools (`show_graph_widget` and
+`describe_graph` with `graph://profile` included)
 and the chat assistant's graph tools. A session's
 own canvas resolves its node ids in its composed view too:
 `GET /api/sessions/{id}?resolve=true`, `add_nodes_to_session` (which accepts a
@@ -1082,7 +1089,7 @@ its MCP twin (`get_staged_changes` as `read`; `merge_staged_changes` and
 
 | Method | Path | MCP tool | Description |
 |---|---|---|---|
-| GET | `/api/sessions/{id}/staged` | `get_staged_changes` | The diff: one item per staged entry - `kind`, `entity_id`, `action`, `base_revision`, `main_revision`, `fields` (per field, and per `metadata.<key>`: `base`, `staged`, `main`, `conflict`), `status` (`clean`, `conflict`, `orphaned`, `id_taken`, `dangling`), `depends_on`, `session_seq`, `version` (opaque; what a merge or discard names to bind itself to the reviewed entry), `staged_by`, `staged_at`; a node delete also lists its `unstaged_edges`, the main edges to the node the layer does not tombstone (added since, or missed). A direct session answers an empty list |
+| GET | `/api/sessions/{id}/staged` | `get_staged_changes` | The diff: one item per staged entry - `kind`, `entity_id`, `action`, `base_revision`, `main_revision`, `fields` (per field, and per `metadata.<key>`: `base`, `staged`, `main`, `conflict`), `status` (`clean`, `conflict`, `orphaned`, `id_taken`, `dangling`), `depends_on`, `session_seq`, `version` (opaque; what a merge or discard names to bind itself to the reviewed entry), `staged_by`, `staged_at`, and, when recorded, `function_origin` (function id, version, run id and optional correlation id); a node delete also lists its `unstaged_edges`, the main edges to the node the layer does not tombstone (added since, or missed). A direct session answers an empty list |
 | POST | `/api/sessions/{id}/staged/merge` | `merge_staged_changes` | `{merge_id, entries: "all" \| [{kind, entity_id, version?}], resolutions?: [{kind, entity_id, choice, values?}]}`. `version` is the opaque one the diff gave the entry: an entry restaged since refuses the merge (`merge_raced`), checked in the merge unit. Applies the selected entries to the graph and removes them from the layer as one unit, or nothing. `choice` is `take_session`, `keep_main`, `as_new` (nodes) or `manual` (updates; `values` gives the final value of every conflicting field). Repeating a `merge_id` returns the first result (`replayed: true`) and writes nothing. Graph events fire as for direct writes, with `event_origin` `session-merge`, the merge id as correlation id and `staged_by` |
 | POST | `/api/sessions/{id}/staged/discard` | `discard_staged_changes` | `{entries: "all" \| [{kind, entity_id, version?}]}`. Removes entries from the layer (an entry restaged since its named `version` refuses the discard with `merge_raced`); the graph does not change and no graph event fires. Answers the keys actually removed |
 
@@ -1356,6 +1363,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `delete_nodes` | Delete nodes by ID |
 | `archive_nodes` / `unarchive_nodes` | Hide/restore nodes via the `archived` flag (see Archived lifecycle) |
 | `archive_edges` / `unarchive_edges` | Hide/restore edges via the `archived` flag |
+| `describe_graph` | Describe visible graph content and relationship patterns |
 | `get_graph_stats` | Get graph statistics |
 | `connect_to_visualization_session` | Check that a session id resolves, and how many clients are watching it (`connected_clients`) |
 | `get_session_activity` | Read retained session annotation/canvas activity, newest first, with the same read authorization as session state. `session_id`, `limit` (1–500, default 50), `offset` (nonnegative, default 0), optional `action` (exact op name, filtered before paging). Returns `activity` with prior annotation/inverse data, `total` matches and nullable `next_offset`. No writes; retention is 500 membership records plus 500 other records / 7 days. New records can shift offset pages. |
@@ -1928,8 +1936,7 @@ Inline `image_data` is smaller over MCP than over REST. Both MCP transports
 `RequestBodyLimitMiddleware`, which answers `413` to any request body over
 4 MiB — by declared `Content-Length` or, for a chunked upload, by counted
 bytes — before the JSON-RPC message is parsed. `backend/requirements.txt`
-pins `mcp>=1.29.1` because that is the first release that guards both
-transports; there is no other body-size guard in front of `/mcp`. Base64
+requires `mcp>=2.3.0,<3`, which guards both transports; there is no other body-size guard in front of `/mcp`. Base64
 inflates bytes by 4/3, so the largest source image that fits inline in one
 tool call is roughly 3 MiB, against the 20 MiB
 (`DEFAULT_MAX_SOURCE_IMAGE_BYTES`) the REST endpoint
@@ -2271,7 +2278,24 @@ optional `shape` references on node types, and structured `shape_diagnostics` fo
 isolated malformed external definitions or missing references. Shape selections
 are opt-in; no renderer or appearance mutation endpoint is enabled yet.
 
+### Scheduled and graph-change user functions
+
+For scheduled and graph-change functions, set `COMMUNITYOVERVIEW_FUNCTIONS_SCHEDULE_GRAPHS` to a JSON object mapping
+operator-enabled function IDs to graph IDs. The application polls schedule manifests
+and listens for matching graph events, invoking both as graph-bound
+`function_schedule` actors.
+Intervals are aligned to the Unix epoch; after downtime only the latest due slot
+is generated. The persistent slot ledger is stored beside the webhook token store.
+See User Function Contract §12 for retry, rate-limit and recovery behavior.
+
 ### Manual user functions
+
+Version 4 manifests can set `write_target` to `session`. Supply the staged
+session in `x-communityoverview-session-id` on the manual invocation; the
+caller must have write access to that session. Writes await session review and
+merge. Session-targeted functions cannot attach run files, and webhooks cannot
+bind a session. Reusing an idempotency key with another target or session is
+refused.
 
 `POST /functions/{function_id}/invoke` (under the configured API prefix) runs an
 operator-enabled function synchronously and returns its durable run record.

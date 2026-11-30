@@ -338,10 +338,72 @@ version: "1.0"
     "trusted_domains": ["github.com", "raw.githubusercontent.com", "agentskills.io"],
     "cache_ttl_seconds": 3600,
     "max_skill_content_bytes": 50000,
-    "max_skill_body_chars": 8000
+    "max_skill_body_chars": 8000,
+    "mcp": {"enabled": false, "fallback": true, "ttlMs": 0, "cacheScope": "private",
+            "graphSemantics": {"ttlMs": 0, "cacheScope": "private"}}
   }
 }
 ```
+
+The optional `skills_config.mcp` section controls the MCP skills extension.
+`enabled` defaults to `false`; when enabled, clients can discover the core
+working-method skill and a graph-semantics skill and read their files through MCP resources. The latter describes the loaded schema: node types, fields, declared subtypes, relationships, vocabularies, language policy and prompt prefix. It contains no graph data. Its snapshot date is a deterministic identifier derived from the schema, not a modification time; content statistics are available through `describe_graph`. `ttlMs` is a
+non-negative freshness hint in milliseconds (default `0`), and `cacheScope` is
+`private` (the default) or `public`. Use `private` whenever content or access
+can vary between callers. Besides the built-in skills, the server serves
+Skill nodes from the graph (see below); `create_app` does not accept additional providers. Third-party and remote
+providers are planned for a follow-up slice. The configured cache scope is used
+as supplied; it is not automatically changed for additional providers. `graphSemantics.ttlMs` and `graphSemantics.cacheScope` independently configure the schema skill, with the same defaults and validation as the working-method hints. Modern clients receive per-skill hints in the list and get results.
+The default authorization hook permits configured public cache scopes; custom
+authorization hooks and additional providers use private scope because access may vary
+between callers. The extension, resources and fallback tools check graph read
+access on every request. These cache hints do not replace authorization or
+verification of file digests.
+
+With MCP skills enabled, `refresh_skills` rebuilds the catalog after an admin
+authorization check. Its per-skill results include the frontmatter metadata version,
+or a SHA-256 version derived from the sorted file manifest when none is supplied.
+The manifest includes the file digests. A change in file names or digests publishes one standard
+`notifications/resources/list_changed` event to each `subscriptions/listen`
+subscriber. The publisher uses an in-process bus; clients must refresh their
+catalog and cannot assume every host reacts to changes. The `fallback` setting
+(default `true`) adds `list_skills` and `get_skill` tools for clients without
+the skills extension; `get_skill` accepts a skill URI and an optional relative
+file path. Set `fallback` to `false` to omit those tools. They use the same
+validated snapshot and access checks as the extension.
+Skills with more than 512 files, more than 16 MiB, or rejected content prevent
+startup; files are sanitized before their digests are calculated.
+
+#### Skill nodes as MCP skills
+
+With MCP skills enabled, each non-archived Skill node with `metadata.content` is
+served as a skill: the content (frontmatter replaced) is the `SKILL.md` body;
+the frontmatter holds the hyphenated node name, description (or `when_to_use`),
+`allowed_tools` and `metadata` (`node-id`, `revision`, `version`).
+`metadata.skill_path` sets the URI path (`team/review` serves
+`skill://team/review/SKILL.md`). With MCP attachment reading enabled, UTF-8
+text attachments are served as `references/<filename>`. Nodes are validated and
+sanitised like built-in skills, but an invalid node, or one whose name or path
+is in use, is skipped with a warning; the node already served keeps a clashing
+path, so after a restart all clashing nodes are withheld. A caller sees a
+node's skill under the node-read access rules; attachment files also need
+`read_node_attachment`'s grants and narrowing, and their reads and refusals are
+audited with the outcomes `read_node_attachment` records. Graph skills make
+every skill `cacheScope: private`. `refresh_skills` picks up node changes; an
+archived or deleted node is hidden at once. Agents and expert agents
+(`skill_node_ids`, no `skills_urls` needed) read Skill nodes through the same
+provider, also with MCP skills disabled.
+
+`metadata.locked: true` on a Skill node locks it against agents. Only a
+person may set or clear the flag; an agent actor (an agent run, the in-app
+chat or kiosk assistant, even for an action the person confirmed, an MCP client, or a request actor of type `agent` or `ai`) is refused with `skill_locked`
+when it would update, delete, archive, unarchive or add or delete attachments
+of a locked node, or set or clear the flag on any Skill node. The same check
+runs on direct writes, batch updates, staged writes, session merges, adoption
+and merge or replace imports. A node the caller cannot see stays not-found, so
+the refusal never reveals a hidden locked node. On a name or path clash a
+locked node is served instead of unlocked ones; clashing locked nodes are
+withheld like any other clash.
 
 Skills can also be loaded from external URLs via `skills_urls` on expert agent configs, or fetched from GitHub repos by pointing to the repo URL.
 
@@ -404,6 +466,48 @@ The metadata model is automatically exposed to MCP clients (like ChatGPT). When 
 - The `prompt_prefix` as domain context
 
 This means MCP clients understand your custom domain concepts without additional configuration.
+
+### Live schema changes
+
+The profile schema comes from a schema source. The default source reads
+`schema_config.json`, so a server without another source behaves as before. A
+deployment that keeps its schema elsewhere passes its own source as
+`RuntimeExtensions(schema_source=...)` (or calls
+`config_loader.set_schema_source`): an object with `load()` returning the same
+object `schema_config.json` holds. A source whose content can change also
+defines `subscribe(on_change)` and awaits `on_change()` on the server's event
+loop after each change; the result reports `accepted` and, when refused, an
+`error_code`.
+
+A change is refused, and the active schema, instructions and skills stay as
+they were, when the new config does not validate (`invalid_schema`; unlike at
+startup, a malformed node type, relationship type or capability is not dropped
+but refuses the whole change), when a
+stored node or edge the active schema admits would no longer be admitted
+(`schema_conflicts_with_graph`, with up to 20 `conflicts`), or when the
+schema-derived skill fails the skill sanitisation and limits
+(`schema_rejected`). Data the active schema already refuses does not block a
+change, and removing a relationship type that stored edges use is a conflict
+like removing a node type that stored nodes use. An accepted change is
+activated, then rebuilds the search index's type names and labels, recomputes
+the MCP instructions, which clients receive on their next `initialize` or
+`server/discover`, and, with MCP skills enabled, the `graph-semantics` skill;
+only then does it emit a `schema.update` event to event subscriptions (see
+[EVENT_SUBSCRIPTIONS.md](EVENT_SUBSCRIPTIONS.md)), so a reaction to the event
+sees the new state. Changed skill files are announced with the standard
+`notifications/resources/list_changed` and `notifications/resources/updated`,
+and a changed tool listing with `notifications/tools/list_changed`. Applying
+a schema identical to the active one changes and announces nothing, unless
+a listener failed while committing the previous change (reported as
+`listener_failed`): then re-applying it recomputes everything again and
+sends the notifications the failed commit did not deliver. With
+`RuntimeExtensions(subscription_bus=...)` the listen streams use a shared bus
+backend, which carries only the standard events above, so clients connected
+to other replicas receive the notifications too; each replica still needs its
+source to announce the change locally. `graph://profile` changes are computed
+per replica and stay off the shared bus. A
+worker-only runtime (`create_worker_runtime`) follows the source too, so its
+loader and search use the new schema.
 
 ## Example: SCB Profile
 
@@ -517,3 +621,46 @@ The toolbar uses a two-column grid layout to accommodate many node types.
 ### Profile templates
 
 Place individual v1 template JSON documents in `config/<profile>/templates/` alongside the active schema configuration. Valid documents load at startup and appear as read-only templates; invalid documents are logged and skipped. IDs already used by another profile or stored template or session (including deleted records) prevent startup; resolve the ID collision before restarting. See [Templates contract](TEMPLATES_CONTRACT.md) for the document format.
+
+
+### MCP graph content profile
+
+The `describe_graph` tool and read-only `graph://profile` resource return the
+same deterministic statistics for the local graph. Each read recomputes the
+profile; there is no cache or TTL. The caller's graph read access filters nodes
+and both endpoints of edges, and archived nodes and edges are excluded. In a
+staged session the profile is computed from the session's composed view, like
+other composing reads.
+
+`node_count` is the visible total. `node_types` and `subtypes` contain counts;
+`tags` counts nodes carrying each tag. `relationships` reports each directed
+source type, relationship type and target type, the number of distinct source
+nodes with at least one matching edge, and that count divided by the visible
+source-type count. `central_nodes` ranks nodes by visible incident edge count,
+including zero-degree nodes, with ties ordered by ID. Each list is capped at 100
+entries. Each string is truncated to 256 Unicode characters in the response;
+ordering and counts use the original values, so truncated labels can coincide.
+Types, subtypes and relationships are ordered by name; tags are ordered
+by descending count then name. A self-loop contributes two to degree.
+
+When MCP skills are enabled, each listen stream compares its own authorized
+profile, evaluated with the listen request's own authorization headers,
+and receives the standard
+`notifications/resources/updated` for `graph://profile` only when that profile
+differs from its baseline or the one at its last notification. The baseline is
+taken in the background right after the stream subscribes, or within one
+debounce window (250 ms) if a comparison is already pending; a change landing
+before it is part of the baseline. Comparisons run at most once per debounce
+window, from one snapshot of the graph shared by every stream, and once per
+distinct access scope; the storage write lock is held only while the snapshot's
+plain fields are copied.
+Graph changes, whole-graph imports and reloads (including an external change applied as
+a reload) all trigger the comparison. While its read access is denied nothing
+is sent, and access returning to an unchanged profile announces nothing. A stream that has never been able to read the profile is notified on
+the first graph change after access is granted. The comparison uses the main
+graph, not a staged session's composed view: staged session writes send no
+notification, and a main-graph change masked by a session layer still sends
+one. Notifying from a session's composed view is not yet implemented. The
+notification carries no profile content. With skills disabled the
+bus is absent and no notification is published. Graph content does
+not change skill files or their digests.

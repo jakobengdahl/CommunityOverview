@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import fcntl
 import logging
 import os
@@ -34,7 +35,11 @@ from backend.functions.runner import (
     run_function,
     safe_relative_path,
 )
-from backend.runtime.authorization import use_request_authorization
+from backend.runtime.authorization import (
+    GRAPH_OPERATION_STAGE,
+    use_request_authorization,
+)
+from backend.runtime.session_context import current_session_id, not_supported
 from backend.service.access import evaluate_graph_access
 
 # The local host uses one process with threads. Share admission across service
@@ -113,6 +118,10 @@ def _schema(schema):
 _UNCHECKED = object()
 
 
+def _binding_digest(write_target, session_id):
+    return hashlib.sha256(json.dumps([write_target, session_id]).encode()).hexdigest()
+
+
 def _bind(actor_binding):
     return {
         key: actor_binding.get(key)
@@ -155,20 +164,69 @@ def _valid_input(manifest, input):
     return True
 
 
+def _valid_schedule_retry(manifest):
+    retry = manifest.get("retry")
+    if (
+        manifest.get("contract_version") not in {"5", "6", "7"}
+        or not isinstance(retry, dict)
+        or set(retry) != {"max_attempts", "base_seconds", "factor", "max_seconds"}
+        or not any(
+            isinstance(item, dict) and item.get("kind") in {"schedule", "graph_change"}
+            for item in manifest.get("triggers", [])
+        )
+    ):
+        return False
+    if any(type(value) not in (int, float) for value in retry.values()):
+        return False
+    from backend.agents.execution import RetryPolicy
+    from backend.functions.schedule_slots import _valid_retry_policy
+
+    try:
+        return _valid_retry_policy(RetryPolicy(**retry))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def _valid_triggers(manifest):
     triggers = manifest.get("triggers")
     if manifest.get("contract_version") == "1":
         return triggers == [{"kind": "manual"}]
+
+    def valid(item):
+        if item in ({"kind": "manual"}, {"kind": "webhook"}):
+            return True
+        if isinstance(item, dict) and item.get("kind") == "graph_change":
+            from backend.functions.graph_change import valid_trigger
+
+            return (
+                manifest.get("contract_version") in {"6", "7"}
+                and (
+                    manifest.get("contract_version") == "7"
+                    or "debounce_seconds" not in item
+                    and "batch_size" not in item
+                )
+                and "graph:read" in manifest.get("grants", [])
+                and valid_trigger(item)
+            )
+        return (
+            manifest.get("contract_version") in {"5", "6", "7"}
+            and isinstance(item, dict)
+            and set(item) == {"kind", "interval_seconds"}
+            and item["kind"] == "schedule"
+            and type(item["interval_seconds"]) is int
+            and 1 <= item["interval_seconds"] <= 86400
+        )
+
     return (
         isinstance(triggers, list)
         and bool(triggers)
-        and all(item in ({"kind": "manual"}, {"kind": "webhook"}) for item in triggers)
+        and all(valid(item) for item in triggers)
         and len({item["kind"] for item in triggers}) == len(triggers)
     )
 
 
-def load_manifest(root, function_id):
-    """Read and validate a package without following paths outside its directory."""
+def _read_manifest(root, function_id):
+    """Read the declared manifest without following paths outside its directory."""
     if not isinstance(function_id, str) or not _ID.fullmatch(function_id):
         raise ValueError("Invalid function id")
     root_real = os.path.realpath(root)
@@ -192,6 +250,12 @@ def load_manifest(root, function_id):
     manifest = json.loads(Path(manifest_real).read_text())
     if not isinstance(manifest, dict):
         raise ValueError("Manifest must be an object")
+    return manifest, root_prefix, directory_real, directory
+
+
+def load_manifest(root, function_id):
+    """Read and validate a package without following paths outside its directory."""
+    manifest, root_prefix, directory_real, directory = _read_manifest(root, function_id)
     for key in ("contract_version", "id", "version", "name", "runtime", "entry_point"):
         if not isinstance(manifest.get(key), str) or not manifest[key]:
             raise ValueError("Missing or invalid required field")
@@ -202,13 +266,25 @@ def load_manifest(root, function_id):
     ):
         raise ValueError("Invalid semantic version")
     if (
-        manifest["contract_version"] not in {"1", "2", "3"}
+        manifest["contract_version"] not in {"1", "2", "3", "4", "5", "6", "7"}
         or manifest["id"] != function_id
         or not _VERSION.fullmatch(manifest["version"])
         or manifest["runtime"] != "python"
         or not _valid_triggers(manifest)
-        or manifest.get("write_target", "graph") != "graph"
-        or any(key in manifest for key in ("retry", "secrets", "egress"))
+        or (
+            manifest.get("write_target", "graph") == "session"
+            and any(
+                t["kind"] in {"schedule", "graph_change"} for t in manifest["triggers"]
+            )
+        )
+        or manifest.get("write_target", "graph")
+        not in (
+            ("graph", "session")
+            if manifest["contract_version"] in {"4", "5", "6", "7"}
+            else ("graph",)
+        )
+        or any(key in manifest for key in ("secrets", "egress"))
+        or ("retry" in manifest and not _valid_schedule_retry(manifest))
         or ("description" in manifest and not isinstance(manifest["description"], str))
     ):
         raise ValueError("Unsupported manifest")
@@ -277,7 +353,11 @@ class FunctionInvocationService:
         enabled=None,
         runner=None,
         isolation_minimum="degraded",
+        chain_depth_limit=3,
     ):
+        if type(chain_depth_limit) is not int or chain_depth_limit < 0:
+            raise ValueError("Invalid chain depth limit")
+        self.chain_depth_limit = chain_depth_limit
         if isolation_minimum not in {"degraded", "full"}:
             raise ValueError("Invalid isolation minimum")
         policy = getattr(store, "_retry", None)
@@ -355,7 +435,15 @@ class FunctionInvocationService:
                 "configure run_history_db"
             )
 
-    def _replay(self, existing, binding):
+    def _replay(self, existing, binding, write_target="graph", session_id=None):
+        digest = existing.payload.get("function_binding_digest")
+        if digest is not None and digest != _binding_digest(write_target, session_id):
+            raise PermissionError("Conflicting invocation binding")
+        if digest is None and (
+            existing.payload.get("write_target", "graph") != write_target
+            or existing.payload.get("session_id") != session_id
+        ):
+            raise PermissionError("Conflicting invocation binding")
         # Authentication transport is not identity. Redacted records have no
         # attribution or content left; current graph access gates their replay.
         if not binding.get("actor_id"):
@@ -388,6 +476,12 @@ class FunctionInvocationService:
 
     def replay_webhook(self, function_id, idempotency_key, actor_binding):
         binding = _bind(actor_binding)
+        try:
+            manifest, _, _, _ = _read_manifest(self.root, function_id)
+        except (OSError, ValueError):
+            manifest = None
+        if manifest and manifest.get("write_target", "graph") == "session":
+            raise PermissionError("A staged session is required")
         with _admission(self.root):
             previous = self.store.list_jobs(
                 agent_id=function_id, kind=ExecutionKind.FUNCTION
@@ -398,7 +492,8 @@ class FunctionInvocationService:
                     and existing.idempotency_key
                     == f"fn:{function_id}:{idempotency_key}"
                 ):
-                    return self._replay(existing, binding)
+                    target = (manifest or {}).get("write_target", "graph")
+                    return self._replay(existing, binding, target)
             if self._busy(function_id, previous) and not self._in_progress(
                 function_id, idempotency_key
             ):
@@ -437,7 +532,14 @@ class FunctionInvocationService:
                     and existing.idempotency_key
                     == f"fn:{function_id}:{idempotency_key}"
                 ):
-                    return self._replay(existing, binding)
+                    try:
+                        manifest, _, _, _ = _read_manifest(self.root, function_id)
+                    except (OSError, ValueError):
+                        manifest = None
+                    target = (manifest or {}).get("write_target", "graph")
+                    if target == "session":
+                        raise PermissionError("A staged session is required")
+                    return self._replay(existing, binding, target)
             return self._rejected(function_id, binding, idempotency_key, code)
 
     def _rejected(self, function_id, binding, idempotency_key, code):
@@ -481,7 +583,7 @@ class FunctionInvocationService:
             manifest, package = load_manifest(self.root, function_id)
             if not set(manifest["grants"]).issubset(self.enabled[function_id]):
                 return "not_enabled", manifest, package
-            if {"kind": trigger} not in manifest["triggers"]:
+            if not any(item["kind"] == trigger for item in manifest["triggers"]):
                 return "invalid_manifest", manifest, package
             if not binding.get("actor_id"):
                 return "access_denied", manifest, package
@@ -502,7 +604,7 @@ class FunctionInvocationService:
                         target="invoke_function",
                     )
                     if not decision.allowed or (
-                        trigger == "webhook"
+                        trigger in {"webhook", "schedule", "graph_change"}
                         and not decision.graph_access.matches(
                             graph_id=binding["graph_id"]
                         )
@@ -523,6 +625,9 @@ class FunctionInvocationService:
         actor_binding,
         idempotency_key=None,
         correlation_id=None,
+        chain_depth=0,
+        entity=None,
+        correlation_ids=None,
     ) -> RunRecord:
         admitted = self.admit(
             function_id,
@@ -531,10 +636,12 @@ class FunctionInvocationService:
             actor_binding=actor_binding,
             idempotency_key=idempotency_key,
             correlation_id=correlation_id,
+            chain_depth=chain_depth,
+            correlation_ids=correlation_ids,
         )
         if not isinstance(admitted, Admission):
             return admitted
-        return self.execute(admitted, input)
+        return self.execute(admitted, input, entity=entity)
 
     def admit(
         self,
@@ -545,7 +652,9 @@ class FunctionInvocationService:
         actor_binding,
         idempotency_key=None,
         correlation_id=None,
+        chain_depth=0,
         reservation=None,
+        correlation_ids=None,
     ):
         """Claim the run record, or return the replayed or rejected record.
 
@@ -554,21 +663,73 @@ class FunctionInvocationService:
         """
         if not isinstance(function_id, str) or not _ID.fullmatch(function_id):
             raise ValueError("Invalid function id")
+        if type(chain_depth) is not int or chain_depth < 0:
+            raise ValueError("Invalid chain depth")
+        if trigger in {"manual", "webhook"} and chain_depth != 0:
+            raise ValueError("Manual and webhook invocations have depth zero")
         self._require_durable_history()
         started = time.monotonic()
         # Only the trusted binding supplies identity and scope. In particular,
         # never carry its headers through the authorization helper.
         binding = _bind(actor_binding)
+        session_id = current_session_id()
+        try:
+            current_manifest, _, _, _ = _read_manifest(self.root, function_id)
+        except (OSError, ValueError):
+            current_manifest = None
+        declared_target = (current_manifest or {}).get("write_target", "graph")
+        old_session_target = declared_target == "session" and (
+            current_manifest or {}
+        ).get("contract_version") in ("1", "2", "3")
+        # Scheduled invocations have no staged session. Treat a changed or
+        # invalid session target as graph-bound so admission records its refusal.
+        write_target = (
+            "graph"
+            if old_session_target or trigger in {"schedule", "graph_change"}
+            else declared_target
+        )
+        if write_target == "graph" and session_id is not None:
+            raise not_supported("Function invocation")
+        if write_target == "session":
+            if session_id is None:
+                raise ValueError("A staged session is required")
+            try:
+                if self.graph_service.session_gate.named_mode(session_id) != "staged":
+                    raise ValueError("A staged session is required")
+                with use_request_authorization(**binding):
+                    decision = evaluate_graph_access(
+                        self.graph_service.authorization_hook,
+                        action="mutate",
+                        target="invoke_function",
+                        graph_operation=GRAPH_OPERATION_STAGE,
+                        session_id=session_id,
+                    )
+                if not binding.get("actor_id") or not decision.allowed:
+                    raise PermissionError("Access denied")
+            except PermissionError:
+                raise
+            except Exception as exc:
+                raise ValueError("Invalid staged session") from exc
+        key_prefix = "schedule-fn" if trigger in {"schedule", "graph_change"} else "fn"
         job = ExecutionJob(
             agent_id=function_id,
             kind=ExecutionKind.FUNCTION,
-            idempotency_key=f"fn:{function_id}:{idempotency_key if idempotency_key is not None else uuid.uuid4()}",
+            idempotency_key=f"{key_prefix}:{function_id}:{idempotency_key if idempotency_key is not None else uuid.uuid4()}",
             state=ExecutionState.RUNNING,
             attempts=1,
             correlation_id=correlation_id or str(uuid.uuid4()),
             payload={
                 "function_id": function_id,
+                "write_target": write_target,
+                "session_id": session_id,
+                "function_binding_digest": _binding_digest(write_target, session_id),
                 "trigger": trigger,
+                "chain_depth": chain_depth,
+                **(
+                    {"correlation_ids": correlation_ids}
+                    if correlation_ids is not None
+                    else {}
+                ),
                 "attribution": {
                     "actor": {
                         key: binding[key]
@@ -590,7 +751,9 @@ class FunctionInvocationService:
             )
             for existing in previous:
                 if existing.idempotency_key == job.idempotency_key:
-                    return self._replay(existing, binding)
+                    if old_session_target:
+                        raise PermissionError("Invalid manifest binding")
+                    return self._replay(existing, binding, write_target, session_id)
             if self._in_progress(function_id, idempotency_key, reservation):
                 job.state, job.started_at = ExecutionState.CANCELLED, None
                 job.result = {
@@ -602,6 +765,14 @@ class FunctionInvocationService:
             code, manifest, package = self._refusal(
                 function_id, binding, trigger, input
             )
+            if (
+                manifest is not None
+                and manifest.get("write_target", "graph") != write_target
+                and not (trigger in {"schedule", "graph_change"} and code is not None)
+            ):
+                raise PermissionError("Invocation binding changed")
+            if code is None and chain_depth > self.chain_depth_limit:
+                code = "chain_depth_exceeded"
             if manifest is not None:
                 job.payload["function_version"] = manifest["version"]
                 job.origin = f"function:{function_id}@{manifest['version']}"
@@ -623,13 +794,15 @@ class FunctionInvocationService:
                 job.started_at = utcnow()
             stored = self.store.enqueue(job)
             if stored.id != job.id:
+                if old_session_target:
+                    raise PermissionError("Invalid manifest binding")
                 if (
                     stored.kind != ExecutionKind.FUNCTION
                     or stored.agent_id != function_id
                     or stored.idempotency_key != job.idempotency_key
                 ):
                     raise PermissionError("Conflicting run identity")
-                return self._replay(stored, binding)
+                return self._replay(stored, binding, write_target, session_id)
             if code:
                 return self.reject(Admission(job, started), code)
         return Admission(
@@ -648,15 +821,15 @@ class FunctionInvocationService:
         )
         return self.store.get(admission.job.id)
 
-    def execute(self, admission, input, run_files=None) -> RunRecord:
+    def execute(self, admission, input, run_files=None, entity=None) -> RunRecord:
         """Run an admitted invocation; run files are deleted when it ends."""
         try:
-            return self._execute(admission, input, run_files)
+            return self._execute(admission, input, run_files, entity)
         finally:
             if run_files is not None:
                 run_files.close()
 
-    def _execute(self, admission, input, run_files):
+    def _execute(self, admission, input, run_files, entity):
         job, started, binding, trigger = (
             admission.job,
             admission.started,
@@ -701,13 +874,15 @@ class FunctionInvocationService:
                 max_tool_calls=limits.get("max_tool_calls", 200),
                 run_files=run_files,
                 contract_version=manifest["contract_version"],
+                session_id=job.payload.get("session_id"),
+                chain_depth=job.payload["chain_depth"],
             )
             envelope = {
                 "schema_version": "1.0",
                 "event_id": f"evt-{uuid.uuid4()}",
                 "event_type": "function.invoke",
                 "occurred_at": job.started_at.isoformat(),
-                "entity": None,
+                "entity": entity,
                 "origin": {
                     "event_origin": trigger,
                     "event_session_id": None,
@@ -722,7 +897,7 @@ class FunctionInvocationService:
                     "trigger": trigger,
                     "input": input,
                     "idempotency_key": idempotency_key,
-                    "chain_depth": 0,
+                    "chain_depth": job.payload["chain_depth"],
                     "deadline": (
                         job.started_at + timedelta(seconds=spec.timeout_seconds)
                     ).isoformat(),
