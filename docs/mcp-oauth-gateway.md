@@ -96,7 +96,10 @@ With the flag on, the gateway serves one route without a gateway token:
 
 - Only the exact path is forwarded. The gateway compares the undecoded request
   path, so percent-encoded, case or slash variants get `404`; other methods get
-  `405`.
+  `405`. A CORS preflight (`OPTIONS` with `Origin` and
+  `Access-Control-Request-Method`) is answered by the gateway's existing CORS
+  middleware before the route runs, as on every other path: it never reaches the
+  upstream and its fixed plain-text body is the middleware's own.
 - The upstream receives only the method, the fixed path and the client's
   `If-None-Match`, plus the gateway's own ID token when `UPSTREAM_USE_ID_TOKEN`
   is on. The client's query string, cookies, `Authorization` and other headers are

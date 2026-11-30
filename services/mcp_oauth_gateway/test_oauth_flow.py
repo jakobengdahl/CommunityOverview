@@ -917,6 +917,12 @@ class TestArdManifestPassthrough(unittest.TestCase):
                 assert resp.status_code == 405, method
                 assert resp.headers["allow"] == "GET, HEAD", method
                 assert resp.headers["x-content-type-options"] == "nosniff", method
+            # A CORS preflight is answered by the CORS middleware, not the route.
+            preflight = self.client.options("/.well-known/ard.json", headers={
+                "Origin": "https://crawler.example", "Access-Control-Request-Method": "GET"})
+            assert preflight.status_code == 200
+            assert "access-control-allow-methods" in preflight.headers
+            assert "allow" not in preflight.headers
         relay.assert_not_awaited()
 
 
