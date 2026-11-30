@@ -455,7 +455,14 @@ and `delete`) is checked against the version read in the same transaction.
 2. **Read-modify-write runs in one transaction.** `SessionStore.delete`
    (`session_store.py:1116-1126`) runs its existence load and its delete in
    one `transaction()`, and `erase_actor` (`:2166-2206`) runs each id's load
-   and save in one. A cached id is checked against its remembered version:
+   and save in one. `SessionStore.delete` today pops `_sessions` and `_rings`
+   (`:1122-1123`) before `backend.delete` (`:1124`); it instead pops them,
+   under `SessionStore._lock`, only after that transaction commits, when the
+   backend drops the remembered entry too. A conflict evicts (below); any
+   other failure rolls back with the cached session, its ring and its
+   remembered version all kept, matching the unchanged row; an unknown
+   `COMMIT` outcome evicts. So no failed delete leaves a remembered version
+   for an uncached id. A cached id is checked against its remembered version:
    when a peer wrote the row, `erase_actor`'s save of the freshly loaded row
    raises `SessionWriteConflict`, `erase_actor` evicts the stale cached copy
    (below) and, still inside that transaction, saves the row again, now
@@ -486,7 +493,18 @@ and, before re-raising, *evicts* the session under `SessionStore._lock`:
   `restore_ring` therefore takes the op's session object,
   `restore_ring(session_id, saved, source=session)`, and under
   `SessionStore._lock` does nothing unless `_sessions.get(session_id) is
-  source`; both callers pass the session they mutated;
+  source`. All three callers pass the session they mutated: `_apply_op_sync`,
+  `apply_ops`, and copy insertion's undo (`templates.py:1311-1314`), which
+  passes the inserted-into `session`. That undo then calls
+  `manager.store.persist(session)` (`:1315-1318`), which after an eviction
+  meets the detached-object guard below and raises without a statement. The
+  insertion records whether `_apply_op_sync` returned, i.e. the op was
+  persisted. If it did not, the row never held the op, so the guarded
+  `persist` is not a failed undo step and adds no residue. If it did, the
+  op stays in the row (or a peer's later write does) and the step is a failed
+  one: the residue reports the session as not re-persisted, and the
+  response is `storage_error` with `rollback_incomplete: true` (as under
+  "File-backed graph" above);
 - it calls an `on_evict(session_id)` hook, which `SessionManager` sets (as it
   sets `id_reserved`) to publish `{"type": "resync"}` on the session's bus,
   the sentinel the slow-consumer path already sends (`session_hub.py:138-143`);
@@ -717,19 +735,30 @@ insertion keeps the never-silent compensating path above.
   whole-graph reload, on purpose for rolling deploys, so session writes
   there would make every peer that predates this change, or any build that
   failed to dispatch them first, reload the graph on every session op. The
-  payload is `{"o": origin, "scope", "kind", "record_id", "row_version"}`,
-  `origin` being the instance's `_origin` (`:410`), so an instance skips its
-  own writes as the graph listener does. The listening connection issues
+  payload is `{"o": origin, "scope", "kind", "record_id", "row_version",
+  "deleted"}`, `origin` being the instance's `_origin` (`:410`), so an
+  instance skips its own writes as the graph listener does. A save sends the
+  version its statement returned and `deleted: false`; a delete sends the
+  deleted row's version and `deleted: true`. The listening connection issues
   `LISTEN` on both channels, and the listen loop routes each notification
   by its channel name before `_handle`: graph-channel payloads reach
   `_handle` unchanged, session-channel ones a session handler. An instance
-  whose cached version of that record is older evicts it as on a conflict
-  (part 1), so its subscribers get `resync`; a session-channel payload it
-  cannot parse evicts every cached session and never touches the graph. An
+  whose cached version of that record is older than a save's version, or
+  not newer than a delete's (a delete writes no new version, so a copy
+  cached at the deleted version is stale; a re-create after it draws a
+  higher one), evicts it as on a conflict (part 1), so its subscribers get
+  `resync`. Every peer notification of kind `session`, cached record or
+  not, also clears `SessionStore._meta_cache` (`session_store.py:934`,
+  filled by `_ensure_meta_cache`, `:1089-1092`, for `list_meta`
+  and `session_count`, `:1094`, `:1195`) under
+  `SessionStore._lock`, since a peer's create or delete of a session this
+  instance never cached changes the list too. A session-channel payload it
+  cannot parse evicts every cached session, clears the meta cache and
+  never touches the graph. An
   instance without the session handler does not listen on the channel and
   never receives these payloads. When the listening connection is
   re-established, notifications sent meanwhile are lost, so the instance
-  evicts every cached session.
+  evicts every cached session and clears the meta cache.
 - **Op rings** stay per instance and in memory. Eviction drops the ring with
   the session, so a client behind the reloaded `seq`, or one reconnecting to
   another instance, gets `None` from `ops_since` and a full snapshot
@@ -902,13 +931,20 @@ backend's tests do. Each names the guarantee it falsifies.
    raises `SessionWriteConflict` after its existence load and the row keeps
    B's write. After A's `erase_actor` saves an uncached session
    Y, and after its evict-and-re-save of a conflicting cached session Z, B
-   saves Y and Z, and A's `SessionStore.delete` of each commits.
+   saves Y and Z, and A's `SessionStore.delete` of each commits. A
+   `SessionStore.delete` of a cached session whose delete statement fails
+   with a non-conflict error keeps the session cached with its remembered
+   version, and the next persist of it commits an `UPDATE`.
 7. **Eviction.** Through `SessionManager`, an op whose save conflicts is
    answered `storage_error`, subscribers receive a `resync`, the next `get()`
    returns the row's state, and `ops_since(id, 3)` on a session A held at
    seq 5 after B wrote seqs 6-8 returns `None`, never `[4, 5]`, also when a
    `get()` on another thread reloads the row between the eviction and
-   `restore_ring` (both through `_apply_op_sync` and `apply_ops`). A `persist`
+   `restore_ring` (through `_apply_op_sync`, `apply_ops` and copy
+   insertion's undo). A copy insertion whose op persisted, then failed, on a
+   session evicted before its undo answers `storage_error` with
+   `rollback_incomplete: true` and the session reported not re-persisted;
+   one whose op save conflicted answers its original error. A `persist`
    or `persist_snapshot` of the evicted object raises and issues no statement.
    A shape library commit whose session save conflicts evicts and publishes
    `resync`, and one given an evicted `Session` raises without a statement.
@@ -945,10 +981,14 @@ backend's tests do. Each names the guarantee it falsifies.
     `rollback_incomplete: true` and the residue ids as structured fields.
 13. **Notify eviction.** Instance B saves a session A has cached; A evicts,
     its subscribers receive `resync`, and A's next `get()` returns B's state,
-    and A's graph listener delivers no `ExternalChange` for it. B does not
-    evict on its own notification. An unparseable session-channel payload
-    evicts every cached session without a graph reload. A listener reconnect
-    evicts every cached session.
+    and A's graph listener delivers no `ExternalChange` for it. B deletes a
+    session A has cached at the deleted row's version; A evicts and its next
+    `get()` returns `None`. With A's `list_meta` filled, B creates a session
+    and deletes another that A never cached; A's next `list_meta` includes
+    the first and omits the second. B does not evict on its own
+    notification. An unparseable session-channel payload evicts every cached
+    session and clears the meta cache without a graph reload. A listener
+    reconnect evicts every cached session and clears the meta cache.
 14. **Id taken under a lock wait.** With the role's default isolation set to
     `REPEATABLE READ`, instance B holds the session advisory lock and
     commits a session with id X while A's explicit-id create of X waits on
@@ -1006,7 +1046,9 @@ Three items, each its own PR and review, in this order.
    transactions, and the remembered `row_version` kept for cached ids and
    promoted only on commit.
 3. `SessionStore` eviction, the detached-object guard, `restore_ring`'s
-   `source` guard and `remember` on cache fill; `SessionStore.delete` and `erase_actor` in one transaction per id,
+   `source` guard (all three callers) and `remember` on cache fill;
+   `SessionStore.delete` popping its cache only after commit;
+   `SessionStore.delete` and `erase_actor` in one transaction per id,
    with `erase_actor` evicting and re-saving on conflict; `ShapeLibrary`
    session saves through `persist_snapshot(source=...)` under
    `SessionStore._lock` taken before its transactions; `SessionIdTaken`
@@ -1030,8 +1072,9 @@ Three items, each its own PR and review, in this order.
 7. Copy insertion in one unit; never-silent residue on the compensating
    path; `TEMPLATES_CONTRACT.md:123-126` closing sentence replaced as
    specified; `backend/DEVELOPMENT.md`.
-8. Session notify channel, routing by channel in the listen loop, cache
-   eviction and reconnect eviction.
+8. Session notify channel with save and delete payloads, routing by
+   channel in the listen loop, cache eviction, meta cache invalidation on
+   every peer session notification, and reconnect eviction.
 9. Tests 9-14.
 
 **Part 3: migration, backup, configuration and rollout.**
