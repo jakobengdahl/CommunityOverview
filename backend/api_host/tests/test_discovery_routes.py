@@ -17,6 +17,8 @@ from backend.api_host.discovery_routes import ARD_MANIFEST_PATH
 from backend.api_host.server import create_app
 from backend.api_host.tests.test_auth_middleware import _make_config
 from backend.config.discovery_config import SERVER_CARD_SCHEMA_URI
+from backend.core.write_modes import WriteModes
+from backend.runtime.session_context import SESSION_ID_HEADER
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TOKEN = "instance-token"
@@ -252,9 +254,21 @@ def test_bypass_admits_only_the_exact_raw_path_for_get_and_head(
     assert _asgi(app, "HEAD", ARD_MANIFEST_PATH) == 200
 
 
-def test_body_and_etag_do_not_depend_on_the_caller(tmp_path, monkeypatch):
-    _profile(tmp_path, monkeypatch, DISCOVERY)
-    client = _client(True)
+@pytest.mark.parametrize(
+    "mode, front, guarded",
+    [("listed", "oauth_gateway", True), ("public", "direct", False)],
+)
+def test_body_and_etag_do_not_depend_on_the_caller(
+    tmp_path, monkeypatch, mode, front, guarded
+):
+    store_reads = []
+    monkeypatch.setattr(
+        WriteModes,
+        "store_holds_unreadable_records",
+        lambda self: store_reads.append(self) or True,
+    )
+    _profile(tmp_path, monkeypatch, {**DISCOVERY, "mode": mode, "mcp_front": front})
+    client = _client(guarded)
 
     responses = [
         client.get(ARD_MANIFEST_PATH, headers=headers)
@@ -264,10 +278,12 @@ def test_body_and_etag_do_not_depend_on_the_caller(tmp_path, monkeypatch):
             {"Authorization": "Bearer wrong"},
             {"Host": "evil.example", "X-Forwarded-Host": "evil.example"},
             {"X-Actor-Id": "someone", "Cookie": "co_session=forged"},
+            {SESSION_ID_HEADER: "some-session"},
         )
     ]
 
     assert {response.status_code for response in responses} == {200}
+    assert store_reads == []
     assert len({response.content for response in responses}) == 1
     assert len({response.headers["etag"] for response in responses}) == 1
     assert "set-cookie" not in {

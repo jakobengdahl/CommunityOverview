@@ -106,7 +106,11 @@ from .tool_routes import register_tool_routes
 from .system_routes import register_system_routes
 from .agent_routes import register_agent_routes
 from .federation_routes import register_federation_routes
-from .discovery_routes import load_discovery_manifest, register_discovery_routes
+from .discovery_routes import (
+    ARD_MANIFEST_PATH,
+    load_discovery_manifest,
+    register_discovery_routes,
+)
 
 if TYPE_CHECKING:
     from backend.service.schema_changes import SchemaChangeCoordinator
@@ -430,6 +434,7 @@ def _create_app(
         sessions_unreadable=lambda: (
             app.state.write_modes.store_holds_unreadable_records()
         ),
+        exempt_path=ARD_MANIFEST_PATH if discovery_mode != "off" else None,
     )
     # Inside auth, which records the identity this rewrites the actor headers to.
     app.add_middleware(

@@ -146,7 +146,9 @@ Skill nodes created by existing tools are not the planned protocol capability.
   text passes [the plain-text and namespace checks](../../../backend/config/discovery_config.py)
   at startup, and the MCP URL and identifier come from `public_base_url` and
   `publisher_domain`, never from the request. Requests serve the cached bytes
-  without touching storage. `add_auth_middleware` exempts only `GET`/`HEAD`
+  without touching storage: the session-binding middleware passes the path
+  through untouched, so a session header neither queries the store nor changes
+  the answer. `add_auth_middleware` exempts only `GET`/`HEAD`
   whose undecoded ASGI `raw_path` and decoded path both equal
   `/.well-known/ard.json`, so encoded, case, slash and dot-segment variants stay
   guarded; with the mode `off` there is no exemption.
