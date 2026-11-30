@@ -62,6 +62,9 @@ AIR_URN_PREFIX = "urn:air:"
 
 _SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _DNS_LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+# A last label the WHATWG host parser reads as an IPv4 number (decimal, octal
+# or 0x-hex), which turns the whole host into an IPv4 address.
+_WHATWG_NUMERIC_LABEL_RE = re.compile(r"[0-9]+|0x[0-9a-f]*")
 _AIR_URN_TAIL_RE = re.compile(r"[A-Za-z0-9._:-]+")
 
 
@@ -110,10 +113,9 @@ def _is_fqdn(value: str) -> bool:
     labels = value.split(".")
     if len(value) > 253 or len(labels) < 2:
         return False
-    if not all(_DNS_LABEL_RE.match(label) for label in labels):
+    if not all(_DNS_LABEL_RE.fullmatch(label) for label in labels):
         return False
-    # An all-numeric last label would make this an IPv4 address, not a name.
-    return not labels[-1].isdigit()
+    return _WHATWG_NUMERIC_LABEL_RE.fullmatch(labels[-1]) is None
 
 
 def _check_plain_text(value: str) -> str:
@@ -141,7 +143,7 @@ class DiscoveryEntryConfig(BaseModel):
     @field_validator("slug")
     @classmethod
     def _slug_pattern(cls, value: str) -> str:
-        if not _SLUG_RE.match(value):
+        if not _SLUG_RE.fullmatch(value):
             raise ValueError("must match ^[a-z0-9]+(-[a-z0-9]+)*$")
         return value
 
@@ -163,7 +165,7 @@ class DiscoveryEntryConfig(BaseModel):
     @classmethod
     def _tags(cls, value: List[str]) -> List[str]:
         for tag in value:
-            if len(tag) > 40 or not _SLUG_RE.match(tag):
+            if len(tag) > 40 or not _SLUG_RE.fullmatch(tag):
                 raise ValueError("each tag must match the slug pattern, max 40")
         return value
 
