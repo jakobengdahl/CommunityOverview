@@ -217,7 +217,7 @@ session_records (
   record_id   text PRIMARY KEY,
   kind        text NOT NULL CHECK (kind IN ('session', 'template')),
   doc         text NOT NULL,          -- the exact JSON the file backend writes
-  meta        jsonb,                  -- Session.meta(); NULL for templates
+  meta        text,                   -- JSON of Session.meta(); NULL for templates
   row_version bigint NOT NULL,        -- +1 on every save, CAS token
   updated_at  timestamptz NOT NULL DEFAULT now(),
   scope_id    text
@@ -229,13 +229,19 @@ session_store_state (
 )
 ```
 
-- **`doc` is `text`, not `jsonb`.** JSONB rejects `\u0000` in strings and
-  non-finite numbers (`postgres_backend.py:51-62`), both of which a session
-  annotation can contain and the file backend stores. `text` keeps the stored
+- **`doc` and `meta` are `text`, not `jsonb`.** JSONB rejects `\u0000` in
+  strings and non-finite numbers (`postgres_backend.py:51-62`), both of which
+  a session annotation can contain and the file backend stores. `meta` is no
+  safer: `Session.meta()` carries the session `name` and `description`
+  (`session_store.py:341-351`), and the REST models bound only their length
+  (`rest_api.py:512-513`, `:567-568`), so a name with `\u0000` is accepted
+  and stored by the file backend today; as `jsonb` it would fail the save and
+  the migration. Both columns hold the JSON text the file backend's encoder
+  produces (`\u0000` stays the six-character escape, which `text` stores), and
+  the backend parses `meta` in Python for `list_meta`. `text` keeps the stored
   bytes identical to the file format, which also makes migration verification
-  a byte comparison. Nothing queries inside a document; `meta` is the only
-  field `list_meta` needs, and it is ordinary JSON (ids, names, timestamps).
-  `meta` is written from `Session.meta()` in the same statement as `doc`.
+  a byte comparison. Nothing queries inside either column. `meta` is written
+  from `Session.meta()` in the same statement as `doc`.
 - **One table, `kind` column.** A primary key on `record_id` makes the
   session/template id collision a constraint the server enforces across
   instances, instead of the check-then-create done under two separate file
@@ -267,11 +273,39 @@ join is a connection of that pool. It implements the protocol unchanged:
 | `transaction()` | see below |
 
 The backend remembers, per record id, the `row_version` this instance last
-read or wrote. A `save` or `delete` that affects no row raises
-`SessionWriteConflict`: the row changed, was deleted by another instance, or
-(for an insert) was created by one. An upsert is never used, so a stale
-instance cannot resurrect a record another instance deleted. `SessionStore`
-evicts the cached session and the op fails with the existing resync path.
+read or wrote. An `UPDATE` or `delete` that affects no row raises
+`SessionWriteConflict`: the row changed or was deleted by another instance.
+An upsert is never used, so a stale instance cannot resurrect a record
+another instance deleted. `SessionStore` evicts the cached session and the op
+fails with the existing resync path.
+
+An `INSERT` that affects no row is a different case, because the id was taken
+rather than changed, and it is never routed to evict-and-resync. In the same
+transaction the backend reads the existing row's `kind` and raises
+`SessionIdTaken(kind)`:
+
+- `kind` differs (a session insert hit a template, or the reverse): creation
+  fails as an id held by the other store does today. A session create raises
+  `SessionRetired`, the error `id_reserved` already produces
+  (`session_store.py:1007-1008`); `save_template` draws a fresh id, as its
+  allocation loop does on a collision (`templates.py:619-631`).
+- `kind` is the same (another instance created that id first): an explicit-id
+  create reloads the row and returns `(existing, False)`, as
+  `create_with_capacity` does for an existing id (`session_store.py:1003-1005`);
+  a generated id is redrawn.
+
+Neither is retried inside the transaction. Both stores' advisory locks make the
+collision rare rather than possible only by races: every creation path holds
+the session and then the template transaction (`_creating_session`,
+`session_manager.py:990-997`; `save_template`, `templates.py:614-618`), so the
+`id_reserved` and `holds` checks run under both advisory locks across
+instances. The direct `SessionStore.create` / `get_or_create` entry points
+(`session_store.py:974`, `:1058`) have no production caller outside
+`_creating_session` (`session_manager.py:1010-1312`); with
+`SESSION_BACKEND=postgres` a session insert asserts that its transaction holds
+the template advisory lock, so a caller that checks the template namespace
+under the session lock alone fails a test instead of racing. The
+primary key stays the backstop, and its outcome is the defined error above.
 
 ### Concurrency: what replaces `.sessions.lock`
 
@@ -301,24 +335,42 @@ callers were written against (`SessionStore.writing`, the shape library's
 `is_writing` check, `create_with_capacity`'s capacity count). Narrowing it to
 a per-record row lock is an open question below.
 
-Global lock order, in-process and PostgreSQL locks together, which every path
-must follow and a test asserts:
+The rule that keeps the pool from draining: **no thread waits on an
+in-process lock while it holds a pooled connection.** Every in-process lock a
+path needs is taken first; only then is a connection checked out (by the
+backend's `transaction()` or by [`unit_of_work()`](#unit-of-work)), and only
+PostgreSQL locks are taken on it afterwards. The global order, which every
+path follows and a test asserts:
 
-1. session store in-process lock (`SessionStore._lock`)
-2. session backend in-process lock, then session advisory lock (`kind='session'`)
-3. graph node-lifecycle lock and write lock (in-process, copy mode only)
-4. template backend in-process lock, then template advisory lock (`kind='template'`)
-5. graph shared save lock (`SAVE_LOCK_KEY`, taken by `apply_batch`)
-6. staged-session record row `FOR UPDATE`, then layer entry rows
-7. entity rows `FOR UPDATE`
+In-process, all before any connection:
 
-Steps 1-4 are the order `insert_template` already uses
-(`templates.py:942-947`): the template backend transaction is entered after
-the graph locks, not before them. Among the PostgreSQL locks alone the order
-is session advisory, template advisory, save lock, rows. Template writes
-(`TemplateStore.save`) take only step 4 and never wait on a graph lock while
-holding it. A whole-graph save holds the graph write lock and takes lock 5
-exclusively, and never 2 or 4, so it cannot form a cycle with an insertion.
+1. session store lock (`SessionStore._lock`)
+2. session backend in-process lock
+3. graph node-lifecycle lock and write lock (copy mode only)
+4. template backend in-process lock
+
+PostgreSQL, on the one connection checked out after them:
+
+5. session advisory lock (`kind='session'`)
+6. template advisory lock (`kind='template'`)
+7. graph shared save lock (`SAVE_LOCK_KEY`, taken by `apply_batch`)
+8. staged-session record row `FOR UPDATE`, then layer entry rows
+9. entity rows `FOR UPDATE`
+
+Steps 1-4 are the in-process order `insert_template` already uses
+(`templates.py:942-947`). What changes is where the connection is taken: today
+the session backend's `transaction()` at step 2 would check one out before the
+graph locks at step 3. Under PostgreSQL the backend's `transaction()` is split
+into its in-process lock and its connection binding: the copy path takes locks
+1-4 bare, then opens the unit, and the backend `transaction()` calls inside it
+re-enter their (held, re-entrant) in-process locks, join the unit's connection
+and take locks 5 and 6 on it. Any other path that takes a graph lock after a
+session or template lock (staged writes) uses the same split. Template writes
+(`TemplateStore.save`) take only steps 4 and 6 and never wait on a graph lock.
+A whole-graph save holds lock 3 and takes lock 7 exclusively, and never
+lock 2 or 4. An insertion waiting for lock 3 holds no connection, so the save that holds
+lock 3 always finds one (see pool sizing below), and the two cannot form a
+cycle through the pool or through the locks.
 
 ### Unit of work
 
@@ -348,8 +400,9 @@ The backends declare a new capability `cross_store_transactions`.
 `insert_template` checks it: when true, the copy path becomes
 
 ```
+in-process locks 1-4           # no connection held while waiting
 with unit_of_work():          # one connection, one transaction
-    locks (order above)
+    advisory locks 5-6         # backend transaction() joins the unit
     read template
     add_nodes / stage          # same connection
     _apply_op_sync             # session save on the same connection
@@ -390,9 +443,12 @@ the same backend and lock order.
 - **Pool sizing.** Session and template transactions now draw from the graph
   pool. The server-wide formula `instance_count * (pool_size + 1)`
   (`postgres_backend.py:182-198`) still bounds connections, but up to two of
-  an instance's `pool_size` connections (one session, one template
-  transaction, by the in-process locks above) can be held by the session
-  stores, leaving `pool_size - 2` for graph writers. With
+  an instance's `pool_size` connections can be held by the session stores:
+  one by the holder of lock 2 (a session transaction, or an insertion's unit,
+  whose holder also holds lock 4) and one by a holder of lock 4 alone (a
+  template transaction). Threads waiting on locks 1-4 hold none, by the rule
+  above, so any number of concurrent insertions still hold at most one
+  connection between them, leaving `pool_size - 2` for graph writers. With
   `SESSION_BACKEND=postgres` the default pool rises to 6 and boot refuses a
   pool smaller than 3; `PERSISTENCE_BACKENDS.md` documents both.
 
@@ -524,8 +580,14 @@ as the graph backend's tests do.
 5. **Protocol conformance.** Run the existing `SessionPersistenceBackend` and
    `TemplateStore` tests against both backends (parametrized), including
    `transaction()` exclusivity from two processes.
-6. **Cross-kind id uniqueness.** Creating a session with a template's id fails
-   on the primary key from a second instance.
+6. **Id collisions.** From a second instance, creating a session with a
+   template's id raises `SessionRetired`, and the first instance's cached
+   template is not evicted; creating a session whose id another instance
+   created first returns `(existing, False)`. With the `id_reserved` check
+   stubbed to pass, the same two inserts reach the primary key and give the
+   same two outcomes (`SessionIdTaken`, never `SessionWriteConflict`). A
+   session insert in a transaction without the template advisory lock fails
+   its assertion.
 7. **CAS.** Two backends cache one session; the second save raises
    `SessionWriteConflict` and the notification evicts the stale cache. After
    one backend deletes the session, the other's save raises
@@ -533,11 +595,16 @@ as the graph backend's tests do.
    version fails likewise.
 8. **Lock order and pool.** An insertion and a whole-graph save run
    concurrently without deadlock; an insertion and a template save likewise.
-   With `pool_size=3`, twenty threads calling `TemplateStore.get` and
-   `create_with_capacity` while one transaction is held complete without a
-   pool timeout.
+   With `pool_size=3`, eight concurrent copy insertions, a whole-graph save
+   holding the graph write lock, and twenty threads calling
+   `TemplateStore.get` and `create_with_capacity` all complete without a pool
+   timeout, and instrumented locks record that no thread acquired an
+   in-process lock while holding a pooled connection and that the session
+   stores never held more than two connections.
 9. **Round trip of hostile bytes.** A session with `\u0000` and non-ASCII text
-   in an annotation is byte-identical after save/load.
+   in an annotation, in its `name` and in its `description` is byte-identical
+   after save/load and after migration, and `list_meta` returns the name and
+   description unchanged.
 10. **Migration.** Interrupt after one batch and re-run: completes, no
     duplicates; a differing row stops with the conflict list; verify detects a
     corrupted row; boot guards refuse the three mismatched states.
@@ -577,12 +644,14 @@ as the graph backend's tests do.
 3. Tables and boot migration (`session_records`, `session_store_state`), scope
    policy, DML-only role error; DDL and grants in `PERSISTENCE_BACKENDS.md`.
 4. `backend/core/postgres_session_store.py`: session and template backends,
-   advisory-lock `transaction()`, CAS, `SessionWriteConflict` and its handling
-   in `SessionStore`.
+   advisory-lock `transaction()` split into in-process lock and connection
+   binding, CAS, `SessionWriteConflict` and `SessionIdTaken` and their
+   handling in `SessionStore` and `save_template`.
 5. Cache eviction over the existing listener channel.
 6. `SESSION_BACKEND` setting, boot validation, authority guards, server wiring
    in `backend/api_host/server.py:534-552`, startup log line.
-7. `insert_template` copy path on the unit; lock-order assertion.
+7. `insert_template` copy path: in-process locks, then the unit; lock-order
+   assertion including "no in-process lock wait while holding a connection".
 8. Never-silent residue response on the compensating path;
    `TEMPLATES_CONTRACT.md` update.
 9. `scripts/migrate_sessions_to_postgres.py` with resume, verify, export and
