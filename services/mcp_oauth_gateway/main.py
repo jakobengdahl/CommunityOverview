@@ -17,11 +17,14 @@ GET  /mcp/sse                                – Proxy: MCP SSE stream (auth req
 POST /mcp/sse{/subpath}                      – Proxy: MCP POST (auth required)
 POST /messages                               – Proxy: MCP POST (auth required)
 POST /mcp/messages/                          – Proxy: MCP message POST (auth required)
+GET  /.well-known/ard.json                   – Proxy: ARD discovery manifest (no auth; only
+                                                with ARD_DISCOVERY_PASSTHROUGH)
 """
 
 import hmac
 import logging
 import os
+import re
 import time
 import urllib.parse
 import uuid
@@ -32,6 +35,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
+from starlette.routing import Route
 
 import auth
 import config
@@ -634,6 +638,41 @@ async def mcp_messages_proxy(request: Request):
     logger.info("MCP messages POST proxy request from sub=%s session=%s",
                 claims.get("sub"), request.query_params.get("session_id"))
     return await proxy.proxy_post_mcp(request)
+
+
+async def ard_manifest(request: Request):
+    """Relay the upstream's ARD discovery manifest without a gateway token.
+
+    Routing matches the percent-decoded path, so ``/.well-known%2Fard.json``
+    would reach this handler too; only the exact undecoded path is forwarded,
+    matching the upstream's own bypass.
+    """
+    nosniff = {"X-Content-Type-Options": "nosniff"}
+    if request.scope.get("raw_path") != proxy.ARD_MANIFEST_PATH.encode("ascii"):
+        return JSONResponse({"detail": "Not Found"}, status_code=404, headers=nosniff)
+    if request.method not in ("GET", "HEAD"):
+        return JSONResponse({"detail": "Method Not Allowed"}, status_code=405,
+                            headers={"Allow": "GET, HEAD", **nosniff})
+    return await proxy.proxy_ard_manifest(request)
+
+
+class _ArdManifestEndpoint:
+    """ASGI endpoint so the route matches every method: the router's own 405
+    would lack nosniff, which the spec requires on every response from it."""
+
+    async def __call__(self, scope, receive, send):
+        response = await ard_manifest(Request(scope, receive))
+        await response(scope, receive, send)
+
+
+# Registered only when enabled, so a gateway in front of an instance without
+# discovery keeps answering this path, and every method on it, as before.
+if config.ARD_DISCOVERY_PASSTHROUGH:
+    _ard_route = Route(proxy.ARD_MANIFEST_PATH, _ArdManifestEndpoint())
+    # Also match trailing slashes: unmatched, the router's slash redirect would
+    # answer them with a 307 that lacks nosniff instead of the handler's 404.
+    _ard_route.path_regex = re.compile("^" + re.escape(proxy.ARD_MANIFEST_PATH) + "/*$")
+    app.router.routes.append(_ard_route)
 
 
 # ---------------------------------------------------------------------------
