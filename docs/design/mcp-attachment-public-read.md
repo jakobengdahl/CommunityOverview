@@ -164,7 +164,9 @@ in this order, and stops at the first refusal:
 
 1. **Rate** (§4): per-client bucket, then global bucket, under the rule in
    §4 "What counts". Refusal: `rate_limited`. Checked first so a refused
-   call costs nothing else.
+   call costs nothing else, and before argument validation, so a malformed
+   call is metered as well (§4 "Malformed calls are metered too"); a
+   malformed call the buckets admit answers `invalid_arguments`.
 2. **Instance ceiling and grant**: the existing `attachment_tool_refusal` in
    `backend/runtime/attachment_access.py`, unchanged.
 3. **Authorization hook**: unchanged targets (ADR 0010 §1):
@@ -277,14 +279,48 @@ exception text, content or file names in the message).
   from the per-message request that `_message_request` returns (set for
   each message by `_bind_mcp_message_request`), its `scope["client"]` and
   headers, at the point where that wrapper already rebinds the request
-  authorization from the message's own headers. `/execute_tool` computes it
-  in `execute_tool_endpoint` (`backend/api_host/tool_routes.py`) from that
-  endpoint's own request.
+  authorization from the message's own headers.
+- **One key source per call, handed to the wrapper.** `tools_map` holds the
+  same wrapped function the MCP mount registers, and `execute_tool_endpoint`
+  (`backend/api_host/tool_routes.py`) calls it directly, outside any MCP
+  message, so there `_message_request` returns `(False, None)`. The endpoint
+  therefore computes the key from its own request and binds it for the call
+  in a `ContextVar` owned by the public-read policy module
+  (`public_read_client_key`), set around the existing
+  `use_request_authorization(...)` block and reset in `finally`. The worker
+  thread `run_chat_off_event_loop` starts inherits it the same way it
+  inherits the request authorization today. The policy check in the
+  `register_tool` wrapper takes the key from exactly one source: the
+  per-message request when `_message_request` reports an MCP message, else
+  the bound `public_read_client_key`, else none. It never computes a second
+  key, and the policy charges the buckets once per call, in the wrapper
+  only; `execute_tool_endpoint` computes and binds, it does not charge. So an
+  `/execute_tool` call is metered exactly once, and an MCP call ignores any
+  bound key (an MCP message never runs inside `execute_tool_endpoint`).
 - **Fail closed.** No client address in the ASGI scope gives the shared key
   `unknown`, which then rate-limits all such callers together. An exception
   inside the limiter refuses the call with `failed`. A call reaching the
-  public wrapper with no request to compute a key from is refused, never let
-  through unmetered.
+  public wrapper with neither an MCP message request nor a bound
+  `public_read_client_key` is refused with `failed`, never let through
+  unmetered; a call over `/execute_tool` always has a bound key, so this
+  refuses only a caller that bypasses both entry points.
+- **Malformed calls are metered too.** On the MCP mount, `register_tool`
+  replaces each attachment tool's `fn_metadata` with `AttachmentMetadata`,
+  whose `call_fn` answers `invalid_arguments` and calls
+  `audit_attachment_refusal` without ever calling `fn`, so a check placed
+  only in the wrapper would let malformed anonymous calls through
+  unmetered and audit them outside the public binding. With a policy, that
+  `call_fn` branch runs the same policy entry before answering: it computes
+  the key from `_message_request` as above, charges the buckets under the
+  rule in "What counts" (a refused call answers `rate_limited` and is only
+  counted, §6), binds the anonymous context of §5 (`auth_source:
+  "mcp_public_read"`, no actor id, server-generated correlation id), and only
+  then audits `invalid_arguments` with `access: "public"` and answers. Over
+  `/execute_tool`, malformed arguments reach the wrapper (it takes `*args,
+  **kwargs`), where the rate check runs before `attachment_argument_refusal`,
+  so no extra hook is needed there. Every anonymous attachment call is
+  therefore metered and audited under the public binding, whatever its
+  arguments.
 - **What counts.** Every anonymous call of either tool first takes one
   token from its per-client bucket. If that bucket is empty, the call is
   refused with `rate_limited` and the global bucket is neither consulted nor
@@ -478,9 +514,9 @@ before the existing attachment checks.
 | `backend/api_host/config.py` | New `AppConfig` fields for the settings in §1, with strict parsing of `MCP_ATTACHMENT_PUBLIC_READ`. |
 | `backend/runtime/attachment_access.py` | A `PublicReadPolicy` (node types, limits, buckets, character budget, anonymous slot) and one function that applies the §2 table and returns the policy, `None`, or raises. |
 | `backend/api_host/server.py` | `create_app`: replace the `MCP_ATTACHMENT_TOOLS requires authenticated MCP paths` check with the §2 table; `_create_app`: pass the policy to `register_mcp_tools`; extend the boot log line. `_build_runtime`: whenever `MCP_ATTACHMENT_PUBLIC_READ` is `true` (rows 7 to 9, effective or inert), build the shared `GraphSkillProvider` with `attachment_settings=None`, as for `MCP_ATTACHMENT_TOOLS=off` (§3); this needs the §2 decision before the runtime is built. |
-| `backend/service/mcp_tools.py` | `register_mcp_tools` takes the policy; `register_tool` drops `search_node_attachments` and, for the two public tools, computes the client key from the per-message request (§4), runs the policy checks of §3 before `attachment_tool_refusal` and binds `auth_source`. |
+| `backend/service/mcp_tools.py` | `register_mcp_tools` takes the policy; `register_tool` drops `search_node_attachments` and, for the two public tools, takes the client key from the per-message request or else the bound `public_read_client_key` (§4), runs the policy checks of §3 before `attachment_tool_refusal` and binds `auth_source`; `AttachmentMetadata.call_fn` runs the same rate check and anonymous binding before its `invalid_arguments` audit and answer. |
 | `backend/service/attachment_tools.py` | `AttachmentReadTools.list`/`read` take the policy: node-type check, size check before the cache lookup, `max_chars` clamp, anonymous slot, redacted response fields, character accounting; `audit` adds `access` and the new outcomes and, for public calls, uses a server-generated correlation id instead of the `X-Correlation-Id` header; the throttling summary record. |
-| `backend/api_host/tool_routes.py` | Compute the same key from the endpoint's request; map `rate_limited` to `429`. `SAFE_TOOLS` unchanged. |
+| `backend/api_host/tool_routes.py` | Compute the same key from the endpoint's request and bind it in `public_read_client_key` around the tool call (no bucket charge here); map `rate_limited` to `429`. `SAFE_TOOLS` unchanged. |
 | `backend/core/session_manager.py`, `backend/service/rest_api.py` | Move `_TokenBucket` and the client-key rule into a shared module and import them from there; no behaviour change for their current callers. |
 | `backend/DEVELOPMENT.md` | Settings table and the "Node attachments" section. |
 | `.env.example` | The new settings, commented out, with the warning that enabling publishes the files. |
@@ -589,24 +625,38 @@ Limits:
 21. `test_public_read_uses_one_extraction_slot`: a second concurrent
     anonymous cache-miss read answers `busy` while an Agent or assistant
     extraction still gets a slot.
-22. `test_public_read_rate_limited_maps_to_429_on_execute_tool`.
-23. `test_public_read_missing_client_key_is_refused`: a call through the
-    public wrapper with no request to compute a key from is refused, not
-    unmetered.
+22. `test_public_read_execute_tool_charges_each_bucket_once_per_call`:
+    over `/execute_tool` with a fake clock, a public call is served and
+    takes exactly one token from the per-client and one from the global
+    bucket (asserted on the buckets' remaining tokens); once the client
+    bucket is empty the next call answers `429` with `error_code`
+    `rate_limited`.
+23. `test_public_read_missing_client_key_is_refused`: a call to the
+    wrapped tool with neither an MCP message request nor a bound
+    `public_read_client_key` answers `failed` and takes no bucket token.
+
+24. `test_public_read_invalid_arguments_are_metered_and_audited_as_public`,
+    parametrized over `/mcp` (wrong argument type, answered by
+    `AttachmentMetadata.call_fn`) and `/execute_tool` (unknown argument):
+    each malformed anonymous call takes one per-client token; once the
+    bucket is empty it answers `rate_limited` instead of
+    `invalid_arguments`; the `invalid_arguments` audit record has `access`
+    `"public"`, `actor.id` null and a `correlation_id` that is not the
+    `X-Correlation-Id` header sent.
 
 Logging:
 
-24. `test_public_read_audit_record_fields`: `actor.id` null, `access`
+25. `test_public_read_audit_record_fields`: `actor.id` null, `access`
     `"public"`, and no field holds the client address, a header value, the
     file name or text (asserted on the record's structured fields); with
     an `X-Correlation-Id` header sent, `correlation_id` is not that value.
-25. `test_public_read_throttling_is_aggregated`: many refused calls in one
+26. `test_public_read_throttling_is_aggregated`: many refused calls in one
     window give one summary record with the right `count` and `scope`, and
     no per-call record.
 
 Regression:
 
-26. The existing ADR 0010 tests for authenticated MCP attachment tools pass
+27. The existing ADR 0010 tests for authenticated MCP attachment tools pass
     unchanged with the flag unset.
 
 ## Options considered
