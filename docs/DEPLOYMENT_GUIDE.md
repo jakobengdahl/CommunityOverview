@@ -82,6 +82,62 @@ application data and logs. Tmpfs consumes memory, so include it in the container
 memory budget. Use `isolation_minimum: full` when confinement to the private
 directory is required; at degraded isolation a function may write elsewhere.
 
+### ARD discovery manifest
+
+An instance can announce its MCP server to crawlers and agent hosts with an
+[ARD](design/ard-discovery.md) manifest at `/.well-known/ard.json`. It is off
+by default. To turn it on, put a `discovery_config.json` next to the
+`schema_config.json` the container uses (the directory of `SCHEMA_FILE`, for
+example `/app/config/default/` with the shipped compose files, or the tenant
+config directory); the keys are in
+[PROFILES.md](PROFILES.md#ard-discovery-discovery_configjson). The file is read
+once at startup, so restart after changing it. A missing file means `off`; an
+invalid file, or a mode the auth settings do not allow, stops the app at
+startup with an error in its log.
+
+Set `public_base_url` to the public origin clients use (for example
+`https://graph.example.org`, no trailing slash) and `publisher_domain` to its
+host. The published MCP URL is `<public_base_url>/mcp`, so the origin must be
+the one that serves `/mcp` and `/.well-known/ard.json`: the backend's own
+origin, or the gateway's when clients reach MCP through the OAuth gateway.
+
+| Deployment | `mode` | `mcp_front` | Also set |
+|---|---|---|---|
+| MCP requires credentials on the backend (`AUTH_ENABLED=true` or `MCP_BASIC_AUTH=true`, and `MCP_AUTH_ENABLED` unset or `true`) | `listed` | `direct` | — |
+| MCP open on the backend (`MCP_AUTH_ENABLED` set to anything but `true`, or `AUTH_ENABLED` and `MCP_BASIC_AUTH` both not `true`), `TRUST_FRONT_LAYER_ACTOR` not `true` | `public` (or `listed`, with a startup warning) | `direct` | — |
+| Clients reach MCP through the [MCP OAuth gateway](mcp-oauth-gateway.md) | `listed` | `oauth_gateway` | `ARD_DISCOVERY_PASSTHROUGH=true` on the gateway |
+
+These flags count as on only when set to `true` (any case): `MCP_AUTH_ENABLED=1`
+or `=yes` turns MCP auth *off* and makes MCP open. `public` is refused at
+startup behind the gateway, with `TRUST_FRONT_LAYER_ACTOR=true`, and whenever
+MCP is not open by configuration.
+Today `public` publishes the same single MCP server entry as `listed`.
+
+Behind the gateway, the backend still builds and serves the manifest; the
+gateway answers `/.well-known/ard.json` with `404` unless
+`ARD_DISCOVERY_PASSTHROUGH` is on: unlike the backend flags above, the gateway
+accepts `1`, `true` or `yes` (any case). With it on, the gateway forwards
+`GET`/`HEAD` of the exact path to the upstream without a gateway token, sending
+only `If-None-Match` (and its own upstream ID token when `UPSTREAM_USE_ID_TOKEN`
+is on), and relays only the status, body, `Content-Type` and the caching
+headers (`Cache-Control`, `ETag`, `Last-Modified`), adding
+`X-Content-Type-Options: nosniff` itself; see
+[mcp-oauth-gateway.md](mcp-oauth-gateway.md#ard-discovery-manifest). The
+gateway cannot see the upstream's discovery mode, so turn the flag on only when
+the backend runs `listed`; otherwise it relays whatever the backend answers on
+that path.
+
+Check the result from outside:
+
+```bash
+curl -i https://graph.example.org/.well-known/ard.json
+# 200 with Content-Type: application/json, Cache-Control: public, max-age=300,
+# ETag, Last-Modified and X-Content-Type-Options: nosniff
+```
+
+The body is the same for every caller, so a CDN or reverse proxy in front may
+cache it for `cache_max_age_seconds`.
+
 ---
 
 ## 2. Prerequisites

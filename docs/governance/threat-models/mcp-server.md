@@ -86,6 +86,8 @@ Skill nodes created by existing tools are not the planned protocol capability.
 
 - **Spoofing:** a requester impersonates a user or forges actor headers or a
   session credential to invoke tools.
+  A discovery manifest claims `urn:air` identifiers in another publisher's
+  namespace, or points agents at an MCP URL other than the instance's own.
 - **Tampering:** a caller modifies graph or session data, or places instructions
   in graph content, attachments or configuration to influence a client model.
 - **Repudiation:** a caller disputes a mutation or uses misleading attribution.
@@ -97,6 +99,8 @@ Skill nodes created by existing tools are not the planned protocol capability.
   manifest path.
 - **Denial of service:** large requests, expensive searches, attachment extraction
   or repeated session mutations exhaust resources.
+  Unauthenticated manifest requests through the gateway each cost an upstream
+  request.
 - **Elevation of privilege:** a model follows untrusted content and invokes a
   write tool, or a client bypasses the intended graph access policy.
 
@@ -161,7 +165,14 @@ Skill nodes created by existing tools are not the planned protocol capability.
   headers, always with `nosniff`. Every other gateway route still requires a
   token.
   [check_discovery_mode](../../../backend/config/discovery_config.py) refuses to
-  start in `public` unless MCP is open by configuration.
+  start in `public` unless MCP is open by configuration. The
+  [DiscoverySettings](../../../backend/config/discovery_config.py) validators
+  require `publisher_domain` to equal the `public_base_url` host, refuse
+  `urn:air` tokens outside `urn:air:<publisher_domain>:<slug>:` anywhere in the
+  entry text, and [load_discovery_manifest](../../../backend/api_host/discovery_routes.py)
+  validates the built manifest against the pinned ARD entry and server card
+  schemas; any failure stops startup rather than serving a reduced manifest.
+  The gateway bounds each upstream manifest request to 10 seconds.
 - Mutation context and attribution flow through graph operations; for example,
   `add_nodes` sets its event origin to MCP in
   [mcp_tools.py](../../../backend/service/mcp_tools.py). This records an origin,
@@ -186,8 +197,15 @@ Skill nodes created by existing tools are not the planned protocol capability.
   sanitization does not protect current tool results.
 - A `listed` manifest confirms that a protected MCP server exists at the
   configured URL and publishes the operator's entry text; the operator chooses
-  that disclosure. The path has no rate limit of its own, though each request
-  only returns bytes held in memory.
+  that disclosure. The path has no rate limit of its own, though on the host
+  each request only returns bytes held in memory; through the gateway each
+  request is also an upstream request, and the gateway has no rate limit on
+  it either. The gateway cannot see the upstream's discovery mode, so with
+  `ARD_DISCOVERY_PASSTHROUGH` on in front of an upstream whose mode is `off` it
+  relays that upstream's unauthenticated answer on the path. `publisher_domain`
+  is bound only to the configured `public_base_url` host, not to the host that
+  actually serves the manifest: nothing checks that the instance runs at that
+  origin, owns the domain, or that the operator's entry text is true.
 - Tool-specific limits do not provide a general rate limit for every MCP read or
   write, and size limits do not prevent all expensive valid requests. Attribution
   depends on the authenticated context and does not prevent an authorized actor
