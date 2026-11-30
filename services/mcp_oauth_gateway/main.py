@@ -17,6 +17,8 @@ GET  /mcp/sse                                – Proxy: MCP SSE stream (auth req
 POST /mcp/sse{/subpath}                      – Proxy: MCP POST (auth required)
 POST /messages                               – Proxy: MCP POST (auth required)
 POST /mcp/messages/                          – Proxy: MCP message POST (auth required)
+GET  /.well-known/ard.json                   – Proxy: ARD discovery manifest (no auth; only
+                                                with ARD_DISCOVERY_PASSTHROUGH)
 """
 
 import hmac
@@ -634,6 +636,24 @@ async def mcp_messages_proxy(request: Request):
     logger.info("MCP messages POST proxy request from sub=%s session=%s",
                 claims.get("sub"), request.query_params.get("session_id"))
     return await proxy.proxy_post_mcp(request)
+
+
+async def ard_manifest(request: Request):
+    """Relay the upstream's ARD discovery manifest without a gateway token.
+
+    Routing matches the percent-decoded path, so ``/.well-known%2Fard.json``
+    would reach this handler too; only the exact undecoded path is forwarded,
+    matching the upstream's own bypass.
+    """
+    if request.scope.get("raw_path") != proxy.ARD_MANIFEST_PATH.encode("ascii"):
+        raise HTTPException(status_code=404, detail="Not Found")
+    return await proxy.proxy_ard_manifest(request)
+
+
+# Registered only when enabled, so a gateway in front of an instance without
+# discovery keeps answering this path, and every method on it, as before.
+if config.ARD_DISCOVERY_PASSTHROUGH:
+    app.add_api_route(proxy.ARD_MANIFEST_PATH, ard_manifest, methods=["GET", "HEAD"])
 
 
 # ---------------------------------------------------------------------------

@@ -78,7 +78,36 @@ The change takes effect within a few seconds (no redeployment needed).
 | `ALLOWED_REDIRECT_ORIGINS` | No | Comma-separated `scheme://host[:port]` prefixes the gateway may send authorization codes to, e.g. `https://chatgpt.com,https://claude.ai`. When unset the gateway accepts any `redirect_uri` (legacy behaviour) but logs a warning — **set this in production** to prevent authorization-code interception. Loopback URIs are always allowed. |
 | `GATEWAY_API_KEY` | No | Optional static bearer token for non-OAuth clients |
 | `TRUSTED_PROXY_HOPS` | No | Trusted reverse-proxy hops in front of `/register` for client-IP extraction from `X-Forwarded-For` (default `1` for direct Cloud Run; set `2` behind an external load balancer) |
+| `ARD_DISCOVERY_PASSTHROUGH` | No | `true` serves `GET`/`HEAD /.well-known/ard.json` without a gateway token by forwarding it to the upstream (see [ARD discovery manifest](#ard-discovery-manifest)). Default `false`: the path answers `404` as before. |
 | `PORT` | No | TCP port (default `8080`) |
+
+---
+
+## ARD discovery manifest
+
+When the upstream runs [ARD discovery](design/ard-discovery.md) in mode `listed`
+with `mcp_front: oauth_gateway`, set `ARD_DISCOVERY_PASSTHROUGH=true` so crawlers
+can read the manifest on the gateway's origin. Leave it off otherwise: the gateway
+cannot see the upstream's discovery mode, and with the flag off the route does not
+exist, so the path answers `404` for every method as it always has.
+
+With the flag on, the gateway serves one route without a gateway token:
+`GET`/`HEAD /.well-known/ard.json`.
+
+- Only the exact path is forwarded. The gateway compares the undecoded request
+  path, so percent-encoded, case or slash variants get `404`; other methods get
+  `405`.
+- The upstream receives only the method, the fixed path and the client's
+  `If-None-Match`, plus the gateway's own ID token when `UPSTREAM_USE_ID_TOKEN`
+  is on. The client's query string, cookies, `Authorization` and other headers are
+  not forwarded.
+- The client receives only the upstream's status, body, `Content-Type`,
+  `Cache-Control`, `ETag` and `Last-Modified`, so `304 Not Modified` and the
+  upstream's caching work through the gateway. Every response from the route,
+  including the `502` the gateway returns when the upstream cannot be reached
+  within 10 seconds, carries `X-Content-Type-Options: nosniff`.
+- Every other proxied route still requires a gateway token, and the OAuth
+  metadata routes are unchanged.
 
 ---
 

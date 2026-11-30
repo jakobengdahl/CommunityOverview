@@ -53,6 +53,16 @@ UPSTREAM_USE_ID_TOKEN: bool = _optional("UPSTREAM_USE_ID_TOKEN", "false").lower(
     "yes",
 )
 
+# Serve GET/HEAD /.well-known/ard.json without a gateway token by forwarding it
+# to the upstream's ARD discovery manifest. Off by default: turn it on only when
+# the upstream runs discovery in mode "listed", so a gateway in front of an
+# instance without discovery keeps answering that path with its own 404.
+ARD_DISCOVERY_PASSTHROUGH: bool = _optional("ARD_DISCOVERY_PASSTHROUGH", "false").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+
 # Audience the upstream ID token is minted for. Cloud Run expects the receiving
 # service's URL. Defaults to the upstream URL, which is what it is in every
 # current deployment; overridable for the case where the upstream is reached

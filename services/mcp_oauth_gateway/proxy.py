@@ -194,6 +194,54 @@ async def proxy_streamable_http(request: Request) -> Response:
     )
 
 
+ARD_MANIFEST_PATH = "/.well-known/ard.json"
+
+# The only upstream response headers the manifest route relays. Everything else,
+# Set-Cookie and Location included, stays behind the gateway.
+_ARD_RELAYED_HEADERS = ("content-type", "cache-control", "etag", "last-modified")
+
+# Bounds how long an unauthenticated request can hold a gateway connection open;
+# the upstream serves the manifest from a cached build.
+_ARD_UPSTREAM_TIMEOUT_SECONDS = 10.0
+
+
+async def proxy_ard_manifest(request: Request) -> Response:
+    """Forward an unauthenticated GET/HEAD of the ARD manifest to the upstream.
+
+    Only the method, the fixed path and ``If-None-Match`` leave the gateway,
+    plus the gateway's own upstream ID token when that is enabled: no client
+    query, cookie, credential or other header. Only the status, body and the
+    caching headers come back, and ``nosniff`` is set here whatever the
+    upstream sent.
+    """
+    headers = {}
+    if_none_match = request.headers.get("if-none-match")
+    if if_none_match is not None:
+        headers["if-none-match"] = if_none_match
+    headers.update(await upstream_auth.id_token_header())
+
+    try:
+        resp = await _client.request(
+            request.method,
+            config.UPSTREAM_MCP_BASE_URL + ARD_MANIFEST_PATH,
+            headers=headers,
+            timeout=_ARD_UPSTREAM_TIMEOUT_SECONDS,
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("ARD manifest upstream request failed: %s", type(exc).__name__)
+        return Response(status_code=502, headers={"X-Content-Type-Options": "nosniff"})
+
+    relayed = {
+        name: resp.headers[name] for name in _ARD_RELAYED_HEADERS if name in resp.headers
+    }
+    relayed["X-Content-Type-Options"] = "nosniff"
+    return Response(
+        content=b"" if request.method == "HEAD" else resp.content,
+        status_code=resp.status_code,
+        headers=relayed,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

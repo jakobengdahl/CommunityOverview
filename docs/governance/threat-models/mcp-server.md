@@ -34,7 +34,7 @@ or an author of malicious content consumed by a model.
    changes from their eventual merge.
 5. The optional ARD discovery manifest at `/.well-known/ard.json` crosses from
    operator configuration to any unauthenticated requester, outside the host's
-   authentication.
+   authentication and, when its pass-through is enabled, the gateway's.
 
 ## Entry points
 
@@ -152,6 +152,14 @@ Skill nodes created by existing tools are not the planned protocol capability.
   whose undecoded ASGI `raw_path` and decoded path both equal
   `/.well-known/ard.json`, so encoded, case, slash and dot-segment variants stay
   guarded; with the mode `off` there is no exemption.
+  Behind the optional gateway the manifest is reachable only when the gateway's
+  `ARD_DISCOVERY_PASSTHROUGH` flag is on: [ard_manifest](../../../services/mcp_oauth_gateway/main.py)
+  then forwards `GET`/`HEAD` of the exact undecoded path without a gateway
+  token, and [proxy_ard_manifest](../../../services/mcp_oauth_gateway/proxy.py)
+  sends upstream only the method, path and `If-None-Match` (plus the gateway's
+  own ID token when enabled) and relays only the status, body and caching
+  headers, always with `nosniff`. Every other gateway route still requires a
+  token.
   [check_discovery_mode](../../../backend/config/discovery_config.py) refuses to
   start in `public` unless MCP is open by configuration.
 - Mutation context and attribution flow through graph operations; for example,
