@@ -881,14 +881,21 @@ class TestArdManifestPassthrough(unittest.TestCase):
             assert resp.status_code == status
             assert resp.headers["x-content-type-options"] == "nosniff"
 
-    def test_only_get_and_head_of_the_exact_raw_path_reach_the_upstream(self):
-        variants = ("/.well-known%2Fard.json", "/.well-known/ard%2Ejson",
-                    "/.well-known/ARD.json", "/.well-known//ard.json")
+    def test_only_get_and_head_of_the_exact_raw_path_reach_the_upstream_and_rejections_carry_nosniff(self):
+        # These decode onto the route, so its own 404 must carry nosniff.
+        routed_variants = ("/.well-known%2Fard.json", "/.well-known/ard%2Ejson")
         with patch("proxy.proxy_ard_manifest", new=AsyncMock()) as relay:
-            for path in variants:
+            for path in routed_variants:
+                resp = self.client.get(path)
+                assert resp.status_code == 404, path
+                assert resp.headers["x-content-type-options"] == "nosniff", path
+            for path in ("/.well-known/ARD.json", "/.well-known//ard.json"):
                 assert self.client.get(path).status_code == 404, path
-            for method in ("POST", "PUT", "DELETE"):
-                assert self.client.request(method, "/.well-known/ard.json").status_code == 405
+            for method in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS", "PROPFIND"):
+                resp = self.client.request(method, "/.well-known/ard.json")
+                assert resp.status_code == 405, method
+                assert resp.headers["allow"] == "GET, HEAD", method
+                assert resp.headers["x-content-type-options"] == "nosniff", method
         relay.assert_not_awaited()
 
 

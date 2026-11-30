@@ -34,6 +34,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
+from starlette.routing import Route
 
 import auth
 import config
@@ -645,15 +646,28 @@ async def ard_manifest(request: Request):
     would reach this handler too; only the exact undecoded path is forwarded,
     matching the upstream's own bypass.
     """
+    nosniff = {"X-Content-Type-Options": "nosniff"}
     if request.scope.get("raw_path") != proxy.ARD_MANIFEST_PATH.encode("ascii"):
-        raise HTTPException(status_code=404, detail="Not Found")
+        return JSONResponse({"detail": "Not Found"}, status_code=404, headers=nosniff)
+    if request.method not in ("GET", "HEAD"):
+        return JSONResponse({"detail": "Method Not Allowed"}, status_code=405,
+                            headers={"Allow": "GET, HEAD", **nosniff})
     return await proxy.proxy_ard_manifest(request)
+
+
+class _ArdManifestEndpoint:
+    """ASGI endpoint so the route matches every method: the router's own 405
+    would lack nosniff, which the spec requires on every response from it."""
+
+    async def __call__(self, scope, receive, send):
+        response = await ard_manifest(Request(scope, receive))
+        await response(scope, receive, send)
 
 
 # Registered only when enabled, so a gateway in front of an instance without
 # discovery keeps answering this path, and every method on it, as before.
 if config.ARD_DISCOVERY_PASSTHROUGH:
-    app.add_api_route(proxy.ARD_MANIFEST_PATH, ard_manifest, methods=["GET", "HEAD"])
+    app.router.routes.append(Route(proxy.ARD_MANIFEST_PATH, _ArdManifestEndpoint()))
 
 
 # ---------------------------------------------------------------------------
