@@ -71,6 +71,8 @@ _DNS_LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 # or 0x-hex), which turns the whole host into an IPv4 address.
 _WHATWG_NUMERIC_LABEL_RE = re.compile(r"[0-9]+|0x[0-9a-f]*")
 _AIR_URN_TAIL_RE = re.compile(r"[A-Za-z0-9._:-]+")
+# The whole raw public_base_url: lower-case scheme, LDH host, optional port.
+_BASE_URL_RE = re.compile(r"https?://[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?")
 
 
 class DiscoveryConfigError(ValueError):
@@ -221,26 +223,29 @@ class DiscoverySettings(BaseModel):
     @field_validator("public_base_url")
     @classmethod
     def _base_url(cls, value: Optional[str]) -> Optional[str]:
+        """Accept only ``http[s]://<host>[:<port>]`` as the full raw string.
+
+        The value is returned verbatim into card URLs, whose pinned pattern is
+        ``^https?://``, so it is matched against an ASCII allowlist before
+        ``urlsplit``, which silently strips leading C0 controls and spaces: a
+        lower-case scheme, a host of lower-case LDH labels and an optional
+        decimal port, with no path, query, fragment, user info, whitespace or
+        control character.
+        """
         if value is None:
             return value
-        if not value.isascii() or any(ch.isspace() for ch in value):
-            raise ValueError("must be an ASCII URL without whitespace")
-        # Returned verbatim into card URLs, whose pinned pattern is ^https?://.
-        if value != value.lower():
-            raise ValueError("scheme and host must be lower case")
+        if _BASE_URL_RE.fullmatch(value) is None:
+            raise ValueError(
+                "must be a lower-case http(s) origin: scheme, DNS host and optional port"
+            )
         try:
             parts = urlsplit(value)
             parts.port  # noqa: B018 - raises on a malformed port
         except ValueError:
             raise ValueError("is not a valid URL") from None
         host = parts.hostname or ""
-        if parts.scheme not in ("https", "http") or not host:
-            raise ValueError("must be an absolute https origin")
         if parts.scheme == "http" and host != "localhost":
             raise ValueError("may use http only for localhost")
-        # "?" and "#" also catch an empty query or fragment, which urlsplit drops.
-        if parts.path or "?" in value or "#" in value or "@" in parts.netloc:
-            raise ValueError("must not have a path, query, fragment or user info")
         if not _is_fqdn(host):
             raise ValueError("host must be a DNS name (IDNA A-labels)")
         return value
