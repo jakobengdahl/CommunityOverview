@@ -253,8 +253,13 @@ class _EntryValidator:
 
 
 def _identifier_for_log(entry: Any) -> str:
-    identifier = entry.get("identifier") if isinstance(entry, Mapping) else None
-    return repr(identifier[:200]) if isinstance(identifier, str) else "<none>"
+    # Runs inside the drop handler: a provider object whose get, slicing or
+    # repr raises must not escape it and fail startup.
+    try:
+        identifier = entry.get("identifier") if isinstance(entry, Mapping) else None
+        return repr(identifier[:200]) if isinstance(identifier, str) else "<none>"
+    except Exception:
+        return "<unreadable>"
 
 
 def _serialised_size(entries: List[Dict[str, Any]]) -> int:

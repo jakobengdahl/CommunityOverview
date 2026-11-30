@@ -59,6 +59,17 @@ class _RaisingMapping(dict):
     def items(self):
         raise RuntimeError("provider bug")
 
+    def get(self, *args):
+        raise RuntimeError("provider bug")
+
+
+class _RaisingStr(str):
+    def __getitem__(self, index):
+        raise RuntimeError("provider bug")
+
+    def __repr__(self):
+        raise RuntimeError("provider bug")
+
 
 class _RaisingList(list):
     def __iter__(self):
@@ -144,6 +155,7 @@ FOREIGN_URLS = [
         _with((("data",), {})),
         _with(drop=("displayName",)),
         _RaisingMapping(EXTRA),
+        _with((("identifier",), _RaisingStr("not-an-urn"))),
         _with((("metadata", "tags"), _RaisingList(["a"]))),
         "not a mapping",
     ],
