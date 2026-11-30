@@ -318,7 +318,10 @@ sequence).
 `PostgresSessionPersistenceBackend(graph_backend, kind)` lives in a new module
 `backend/core/postgres_session_store.py`, imported only when selected (the
 psycopg import stays off the base path). It uses the graph backend's pool,
-schema and scope. It implements the protocol unchanged.
+schema and scope. It implements the protocol unchanged and adds one method,
+`remember(session_id)`, which `SessionStore` calls when it fills its cache
+(below); the file backend does not need it, and `SessionStore` calls it only
+when the backend has it.
 
 Every method runs in a transaction that holds the kind's exclusive lock for
 the instance's scope: `pg_advisory_xact_lock(SESSION_LOCK_KEY,
@@ -332,10 +335,10 @@ connection, and its place in the lock order, is
 | Method | Statement (all with *S* and `kind = %s`) |
 |---|---|
 | `load(id)` | `SELECT doc, row_version WHERE record_id = %s` |
-| `save(doc)`, version remembered | `UPDATE SET doc, meta, row_version = nextval(...), updated_at = now() WHERE record_id = %s AND row_version = %s RETURNING row_version` |
-| `save(doc)`, none remembered | `INSERT (record_id, kind, doc, meta, row_version, scope_id) VALUES (..., nextval(...), %s) ON CONFLICT (scope_key, record_id) DO NOTHING RETURNING row_version` |
-| `delete(id)`, version remembered | `DELETE WHERE record_id = %s AND row_version = %s` |
-| `delete(id)`, none remembered | `SELECT 1 WHERE record_id = %s`; no row: no-op, as the file backend |
+| `save(doc)`, base version known | `UPDATE SET doc, meta, row_version = nextval(...), updated_at = now() WHERE record_id = %s AND row_version = %s RETURNING row_version` |
+| `save(doc)`, no base version | `INSERT (record_id, kind, doc, meta, row_version, scope_id) VALUES (..., nextval(...), %s) ON CONFLICT (scope_key, record_id) DO NOTHING RETURNING row_version` |
+| `delete(id)`, base version known | `DELETE WHERE record_id = %s AND row_version = %s` |
+| `delete(id)`, no base version | `SELECT 1 WHERE record_id = %s`; no row: no-op, as the file backend |
 | `list_ids()` / `list_meta()` | one `SELECT record_id` / `SELECT meta` |
 
 An upsert is never used, so a stale instance cannot resurrect a record
@@ -345,7 +348,7 @@ another instance deleted.
 
 - An `UPDATE` or `DELETE` that affects no row raises `SessionWriteConflict`:
   the row changed or was deleted since this instance last saw it.
-- `delete(id)` with no remembered version and a row present also raises
+- `delete(id)` with no base version and a row present also raises
   `SessionWriteConflict`: this instance would delete a version it never saw.
 - An `INSERT` that affects no row raises `SessionIdTaken` (below).
 
@@ -358,31 +361,52 @@ HTTP 503 per `rest_api.py:738`).
 
 ### Remembered `row_version`
 
-Each backend keeps a map from record id to the `row_version` this instance
-last saw **committed**:
+Each backend keeps two maps from record id to `row_version`:
 
-1. **Pending until commit.** A `load` or `save` records its version in the
-   current transaction's pending map. Commit promotes the pending entries; a
-   rollback discards them, so the remembered version stays the one the
-   unchanged row still carries and the next save is never checked against a
-   version that did not commit. A successful `delete` removes the entry on
-   commit. When the outcome of `COMMIT` is unknown (the connection was lost
-   during it), the pending entries are discarded and every session the
-   transaction wrote is evicted (below), so the next `get()` reloads the row
-   and its version together.
-2. **A load never advances a remembered version.** A `load` records a version
-   only for an id with no entry. `SessionStore` caches the document the first
-   load returned, and a later load of a cached id (`erase_actor` loads every
-   id, cached or not) returns the newer row; if they advanced the entry, the cached, older document
-   would then pass the check and overwrite a peer's write. A stale entry
-   fails safe: the next save conflicts and evicts.
-3. **Saves advance it.** A successful `save` records the version its
-   statement returned.
-4. **Templates keep versions only inside a transaction.** The template
-   backend has no cache; `TemplateStore.save` and `delete` load and write in
-   one `transaction()`. Its remembered map is cleared when the outermost
-   transaction ends, so each template write is checked against the version
-   loaded in the same transaction.
+- **`loaded`**, transaction-local: every `load` inside a `transaction()`
+  records the version it read (or that the id was absent). The map is
+  dropped when the outermost transaction ends; a `load` outside any
+  `transaction()` records nothing. So a load that only reads
+  (`ShapeLibrary.references`, `shape_library.py:231-240`; `_new_id`,
+  `session_store.py:941-956`) never leaves a version behind.
+- **`remembered`**, the version of the document `SessionStore` caches. Only
+  two things set it: `remember(id)`, which `SessionStore.get` calls inside
+  the transaction that loaded the row it caches (`session_store.py:1077-1083`),
+  copying that transaction's `loaded` entry; and a successful `save`, which
+  records the version its statement returned. A plain `load` never touches
+  it, so a later load of a cached id cannot make the cached, older document
+  pass the check.
+
+The **base version** of a `save(doc)` or `delete(id)` is `remembered[id]` if
+present, else `loaded[id]` from the same transaction, else none (insert, or
+the `SELECT 1` delete). So a save of the cached document is checked against
+the version it was loaded or last saved at, and a read-modify-write of an
+uncached record (`erase_actor`, `SessionStore.delete`, `TemplateStore.save`
+and `delete`) is checked against the version read in the same transaction.
+
+1. **Pending until commit.** Changes to `remembered` made in a transaction
+   (by `remember` or `save`) are pending; commit promotes them and a rollback
+   discards them, so the remembered version stays the one the unchanged row
+   still carries and the next save is never checked against a version that
+   did not commit. A successful `delete` removes the entry on commit. When the
+   outcome of `COMMIT` is unknown (the connection was lost during it), the
+   pending entries are discarded and every session the transaction wrote is
+   evicted (below), so the next `get()` reloads the row and its version
+   together.
+2. **Read-modify-write runs in one transaction.** `SessionStore.delete`
+   (`session_store.py:1116-1126`) runs its existence load and its delete in
+   one `transaction()`, and `erase_actor` (`:2166-2206`) runs each id's load
+   and save in one. A cached id is checked against its remembered version:
+   when a peer wrote the row, `erase_actor`'s save of the freshly loaded row
+   raises `SessionWriteConflict`, `erase_actor` evicts the stale cached copy
+   (below) and, still inside that transaction and its advisory lock, saves
+   the row again, now checked against `loaded`. Erasure therefore succeeds
+   whenever a peer wrote the session, the row keeps the peer's write, and the
+   in-memory scrub is skipped for the evicted copy.
+3. **Templates are never cached.** The template backend's `remember` is never
+   called, so every template write is checked against the version loaded in
+   the same `transaction()` (`TemplateStore.save` and `delete` load and write
+   in one).
 
 ### Eviction on conflict
 
@@ -408,13 +432,23 @@ would return an op list missing the seqs another instance wrote. With the ring
 dropped, `ops_since` returns `None` for a client behind the reloaded seq and
 the caller sends a snapshot.
 
+**Every save of a cached session goes through `SessionStore`.**
+`ShapeLibrary._mutate` today saves the staged session snapshot through the raw
+session backend (`shape_library.py:385`; wired with `session_backend` at
+`server.py:556-558`). It instead calls
+`writers.persist_snapshot(snapshot, source=session)` (`writers` is the
+`SessionStore`), so a `SessionWriteConflict` there evicts and publishes
+`resync`, and the detached-object guard below applies. To keep the lock
+order (part 2), `_mutate` takes `SessionStore._lock` before it enters the
+session and template transactions when a session is given.
+
 **A detached object is never saved.** Eviction leaves callers holding the old
 `Session` object, and after a reload the remembered version is the new row's,
 so a save of the old object would pass the check. Therefore `persist(session)`
 and `rename` raise `SessionWriteConflict` without a statement when
 `self._sessions.get(session.id) is not session`, and `persist_snapshot` gains
 a `source` argument, the session the snapshot was taken from, checked the same
-way; `apply_ops` passes it.
+way; `apply_ops` and `ShapeLibrary._mutate` pass it.
 
 ### `SessionIdTaken`
 
@@ -464,7 +498,8 @@ counterpart: one `SELECT` sees one committed row.
 The session and template backends of one instance share **one** in-process
 `RLock`, the *store lock*, where the file backends have one each
 (`session_store.py:536-555`). The outermost `transaction()` in a thread takes
-the store lock and then checks out one connection; nested entries on either
+the store lock but checks out its connection only at its first statement
+(lazy checkout), when it also takes the advisory lock; nested entries on either
 backend re-enter it and reuse that connection, taking that kind's advisory
 lock if not yet held. So an instance holds at most one pooled connection for
 session and template work. Paths that hold the session transaction and then
@@ -480,7 +515,8 @@ does not need:
 2. the store lock;
 3. the graph node-lifecycle lock and write lock (copy mode);
 
-then checks out one connection and takes, on it:
+and only then, at the first statement, checks out one connection and takes,
+on it:
 
 4. the session advisory lock;
 5. the template advisory lock;
@@ -491,7 +527,19 @@ then checks out one connection and takes, on it:
 In-process locks taken while a connection is held are *leaf* locks whose
 holders never wait for a connection or an ordered lock
 (`SessionStore._writers_lock`, `session_store.py:926`; the shape library's
-lock and `library.lock`). A whole-graph save holds lock 3 and lock 6
+lock and `library.lock`).
+
+Lazy checkout is what lets the existing paths keep their order. The staged
+write path (`backend/service/service.py:165-169`) enters `SessionStore._lock`,
+the session `transaction()` and then the graph write lock; copy insertion
+(`templates.py:942-947`) enters `SessionStore._lock`, the session
+`transaction()`, the node-lifecycle and write locks, then the template
+`transaction()`. Entering `transaction()` takes only lock 2, so both already
+take locks 1, 2, 3 in order and issue their first statement after the last
+of them, with no reordering. The rule a path must keep is that it takes
+every ordered lock it needs before its first statement; part 2 audits the
+bodies run under those locks (the staged `run`, the copy insertion) for a
+later lock-3 acquisition and moves it to the entry. A whole-graph save holds lock 3 and lock 6
 exclusively and never takes lock 2. An instrumented test asserts the order.
 
 **Pool sizing.** With `SESSION_BACKEND=postgres` the default pool is 5, so
@@ -689,13 +737,19 @@ backend's tests do. Each names the guarantee it falsifies.
    the committed row's, so the next save on that session commits without
    `SessionWriteConflict`.
 6. **Loads do not advance.** With a session cached at one version, B saves a
-   newer one and A runs `erase_actor`; A's next persist of its cached
-   document raises `SessionWriteConflict` and B's write stays in the row.
+   newer one and A runs `erase_actor`: erasure succeeds, the row keeps B's
+   write with the actor scrubbed, and A's persist of its old cached object
+   raises `SessionWriteConflict` with B's write still in the row. After
+   `ShapeLibrary.references` and an uncached `SessionStore.delete` existence
+   load of session X, B saves X, A's `get()` caches B's row, and A's next
+   persist of X commits.
 7. **Eviction.** Through `SessionManager`, an op whose save conflicts is
    answered `storage_error`, subscribers receive a `resync`, the next `get()`
    returns the row's state, and `ops_since(id, 3)` on a session A held at
    seq 5 after B wrote seqs 6-8 returns `None`, never `[4, 5]`. A `persist`
    or `persist_snapshot` of the evicted object raises and issues no statement.
+   A shape library commit whose session save conflicts evicts and publishes
+   `resync`, and one given an evicted `Session` raises without a statement.
 8. **Id taken.** With `id_reserved` stubbed to pass, a session insert over a
    template's id raises `SessionRetired` and evicts nothing; an explicit-id
    create over a session another instance created returns
@@ -769,14 +823,21 @@ Three items, each its own PR and review, in this order.
 2. `backend/core/postgres_session_store.py`: both backends, the statements
    above, `SessionWriteConflict`, `SessionIdTaken`, `SessionStoreError`, and
    the remembered `row_version` promoted only on commit.
-3. `SessionStore` eviction and the detached-object guard; `SessionIdTaken`
-   handling in session creation and `save_template`.
+3. `SessionStore` eviction, the detached-object guard and `remember` on cache
+   fill; `SessionStore.delete` and `erase_actor` in one transaction per id,
+   with `erase_actor` evicting and re-saving on conflict; `ShapeLibrary`
+   session saves through `persist_snapshot(source=...)` under
+   `SessionStore._lock`; `SessionIdTaken` handling in session creation and
+   `save_template`.
 4. Tests 1-8.
 
 **Part 2: concurrency, unit of work, multi-instance.**
 
-5. Shared store lock, connection binding, lock-order instrumentation, pool
-   default and minimum.
+5. Shared store lock, lazy connection checkout at the first statement,
+   connection binding, lock-order instrumentation, pool default and minimum;
+   audit the staged write path (`service.py:165-169`) and copy insertion
+   (`templates.py:942-947`) so every ordered lock is taken before the first
+   statement.
 6. `unit_of_work()`, joined graph writes, `cross_store_transactions`,
    after-commit callbacks and the unknown-outcome path.
 7. Copy insertion in one unit; never-silent residue on the compensating
