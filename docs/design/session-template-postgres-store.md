@@ -280,7 +280,15 @@ join is a connection of that pool. It implements the protocol unchanged:
 | `transaction()` | see below |
 
 The backend remembers, per record id, the `row_version` this instance last
-read or wrote. An `UPDATE` or `delete` that affects no row raises
+read or wrote *and saw commit*. A `load` or `save` inside a transaction or
+unit records its version in that transaction's pending map, not in the
+remembered map; commit promotes the pending entries, a rollback discards
+them, and an unknown commit outcome discards them and evicts the session
+(below), which also drops its remembered entry. So after a rolled-back unit
+the remembered version is the one the unchanged row still carries, and after
+an unknown outcome the next `get()` reloads row and version together; the
+next save on the session is never checked against a version that never
+committed. An `UPDATE` or `delete` that affects no row raises
 `SessionWriteConflict`: the row changed or was deleted by another instance.
 An upsert is never used, so a stale instance cannot resurrect a record
 another instance deleted.
@@ -477,6 +485,17 @@ the scope, and publishes the connection in a thread-local. While it is bound:
 - `_apply_batch_once`, `_run_layer`, `read_write_evidence`-free reads, and the
   session and template backends run their statements on that connection and do
   not commit;
+- joined calls skip their own transaction setup. `_apply_batch_once` and
+  `_layer_transaction` (used by `_run_layer`) open with `SET TRANSACTION
+  ISOLATION LEVEL READ COMMITTED` (`postgres_backend.py:1629`, `:2189`),
+  which PostgreSQL rejects once the transaction has run any statement, and
+  the advisory locks and template read run first. So the isolation level and
+  `_bind_scope` are issued once, as the first statements, by whoever opens
+  the transaction: `unit_of_work()`, or the session backend's outermost
+  `transaction()` when it checks out its own connection. A call that finds a
+  bound connection opens neither `conn.transaction()` nor the `SET` and
+  starts at its first data statement; the same holds for `staged_status`
+  through `_run_layer` inside a plain `transaction()`;
 - their own deadlock retries are disabled; a `DeadlockDetected` or
   serialization failure aborts the whole unit and surfaces as `session_busy`
   (an existing insertion error code), so the caller retries the insertion;
@@ -724,15 +743,22 @@ as the graph backend's tests do.
    graph and session equal their pre-call state, no NOTIFY was delivered, and
    no subscriber of the session bus received the op. A second case fails the
    `COMMIT` itself, after `_apply_op_sync` returned: still no op event and no
-   graph event.
+   graph event. In both cases the next op applied to the session afterwards
+   persists without `SessionWriteConflict` or `resync` (the rolled-back
+   `row_version` was not remembered).
 2. **Atomic copy, staged target.** Same, for a staged session: no layer entry,
-   no staged event (`before_broadcast` never ran), no op event.
+   no staged event (`before_broadcast` never ran), no op event. Without an
+   injected failure the same insertion commits, so `_apply_batch_once` and
+   `staged_status` through `_run_layer`, joined after the advisory locks and
+   template read, issued no transaction setup of their own; likewise
+   `create_with_capacity` on a staged session inside a plain `transaction()`.
 3. **Commit outcome unknown.** Drop the connection at `COMMIT`: the result is
    `storage_error`, no op, staged or graph event was published, and after the
    evidence read the graph and the session in memory match the database; when
    the evidence stays unknown, subscribers receive a `resync` and the next
-   catch-up is a full snapshot. With evidence that the commit landed, the
-   held events are published once, in order.
+   catch-up is a full snapshot, and the next op on the session saves against
+   the reloaded `row_version` without a conflict. With evidence that the
+   commit landed, the held events are published once, in order.
 4. **Never silent (file path).** Make one undo step fail: the response carries
    `rollback_incomplete: true` and the residue ids.
 5. **Protocol conformance.** Run the existing `SessionPersistenceBackend` and
@@ -832,7 +858,8 @@ outcomes.
    kind's advisory lock; protocol methods called outside it run as their own
    `transaction()`; CAS, `SessionWriteConflict` (an `OSError`) and
    `SessionIdTaken` (savepoint, hidden-row case) and their handling in
-   `SessionStore` and `save_template`.
+   `SessionStore` and `save_template`; remembered `row_version`s promoted
+   only on commit.
 3. Session eviction (cached session and op ring together, then a `resync`
    on the session bus) on a CAS conflict, over the existing listener channel,
    and of every cached session when the listener reconnects.
@@ -849,7 +876,9 @@ sizing, and the unit of work.
    ("no ordered in-process lock wait while holding a connection"); pool
    default and minimum.
 7. `PostgresGraphPersistenceBackend.unit_of_work()` with the thread-local
-   connection, retries disabled inside a unit, and the
+   connection, isolation level and scope set once by whoever opens the
+   transaction (joined `_apply_batch_once` and `_run_layer` skip their
+   own), retries disabled inside a unit, and the
    `cross_store_transactions` capability.
 8. `GraphStorage` unit seam: registered in-memory undo, events held until
    commit, evidence read on unknown commit outcome; `_apply_op_sync`
