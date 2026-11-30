@@ -32,6 +32,9 @@ or an author of malicious content consumed by a model.
 4. A client model's proposed tool calls cross back into operations that can
    change graph or session state. A staged session separates proposed graph
    changes from their eventual merge.
+5. The optional ARD discovery manifest at `/.well-known/ard.json` crosses from
+   operator configuration to any unauthenticated requester, outside the host's
+   authentication.
 
 ## Entry points
 
@@ -57,6 +60,14 @@ families (availability can depend on configuration):
   Tool arguments, session identifiers and content returned by these operations
   are inputs across the boundaries above.
 
+When `discovery.mode` in the profile's `discovery_config.json` is `listed` or
+`public`, `GET`/`HEAD /.well-known/ard.json` is served without authentication
+by [register_discovery_routes](../../../backend/api_host/discovery_routes.py).
+It announces the MCP server: its `urn:air` identifier, the MCP URL and the
+operator's display name, description, example queries and tags. With the mode
+`off` (the default, also when the file is missing) the route does not exist.
+Design: [ARD discovery](../../design/ard-discovery.md).
+
 The model-facing server instructions are built from schema type descriptions,
 presentation title and prompt prefix, and language policy at construction by
 [build_mcp_instructions](../../../backend/api_host/mcp_mount.py). They guide
@@ -81,6 +92,9 @@ Skill nodes created by existing tools are not the planned protocol capability.
 - **Information disclosure:** a caller reads graph content, attachment text or
   session data beyond its authority, or a client model exposes it after prompt
   injection.
+  An unauthenticated requester reads the discovery manifest hoping for schema,
+  graph or instance details, or reaches a guarded path through a variant of the
+  manifest path.
 - **Denial of service:** large requests, expensive searches, attachment extraction
   or repeated session mutations exhaust resources.
 - **Elevation of privilege:** a model follows untrusted content and invokes a
@@ -125,6 +139,19 @@ Skill nodes created by existing tools are not the planned protocol capability.
   extraction and search work. `ReadLimits.from_env` caps the decoded attachment
   limit at 3,000,000 bytes (also its default), and `_store_attachment` enforces
   it for content carried in tool arguments.
+- The discovery manifest is built once at startup by
+  [build_server_entry](../../../backend/api_host/discovery_routes.py) from an
+  allowlist: the validated discovery configuration and fixed core strings, and
+  nothing from the schema, presentation, MCP instructions, tools or graph. Its
+  text passes [the plain-text and namespace checks](../../../backend/config/discovery_config.py)
+  at startup, and the MCP URL and identifier come from `public_base_url` and
+  `publisher_domain`, never from the request. Requests serve the cached bytes
+  without touching storage. `add_auth_middleware` exempts only `GET`/`HEAD`
+  whose undecoded ASGI `raw_path` and decoded path both equal
+  `/.well-known/ard.json`, so encoded, case, slash and dot-segment variants stay
+  guarded; with the mode `off` there is no exemption.
+  [check_discovery_mode](../../../backend/config/discovery_config.py) refuses to
+  start in `public` unless MCP is open by configuration.
 - Mutation context and attribution flow through graph operations; for example,
   `add_nodes` sets its event origin to MCP in
   [mcp_tools.py](../../../backend/service/mcp_tools.py). This records an origin,
@@ -147,6 +174,10 @@ Skill nodes created by existing tools are not the planned protocol capability.
   client can still be induced to disclose data or make unwanted writes. The
   server instructions are guidance, not enforcement, and the planned skill
   sanitization does not protect current tool results.
+- A `listed` manifest confirms that a protected MCP server exists at the
+  configured URL and publishes the operator's entry text; the operator chooses
+  that disclosure. The path has no rate limit of its own, though each request
+  only returns bytes held in memory.
 - Tool-specific limits do not provide a general rate limit for every MCP read or
   write, and size limits do not prevent all expensive valid requests. Attribution
   depends on the authenticated context and does not prevent an authorized actor

@@ -90,8 +90,9 @@ _DEFAULT_IGNORABLE_RE = re.compile(
     "\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8"
     "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
 )
-# The whole raw public_base_url: lower-case scheme, LDH host, optional port.
-_BASE_URL_RE = re.compile(r"https?://[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?")
+# The whole raw public_base_url: lower-case scheme, LDH host, optional port
+# without leading zeros, so port 0 (``:0``, ``:00``) never matches.
+_BASE_URL_RE = re.compile(r"https?://[a-z0-9-]+(\.[a-z0-9-]+)*(:[1-9][0-9]{0,4})?")
 
 
 class DiscoveryConfigError(ValueError):
@@ -251,7 +252,7 @@ class DiscoverySettings(BaseModel):
         ``^https?://``, so it is matched against an ASCII allowlist before
         ``urlsplit``, which silently strips leading C0 controls and spaces: a
         lower-case scheme, a host of lower-case LDH labels and an optional
-        decimal port, with no path, query, fragment, user info, whitespace or
+        port 1-65535 without leading zeros, with no path, query, fragment, user info, whitespace or
         control character.
         """
         if value is None:
@@ -298,7 +299,10 @@ class DiscoverySettings(BaseModel):
                 f"name limit of {SERVER_CARD_NAME_MAX_LENGTH} characters"
             )
         for text in self.entry.texts():
-            for match in _AIR_URN_ANYWHERE_RE.finditer(text):
+            # NFKC folds compatibility look-alikes (fullwidth ``ｕｒｎ：ａｉｒ：``)
+            # that a consumer may normalise into an urn:air token.
+            normalized = unicodedata.normalize("NFKC", text)
+            for match in _AIR_URN_ANYWHERE_RE.finditer(normalized):
                 if not air_urn_in_namespace(
                     match.group(1), self.publisher_domain, self.entry.slug
                 ):

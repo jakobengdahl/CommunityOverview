@@ -98,6 +98,10 @@ def test_missing_file_is_off_and_the_example_loads_with_defaults(tmp_path):
         {"public_base_url": "\x00https://graph.example.org"},
         {"public_base_url": "\x1bhttps://graph.example.org"},
         {"public_base_url": "Https://graph.example.org"},
+        {"public_base_url": "https://graph.example.org:0"},
+        {"public_base_url": "https://graph.example.org:00"},
+        {"public_base_url": "https://graph.example.org:0443"},
+        {"public_base_url": "https://graph.example.org:65536"},
         {"publisher_domain": "example.org"},
         {"publisher_domain": "org"},
         {"publisher_domain": "other.example.org"},
@@ -124,6 +128,8 @@ def test_missing_file_is_off_and_the_example_loads_with_defaults(tmp_path):
         {"entry__description": "See URN:AIR:other.example:research-graph:mcp"},
         {"entry__description": "See urn:air:graph.example.org:Research-Graph:mcp"},
         {"entry__description": "See (urn:air:evil.org:x:mcp)"},
+        {"entry__description": "See ｕｒｎ：ａｉｒ：evil.org:x:mcp"},
+        {"entry__description": "See urn:air\uff1aevil.org:x:mcp"},
         {"entry__description": "See xURN:AIR:evil.org:x:mcp"},
         {
             "entry__description": "urn:air:graph.example.org:research-graph:"
