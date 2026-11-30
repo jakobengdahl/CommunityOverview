@@ -138,7 +138,7 @@ cross-instance session event bus (out of scope for the open core,
     failed write committed (`read_write_evidence`, `:2070`), and announces
     itself with `pg_notify` inside the writing transaction (`:2809`).
 - The insertion already takes the locks in a fixed order
-  (`templates.py:938-946`): session store lock, session backend transaction,
+  (`templates.py:942-947`): session store lock, session backend transaction,
   graph node-lifecycle lock and write lock (copy mode), template backend
   transaction.
 
@@ -152,10 +152,10 @@ cross-instance session event bus (out of scope for the open core,
 - The only supplied integrations are offline file snapshots
   (`scripts/session_backup_file_snapshot.py:53-127`,
   `scripts/session_restore_file_snapshot.py:53`); "No PostgreSQL integration is
-  supplied" (`docs/SESSION_BACKUP.md:52-58`).
+  supplied" (`docs/SESSION_BACKUP.md:48`).
 - The artifact (format version 2) holds every session, mutable templates and
   tombstones, and a deduplicated asset table of embedded image data URLs with
-  per-asset SHA-256 (`session_backup.py:37-60`; `SESSION_BACKUP.md:66-76`).
+  per-asset SHA-256 (`session_backup.py:37-60`; `SESSION_BACKUP.md:60-64`).
 
 ### Other readers of the session directory
 
@@ -261,12 +261,16 @@ join is a connection of that pool. It implements the protocol unchanged:
 | Method | Statement |
 |---|---|
 | `load(id)` | `SELECT doc, row_version ... WHERE record_id = %s AND kind = %s` |
-| `save(doc)` | `INSERT ... ON CONFLICT (record_id) DO UPDATE ... WHERE kind = EXCLUDED.kind AND row_version = %s` (CAS on the version this instance last read; insert when it read none) |
-| `delete(id)` | `DELETE ... WHERE record_id = %s AND kind = %s` |
+| `save(doc)` | read a version: `UPDATE ... WHERE record_id = %s AND kind = %s AND row_version = %s`; read none: `INSERT ... ON CONFLICT (record_id) DO NOTHING` |
+| `delete(id)` | `DELETE ... WHERE record_id = %s AND kind = %s AND row_version = %s` (the version this instance last read) |
 | `list_ids()` / `list_meta()` | one `SELECT` filtered by `kind` |
 | `transaction()` | see below |
 
-`save` that matches no row raises `SessionWriteConflict`; `SessionStore`
+The backend remembers, per record id, the `row_version` this instance last
+read or wrote. A `save` or `delete` that affects no row raises
+`SessionWriteConflict`: the row changed, was deleted by another instance, or
+(for an insert) was created by one. An upsert is never used, so a stale
+instance cannot resurrect a record another instance deleted. `SessionStore`
 evicts the cached session and the op fails with the existing resync path.
 
 ### Concurrency: what replaces `.sessions.lock`
@@ -276,26 +280,45 @@ In PostgreSQL it opens (or joins, see unit of work) a transaction on one pooled
 connection and takes `pg_advisory_xact_lock(SESSION_LOCK_KEY, hashtext(schema || ':' || kind))`.
 That is the same store-wide exclusion `.sessions.lock` gives today, now across
 instances that share no filesystem, and released by commit or rollback so it
-cannot leak. Reentrancy within a thread is kept by a thread-local depth count
-over the bound connection, as the file backend counts handles (`:539-546`).
+cannot leak.
+
+As in the file backend (`session_store.py:535-554`), the backend first takes a
+per-store in-process `RLock` and only then checks out a connection; nested
+entries in the same thread increase a depth count and reuse the bound
+connection. So at most one thread per store (and kind) holds a pooled
+connection for a session or template transaction, and other threads wait on
+the in-process lock without holding a connection. Callers that enter
+`transaction()` without an outer lock (`TemplateStore.get/list/save/delete`,
+`template_store.py:285-324`; `SessionStore.writing`, `session_store.py:1158`)
+therefore cannot drain the pool. The bound connection is published as the
+[unit of work](#unit-of-work) connection, so graph-backend reads made inside
+the transaction (for example `staged_status` through `_run_layer`,
+`postgres_backend.py:2265`, called from `create_with_capacity`) run on it
+instead of checking out a second connection.
 
 Store-wide is deliberate for the first release: it is what the existing
 callers were written against (`SessionStore.writing`, the shape library's
 `is_writing` check, `create_with_capacity`'s capacity count). Narrowing it to
 a per-record row lock is an open question below.
 
-Global lock order inside one transaction, which every path must follow and a
-test asserts:
+Global lock order, in-process and PostgreSQL locks together, which every path
+must follow and a test asserts:
 
-1. session advisory lock (`kind='session'`)
-2. template advisory lock (`kind='template'`)
-3. graph shared save lock (`SAVE_LOCK_KEY`, taken by `apply_batch`)
-4. staged-session record row `FOR UPDATE`, then layer entry rows
-5. entity rows `FOR UPDATE`
+1. session store in-process lock (`SessionStore._lock`)
+2. session backend in-process lock, then session advisory lock (`kind='session'`)
+3. graph node-lifecycle lock and write lock (in-process, copy mode only)
+4. template backend in-process lock, then template advisory lock (`kind='template'`)
+5. graph shared save lock (`SAVE_LOCK_KEY`, taken by `apply_batch`)
+6. staged-session record row `FOR UPDATE`, then layer entry rows
+7. entity rows `FOR UPDATE`
 
-This matches the in-process order `insert_template` already uses
-(`templates.py:938-946`). A whole-graph save takes lock 3 exclusively and
-never 1 or 2, so it cannot form a cycle with an insertion.
+Steps 1-4 are the order `insert_template` already uses
+(`templates.py:942-947`): the template backend transaction is entered after
+the graph locks, not before them. Among the PostgreSQL locks alone the order
+is session advisory, template advisory, save lock, rows. Template writes
+(`TemplateStore.save`) take only step 4 and never wait on a graph lock while
+holding it. A whole-graph save holds the graph write lock and takes lock 5
+exclusively, and never 2 or 4, so it cannot form a cycle with an insertion.
 
 ### Unit of work
 
@@ -345,9 +368,12 @@ the same backend and lock order.
 
 - **Id uniqueness and capacity** are enforced by the primary key and by
   counting under the session advisory lock, across instances.
-- **Lost updates** are prevented by the `row_version` CAS. Two instances that
-  both cached a session can no longer overwrite each other's save: the second
-  save fails and that instance reloads.
+- **Lost updates and resurrection** are prevented by the `row_version` CAS.
+  Two instances that both cached a session can no longer overwrite each
+  other's save: the second save fails and that instance reloads. A save from
+  an instance whose cached version predates another instance's delete matches
+  no row and fails, and a delete of a version another instance has since
+  changed fails likewise.
 - **Cache freshness.** Each save sends `pg_notify` on a channel derived from
   the schema (as `_channel_for`, `postgres_backend.py:285`) with
   `{kind, record_id, row_version}`. The existing listening connection receives
@@ -361,10 +387,14 @@ the same backend and lock order.
   per-session serialization within one instance
   (`docs/MULTI_USER_SESSIONS_DESIGN.md:969`). Deployments with several
   instances keep using sticky routing per session or a hosted event bus.
-- **Pool sizing.** Session saves now draw from the graph pool. The documented
-  formula `instance_count * (pool_size + 1)` (`postgres_backend.py:182-198`)
-  is unchanged, but the default pool of 4 is shared by more writers; the
-  sizing section of `PERSISTENCE_BACKENDS.md` gets a measured note.
+- **Pool sizing.** Session and template transactions now draw from the graph
+  pool. The server-wide formula `instance_count * (pool_size + 1)`
+  (`postgres_backend.py:182-198`) still bounds connections, but up to two of
+  an instance's `pool_size` connections (one session, one template
+  transaction, by the in-process locks above) can be held by the session
+  stores, leaving `pool_size - 2` for graph writers. With
+  `SESSION_BACKEND=postgres` the default pool rises to 6 and boot refuses a
+  pool smaller than 3; `PERSISTENCE_BACKENDS.md` documents both.
 
 ### Migration from file-backed stores
 
@@ -388,11 +418,17 @@ instances stopped (the same precondition as the offline backup):
 5. **Cut over.** Writes `session_store_state.authority = {"store": "postgres",
    "fingerprint": ...}` in the last transaction. Only then does a boot with
    `SESSION_BACKEND=postgres` accept the store.
-6. **Rollback.** The script never modifies or deletes the files. Before the
-   operator writes through the new store, rollback is: set
-   `SESSION_BACKEND=file`. After writes, `--export-to-dir <empty dir>` writes
-   the file layout (atomic per file, the same bytes) for a file-backed boot,
-   and clears the authority row only with `--release-authority`.
+6. **Rollback.** The script never modifies or deletes the files. Because
+   step 5 already wrote the authority row, every rollback clears it with
+   `--release-authority` before `SESSION_BACKEND=file` can boot (see the boot
+   guards below). Before any write through the new store,
+   `--release-authority` alone is enough: it re-reads every row, and clears
+   the row only if the table still matches the fingerprint recorded at
+   cut-over, so the unchanged files are still current. After writes, the
+   table no longer matches; the operator runs `--export-to-dir <empty dir>
+   --release-authority`, which writes the file layout (atomic per file, the
+   same bytes) and clears the row in the same run, and points `sessions_dir`
+   at the exported directory.
 
 Boot guards, so neither store is lost silently:
 
@@ -401,7 +437,7 @@ Boot guards, so neither store is lost silently:
 - `SESSION_BACKEND=postgres`, no authority row, empty directory: claim
   authority (fresh install).
 - `SESSION_BACKEND=file` with a postgres graph whose authority row says
-  `postgres`: refuse, naming `--export-to-dir`.
+  `postgres`: refuse, naming `--release-authority`.
 
 Profile templates are configuration and are not migrated; the boot collision
 check (`server.py:547-552`) runs against the table instead of the directory.
@@ -491,17 +527,26 @@ as the graph backend's tests do.
 6. **Cross-kind id uniqueness.** Creating a session with a template's id fails
    on the primary key from a second instance.
 7. **CAS.** Two backends cache one session; the second save raises
-   `SessionWriteConflict` and the notification evicts the stale cache.
-8. **Lock order.** An insertion and a whole-graph save run concurrently
-   without deadlock; an insertion and a template save likewise.
+   `SessionWriteConflict` and the notification evicts the stale cache. After
+   one backend deletes the session, the other's save raises
+   `SessionWriteConflict` and the row stays absent; a delete of a stale
+   version fails likewise.
+8. **Lock order and pool.** An insertion and a whole-graph save run
+   concurrently without deadlock; an insertion and a template save likewise.
+   With `pool_size=3`, twenty threads calling `TemplateStore.get` and
+   `create_with_capacity` while one transaction is held complete without a
+   pool timeout.
 9. **Round trip of hostile bytes.** A session with `\u0000` and non-ASCII text
    in an annotation is byte-identical after save/load.
 10. **Migration.** Interrupt after one batch and re-run: completes, no
     duplicates; a differing row stops with the conflict list; verify detects a
     corrupted row; boot guards refuse the three mismatched states.
-11. **Backup snapshot.** A backup taken while an insertion commits contains
-    either both its graph nodes' session references and the session op, or
-    neither; restore into a non-empty target is refused.
+11. **Backup snapshot.** One transaction updates a session record and a
+    template record; with a barrier between the integration's session read
+    and its template read, a backup taken while it commits contains either
+    both new versions or both old ones (the logical backup holds no graph
+    data, so graph consistency is covered by the database-level backup, not
+    this test). Restore into a non-empty target is refused.
 12. **Config.** `SESSION_BACKEND=postgres` with a file graph is a boot error.
 
 ## Open questions for the owner
