@@ -130,6 +130,7 @@ def test_missing_file_is_off_and_the_example_loads_with_defaults(tmp_path):
             "mcpurn:air:evil.org:x:mcp"
         },
         {"entry__display_name": "a\ufe0f\U000e0100b"},
+        {"entry__display_name": "Graph\u180b\u180f"},
         {"entry__display_name": "Graph \ue000"},
         {"entry__display_name": "Graph \U000e0080"},
         {"entry__description": "Graph <img src=x onerror=alert(1)>"},
@@ -237,14 +238,19 @@ def test_validation_matrix_refuses_public_unless_mcp_is_open(row, expected):
     assert check_discovery_mode(parse_discovery_config({}), flags) == []
 
 
-def test_create_app_refuses_public_discovery_on_protected_mcp(monkeypatch, tmp_path):
+def test_create_app_reads_the_selected_profile_and_refuses_public_on_protected_mcp(
+    monkeypatch, tmp_path
+):
     from backend.api_host.config import AppConfig
     from backend.api_host.server import create_app
 
-    (tmp_path / "discovery_config.json").write_text(
+    # A profile is selected by SCHEMA_FILE alone; federation stays default.
+    profile_dir = tmp_path / "profile"
+    profile_dir.mkdir()
+    (profile_dir / "discovery_config.json").write_text(
         json.dumps(_with(mode="public", mcp_front="direct")), encoding="utf-8"
     )
-    monkeypatch.setenv("FEDERATION_FILE", str(tmp_path / "federation_config.json"))
+    monkeypatch.setenv("SCHEMA_FILE", str(profile_dir / "schema_config.json"))
     config = AppConfig(auth_enabled=True, auth_password="pw", mcp_auth_enabled=None)
     with pytest.raises(DiscoveryConfigError) as excinfo:
         create_app(config)

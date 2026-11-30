@@ -1,6 +1,7 @@
 """ARD discovery configuration: model, loader and startup validation.
 
-``discovery_config.json`` sits next to ``federation_config.json``. A missing
+``discovery_config.json`` sits in the profile directory, next to the selected
+``schema_config.json`` (``SCHEMA_FILE`` or the tenant directory). A missing
 file means ``mode: off``; any invalid file, value or auth combination raises
 ``DiscoveryConfigError`` so the app refuses to start rather than downgrade.
 See docs/design/ard-discovery.md (Configuration, Validation matrix).
@@ -27,7 +28,8 @@ from pydantic import (
     model_validator,
 )
 
-from backend.federation.config import resolve_federation_config_path
+from backend.config.config_loader import DEFAULT_CONFIG_PATH
+from backend.runtime.config_context import resolve_schema_config_path_info
 from backend.skills.loader import _INJECTION_RE
 
 DISCOVERY_CONFIG_FILENAME = "discovery_config.json"
@@ -77,8 +79,9 @@ _AIR_URN_TAIL_RE = re.compile(r"[A-Za-z0-9._:-]+")
 _AIR_URN_ANYWHERE_RE = re.compile(
     r"(?=(urn:air:[A-Za-z0-9._:-]*))", re.IGNORECASE | re.ASCII
 )
-# Variation selectors (Mn) can carry an invisible payload aimed at agents.
-_VARIATION_SELECTOR_RE = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+# Variation selectors (Mn) can carry an invisible payload aimed at agents:
+# the Mongolian free selectors, VS1-16 and VS17-256.
+_VARIATION_SELECTOR_RE = re.compile("[\u180b-\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 # The whole raw public_base_url: lower-case scheme, LDH host, optional port.
 _BASE_URL_RE = re.compile(r"https?://[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?")
 
@@ -321,8 +324,13 @@ class DiscoveryFileConfig(BaseModel):
 
 
 def resolve_discovery_config_path() -> Path:
-    """``discovery_config.json`` in the directory of the federation config."""
-    return Path(resolve_federation_config_path()).parent / DISCOVERY_CONFIG_FILENAME
+    """``discovery_config.json`` in the directory of the selected profile schema.
+
+    A profile is chosen by ``SCHEMA_FILE``; the federation config stays in
+    ``config/default`` for every profile, so it cannot locate the profile.
+    """
+    schema_path = resolve_schema_config_path_info(DEFAULT_CONFIG_PATH)["path"]
+    return Path(schema_path).parent / DISCOVERY_CONFIG_FILENAME
 
 
 def parse_discovery_config(payload: Any) -> DiscoverySettings:
