@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, List, Literal, Optional
 from urllib.parse import urlsplit
 
+import idna
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -59,6 +60,10 @@ AGENT_SKILLS_MD_MEDIA_TYPE = "application/agent-skills+md"
 AGENT_SKILLS_JSON_MEDIA_TYPE = "application/agent-skills+json"
 
 AIR_URN_PREFIX = "urn:air:"
+# Limits of the inline server card (pinned schema): ``name`` is
+# ``<publisher_domain>/<slug>``, ``description`` is ``entry.description``.
+SERVER_CARD_NAME_MAX_LENGTH = 200
+SERVER_CARD_DESCRIPTION_MAX_LENGTH = 100
 
 _SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _DNS_LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
@@ -108,12 +113,16 @@ def air_urn_in_namespace(token: str, publisher_domain: str, slug: str) -> bool:
 
 
 def _is_valid_a_label(label: str) -> bool:
-    """True unless ``label`` is an ``xn--`` label that is not valid IDNA."""
+    """True unless ``label`` is an ``xn--`` label that is not a valid A-label.
+
+    IDNA 2008 via ``idna``: the stdlib codec is IDNA 2003, whose nameprep
+    refuses valid A-labels such as ``xn--fa-hia`` (``faß``).
+    """
     if not label.startswith("xn--"):
         return True
     try:
-        return label.encode("ascii").decode("idna").encode("idna") == label.encode()
-    except UnicodeError:
+        return idna.encode(idna.decode(label)) == label.encode()
+    except (idna.IDNAError, UnicodeError):
         return False
 
 
@@ -136,8 +145,9 @@ def _check_plain_text(value: str) -> str:
         raise ValueError("must not be blank")
     if value != value.strip():
         raise ValueError("must not have leading or trailing whitespace")
-    if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in value):
-        raise ValueError("must not contain control or format characters")
+    # Cs: a lone surrogate (JSON "\ud800" escape) cannot be encoded as UTF-8.
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs") for ch in value):
+        raise ValueError("must not contain control, format or surrogate characters")
     if _INJECTION_RE.search(value):
         raise ValueError("matches a prompt-injection pattern")
     if _DANGEROUS_TAG_RE.sub("", value) != value:
@@ -150,7 +160,9 @@ class DiscoveryEntryConfig(BaseModel):
 
     slug: str = Field(max_length=63)
     display_name: str = Field(min_length=1, max_length=100)
-    description: str = Field(min_length=1, max_length=500)
+    description: str = Field(
+        min_length=1, max_length=SERVER_CARD_DESCRIPTION_MAX_LENGTH
+    )
     representative_queries: List[str] = Field(min_length=2, max_length=5)
     tags: List[str] = Field(default_factory=list, max_length=10)
 
@@ -246,6 +258,11 @@ class DiscoverySettings(BaseModel):
             raise ValueError(f"mode {self.mode!r} requires {', '.join(missing)}")
         if urlsplit(self.public_base_url).hostname != self.publisher_domain:
             raise ValueError("publisher_domain must equal the public_base_url host")
+        if len(self.server_card_name) > SERVER_CARD_NAME_MAX_LENGTH:
+            raise ValueError(
+                "publisher_domain and entry.slug together exceed the server card "
+                f"name limit of {SERVER_CARD_NAME_MAX_LENGTH} characters"
+            )
         for text in self.entry.texts():
             for token in text.split():
                 if is_air_urn(token) and not air_urn_in_namespace(
@@ -260,6 +277,10 @@ class DiscoverySettings(BaseModel):
     @property
     def mcp_url(self) -> str:
         return f"{self.public_base_url}/mcp"
+
+    @property
+    def server_card_name(self) -> str:
+        return f"{self.publisher_domain}/{self.entry.slug}"
 
     @property
     def server_identifier(self) -> str:

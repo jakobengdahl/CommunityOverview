@@ -109,19 +109,20 @@ or profile text can reach the manifest by mistake. A missing file means `off`.
 | `mode` | `off` | `off`, `listed` or `public`. Anything else fails startup. |
 | `mcp_front` | none; required unless `off` | `direct` or `oauth_gateway`: what clients reach the MCP endpoint through. The backend cannot detect a gateway in front of it, so the operator states it. |
 | `public_base_url` | none; required unless `off` | Absolute `https` origin without path, query or fragment (`http` only for `localhost`). The MCP URL is `<public_base_url>/mcp`. Never derived from the request's `Host` header. |
-| `publisher_domain` | none; required unless `off` | Lower-case FQDN (IDNA A-labels, no port). Must equal the host of `public_base_url` exactly; a parent domain is refused. Sibling hosts under a shared parent, or under a public suffix, therefore get distinct publishers and cannot mint each other's identifiers. This only binds the identifier to the host that serves the manifest over `https`; it proves nothing about the wider domain, which is left to a later `trustManifest`. |
-| `entry.slug` | none; required unless `off` | `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 63 characters. It is the namespace for every identifier this instance publishes. |
+| `publisher_domain` | none; required unless `off` | Lower-case FQDN (IDNA 2008 A-labels, no port). Must equal the host of `public_base_url` exactly; a parent domain is refused. Sibling hosts under a shared parent, or under a public suffix, therefore get distinct publishers and cannot mint each other's identifiers. This only binds the identifier to the host that serves the manifest over `https`; it proves nothing about the wider domain, which is left to a later `trustManifest`. |
+| `entry.slug` | none; required unless `off` | `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 63 characters. It is the namespace for every identifier this instance publishes. `<publisher_domain>/<slug>` is the inline server card's `name`, so together they are at most 200 characters (the card schema's limit). |
 | `entry.display_name` | none; required | 1–100 characters. |
-| `entry.description` | none; required | 1–500 characters. |
+| `entry.description` | none; required | 1–100 characters: it is also the inline server card's `description`, which the card schema caps at 100. |
 | `entry.representative_queries` | none; required | 2–5 items, each 1–200 characters (ARD's SHOULD, enforced). |
 | `entry.tags` | `[]` | At most 10 items matching the slug pattern, each at most 40 characters. |
 | `cache_max_age_seconds` | `300` | 0–86400. |
 
 All `entry` text is plain text. It goes through the same checks as
 `SkillsLoader` content (the prompt-injection patterns and dangerous-HTML
-removal in `backend/skills/loader.py`), and control characters are rejected. A
-value that fails is a startup error, never silently cleaned. The entry text is
-the only free text in a `listed` manifest.
+removal in `backend/skills/loader.py`), and control, format and lone
+surrogate characters are rejected. A value that fails is a startup error,
+never silently cleaned. The entry text is the only free text in a `listed`
+manifest.
 
 ### Validation matrix
 

@@ -97,6 +97,12 @@ def test_missing_file_is_off_and_the_example_loads_with_defaults(tmp_path):
         {"entry__slug": "Research-Graph"},
         {"entry__slug": "research-graph\n"},
         {"entry__display_name": "x" * 101},
+        {"entry__description": "x" * 101},
+        {"entry__description": "Graph \ud800"},
+        {
+            "public_base_url": f"https://{'a' * 63}.{'b' * 63}.{'c' * 63}.org",
+            "publisher_domain": f"{'a' * 63}.{'b' * 63}.{'c' * 63}.org",
+        },
         {"entry__description": "  "},
         {"entry__display_name": " Graph"},
         {"entry__representative_queries": ["only one"]},
@@ -138,7 +144,7 @@ def test_refusal_does_not_echo_configured_values(tmp_path):
     assert sentinel not in str(excinfo.value)
 
 
-def test_http_localhost_and_own_namespace_urn_in_any_casing_are_accepted():
+def test_http_localhost_idna2008_a_labels_and_own_namespace_urn_are_accepted():
     settings = parse_discovery_config(
         _with(
             public_base_url="http://localhost:8000",
@@ -147,6 +153,11 @@ def test_http_localhost_and_own_namespace_urn_in_any_casing_are_accepted():
         )
     )
     assert settings.server_identifier == "urn:air:localhost:research-graph:mcp"
+    # xn--fa-hia is "faß": valid IDNA 2008, refused by the IDNA 2003 codec.
+    idn = parse_discovery_config(
+        _with(public_base_url="https://xn--fa-hia.de", publisher_domain="xn--fa-hia.de")
+    )
+    assert idn.publisher_domain == "xn--fa-hia.de"
 
 
 @pytest.mark.parametrize(
@@ -225,15 +236,27 @@ def _pinned_schema(name, sha256):
     return json.loads(raw)
 
 
-def test_server_entry_fields_validate_against_the_pinned_published_schemas():
-    settings = parse_discovery_config(EXAMPLE)
+# Longest accepted config: card name of exactly 200, description of 100.
+_LONGEST_HOST = f"{'a' * 63}.{'b' * 63}.cccc.org"
+LONGEST = _with(
+    public_base_url=f"https://{_LONGEST_HOST}",
+    publisher_domain=_LONGEST_HOST,
+    entry__slug="s" * 63,
+    entry__display_name="d" * 100,
+    entry__description="x" * 100,
+)
+
+
+@pytest.mark.parametrize("payload", [EXAMPLE, LONGEST])
+def test_server_entry_fields_validate_against_the_pinned_published_schemas(payload):
+    settings = parse_discovery_config(payload)
     ard = _pinned_schema(ARD_ENTRY_SCHEMA_FILE, ARD_ENTRY_SCHEMA_SHA256)
     card_schema = _pinned_schema(SERVER_CARD_SCHEMA_FILE, SERVER_CARD_SCHEMA_SHA256)
     card_validator = Draft202012Validator({**card_schema, "$ref": "#/$defs/ServerCard"})
 
     card = {
         "$schema": SERVER_CARD_SCHEMA_URI,
-        "name": f"{settings.publisher_domain}/{settings.entry.slug}",
+        "name": settings.server_card_name,
         "version": "1.0.0",
         "title": settings.entry.display_name,
         "description": settings.entry.description,
