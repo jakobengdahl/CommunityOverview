@@ -881,12 +881,33 @@ class TestArdManifestPassthrough(unittest.TestCase):
             assert resp.status_code == status
             assert resp.headers["x-content-type-options"] == "nosniff"
 
+    def test_head_relays_the_upstream_length_of_an_unencoded_body_and_never_a_zero(self):
+        import gzip
+
+        import httpx2 as httpx
+
+        import proxy as proxy_module
+
+        body = b'{"entries": []}'
+        cases = ((body, {}, str(len(body))),
+                 (gzip.compress(body), {"content-encoding": "gzip"}, None))
+        for raw, extra, length in cases:
+            upstream = AsyncMock(return_value=httpx.Response(200, headers={
+                "content-type": "application/json", "content-length": str(len(raw)), **extra,
+            }, content=raw))
+            with patch.object(proxy_module._client, "request", new=upstream):
+                resp = self.client.head("/.well-known/ard.json")
+            assert resp.status_code == 200, extra
+            assert resp.content == b"", extra
+            assert resp.headers.get("content-length") == length, extra
+
     def test_only_get_and_head_of_the_exact_raw_path_reach_the_upstream_and_rejections_carry_nosniff(self):
         # These decode onto the route, so its own 404 must carry nosniff.
-        routed_variants = ("/.well-known%2Fard.json", "/.well-known/ard%2Ejson")
+        routed_variants = ("/.well-known%2Fard.json", "/.well-known/ard%2Ejson",
+                           "/.well-known/ard.json/", "/.well-known/ard.json//")
         with patch("proxy.proxy_ard_manifest", new=AsyncMock()) as relay:
             for path in routed_variants:
-                resp = self.client.get(path)
+                resp = self.client.get(path, follow_redirects=False)
                 assert resp.status_code == 404, path
                 assert resp.headers["x-content-type-options"] == "nosniff", path
             for path in ("/.well-known/ARD.json", "/.well-known//ard.json"):

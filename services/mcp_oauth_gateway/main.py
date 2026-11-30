@@ -24,6 +24,7 @@ GET  /.well-known/ard.json                   – Proxy: ARD discovery manifest (
 import hmac
 import logging
 import os
+import re
 import time
 import urllib.parse
 import uuid
@@ -667,7 +668,11 @@ class _ArdManifestEndpoint:
 # Registered only when enabled, so a gateway in front of an instance without
 # discovery keeps answering this path, and every method on it, as before.
 if config.ARD_DISCOVERY_PASSTHROUGH:
-    app.router.routes.append(Route(proxy.ARD_MANIFEST_PATH, _ArdManifestEndpoint()))
+    _ard_route = Route(proxy.ARD_MANIFEST_PATH, _ArdManifestEndpoint())
+    # Also match trailing slashes: unmatched, the router's slash redirect would
+    # answer them with a 307 that lacks nosniff instead of the handler's 404.
+    _ard_route.path_regex = re.compile("^" + re.escape(proxy.ARD_MANIFEST_PATH) + "/*$")
+    app.router.routes.append(_ard_route)
 
 
 # ---------------------------------------------------------------------------

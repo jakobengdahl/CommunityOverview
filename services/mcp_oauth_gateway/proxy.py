@@ -235,11 +235,18 @@ async def proxy_ard_manifest(request: Request) -> Response:
         name: resp.headers[name] for name in _ARD_RELAYED_HEADERS if name in resp.headers
     }
     relayed["X-Content-Type-Options"] = "nosniff"
-    return Response(
-        content=b"" if request.method == "HEAD" else resp.content,
-        status_code=resp.status_code,
-        headers=relayed,
-    )
+    if request.method != "HEAD":
+        return Response(content=resp.content, status_code=resp.status_code, headers=relayed)
+    # A HEAD answer must not claim an empty body. The upstream's length is only
+    # right for a GET through here when the body was not content-encoded, since
+    # the GET path relays the decoded body; otherwise send no length at all.
+    response = Response(status_code=resp.status_code, headers=relayed)
+    upstream_length = resp.headers.get("content-length")
+    if upstream_length is not None and "content-encoding" not in resp.headers:
+        response.headers["content-length"] = upstream_length
+    elif "content-length" in response.headers:
+        del response.headers["content-length"]
+    return response
 
 
 # ---------------------------------------------------------------------------
