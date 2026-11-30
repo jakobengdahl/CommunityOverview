@@ -138,7 +138,7 @@ the same controls.
 | `read_node_attachment` | exposed | The capability the pilots need. |
 | `search_node_attachments` | **not registered** | One call may start up to `ATTACHMENT_SEARCH_MAX_FILES` (40) extractions and run for up to 120 seconds; an anonymous caller would hold the server's extraction capacity with a single request. `search_graph`, then `list_node_attachments` and `read_node_attachment`, answers the same questions with bounded cost per call (open question 2). |
 | `add_node_attachment`, `delete_node_attachment` | **not registered** | `MCP_ATTACHMENT_TOOLS=read` already excludes them (`attachment_tool_allowed` in `backend/runtime/attachment_access.py`), and row 4 makes `read_write` impossible here. |
-| Skill node attachment files (MCP resources) | **not served** | Today `GraphSkillProvider` receives `attachment_settings` when `attachment_tool_allowed("read_node_attachment", config.mcp_attachment_tools)` is true (`create_app` in `server.py`). With public read effective, `create_app` passes `None` instead, so Skill files are not exposed to anonymous clients through the resource path, which has no per-call limits. `Skill` is also a system type and cannot be named in `MCP_ATTACHMENT_PUBLIC_NODE_TYPES`. |
+| Skill node attachment files (MCP resources) | **not served** | Today one `GraphSkillProvider`, built in `_build_runtime` (`server.py`) and shared by Agents, the assistant, the worker runtime and the MCP skill catalog, receives `attachment_settings` when `attachment_tool_allowed("read_node_attachment", config.mcp_attachment_tools)` is true. The shared provider is **not** changed. With public read effective, `_create_app` gives the MCP `SkillsExtension` its own `GraphSkillProvider` with `attachment_settings=None` (and derives the catalog's `enabled_tools` from that instance), so Skill files are not exposed to anonymous clients through the resource path, which has no per-call limits, while Agents and the assistant keep the Skill files they get today. `Skill` is also a system type and cannot be named in `MCP_ATTACHMENT_PUBLIC_NODE_TYPES`. |
 
 `SAFE_TOOLS` in `backend/api_host/tool_routes.py` is **not** changed. On a
 deployment with no authentication at all (`compute_auth_active` false),
@@ -280,6 +280,13 @@ exception text, content or file names in the message).
   `attachment_too_large_for_public_read` and `rate_limited`. As ADR 0010
   §6 already requires, the record never contains extracted text, file
   bytes, the file name or a query.
+- **Correlation id.** For public calls, `correlation_id` is a fresh
+  server-generated id per call (or the id of the runtime context when one is
+  set by this instance). The client-supplied `X-Correlation-Id` header, which
+  `AttachmentReadTools.audit` falls back to today, is never read for a public
+  call: it is free text chosen by an anonymous client and could carry
+  personal data or forged ids into the audit log. Authenticated calls keep
+  today's behaviour.
 - **No personal data.** The record and every other log line written for a
   public call never contain the client IP address, the rate-limit key,
   `X-Forwarded-For`, user agent, any request header, actor headers or
@@ -314,7 +321,7 @@ rules. The flag relaxes exactly one of them.
 | Read requires `get_node_attachment` and `read_node_attachment_content`; list requires `list_node_attachments` | ADR 0010 §1 | Kept, evaluated on every call; the hook can now tell anonymous public reads apart by `auth_source`. |
 | Node visibility per narrowing; missing and invisible are indistinguishable | ADR 0010 §1, ADR 0008 §7 | Kept, and extended to non-public node types. |
 | Attachment tools are never in `SAFE_TOOLS` | ADR 0010 §2 | Kept. |
-| Agents, kiosks and the assistant have their own grants | ADR 0010 §2 | Not affected. The flag only changes what the MCP tool map registers; Agents (`MCPLoader`), kiosks and the assistant (`ChatService`) never read it. |
+| Agents, kiosks and the assistant have their own grants | ADR 0010 §2 | Not affected. The flag only changes what the MCP tool map registers and which Skill provider the MCP skill catalog uses (§1); the shared provider from `_build_runtime`, Agents (`MCPLoader`), kiosks and the assistant (`ChatService`) never read it. |
 | Extraction limits, isolation, cache keying, envelope, audit record | ADR 0010 §3, §5, §6 | Kept; public read adds tighter limits on top and never loosens one. |
 | ADR 0010 D1: the configured LLM provider is the only model attachment text is sent to by this instance | ADR 0010 D1 | Unchanged in scope: D1 governs this instance's own assistant and Agents. As ADR 0010 §2 already notes for `MCP_ATTACHMENT_TOOLS`, an external MCP client sends what it reads to its own model. With public read, that external model is anyone's. |
 
@@ -382,7 +389,7 @@ before the existing attachment checks.
 | A7 | **Log flooding or log as PII store** | Denial of service, information disclosure | Rate refusals aggregated per minute; no IP, key, header or content in any record. |
 | A8 | **Misconfiguration widens access**: the flag mis-parsed, combined with `read_write`, or left on after MCP auth is enabled | Elevation of privilege | Strict parsing; startup errors for rows 1 and 3 to 6; boot line states the effective state. |
 | A9 | **Identity spoofing to a permissive hook**: send actor headers or an unchecked bearer token to look like a known user | Spoofing | Public calls bind no actor id and a fixed `auth_source`, whatever the request carries. |
-| A10 | **Repudiation**: dispute that content was read | Repudiation | Every read is audited with `access: "public"` and a correlation id when present. An anonymous read cannot be attributed to a person; that is the accepted meaning of "public". |
+| A10 | **Repudiation**: dispute that content was read | Repudiation | Every read is audited with `access: "public"` and a server-generated correlation id (never the client's `X-Correlation-Id`, §6). An anonymous read cannot be attributed to a person; that is the accepted meaning of "public". |
 
 ### Residual risk
 
@@ -417,9 +424,9 @@ before the existing attachment checks.
 |---|---|
 | `backend/api_host/config.py` | New `AppConfig` fields for the settings in §1, with strict parsing of `MCP_ATTACHMENT_PUBLIC_READ`. |
 | `backend/runtime/attachment_access.py` | A `PublicReadPolicy` (node types, limits, buckets, character budget, anonymous slot) and one function that applies the §2 table and returns the policy, `None`, or raises. |
-| `backend/api_host/server.py` | `create_app`: replace the `MCP_ATTACHMENT_TOOLS requires authenticated MCP paths` check with the §2 table; `_create_app`: pass the policy to `register_mcp_tools`, pass `None` as `GraphSkillProvider`'s `attachment_settings` when public read is effective, extend the boot log line. |
+| `backend/api_host/server.py` | `create_app`: replace the `MCP_ATTACHMENT_TOOLS requires authenticated MCP paths` check with the §2 table; `_create_app`: pass the policy to `register_mcp_tools`; when public read is effective, build a separate `GraphSkillProvider` with `attachment_settings=None` for the MCP `SkillsExtension` only (the shared provider from `_build_runtime` is unchanged); extend the boot log line. |
 | `backend/service/mcp_tools.py` | `register_mcp_tools` takes the policy; `register_tool` drops `search_node_attachments` and, for the two public tools, runs the policy checks of §3 before `attachment_tool_refusal` and binds `auth_source`. |
-| `backend/service/attachment_tools.py` | `AttachmentReadTools.list`/`read` take the policy: node-type check, size check before the cache lookup, `max_chars` clamp, anonymous slot, redacted response fields, character accounting; `audit` adds `access` and the new outcomes; the throttling summary record. |
+| `backend/service/attachment_tools.py` | `AttachmentReadTools.list`/`read` take the policy: node-type check, size check before the cache lookup, `max_chars` clamp, anonymous slot, redacted response fields, character accounting; `audit` adds `access` and the new outcomes and, for public calls, uses a server-generated correlation id instead of the `X-Correlation-Id` header; the throttling summary record. |
 | `backend/api_host/mcp_mount.py` | `bind_request_authorization_to_asgi_app` binds the client key from the ASGI scope. |
 | `backend/api_host/tool_routes.py` | Bind the same key; map `rate_limited` to `429`. `SAFE_TOOLS` unchanged. |
 | `backend/core/session_manager.py`, `backend/service/rest_api.py` | Move `_TokenBucket` and the client-key rule into a shared module and import them from there; no behaviour change for their current callers. |
@@ -466,7 +473,10 @@ Exposure:
 9. `test_public_read_write_tools_unknown_and_store_unchanged`: calling
    `add_node_attachment` and `delete_node_attachment` over `/mcp` and
    `/execute_tool` reaches no store method.
-10. `test_public_read_does_not_serve_skill_attachment_resources`.
+10. `test_public_read_does_not_serve_skill_attachment_resources`: the MCP
+    skill catalog serves no Skill attachment file, while the shared
+    `runtime.skill_provider` used by Agents and the assistant still has its
+    `attachment_settings`.
 11. `test_public_read_execute_tool_still_refused_without_any_auth`:
     `SAFE_TOOLS` unchanged, `403`.
 
@@ -509,7 +519,8 @@ Logging:
 
 24. `test_public_read_audit_record_fields`: `actor.id` null, `access`
     `"public"`, and no field holds the client address, a header value, the
-    file name or text (asserted on the record's structured fields).
+    file name or text (asserted on the record's structured fields); with
+    an `X-Correlation-Id` header sent, `correlation_id` is not that value.
 25. `test_public_read_throttling_is_aggregated`: many refused calls in one
     window give one summary record with the right `count` and `scope`, and
     no per-call record.
