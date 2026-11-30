@@ -85,6 +85,10 @@ def test_missing_file_is_off_and_the_example_loads_with_defaults(tmp_path):
         {"public_base_url": "https://10.0.0.1", "publisher_domain": "10.0.0.1"},
         {"public_base_url": "https://127.0.0.0x1", "publisher_domain": "127.0.0.0x1"},
         {"public_base_url": "https://graph.0x", "publisher_domain": "graph.0x"},
+        {
+            "public_base_url": "https://xn--a.example.org",
+            "publisher_domain": "xn--a.example.org",
+        },
         {"publisher_domain": "example.org"},
         {"publisher_domain": "org"},
         {"publisher_domain": "other.example.org"},
@@ -94,6 +98,7 @@ def test_missing_file_is_off_and_the_example_loads_with_defaults(tmp_path):
         {"entry__slug": "research-graph\n"},
         {"entry__display_name": "x" * 101},
         {"entry__description": "  "},
+        {"entry__display_name": " Graph"},
         {"entry__representative_queries": ["only one"]},
         {"entry__representative_queries": ["q"] * 6},
         {"entry__representative_queries": ["q", "x" * 201]},

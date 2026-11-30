@@ -107,13 +107,25 @@ def air_urn_in_namespace(token: str, publisher_domain: str, slug: str) -> bool:
     return sep == ":" and name == slug and _AIR_URN_TAIL_RE.fullmatch(rest) is not None
 
 
+def _is_valid_a_label(label: str) -> bool:
+    """True unless ``label`` is an ``xn--`` label that is not valid IDNA."""
+    if not label.startswith("xn--"):
+        return True
+    try:
+        return label.encode("ascii").decode("idna").encode("idna") == label.encode()
+    except UnicodeError:
+        return False
+
+
 def _is_fqdn(value: str) -> bool:
     if value == "localhost":
         return True
     labels = value.split(".")
     if len(value) > 253 or len(labels) < 2:
         return False
-    if not all(_DNS_LABEL_RE.fullmatch(label) for label in labels):
+    if not all(
+        _DNS_LABEL_RE.fullmatch(label) and _is_valid_a_label(label) for label in labels
+    ):
         return False
     return _WHATWG_NUMERIC_LABEL_RE.fullmatch(labels[-1]) is None
 
@@ -122,6 +134,8 @@ def _check_plain_text(value: str) -> str:
     """Reject, never clean, text the skills sanitiser would alter."""
     if not value.strip():
         raise ValueError("must not be blank")
+    if value != value.strip():
+        raise ValueError("must not have leading or trailing whitespace")
     if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in value):
         raise ValueError("must not contain control or format characters")
     if _INJECTION_RE.search(value):
