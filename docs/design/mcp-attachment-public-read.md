@@ -100,7 +100,7 @@ Boot evaluates the rows top to bottom; the first that matches decides.
 | 4 | `true` and `MCP_ATTACHMENT_TOOLS=read_write` | **Startup error.** |
 | 5 | `true` and the MCP paths are authenticated | **Startup error.** |
 | 6 | `true`, `MCP_ATTACHMENT_TOOLS=read`, MCP unauthenticated, and `MCP_ATTACHMENT_PUBLIC_NODE_TYPES` unset or empty | **Startup error.** |
-| 7 | as row 6 but valid, and `ATTACHMENT_CONTENT_ACCESS=off` | **Boots, public read inert.** No attachment tool is registered (as today when the ceiling is off). The boot log records public read as inactive with the reason `content_access_off`. |
+| 7 | as row 6 but valid, and `ATTACHMENT_CONTENT_ACCESS=off` | **Boots, public read inert.** No attachment tool is registered (as today when the ceiling is off), and the shared Skill provider gets no attachment access (§3), so no Skill attachment file is served and no skill advertises `read_node_attachment`. The boot log records public read as inactive with the reason `content_access_off`. |
 | 8 | as row 6 but valid, ceiling `read` or `read_write`, and no attachment store configured | **Boots, public read inert.** No attachment tool is registered (ADR 0010 §1); the boot log reason is `attachments_unavailable`. |
 | 9 | otherwise | **Public read effective.** |
 
@@ -147,7 +147,7 @@ the same controls.
 | `read_node_attachment` | exposed | The capability the pilots need. |
 | `search_node_attachments` | **not registered** | One call may start up to `ATTACHMENT_SEARCH_MAX_FILES` (40) extractions and run for up to 120 seconds; an anonymous caller would hold the server's extraction capacity with a single request. `search_graph`, then `list_node_attachments` and `read_node_attachment`, answers the same questions with bounded cost per call (open question 2). |
 | `add_node_attachment`, `delete_node_attachment` | **not registered** | `MCP_ATTACHMENT_TOOLS=read` already excludes them (`attachment_tool_allowed` in `backend/runtime/attachment_access.py`), and row 4 makes `read_write` impossible here. |
-| Skill node attachment files (MCP resources) | **not served** | Today one `GraphSkillProvider`, built in `_build_runtime` (`server.py`) and shared by Agents, the assistant, the worker runtime and the MCP skill catalog, receives `attachment_settings` when `attachment_tool_allowed("read_node_attachment", config.mcp_attachment_tools)` is true. Public read requires `MCP_ATTACHMENT_TOOLS=read`, so that rule alone would hand the shared provider attachment access on a deployment that today must run `off`: anonymous clients would get Skill files through the resource path, which has no per-call limits, and Agents, the assistant and the worker runtime would silently gain Skill files they do not get today. So with public read effective, `_build_runtime` builds the shared provider as if `MCP_ATTACHMENT_TOOLS` were `off` (`attachment_settings=None`). Every consumer of the provider then sees exactly the Skill files it sees on that deployment today, and the MCP catalog's `enabled_tools`, derived from the same provider in `_create_app`, keeps omitting `read_node_attachment`. `Skill` is also a system type and cannot be named in `MCP_ATTACHMENT_PUBLIC_NODE_TYPES`. |
+| Skill node attachment files (MCP resources) | **not served** | Today one `GraphSkillProvider`, built in `_build_runtime` (`server.py`) and shared by Agents, the assistant, the worker runtime and the MCP skill catalog, receives `attachment_settings` when `attachment_tool_allowed("read_node_attachment", config.mcp_attachment_tools)` is true. Public read requires `MCP_ATTACHMENT_TOOLS=read`, so that rule alone would hand the shared provider attachment access on a deployment that today must run `off`: anonymous clients would get Skill files through the resource path, which has no per-call limits, and Agents, the assistant and the worker runtime would silently gain Skill files they do not get today. So whenever `MCP_ATTACHMENT_PUBLIC_READ` is `true` and boot passes (rows 7, 8 and 9 of §2), `_build_runtime` builds the shared provider as if `MCP_ATTACHMENT_TOOLS` were `off` (`attachment_settings=None`). The rule keys on the flag, not on public read being effective: the provider never consults `ATTACHMENT_CONTENT_ACCESS`, and `build_attachment_settings` returns `None` only when no store is configured, so with the ceiling `off` (row 7) a rule tied to effectiveness would still hand the provider attachment settings, serve Skill files to anonymous clients without limits, and advertise `read_node_attachment` in the catalog past the ADR 0010 kill switch. Every consumer of the provider then sees exactly the Skill files it sees on that deployment today, and the MCP catalog's `enabled_tools`, derived from the same provider in `_create_app`, omits `read_node_attachment`. `Skill` is also a system type and cannot be named in `MCP_ATTACHMENT_PUBLIC_NODE_TYPES`. |
 
 `SAFE_TOOLS` in `backend/api_host/tool_routes.py` is **not** changed. On a
 deployment with no authentication at all (`compute_auth_active` false),
@@ -162,8 +162,9 @@ the same controls. This asymmetry is accepted: it only ever refuses more.
 Each anonymous `list_node_attachments` and `read_node_attachment` call passes,
 in this order, and stops at the first refusal:
 
-1. **Rate** (§4): per-client bucket, then global bucket. Refusal:
-   `rate_limited`. Checked first so a refused call costs nothing else.
+1. **Rate** (§4): per-client bucket, then global bucket, under the rule in
+   §4 "What counts". Refusal: `rate_limited`. Checked first so a refused
+   call costs nothing else.
 2. **Instance ceiling and grant**: the existing `attachment_tool_refusal` in
    `backend/runtime/attachment_access.py`, unchanged.
 3. **Authorization hook**: unchanged targets (ADR 0010 §1):
@@ -192,10 +193,18 @@ in this order, and stops at the first refusal:
    file is not served either. The list already shows each file's size, so
    this code reveals nothing new.
 8. **Character budget** (read only): `max_chars` is clamped to
-   `MCP_ATTACHMENT_PUBLIC_READ_MAX_CHARS`. If the remaining hourly budget is
-   smaller than the clamped value, the call is refused with `rate_limited`
-   before extraction; after a successful read, the characters actually
-   returned are deducted.
+   `MCP_ATTACHMENT_PUBLIC_READ_MAX_CHARS`, and the clamped value is
+   **reserved** from the hourly budget in one step under the policy's lock,
+   before the cache lookup and before extraction. If the remaining budget is
+   smaller than the clamped value, nothing is reserved and the call is
+   refused with `rate_limited`. When the call ends, by any path (served,
+   refused by a later check, `busy`, an exception), the reservation minus the
+   characters actually returned is refunded. Reserving rather than checking
+   then deducting matters because `AttachmentReadTools` runs synchronously in
+   worker threads and cache hits skip the extraction slot: with a check and a
+   later deduction, concurrent reads would all pass the check before any
+   deducted, and overspend by up to the number of concurrent reads times
+   20,000 characters. With the reservation the budget is never overspent.
 9. **Extraction slot** (read only, cache miss): the anonymous semaphore of
    `PUBLIC_EXTRACT_SLOTS`, then the shared slot, each waited for at most
    `PUBLIC_EXTRACT_WAIT_SECONDS` in total. Refusal: `busy`, nothing cached,
@@ -246,6 +255,17 @@ exception text, content or file names in the message).
   peer when `TRUSTED_PROXY_HOPS` is `0`, otherwise the `N`-th
   `X-Forwarded-For` entry from the right. Never a header the client chooses
   freely (`Mcp-Session-Id`, actor headers, user agent).
+- **Hop count from boot config.** The shared helper takes the hop count as
+  an argument; it does not read it from the request. `_lookup_rate_key`
+  reads `request.app.state.config`, which only the host app sets
+  (`app.state.config` in `_create_app`). The per-message MCP request comes
+  from the FastMCP Starlette sub-app mounted at `/mcp`, whose
+  `scope["app"]` is that sub-app with no `state.config`, so that lookup
+  would fall back to `0` hops and every anonymous client behind a proxy
+  would share the proxy's bucket. The public-read policy therefore copies
+  `config.trusted_proxy_hops` from `AppConfig` at boot and passes it to the
+  helper on every call, on the MCP mount and on `/execute_tool` alike.
+  `_lookup_rate_key` passes its own value and behaves as today.
 - **Binding the key.** The key is computed from the HTTP request that carries
   the tool call, never from the request that opened the MCP session. Over
   MCP, the tool handler runs in a task started when the session opened, so
@@ -265,10 +285,19 @@ exception text, content or file names in the message).
   inside the limiter refuses the call with `failed`. A call reaching the
   public wrapper with no request to compute a key from is refused, never let
   through unmetered.
-- **What counts.** Every anonymous call of either tool consumes one token
-  from each bucket before any other check, including calls that are then
-  refused. `list_node_attachments` counts because it is the enumeration
-  step.
+- **What counts.** Every anonymous call of either tool first takes one
+  token from its per-client bucket. If that bucket is empty, the call is
+  refused with `rate_limited` and the global bucket is neither consulted nor
+  charged. Only a call the per-client bucket admits takes one token from the
+  global bucket; if that one is empty, the call is refused and its
+  per-client token stays spent. Both steps run under one lock in the policy
+  object (`_TokenBucket` itself does not lock), before any other check. A
+  call admitted by both buckets keeps both tokens whatever a later check
+  decides. So one client key can draw at most its per-client rate from the
+  global bucket, and a throttled client that keeps calling cannot exhaust
+  the global limit for everyone else; many keys together can, which is what
+  the global limit is for. `list_node_attachments` counts because it is the
+  enumeration step.
 - **Throttled calls are not audited one by one** (§6), so a flood of refused
   calls cannot flood the log.
 
@@ -448,7 +477,7 @@ before the existing attachment checks.
 |---|---|
 | `backend/api_host/config.py` | New `AppConfig` fields for the settings in §1, with strict parsing of `MCP_ATTACHMENT_PUBLIC_READ`. |
 | `backend/runtime/attachment_access.py` | A `PublicReadPolicy` (node types, limits, buckets, character budget, anonymous slot) and one function that applies the §2 table and returns the policy, `None`, or raises. |
-| `backend/api_host/server.py` | `create_app`: replace the `MCP_ATTACHMENT_TOOLS requires authenticated MCP paths` check with the §2 table; `_create_app`: pass the policy to `register_mcp_tools`; extend the boot log line. `_build_runtime`: when public read is effective, build the shared `GraphSkillProvider` with `attachment_settings=None`, as for `MCP_ATTACHMENT_TOOLS=off` (§3); this needs the §2 decision before the runtime is built. |
+| `backend/api_host/server.py` | `create_app`: replace the `MCP_ATTACHMENT_TOOLS requires authenticated MCP paths` check with the §2 table; `_create_app`: pass the policy to `register_mcp_tools`; extend the boot log line. `_build_runtime`: whenever `MCP_ATTACHMENT_PUBLIC_READ` is `true` (rows 7 to 9, effective or inert), build the shared `GraphSkillProvider` with `attachment_settings=None`, as for `MCP_ATTACHMENT_TOOLS=off` (§3); this needs the §2 decision before the runtime is built. |
 | `backend/service/mcp_tools.py` | `register_mcp_tools` takes the policy; `register_tool` drops `search_node_attachments` and, for the two public tools, computes the client key from the per-message request (§4), runs the policy checks of §3 before `attachment_tool_refusal` and binds `auth_source`. |
 | `backend/service/attachment_tools.py` | `AttachmentReadTools.list`/`read` take the policy: node-type check, size check before the cache lookup, `max_chars` clamp, anonymous slot, redacted response fields, character accounting; `audit` adds `access` and the new outcomes and, for public calls, uses a server-generated correlation id instead of the `X-Correlation-Id` header; the throttling summary record. |
 | `backend/api_host/tool_routes.py` | Compute the same key from the endpoint's request; map `rate_limited` to `429`. `SAFE_TOOLS` unchanged. |
@@ -498,10 +527,13 @@ Exposure:
 9. `test_public_read_write_tools_unknown_and_store_unchanged`: calling
    `add_node_attachment` and `delete_node_attachment` over `/mcp` and
    `/execute_tool` reaches no store method.
-10. `test_public_read_leaves_skill_provider_without_attachment_access`:
-    with public read effective, the shared `runtime.skill_provider` has
-    `attachment_settings` `None`, as with `MCP_ATTACHMENT_TOOLS=off`; the
-    MCP skill catalog serves no Skill attachment file and its core skill's
+10. `test_public_read_leaves_skill_provider_without_attachment_access`,
+    parametrized over row 9 (public read effective) and row 7 (flag `true`,
+    `MCP_ATTACHMENT_TOOLS=read`, unauthenticated, an attachment store
+    configured, `ATTACHMENT_CONTENT_ACCESS=off`): the shared
+    `runtime.skill_provider` has `attachment_settings` `None`, as with
+    `MCP_ATTACHMENT_TOOLS=off`; the MCP skill catalog serves no Skill
+    attachment file to an anonymous client and its core skill's
     `enabled_tools` lacks `read_node_attachment`.
 11. `test_public_read_execute_tool_still_refused_without_any_auth`:
     `SAFE_TOOLS` unchanged, `403`.
@@ -532,13 +564,28 @@ Limits:
     `retry_after_seconds >= 1`; another client key is still served; refill
     restores service.
 18. `test_public_read_client_key_ignores_spoofed_forwarded_entries`: with
-    `TRUSTED_PROXY_HOPS=1`, varying left-hand `X-Forwarded-For` entries share
-    one bucket; with `0`, the header is ignored; on one legacy SSE session,
-  `POST /mcp/messages` calls from two different peers consume two
-  different client buckets, not the bucket of the peer that opened the
-  session.
-19. `test_public_read_global_bucket_holds_across_clients`.
-20. `test_public_read_hourly_char_budget_refuses_before_extraction`.
+    `TRUSTED_PROXY_HOPS=1`, through the mounted app on `/mcp` (streamable
+    HTTP) and on `/mcp/messages`, from one socket peer standing in for the
+    proxy: calls whose right-most `X-Forwarded-For` entries differ consume
+    different client buckets, and calls that vary only the left-hand
+    entries share one; with `0`, the header is ignored and the socket peer
+    is the key; on one legacy SSE session, `POST /mcp/messages` calls from
+    two different peers consume two different client buckets, not the
+    bucket of the peer that opened the session.
+19. `test_public_read_global_bucket_holds_across_clients`: with a fake
+    clock and the defaults, one client key making 200 calls gets 20 served
+    and 180 `rate_limited`; five further client keys then get all of their
+    100 calls served (the per-client refusals took no global token); the
+    next call from a fresh key is `rate_limited` with the global bucket
+    empty.
+20. `test_public_read_hourly_char_budget_refuses_before_extraction`:
+    an exhausted budget gives `rate_limited` with the extractor mock not
+    called; and, with the budget set to three clamped windows and a cached
+    extraction of the file, eight concurrent reads (threads released
+    together by a barrier inside the cache lookup) serve at most three, the
+    rest answer `rate_limited`, and the budget's remaining value never goes
+    below zero; after a read that returns fewer characters than it reserved,
+    the difference is available again.
 21. `test_public_read_uses_one_extraction_slot`: a second concurrent
     anonymous cache-miss read answers `busy` while an Agent or assistant
     extraction still gets a slot.
