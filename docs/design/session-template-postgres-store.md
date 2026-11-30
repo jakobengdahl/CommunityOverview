@@ -389,10 +389,13 @@ Each backend keeps two maps from record id to `row_version`:
 - **`remembered`**, the version of the document `SessionStore` caches. Only
   two things set it: `remember(id)`, which `SessionStore.get` calls inside
   the transaction that loaded the row it caches (`session_store.py:1077-1083`),
-  copying that transaction's `loaded` entry; and a successful `save`, which
-  records the version its statement returned. A plain `load` never touches
-  it, so a later load of a cached id cannot make the cached, older document
-  pass the check.
+  copying that transaction's `loaded` entry; and a successful session
+  `save`, which records the version its statement returned. The template
+  backend's `save` never records into `remembered`, so its map stays empty
+  and a template write after another instance updated the row is checked
+  against the version loaded in the same transaction, not one this instance
+  saved earlier. A plain `load` never touches it, so a later load of a
+  cached id cannot make the cached, older document pass the check.
 
 The **base version** of a `save(doc)` or `delete(id)` is `remembered[id]` if
 present, else `loaded[id]` from the same transaction, else none (insert, or
@@ -421,7 +424,7 @@ and `delete`) is checked against the version read in the same transaction.
    whenever a peer wrote the session, the row keeps the peer's write, and the
    in-memory scrub is skipped for the evicted copy.
 3. **Templates are never cached.** The template backend's `remember` is never
-   called, so every template write is checked against the version loaded in
+   called and its `save` records nothing (above), so every template write is checked against the version loaded in
    the same `transaction()` (`TemplateStore.save` and `delete` load and write
    in one).
 
@@ -863,13 +866,11 @@ backend's tests do. Each names the guarantee it falsifies.
    On the file and PostgreSQL backends, shape library commits with a session
    run concurrently with `get()` of uncached sessions and session creation
    without deadlock.
-8. **Id taken.** With the role's default isolation set to
-   `REPEATABLE READ` and `id_reserved` stubbed to pass, a session insert
-   over a template's id raises `SessionRetired` and evicts nothing; an
-   explicit-id create over a session another instance committed after this
-   transaction's first statement returns `(existing, False)`; a generated id
-   that hits the key fails the create without a second id being tried. The
-   transaction is still usable after each.
+8. **Id taken.** With `id_reserved` stubbed to pass, a session insert over
+   a template's id raises `SessionRetired` and evicts nothing, and a
+   generated id that hits the key fails the create without a second id being
+   tried. The transaction is still usable after each. A template save after
+   another instance updated that template commits.
 
 ### Part 2 tests
 
@@ -898,20 +899,27 @@ backend's tests do. Each names the guarantee it falsifies.
     evict on its own notification. An unparseable session-channel payload
     evicts every cached session without a graph reload. A listener reconnect
     evicts every cached session.
+14. **Id taken under a lock wait.** With the role's default isolation set to
+    `REPEATABLE READ`, instance B holds the session advisory lock and
+    commits a session with id X while A's explicit-id create of X waits on
+    that lock in its first locking statement; A's create returns
+    `(existing, False)` and its transaction is still usable. The lock
+    serializes every session insert of the scope, so this wait is the only
+    window in which a row can commit after A's snapshot.
 
 ### Part 3 tests
 
-14. **Migration resumes.** A run killed after the first batch, re-run,
+15. **Migration resumes.** A run killed after the first batch, re-run,
     yields rows byte-equal to the files and the same `migration` row; a run
     over a changed directory is refused, and a conflicting row stops it.
-15. **Migration per scope.** Migrating scope A leaves scope B's rows and
+16. **Migration per scope.** Migrating scope A leaves scope B's rows and
     state rows untouched.
-16. **Rollback.** Release with no writes empties the scope's rows; after
+17. **Rollback.** Release with no writes empties the scope's rows; after
     writes, `--export-in-place --release-authority` leaves the directory
     equal to the rows, keeps `shape-library`, `user-preferences` and
     `conversation-taint` byte-identical, and a file boot then succeeds.
-17. **Boot guards.** Each guard refuses or claims as listed.
-18. **Backup round-trip.** A PostgreSQL snapshot backup taken while a writer
+18. **Boot guards.** Each guard refuses or claims as listed.
+19. **Backup round-trip.** A PostgreSQL snapshot backup taken while a writer
     runs restores into an empty scope with every session, template,
     tombstone and asset hash equal; a restore into a non-empty scope is
     refused.
@@ -970,7 +978,7 @@ Three items, each its own PR and review, in this order.
    specified; `backend/DEVELOPMENT.md`.
 8. Session notify channel, routing by channel in the listen loop, cache
    eviction and reconnect eviction.
-9. Tests 9-13.
+9. Tests 9-14.
 
 **Part 3: migration, backup, configuration and rollout.**
 
@@ -980,4 +988,4 @@ Three items, each its own PR and review, in this order.
     release and in-place export.
 12. PostgreSQL backup and restore integrations, actor erasure entry;
     `SESSION_BACKUP.md` and the threat model.
-13. Tests 14-18.
+13. Tests 15-19.
