@@ -433,9 +433,18 @@ and, before re-raising, *evicts* the session under `SessionStore._lock`:
 - it drops the cached `Session`, its op ring (`_sessions`, `_rings`) and the
   backend's remembered version, and clears the meta cache, so the next `get()`
   reloads the row and starts an empty ring. The caller's own in-memory
-  rollback (`_apply_op_sync`, `session_manager.py:3261-3270`) then restores
-  fields on the detached object, and `restore_ring` finds no ring and does
-  nothing (`session_store.py:2124-2140`);
+  rollback (`_apply_op_sync`, `session_manager.py:3261-3270`; `apply_ops`,
+  `:2068-2076`) then restores fields on the detached object and calls
+  `restore_ring`, which must not touch a ring it did not save from. The
+  caller holds only `store.writing()` (`session_store.py:1149-1161`), not
+  `SessionStore._lock`, between the failed `persist` and `restore_ring`, so
+  a concurrent `get()` can reload the row and `setdefault` a fresh ring
+  (`:1083`) in that gap; today's `restore_ring` (`:2124-2140`) would refill
+  that ring with the stale saved ops, or pop it when `saved` is `None`.
+  `restore_ring` therefore takes the op's session object,
+  `restore_ring(session_id, saved, source=session)`, and under
+  `SessionStore._lock` does nothing unless `_sessions.get(session_id) is
+  source`; both callers pass the session they mutated;
 - it calls an `on_evict(session_id)` hook, which `SessionManager` sets (as it
   sets `id_reserved`) to publish `{"type": "resync"}` on the session's bus,
   the sentinel the slow-consumer path already sends (`session_hub.py:138-143`);
@@ -845,7 +854,9 @@ backend's tests do. Each names the guarantee it falsifies.
 7. **Eviction.** Through `SessionManager`, an op whose save conflicts is
    answered `storage_error`, subscribers receive a `resync`, the next `get()`
    returns the row's state, and `ops_since(id, 3)` on a session A held at
-   seq 5 after B wrote seqs 6-8 returns `None`, never `[4, 5]`. A `persist`
+   seq 5 after B wrote seqs 6-8 returns `None`, never `[4, 5]`, also when a
+   `get()` on another thread reloads the row between the eviction and
+   `restore_ring` (both through `_apply_op_sync` and `apply_ops`). A `persist`
    or `persist_snapshot` of the evicted object raises and issues no statement.
    A shape library commit whose session save conflicts evicts and publishes
    `resync`, and one given an evicted `Session` raises without a statement.
@@ -934,8 +945,8 @@ Three items, each its own PR and review, in this order.
 2. `backend/core/postgres_session_store.py`: both backends, the statements
    above, `SessionWriteConflict`, `SessionIdTaken`, `SessionStoreError`, and
    the remembered `row_version` promoted only on commit.
-3. `SessionStore` eviction, the detached-object guard and `remember` on cache
-   fill; `SessionStore.delete` and `erase_actor` in one transaction per id,
+3. `SessionStore` eviction, the detached-object guard, `restore_ring`'s
+   `source` guard and `remember` on cache fill; `SessionStore.delete` and `erase_actor` in one transaction per id,
    with `erase_actor` evicting and re-saving on conflict; `ShapeLibrary`
    session saves through `persist_snapshot(source=...)` under
    `SessionStore._lock` taken before its transactions; `SessionIdTaken`
