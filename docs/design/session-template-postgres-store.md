@@ -215,8 +215,14 @@ The same applies to a PostgreSQL graph with `SESSION_BACKEND=file`:
   `rollback_incomplete: true` and a structured `residue` object listing the
   node and edge ids not deleted, the staged keys not discarded, and whether
   the session was re-persisted; the ERROR log record carries the same fields.
-  `TEMPLATES_CONTRACT.md:123-126` keeps its sentence and adds this response
-  shape, and `backend/DEVELOPMENT.md` documents the fields.
+  This replaces the original error, whatever it was (a refused edge, a stale
+  revision, a failed session save).
+
+`TEMPLATES_CONTRACT.md:123-126` changes with it: its closing sentence ("Undo
+failures are logged and may leave residual graph or session changes; the
+original error is returned") contradicts the second case and is replaced by
+the two cases above, with the response shape; `backend/DEVELOPMENT.md`
+documents the fields.
 
 There is no path on which an insertion returns success, or a bare error,
 while graph or session changes it made remain.
@@ -523,15 +529,39 @@ The session and template backends of one instance share **one** in-process
 the store lock but checks out its connection only at its first statement
 (lazy checkout), when it also sets the isolation level and takes the
 advisory locks; nested entries on either backend re-enter it and reuse that
-connection, taking an advisory lock not yet held in the order below. So an
-instance holds at most one pooled connection for session and template work.
+connection, taking an advisory lock not yet held in the order below.
+
+From that checkout until the outermost `transaction()` ends, the connection
+is bound to the thread, and every layer-store call the thread makes joins it
+instead of checking out its own. Today each such call runs `_run_layer`
+(`postgres_backend.py:2245-2256`) on a second pooled connection while the
+first holds the session advisory lock: `_new_id`'s `staged_status` check
+(`session_store.py:946-951`), `_refuse_retired` and the `on_allocate`
+record write in `create_with_capacity`, `save_template`'s `staged_status`
+check (`templates.py:626-628`), and the layer writes of the staged write
+path. A joined `_run_layer` runs `work(conn)` in a savepoint on the bound
+connection, keeping its deadlock retry per savepoint; it skips the
+isolation setting and scope binding (`_layer_transaction`,
+`postgres_backend.py:2188-2190`), which the outer transaction already set
+to the same values. A failed layer call so rolls back only itself, as
+today, but its writes commit or roll back with the session transaction; a
+caller that publishes a layer change before that commit moves the
+publication to an after-commit callback (build task 5 audits them). Graph
+writes (`_apply_batch_once`) join only inside a unit of work (below); one
+issued on a thread with a bound connection outside a unit is a programming
+error that the instrumentation reports. So an instance holds at most one
+pooled connection for session and template work, including the layer calls
+made under it.
+
 Paths that hold the session transaction and then enter the template
 transaction (`_creating_session`, `session_manager.py:991`; copy insertion;
 `save_template`; a shape library commit) re-enter a lock they hold instead
 of waiting for a second one.
 
-**Lock order.** No thread waits on an ordered in-process lock while it holds
-a pooled connection. Every path takes, in this order and skipping what it
+**Lock order.** No thread waits on in-process locks 1-3 below while it
+holds a pooled connection; the one in-process lock taken after the
+connection, lock 9, is waited on only by threads that already hold every
+other lock they will need. Every path takes, in this order and skipping what it
 does not need:
 
 1. `SessionStore._lock`;
@@ -548,10 +578,32 @@ on it:
 8. entity rows.
 
 A template-only transaction takes 4 before 5 (part 1), so it never waits on
-the session advisory lock while holding the template one. In-process locks
-taken while a connection is held are *leaf* locks whose holders never wait
-for a connection or an ordered lock (`SessionStore._writers_lock`,
-`session_store.py:926`; the shape library's lock and `library.lock`).
+the session advisory lock while holding the template one.
+`SessionStore._writers_lock` (`session_store.py:926`) is a *leaf* lock: its
+holders never wait for a connection or an ordered lock.
+
+The shape library's lock and `library.lock` are not leaf locks. Their
+holder in `ShapeLibrary._mutate` (`backend.update(change)`,
+`shape_library.py:382`, taking both at `:64-67`) runs `change()`, which
+reads `usage` and then `references` (`:231-240`, `:344-346`): with lazy
+checkout that `sessions.load` would be the transaction's first statement,
+checking out a connection and waiting on the session advisory lock while
+the library locks are held. `save_template` meanwhile holds that advisory
+lock (its `staged_status` check is a statement) and then takes the library
+lock in `capture_template`'s `library.snapshot()` (`templates.py:413`), so
+the two would deadlock. The rule is therefore:
+
+9. the shape library's lock, then `library.lock`, are taken only after
+   locks 4 and 5 by a thread inside a session or template transaction.
+   `ShapeLibrary._mutate` and `usage_snapshot` (`shape_library.py:203-216`)
+   check out the connection at entry (an explicit `checkout()` on the
+   session backend, which takes lock 4, then lock 5 on entering the
+   template transaction) before reading the library. A holder of lock 9
+   then issues statements only on the connection it already holds, under
+   locks it already holds, and never waits for a connection or an ordered
+   lock. Threads outside any transaction (`library_revision`,
+   `session_manager.py:3366`; the REST reads) take lock 9 holding nothing
+   else.
 
 Lazy checkout is what lets the existing paths keep their order. The staged
 write path (`backend/service/service.py:165-169`) enters `SessionStore._lock`,
@@ -559,9 +611,10 @@ the session `transaction()` and then the graph write lock; copy insertion
 (`templates.py:942-947`) enters `SessionStore._lock`, the session
 `transaction()`, the node-lifecycle and write locks, then the template
 `transaction()`; a shape library commit enters `SessionStore._lock` and then
-both transactions (part 1). Entering `transaction()` takes only lock 2, so
-all of them take locks 1, 2, 3 in order and issue their first statement
-after the last of them. The rule a path must keep is that it takes every
+both transactions (part 1), checks out the connection, and only then takes
+lock 9. Entering `transaction()` takes only lock 2, so all of them take
+locks 1, 2, 3 in order and issue their first statement after the last of
+them. The rule a path must keep is that it takes every
 ordered lock it needs before its first statement; part 2 audits the bodies
 run under those locks (the staged `run`, the copy insertion) for a later
 lock-3 acquisition and moves it to the entry. A whole-graph save holds lock
@@ -604,11 +657,25 @@ insertion keeps the never-silent compensating path above.
 - **Lost updates and resurrection** are refused by the conditional writes
   (part 1); the losing instance answers `storage_error` and evicts.
 - **Notify-driven eviction.** Each session or template write sends
-  `pg_notify` on the schema's channel with
-  `{scope, kind, record_id, row_version}`, delivered on commit. The graph
-  backend's listening connection receives it, and an instance whose cached
-  version of that session is older evicts it as on a conflict (part 1), so
-  its subscribers get `resync`. When the listening connection is
+  `pg_notify`, delivered on commit, on a **separate** channel: `co_sess_`
+  plus the same schema digest `_channel_for` uses (`postgres_backend.py:285-296`).
+  It never uses the graph's channel: the graph listener `_handle`
+  (`postgres_backend.py:3086-3092`) reads `announcement["o"]` and answers
+  any payload it cannot parse with `ExternalChange.unknown()`, a
+  whole-graph reload, on purpose for rolling deploys, so session writes
+  there would make every peer that predates this change, or any build that
+  failed to dispatch them first, reload the graph on every session op. The
+  payload is `{"o": origin, "scope", "kind", "record_id", "row_version"}`,
+  `origin` being the instance's `_origin` (`:410`), so an instance skips its
+  own writes as the graph listener does. The listening connection issues
+  `LISTEN` on both channels, and the listen loop routes each notification
+  by its channel name before `_handle`: graph-channel payloads reach
+  `_handle` unchanged, session-channel ones a session handler. An instance
+  whose cached version of that record is older evicts it as on a conflict
+  (part 1), so its subscribers get `resync`; a session-channel payload it
+  cannot parse evicts every cached session and never touches the graph. An
+  instance without the session handler does not listen on the channel and
+  never receives these payloads. When the listening connection is
   re-established, notifications sent meanwhile are lost, so the instance
   evicts every cached session.
 - **Op rings** stay per instance and in memory. Eviction drops the ring with
@@ -797,8 +864,13 @@ backend's tests do. Each names the guarantee it falsifies.
 
 9. **Lock order.** With order instrumentation on, copy insertion, staged
    insertion, session creation, `save_template`, a shape library commit and
-   a whole-graph save run concurrently on a pool of 2 without deadlock, and
-   no thread waits on an ordered lock while holding a connection.
+   a whole-graph save run concurrently on a pool of 2 without deadlock. The
+   instrumentation asserts that no thread waits on locks 1-3 while holding
+   a connection, that a thread holding a bound connection never checks out
+   a second one (the `staged_status` checks in `_new_id` and
+   `save_template`, the `on_allocate` record write), and that lock 9 is
+   taken only by a thread holding no connection or already holding locks 4
+   and 5 (`ShapeLibrary._mutate`, `usage_snapshot`, `capture_template`).
 10. **One transaction.** A copy insertion whose session save fails (injected
     after the graph write) leaves no node, edge or layer entry, publishes no
     event, and leaves the session as it was; a second backend on the same
@@ -810,8 +882,11 @@ backend's tests do. Each names the guarantee it falsifies.
     and then one undo step fail answers `storage_error` with
     `rollback_incomplete: true` and the residue ids as structured fields.
 13. **Notify eviction.** Instance B saves a session A has cached; A evicts,
-    its subscribers receive `resync`, and A's next `get()` returns B's state.
-    A listener reconnect evicts every cached session.
+    its subscribers receive `resync`, and A's next `get()` returns B's state,
+    and A's graph listener delivers no `ExternalChange` for it. B does not
+    evict on its own notification. An unparseable session-channel payload
+    evicts every cached session without a graph reload. A listener reconnect
+    evicts every cached session.
 
 ### Part 3 tests
 
@@ -870,15 +945,20 @@ Three items, each its own PR and review, in this order.
 **Part 2: concurrency, unit of work, multi-instance.**
 
 5. Shared store lock, lazy connection checkout at the first statement,
-   connection binding, lock-order instrumentation, pool default and minimum;
+   connection binding with layer-store calls joining the bound connection
+   in a savepoint, lock-order instrumentation, pool default and minimum;
    audit the staged write path (`service.py:165-169`) and copy insertion
    (`templates.py:942-947`) so every ordered lock is taken before the first
-   statement.
+   statement, and their layer-change publications for after-commit
+   callbacks; explicit checkout at entry in `ShapeLibrary._mutate` and
+   `usage_snapshot`.
 6. `unit_of_work()`, joined graph writes, `cross_store_transactions`,
    after-commit callbacks and the unknown-outcome path.
 7. Copy insertion in one unit; never-silent residue on the compensating
-   path; `TEMPLATES_CONTRACT.md` and `backend/DEVELOPMENT.md`.
-8. `pg_notify` cache eviction and reconnect eviction.
+   path; `TEMPLATES_CONTRACT.md:123-126` closing sentence replaced as
+   specified; `backend/DEVELOPMENT.md`.
+8. Session notify channel, routing by channel in the listen loop, cache
+   eviction and reconnect eviction.
 9. Tests 9-13.
 
 **Part 3: migration, backup, configuration and rollout.**
