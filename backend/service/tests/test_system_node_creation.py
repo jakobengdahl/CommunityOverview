@@ -435,6 +435,65 @@ def test_direct_creation_alongside_copy_insertion_does_not_deadlock(client):
     assert storage.get_node(results["skill"]["created_node_id"]).type_str == "Skill"
 
 
+class _Recorded:
+    """A reentrant lock that records, per thread, which named locks a first
+    acquisition of it happened under."""
+
+    def __init__(self, name, inner, held, nested):
+        self._name, self._inner, self._held, self._nested = name, inner, held, nested
+
+    def acquire(self, *args, **kwargs):
+        got = self._inner.acquire(*args, **kwargs)
+        if got:
+            stack = self._held.__dict__.setdefault("stack", [])
+            if self._name not in stack:
+                self._nested.append((self._name, tuple(stack)))
+            stack.append(self._name)
+        return got
+
+    def release(self):
+        self._held.stack.remove(self._name)
+        self._inner.release()
+
+    __enter__ = acquire
+
+    def __exit__(self, *exc):
+        self.release()
+
+
+@pytest.mark.parametrize("in_session", [False, True])
+def test_direct_creation_takes_session_locks_before_graph_locks(client, in_session):
+    """Direct creation first takes the session store's locks (1, 2) before the
+    lifecycle or write lock (3), the order the staged path takes them in."""
+    tools, service, storage, _ = client
+    modes = WriteModes(storage.layer_store)
+    manager = SessionManager(
+        SessionStore(
+            InMemorySessionPersistenceBackend(), staged_status=modes.staged_status
+        ),
+        write_modes=modes,
+    )
+    service.attach_sessions(manager)
+    session = manager.create_session("s") if in_session else None
+    held, nested = threading.local(), []
+    store = manager.store
+    store._lock = _Recorded("1", store._lock, held, nested)
+    store._backend._lock = _Recorded("2", store._backend._lock, held, nested)
+    storage._lock = _Recorded("3", storage._lock, held, nested)
+    storage.node_lifecycle_lock = _Recorded(
+        "3", storage.node_lifecycle_lock, held, nested
+    )
+    result = tools["create_agent"](
+        config={"name": "Triage", "task_prompt": "Review"},
+        visualization_session_id=session.id if session else None,
+    )
+    assert result["success"], result
+    assert storage.get_node(result["created_node_id"]) is not None
+    late = [name for name, under in nested if name in "12" and "3" in under]
+    assert late == []
+    assert any(name == "1" for name, _ in nested) == in_session
+
+
 def test_system_creates_cannot_bypass_collection_mode_permissions(client):
     _, service, storage, _ = client
     with patch("backend.ui.chat_logic.create_provider"):
