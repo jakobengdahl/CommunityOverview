@@ -62,6 +62,7 @@ Numbered after part 2a's F1-F17.
 | F22 | A failed joined batch was said to raise `GraphWriteFailed` for every error, and `add_nodes`' `persist_landed` was said to carry the dangling-edge refusal to the insertion | R4. The refusal leaves `GraphStorage.add_nodes` through its own re-raise (`storage.py:3496-3504`), not `persist_landed`, and `mutations.add_nodes` turns it into a result (`mutations.py:259-262`), so it never leaves copy insertion's unit as itself. That is why R2 holds for every failure, not only for one a caller swallowed by mistake. |
 | F23 | Part 2a drops every after-commit callback on an unknown outcome and leaves the unit's evidence read to part 2b | For a unit whose evidence proves the commit, the held callbacks run except the bus publishes of the sessions it wrote, which eviction's `resync` replaces; memory already holds the graph writes, and their events, history included, would otherwise never be emitted. Every other unknown outcome drops them, as part 2a states ([Unknown outcome](#unknown-commit-outcome)). |
 | F24 | Judged across batches with `_resolve_failed_write`'s rules (`storage.py:1626-1634`, `:1668-1670`), a key the unit created and then deleted is absent before and after a landed `COMMIT`, so it counted as unchanged; a landed unit with no surviving upsert token was judged not landed and its committed events and history dropped | A key absent before the unit whose last write is a delete is left out of both proofs, and an empty remainder proves no absence ([Unknown outcome](#unknown-commit-outcome)). |
+| F25 | Part 1 holds a unit's in-memory graph changes as after-commit callbacks ([part 1](session-template-postgres-store.md#unit-of-work)) | Each joined batch changes memory when it runs and registers its `_Undo`; a rollback runs the undos, and an unknown outcome runs them or re-reads the graph as its evidence decides ([Failed joined batch](#failed-joined-batch), [Copy insertion on an exception](#copy-insertion-on-an-exception), [Unknown outcome](#unknown-commit-outcome)). Part 2a's binding already holds that undo ([The binding](session-template-postgres-store-locking.md#the-binding)) and leaves its semantics here, so the difference is with part 1 only. |
 
 ## Current state the design relies on
 
@@ -186,8 +187,8 @@ today's types (R4):
 
 - `EntityRevisionConflict` is raised as itself, after the undo;
 - `ExternalChangeRefused` is raised as itself, after the undo (today it is
-  raised without one, `storage.py:1481-1482`, because the write is still
-  in flight; a joined batch never is);
+  raised without one, `storage.py:1481-1482`, because the write may have
+  landed (`storage_backends.py:543-551`); a joined batch never has);
 - any other failure, a refusal or not, is raised as `GraphWriteFailed`.
   `GraphWriteOutcomeUnknown` never comes out of a joined batch.
 
@@ -205,10 +206,12 @@ backend reporting from inside `apply_batch` would re-enter `GraphStorage`'s
 `RLock`, which that thread holds, and refresh memory in the middle of the
 unit.
 
-`mutations.add_nodes` answers each of these as a failed result
-(`mutations.py:259-262`), and copy insertion raises `_CopyRefused` with
-today's mapping (`templates.py:1277-1285`), so the unit exits with that
-exception and rolls back. The rollback-only mark is what keeps the write
+`mutations.add_nodes` answers `EntityRevisionConflict` and
+`GraphWriteFailed` as a failed result (`mutations.py:259-262`), and
+`GraphStorage.add_nodes` has already turned `ExternalChangeRefused` into a
+failed `AddNodesResult` (`storage.py:3505-3514`). Copy insertion raises
+`_CopyRefused` with today's mapping (`templates.py:1277-1285`), so the unit
+exits with that exception and rolls back. The rollback-only mark is what keeps the write
 from committing when a body, like `mutations.add_nodes`, turns the failure
 into a value and goes on.
 
