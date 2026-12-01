@@ -189,10 +189,10 @@ Skill nodes created by existing tools are not the planned protocol capability.
   such a URL, so a `javascript:`, `data:` or `mailto:` value drops the entry.
   The one exception is a server card's top-level `data.$schema`, which must
   equal the pinned card schema URI and is then exempt; a `$schema` anywhere
-  else is held to the rule. A string a
-  client would parse as one URL, after dropping TAB, LF and CR anywhere and
-  skipping any leading whitespace or non-printable character, is checked whole, so it may hold no whitespace or
-  control character. Only an MCP server card may carry the server
+  else is held to the rule. Other strings are split on whitespace and each
+  token is checked; a string is checked whole only when the authority of its
+  leading URL reads differently once TAB, LF and CR are dropped, or holds
+  whitespace or a control character. Only an MCP server card may carry the server
   identifier, and the core server entry is restored when no valid provider
   card does. A provider that raises, or whose returned objects raise while
   being read, leaves the core entries. Core does not bound the call: a
