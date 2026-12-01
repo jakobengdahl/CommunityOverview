@@ -60,6 +60,7 @@ settled in the section named.
 | F9 | "Assert the template advisory lock is held on a session insert" | Replaced by: every `session_records` INSERT asserts that its connection holds the scope's **session** key. Template transactions take that key first (part 1), so it alone serializes every insert of either kind ([Lock order](#lock-order-and-deadlock-avoidance)). |
 | F10 | Test 8's "another instance created that id first" branch is unreachable | Under `READ COMMITTED` and lock 4, `create_with_capacity`'s `get()` sees the committed row before any INSERT. Part 1 already dropped that case from test 8. The branch stays as a backstop with no test of its own; test 14 covers the observable result ([Test plan](#test-plan)). |
 | F11 | Test for lock order and pool | Test 9 ([Test plan](#test-plan)). |
+| F12 | The binding is per thread, but entity writes and merges run on the I/O worker (`storage.py:1472-1477`, `:4221`), so a unit's graph batch would commit on its own connection and the unit's thread would wait on the worker holding a connection | Inside a unit, `_commit` drains the I/O queue before checkout and then runs its batch on the calling thread; the binding never crosses threads, and no thread waits on the worker while holding a connection. The outside-a-unit guard runs in `GraphStorage` on the calling thread ([Unit of work](#unit-of-work), [Why there is no cycle](#lock-order-and-deadlock-avoidance)). |
 
 ## Current state the design relies on
 
@@ -108,6 +109,16 @@ settled in the section named.
   `_resolve_failed_write` calls `read_write_evidence`
   (`storage.py:1603-1686`), which checks out a pooled connection
   (`postgres_backend.py:2083`).
+- **Entity writes and merges run on the I/O worker, not the caller.**
+  `GraphStorage._commit` submits `_do_apply` to the single I/O worker and
+  blocks on `future.result()` (`storage.py:1472-1477`); `_persist`
+  (`:2251`) and `merge` (`:4221-4232`) do the same. So `apply_batch` and
+  `_apply_batch_once` run on the worker thread, while the caller waits
+  holding whatever it holds. Every graph write is submitted under the write
+  lock, and the worker never takes it (`storage.py:537-542`, `:1743-1749`).
+  Layer writes are not submitted: `stage` and `record_staged` reach
+  `_run_layer` on the calling thread (`staging.py:420`,
+  `session_manager.py:1128`).
 - **Whole-graph saves.** `GraphStorage.save` snapshots under `_lock`, which
   is the write lock (`storage.py:1699`, `:4084-4089`), and writes on the
   single I/O worker (`storage.py:534-535`). On PostgreSQL that write is
@@ -134,6 +145,12 @@ shared by both session backends and `unit_of_work()`. It holds:
   the registered in-memory undo ([Unit of work](#unit-of-work));
 - part 1's pending `remembered` changes;
 - a **rollback-only** flag.
+
+Because it is per thread, a statement joins only when it runs on the thread
+that opened the binding. Layer calls already do. Graph batches do not today
+(they run on the I/O worker), so inside a unit `_commit` runs its batch on
+the calling thread instead ([Unit of work](#unit-of-work)). The binding is
+never handed to another thread.
 
 ### Store lock and lazy checkout
 
@@ -233,9 +250,13 @@ transaction keeps its existing retry (`:1591-1598`, `:2254-2256`).
 
 `_apply_batch_once` joins the binding only inside `unit_of_work()`. A graph
 write issued on a thread whose binding holds a connection outside a unit is
-a programming error. The instrumentation reports it, and in production it
-raises before any statement. Graph writes then cannot become part of a
-session transaction by accident: the graph's in-memory undo and events are
+a programming error. The check runs in `GraphStorage` on the calling
+thread, at the entry of `_commit`, `_persist`, `merge` and `save`, before
+anything is submitted to the I/O worker: the worker thread never has a
+binding, so a check there could not fire. The instrumentation reports it,
+and in production it raises before any statement. Graph writes then cannot
+become part of a session transaction by accident, nor silently commit on a
+separate connection beside one: the graph's in-memory undo and events are
 wired to the unit, not to a plain session transaction.
 
 ## Lock order and deadlock avoidance
@@ -283,6 +304,20 @@ the instrumentation asserts.
   Lock-free layer reads hold a connection only for plain SQL that waits on no
   row lock. Every connection holder therefore progresses, and a pool wait
   ends.
+- *In-process waits on the I/O worker.* A thread blocked on a worker future
+  waits for every write queued ahead of it, and those may need a pooled
+  connection and lock 6 exclusive. So **no thread waits on the I/O worker
+  while it holds a connection.** A unit drains the queue at entry, before
+  it checks out, and after checkout runs its graph batch on its own thread
+  and submits nothing ([Unit of work](#unit-of-work)). Outside a unit, a
+  graph writer waits on the worker holding lock 3 and no connection (the
+  guard above refuses a write from a thread with a bound connection). The
+  worker itself holds no ordered lock and never takes lock 3, so a drain
+  under lock 3 ends. Handing the binding to the worker instead was rejected:
+  a whole-graph save queued first-in-first-out ahead of a later batch of the
+  unit would wait on lock 6 exclusive behind the shared lock 6 an earlier
+  batch of the unit took, while the unit waited on the queue, a cycle half
+  of which PostgreSQL cannot see.
 - *PostgreSQL locks 4-8* are acquired in the listed order on one connection
   per thread. A cycle among them across instances can only involve row
   orders (7, 8), which PostgreSQL detects and breaks
@@ -314,7 +349,7 @@ statement. Build task 5 checks the bodies for a later acquisition of locks
 | `save_template`, `update_template` (`templates.py:614-618`, `:788-792`) | 1, 2 | `holds` / `get`, before lock 9 |
 | `usage_snapshot`, `_mutate` (`shape_library.py:207`, `:373`) | (1 when a session is given, part 1), 2 | explicit checkout, then lock 9 |
 | staged write path (`service.py:165-169`) | 1, 2, write lock | inside `run` |
-| copy insertion (`templates.py:941-947`) | 1, 2, lifecycle, write lock | the unit's setup |
+| copy insertion (`templates.py:941-947`) | 1, 2, lifecycle, write lock; I/O queue drained | the unit's setup |
 | reference insertion (same block, no lock 3) | 1, 2 | `get_template`'s load |
 | whole-graph save | snapshot under 3; the worker holds none | `save_graph_data`, lock 6 exclusive |
 
@@ -348,13 +383,18 @@ The pool's other users are:
 
 **Deadlock freedom does not depend on the size.** Per
 [Why there is no cycle](#lock-order-and-deadlock-avoidance), every
-connection holder progresses, so a pool wait ends even at size 1.
+connection holder progresses and none waits on the I/O worker, so a pool
+wait ends even at size 1. That holds only because a unit runs its graph
+batch on its own thread: were the batch on the worker, the worker would
+wait on the pool for the connection the waiting unit holds, and at size 1
+the unit would stall until the checkout timeout.
 
 **Liveness floor: 2.** At size 1 a graph writer holding lock 3 waits for the
 session holder's connection. That holder's transaction can be long: a
 library commit loads every session (`shape_library.py:231-240`), and
-`save_template` and `_copy_session` run authorization hooks inside it
-(`templates.py:655`, `session_manager.py:1111`). Every graph and staged write
+`save_template`, `update_template`, `_copy_session` and the library's
+`_mutate` run authorization hooks inside it (listed in
+[open question 2](#open-questions-for-the-owner)). Every graph and staged write
 queues behind it and can hit the checkout timeout. With 2, the session
 holder and one graph writer never wait on the pool for each other. Boot
 refuses `GRAPH_POSTGRES_POOL_SIZE` below 2 when `SESSION_BACKEND=postgres`.
@@ -464,8 +504,12 @@ stays as today.
 
 `PostgresGraphPersistenceBackend.unit_of_work()` makes the binding's
 database transaction one that graph writes may join. Entered with no
-connection bound, it becomes the owner: it checks out, issues the setup and
-takes the keys of the open kinds. It commits or rolls back at its own exit,
+connection bound, it becomes the owner. It first drains the I/O worker's
+queue, running a pending heal as `flush()` does (`storage.py:2336-2339`),
+while the caller holds lock 3 and no connection; since every graph write is
+submitted under lock 3, nothing can be queued behind the drain until the
+unit exits. Only then does it check out, issue the setup and take the keys
+of the open kinds. It commits or rolls back at its own exit,
 while the caller still holds lock 3, so the in-memory graph undo runs under
 the lock that guards the graph. Entering it after a statement has already
 bound the connection is a programming error and raises: that transaction's
@@ -476,6 +520,15 @@ the same pool.
 
 Inside a unit:
 
+- `GraphStorage._commit` calls `_do_apply` directly on the calling thread
+  instead of submitting it to the I/O worker (`storage.py:1472-1477`), and
+  sets `_last_write` to the completed result. The thread that holds the
+  binding is therefore the one that reaches `apply_batch`. The queue is
+  empty (drained at entry, and lock 3 keeps it so), so running inline
+  cannot land this batch ahead of an earlier queued write. No other path
+  inside a unit submits to or waits on the worker; one that would (a
+  `save()`, a heal, `merge`) is a programming error that the
+  instrumentation reports and production refuses before submitting.
 - `_apply_batch_once` joins the bound connection
   ([Setup statements](#setup-statements-are-issued-once)), without its
   retry loop. A deadlock marks the binding rollback-only.
@@ -493,10 +546,10 @@ Inside a unit:
 ```
 locks 1, 2, lifecycle, write lock                 # templates.py:942-946, no connection
 template transaction()                            # :947, re-enters lock 2
-with unit_of_work():                              # owner: BEGIN, SET, scope, keys 4, 5
+with unit_of_work():                              # drain I/O queue; owner: BEGIN, SET, scope, keys 4, 5
     get_template, get_session, checks             # :948-968
     library read                                  # :1028, lock 9 after 4, 5
-    add_nodes or stage                            # :1271, lock 6 shared, rows
+    add_nodes or stage                            # :1271, on this thread: lock 6 shared, rows
     _apply_op_sync                                # :1286, session UPDATE on the same connection
 COMMIT
 -> callbacks: graph events, staged events, op publish
@@ -608,6 +661,9 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
    - lock 9 was taken only by a thread holding keys 4 and 5, or holding
      nothing;
    - every `session_records` INSERT ran holding the session key;
+   - no thread waited on an I/O worker future while holding a connection,
+     and every joined `apply_batch` ran on the thread that owns the
+     binding;
    - the connection's statement log shows `SET TRANSACTION` and `set_config`
      only as the first two statements of each transaction.
 
@@ -624,6 +680,9 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
       op, and leaves the in-memory graph and session as they were. A second
       backend on the same schema never observes the created nodes. Same
       for a `COMMIT` failure after `_apply_op_sync` returned.
+    - A graph write issued on a thread whose binding holds a connection,
+      outside a unit, raises before anything reaches the I/O worker, and
+      no row changes.
     - Without injection, a copy insertion into a staged session commits.
     - A reference insertion and a staged write whose `COMMIT` fails publish
       no op. On success, each subscriber callback finds the row committed,
@@ -662,7 +721,9 @@ These replace part 1's part 2 items 5-9.
    pool default and minimum, and the path audit (`service.py:165-169`,
    `templates.py:941-947`, the four creation paths, `shape_library.py:207`,
    `:373`).
-6. `unit_of_work()` and `cross_store_transactions`. Joined
+6. `unit_of_work()` and `cross_store_transactions`. The queue drain at
+   unit entry, `_commit` running its batch on the calling thread inside a
+   unit, and the outside-a-unit guard on the calling thread. Joined
    `_apply_batch_once`. `GraphStorage._commit`'s registered undo and held
    events, and the failed-joined-batch path without the evidence read. The
    after-commit callbacks and `SessionStore.after_commit`, with
@@ -684,12 +745,20 @@ These replace part 1's part 2 items 5-9.
    transaction on any instance. Is that acceptable for the first release,
    or should reads run without the key (one `SELECT` sees one committed
    state) and only writes take it?
-2. **Authorization hooks under the lock.** `save_template` and
-   `_copy_session` call the authorization hook while holding the store lock,
-   a connection and the scope's session key (`templates.py:655`,
-   `session_manager.py:1111`). A slow hook then stalls session work in the
-   whole scope across instances. Move the hook calls before the
-   transaction, or accept this for the first release?
+2. **Authorization hooks under the lock.** These hooks run while their
+   caller holds the store lock, a connection and the scope's session key:
+   - `save_template`'s copied-access hook (`templates.py:655`);
+   - `capture_template`'s graph-read, access and capture-refs hooks
+     (`templates.py:342`, `:375`, `:399`), reached from `save_template` and
+     `update_template` (`:633`, `:817`) under locks 1 and 2;
+   - `_copy_session`'s access hook (`session_manager.py:1111`);
+   - the shape library's `authorize` (`shape_library.py:340`), run inside
+     `_mutate`'s `backend.update` under lock 9 and keys 4 and 5, so it also
+     holds `library.lock` across instances sharing `sessions_dir`.
+
+   A slow hook then stalls session work in the whole scope across
+   instances. Move the hook calls before the transaction, or accept this
+   for the first release?
 3. **Deadlock answer.** A deadlock inside a unit or a creation transaction
    answers `storage_error` without a retry. Should it answer `session_busy`
    (retry-safe) instead, or should the caller retry the whole operation once?
