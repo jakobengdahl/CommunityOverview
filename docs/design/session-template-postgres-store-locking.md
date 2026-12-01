@@ -481,7 +481,10 @@ or graph `pg_notify`.
   held events the same way inside a unit (part 2b).
 - **On commit**, the owner runs the callbacks in registration order after
   `COMMIT` returns, on the calling thread, before the owner's context
-  returns. In-process locks the caller took outside the owner (for copy
+  returns. Between the two, the owner returns its connection to the pool
+  and clears the thread's binding, and only then runs the callbacks, so a
+  callback holds no connection and any statement it issues runs as a
+  [call outside `transaction()`](#calls-outside-transaction). In-process locks the caller took outside the owner (for copy
   insertion, locks 1-3) are still held, as they are around today's
   publishes. Each runs in its own `try`. A callback that raises is logged, and the
   session it was registered for gets `{"type": "resync"}` on its bus
