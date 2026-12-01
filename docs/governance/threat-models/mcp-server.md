@@ -71,8 +71,9 @@ digest, and for Skill nodes the name, `when_to_use` and update time. The
 manifest is built at startup and, in `public`, rebuilt after every Skill node
 write, whole-graph reload, applied schema change and skills catalogue swap
 ([follow_discovery_sources](../../../backend/api_host/discovery_routes.py)).
-Clearing `discoverable`, archiving or deleting a Skill node stops MCP reads of
-that skill at once and drops its listing at that rebuild, without a restart.
+Archiving or deleting a Skill node stops MCP reads of that skill at once;
+clearing `discoverable` (which governs the listing only, not MCP reads),
+archiving or deleting drops its listing at that rebuild, without a restart.
 Tightening narrowing raises no graph event, so its listing goes at the next
 rebuild for any of those causes, or at a restart. Rebuilds run on one worker
 thread, at most once per second however many changes arrive, never on a
