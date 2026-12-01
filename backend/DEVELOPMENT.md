@@ -1281,7 +1281,9 @@ gets `405`, as does any other method the middleware lets through. The
 session-binding middleware passes the path through without reading session
 headers.
 
-The manifest is built once at startup from `discovery_config.json` and fixed
+The manifest is built at startup (and, in `public`, rebuilt after Skill node,
+schema and skills catalogue changes; see
+[PROFILES.md](../docs/PROFILES.md#ard-discovery-discovery_configjson)) from `discovery_config.json` and fixed
 core strings, validated against the pinned ARD entry and MCP server card
 schemas, and served from memory: one MCP server entry with
 `identifier` `urn:air:<publisher_domain>:<slug>:mcp`, the configured text and an

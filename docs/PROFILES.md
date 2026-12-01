@@ -610,11 +610,19 @@ the plain-text rules above (or exceeds 100 and 1024 characters) is left out, and
 every entry must pass the checks applied to `DiscoveryProvider` output or it is
 dropped whole. `listed` never lists skills, whatever the flag.
 
-The manifest is built once at startup and served from memory; edit the file
-and restart to change it. Skill node changes, including the flag, reach the
-manifest at the next restart. The entry's `updatedAt` and the `Last-Modified`
-header are the file's modification time, so a restart with an unchanged file
-keeps the same ETag. The endpoint is described in
+The discovery file is read once at startup; edit it and restart to change it.
+The manifest is served from memory. In `public` it is rebuilt, at most once a
+second, after a Skill node is created, updated (the flag included), archived
+or deleted, after a schema change and after the skills catalogue changes, so
+listings appear and disappear without a restart (a new Skill node is listed
+once the catalogue serves it, after `refresh_skills` or a schema change); a rebuild that fails
+validation keeps the previous manifest served. Each entry's `updatedAt` is when
+its content last changed: after a restart, the discovery file's modification
+time for the server entry, the core skill module's for `graph-working-method`,
+the schema file's for `graph-semantics` (a custom schema source supplies its own through `modified_at()`, or the entry has none) and the node's `updated_at` for a Skill
+node; a rebuild keeps an unchanged entry's value and gives a changed one the
+time of the change. `Last-Modified` is the latest of them, so a restart with
+unchanged sources keeps the same ETag. The endpoint is described in
 [backend/DEVELOPMENT.md](../backend/DEVELOPMENT.md#authentication-and-the-unauthenticated-read-surface);
 deployment, including behind the OAuth gateway, in the
 [deployment guide](DEPLOYMENT_GUIDE.md#ard-discovery-manifest).

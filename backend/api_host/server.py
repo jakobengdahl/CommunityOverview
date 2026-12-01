@@ -108,8 +108,10 @@ from .agent_routes import register_agent_routes
 from .federation_routes import register_federation_routes
 from .discovery_routes import (
     ARD_MANIFEST_PATH,
-    build_skill_entries,
+    DiscoveryManifestCache,
+    follow_discovery_sources,
     load_discovery_manifest,
+    public_manifest_cache,
     register_discovery_routes,
 )
 
@@ -376,11 +378,8 @@ def create_app(
         logger.warning(warning)
 
     def discovery_manifest_with_skills(skills_extension):
-        return load_discovery_manifest(
-            discovery,
-            discovery_path,
-            extensions.discovery_provider,
-            build_skill_entries(skills_extension, discovery),
+        return public_manifest_cache(
+            discovery, discovery_path, skills_extension, extensions.discovery_provider
         )
 
     # Bind only for construction; do not change the process default. Background
@@ -875,12 +874,19 @@ def _create_app(
     # Federation + agent-system status endpoints
     register_agent_routes(app, agent_registry, graph_service, federation_manager)
 
-    # ARD manifest at the origin root; absent with discovery.mode off.
+    # ARD manifest at the origin root; absent with discovery.mode off. Only
+    # public lists skills, so only public follows their sources.
+    discovery_cache = (
+        DiscoveryManifestCache(discovery_manifest) if discovery_manifest else None
+    )
     if discovery_mode == "public":
-        discovery_manifest = discovery_manifest_with_skills(
-            mcp_extensions[0] if mcp_extensions else None
+        skills_extension = mcp_extensions[0] if mcp_extensions else None
+        discovery_cache = discovery_manifest_with_skills(skills_extension)
+        follow_discovery_sources(
+            discovery_cache, graph_storage, schema_changes, skills_extension
         )
-    register_discovery_routes(app, discovery_manifest)
+    app.state.discovery_manifest = discovery_cache
+    register_discovery_routes(app, discovery_cache)
 
     # Federation read route for other instances; absent unless publishing is on.
     register_federation_routes(

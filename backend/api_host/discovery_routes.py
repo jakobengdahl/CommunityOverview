@@ -2,21 +2,27 @@
 
 The manifest is assembled field by field from the validated discovery
 configuration, fixed core strings and, in ``public`` only, the skills an
-anonymous caller can read. It is built once at app construction and served
-from memory, so a request never touches storage. With ``mode: off`` nothing
-is built and the route does not exist. See docs/design/ard-discovery.md
-(Manifests, HTTP behaviour, The ``discoverable`` flag on Skill nodes).
+anonymous caller can read. It is built at app construction and served from
+memory, so a request never touches storage; in ``public`` it is rebuilt off
+the request path after the changes it is built from. With ``mode: off``
+nothing is built and the route does not exist. See docs/design/ard-discovery.md
+(Manifests, HTTP behaviour, The ``discoverable`` flag on Skill nodes,
+``updatedAt``, ETag and rebuilds).
 """
 
 import asyncio
 import hashlib
+import inspect
 import json
+import logging
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from fastapi import FastAPI
 from jsonschema import Draft202012Validator
@@ -43,7 +49,11 @@ from .discovery_provider import (
     parse_rfc3339_utc,
 )
 
+logger = logging.getLogger(__name__)
+
 ARD_MANIFEST_PATH = "/.well-known/ard.json"
+# A burst of source changes within this window costs one rebuild.
+REBUILD_DEBOUNCE_SECONDS = 1.0
 # The inline server card's required ``version``: a fixed core string.
 SERVER_CARD_VERSION = "1.0.0"
 # Skill entry text: displayName as entry.display_name, description as the
@@ -72,6 +82,8 @@ class DiscoveryManifest:
     etag: str
     last_modified: str
     max_age: int
+    # The core entries before the provider, for the next build's updatedAt.
+    core_entries: Tuple[Dict[str, Any], ...] = field(default=(), compare=False)
 
     def headers(self) -> Dict[str, str]:
         return {
@@ -84,6 +96,29 @@ class DiscoveryManifest:
 
 def _rfc3339(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _mtime(path: Path) -> datetime:
+    return datetime.fromtimestamp(int(path.stat().st_mtime), tz=timezone.utc)
+
+
+def _builtin_updated_at(name: str) -> Optional[datetime]:
+    """When a built-in skill's content source last changed, or None if unknown.
+
+    Layer 1 is written in the core skill module; layer 2 is the schema and
+    presentation the ``SchemaSource`` supplies.
+    """
+    from backend.config.config_loader import get_schema_source
+    from backend.skills.mcp import CoreSkillProvider
+
+    try:
+        if name == "graph-working-method":
+            return _mtime(Path(inspect.getsourcefile(CoreSkillProvider)))
+        modified_at = getattr(get_schema_source(), "modified_at", None)
+        moment = modified_at() if modified_at is not None else None
+        return moment.astimezone(timezone.utc) if moment is not None else None
+    except Exception:
+        return None
 
 
 def build_server_entry(
@@ -163,14 +198,19 @@ async def _anonymous_skill_entries(extension, settings: DiscoverySettings):
         "graph-semantics": GraphSemanticsProvider,
     }
     entries = []
+    # apply_catalog swaps entries and owners in two steps; a build that sees
+    # them apart fails, and the catalogue change it raced rebuilds again.
+    catalog, owners = extension.entries, extension.owners
+    if not catalog.keys() <= owners.keys():
+        raise RuntimeError("skill catalogue changed during the build")
     # No headers, actor, principal or scope: the read check sees no identity.
     with use_request_authorization():
-        for uri, item in list(extension.entries.items()):
-            provider, name = extension.owners[uri]
+        for uri, item in list(catalog.items()):
+            provider, name = owners[uri]
             # Exact types: only core providers and Skill nodes are listed.
             if type(provider) is builtin.get(name):
                 display_name, description = BUILTIN_SKILL_TEXT[name]
-                updated_at = None
+                updated_at = _builtin_updated_at(name)
             elif type(provider) is GraphSkillProvider:
                 text = _skill_node_text(provider, name)
                 if text is None:
@@ -243,22 +283,59 @@ def _latest_updated_at(entries: List[Dict[str, Any]], default: datetime) -> date
     return max([default, *(moment for moment in moments if moment is not None)])
 
 
+def _carry_updated_at(
+    entries: List[Dict[str, Any]],
+    previous: Optional[DiscoveryManifest],
+    changed_at: Optional[datetime],
+) -> List[Dict[str, Any]]:
+    """Keep an entry's earlier ``updatedAt`` when nothing else in it differs.
+
+    Without a previous build each entry keeps the time of its source; after
+    one, a new or changed entry takes ``changed_at``, the time of the change.
+    """
+    if previous is None or changed_at is None:
+        return entries
+
+    def content(entry):
+        return {key: value for key, value in entry.items() if key != "updatedAt"}
+
+    before = {entry["identifier"]: entry for entry in previous.core_entries}
+    carried = []
+    for entry in entries:
+        old = before.get(entry["identifier"])
+        if old is None or content(old) != content(entry):
+            carried.append({**entry, "updatedAt": _rfc3339(changed_at)})
+        elif "updatedAt" in old:
+            carried.append({**entry, "updatedAt": old["updatedAt"]})
+        else:
+            carried.append(content(entry))
+    return carried
+
+
 def build_discovery_manifest(
     settings: DiscoverySettings,
     updated_at: datetime,
     provider: Optional[DiscoveryProvider] = None,
     skill_entries: Sequence[Dict[str, Any]] = (),
+    *,
+    previous: Optional[DiscoveryManifest] = None,
+    changed_at: Optional[datetime] = None,
+    schema_revision: int = 0,
 ) -> DiscoveryManifest:
     """Serialise the manifest once; the ETag is the SHA-256 of these bytes.
 
     ``skill_entries`` and ``provider`` are used in ``public`` only; skill
-    entries that fail core validation are dropped there.
+    entries that fail core validation are dropped there. A rebuild passes the
+    ``previous`` build and the time of the change that caused it.
     """
     server_entry = build_server_entry(settings, updated_at)
     core_entries = [server_entry]
     if settings.mode == "public":
         core_entries = checked_core_entries(server_entry, skill_entries, settings)
-    entries = apply_discovery_provider(provider, core_entries, settings)
+    core_entries = _carry_updated_at(core_entries, previous, changed_at)
+    entries = apply_discovery_provider(
+        provider, core_entries, settings, schema_revision=schema_revision
+    )
     manifest = {"entries": entries}
     _validate_against_pinned_schemas(manifest)
     body = json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode(
@@ -272,7 +349,18 @@ def build_discovery_manifest(
             last_modified.astimezone(timezone.utc), usegmt=True
         ),
         max_age=settings.cache_max_age_seconds,
+        core_entries=tuple(core_entries),
     )
+
+
+def _config_updated_at(config_path: Path) -> datetime:
+    try:
+        return _mtime(config_path)
+    except OSError:
+        raise DiscoveryConfigError(
+            "discovery_config.json disappeared while it was loaded",
+            rule="unreadable",
+        ) from None
 
 
 def load_discovery_manifest(
@@ -288,15 +376,141 @@ def load_discovery_manifest(
     """
     if settings.mode == "off":
         return None
-    try:
-        mtime = config_path.stat().st_mtime
-    except OSError:
-        raise DiscoveryConfigError(
-            "discovery_config.json disappeared while it was loaded",
-            rule="unreadable",
-        ) from None
-    updated_at = datetime.fromtimestamp(int(mtime), tz=timezone.utc)
+    updated_at = _config_updated_at(config_path)
     return build_discovery_manifest(settings, updated_at, provider, skill_entries)
+
+
+class DiscoveryManifestCache:
+    """The served manifest, replaced whole by rebuilds off the request path.
+
+    ``changed()`` only records that a source changed. One worker thread,
+    started on demand and gone when idle, waits ``REBUILD_DEBOUNCE_SECONDS``
+    before each rebuild, so a burst of changes costs one build and rebuilds
+    never run more often than that. A request reads ``manifest`` once, so body,
+    ETag and headers always come from the same build.
+    """
+
+    def __init__(
+        self,
+        manifest: DiscoveryManifest,
+        build: Optional[Callable[..., DiscoveryManifest]] = None,
+    ):
+        self.manifest = manifest
+        self._build = build
+        self._debounce = REBUILD_DEBOUNCE_SECONDS
+        self._lock = threading.Lock()
+        self._changed_at: Optional[datetime] = None
+        self._schema_revision = 0
+        self._worker: Optional[threading.Thread] = None
+
+    def changed(self, at: Optional[datetime] = None, *, schema: bool = False) -> None:
+        """Note a source change at ``at`` (default now); never blocks on a build."""
+        if self._build is None:
+            return
+        at = at or datetime.now(timezone.utc)
+        with self._lock:
+            self._schema_revision += schema
+            self._changed_at = max(self._changed_at or at, at)
+            if self._worker is None:
+                self._worker = threading.Thread(
+                    target=self._run, name="ard-manifest-rebuild", daemon=True
+                )
+                self._worker.start()
+
+    def _run(self) -> None:
+        while True:
+            time.sleep(self._debounce)
+            with self._lock:
+                changed_at, self._changed_at = self._changed_at, None
+                schema_revision = self._schema_revision
+                if changed_at is None:
+                    self._worker = None
+                    return
+            self.rebuild(changed_at, schema_revision)
+
+    def rebuild(self, changed_at: datetime, schema_revision: int = 0) -> bool:
+        """Build and swap in a new manifest; on failure keep serving the last."""
+        try:
+            manifest = self._build(
+                previous=self.manifest,
+                changed_at=changed_at,
+                schema_revision=schema_revision,
+            )
+        except Exception as exc:
+            # The type only: a message could quote graph or schema text.
+            logger.warning(
+                "ARD manifest rebuild failed (%s); serving the previous manifest",
+                type(exc).__name__,
+            )
+            return False
+        self.manifest = manifest
+        return True
+
+
+def public_manifest_cache(
+    settings: DiscoverySettings,
+    config_path: Path,
+    extension,
+    provider: Optional[DiscoveryProvider] = None,
+) -> DiscoveryManifestCache:
+    """Build the ``public`` manifest and a cache that rebuilds it the same way.
+
+    The configuration is read once at startup, so the server entry's source
+    time is fixed here.
+    """
+    updated_at = _config_updated_at(config_path)
+
+    def build(**rebuild) -> DiscoveryManifest:
+        return build_discovery_manifest(
+            settings,
+            updated_at,
+            provider,
+            build_skill_entries(extension, settings),
+            **rebuild,
+        )
+
+    return DiscoveryManifestCache(build(), build)
+
+
+def _is_skill_node_event(event) -> bool:
+    from backend.core.events.models import EntityKind
+
+    entity = event.entity
+    if entity.kind is not EntityKind.NODE:
+        return False
+    # A type change away from Skill must revoke the listing too.
+    types = {
+        entity.type,
+        *((side or {}).get("type") for side in (entity.before, entity.after)),
+    }
+    return "Skill" in types
+
+
+def follow_discovery_sources(
+    cache: DiscoveryManifestCache, storage, schema_changes, extension
+) -> None:
+    """Rebuild after the changes the ``public`` manifest is built from.
+
+    Skill node writes, whole-graph reloads, applied schema changes and swaps
+    of the skills catalogue. Each hook only marks the cache changed; none
+    builds on the writer's thread or under a storage lock.
+    """
+
+    def on_graph_event(event) -> None:
+        if _is_skill_node_event(event):
+            cache.changed(event.occurred_at)
+
+    def on_schema_change(config):
+        async def commit():
+            cache.changed(schema=True)
+
+        return commit
+
+    storage.add_system_listener(on_graph_event)
+    storage.add_reload_listener(cache.changed)
+    schema_changes.add_listener(on_schema_change)
+    if extension is not None:
+        extension.catalog_listeners.append(cache.changed)
 
 
 def _etag_matches(if_none_match: Optional[str], etag: str) -> bool:
@@ -311,18 +525,19 @@ def _etag_matches(if_none_match: Optional[str], etag: str) -> bool:
 
 
 def register_discovery_routes(
-    app: FastAPI, manifest: Optional[DiscoveryManifest]
+    app: FastAPI, cache: Optional[DiscoveryManifestCache]
 ) -> None:
-    """Serve the prebuilt manifest; without one the path stays unregistered.
+    """Serve the cached manifest; without one the path stays unregistered.
 
     The response depends on nothing in the request but ``If-None-Match``:
     credentials, cookies, actor and ``Host`` headers are never read.
     """
-    if manifest is None:
+    if cache is None:
         return
 
     @app.api_route(ARD_MANIFEST_PATH, methods=["GET", "HEAD"], include_in_schema=False)
     async def ard_manifest(request: Request) -> Response:
+        manifest = cache.manifest
         if _etag_matches(request.headers.get("if-none-match"), manifest.etag):
             return Response(status_code=304, headers=manifest.headers())
         return Response(

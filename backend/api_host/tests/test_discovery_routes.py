@@ -4,20 +4,30 @@
 import asyncio
 import copy
 import hashlib
+import inspect
 import json
 import os
 import secrets
+import itertools
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.api_host import discovery_routes
-from backend.api_host.discovery_routes import ARD_MANIFEST_PATH
+from backend.api_host.discovery_routes import ARD_MANIFEST_PATH, DiscoveryManifest
 from backend.api_host.server import create_app
 from backend.api_host.tests.test_auth_middleware import _make_config
-from backend.config.discovery_config import SERVER_CARD_SCHEMA_URI
+from backend.config import config_loader
+from backend.config.discovery_config import (
+    SERVER_CARD_SCHEMA_URI,
+    DiscoveryConfigError,
+)
+from backend.core import Node
 from backend.core.write_modes import WriteModes
 from backend.runtime.authorization import (
     GraphAccessNarrowing,
@@ -25,6 +35,12 @@ from backend.runtime.authorization import (
 )
 from backend.runtime.session_context import SESSION_ID_HEADER
 from backend.skills.loader import MCPSkillsConfig, SkillsConfig
+from backend.skills.mcp import (
+    CoreSkillProvider,
+    InProcessSkillChangePublisher,
+    SkillsExtension,
+    apply_catalog,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TOKEN = "instance-token"
@@ -443,3 +459,279 @@ def test_manifest_gets_no_cors_headers_while_other_paths_keep_them(
             k for k in response.headers if k.lower().startswith("access-control-")
         ]
     assert "access-control-allow-origin" in other.headers
+
+
+SKILL_ID = "published-skill-id"
+
+
+def _skill_node(name, node_id=SKILL_ID, **metadata):
+    return {
+        "id": node_id,
+        "type": "Skill",
+        "name": name,
+        "metadata": {"content": "# Body", "when_to_use": "Use it", **metadata},
+        "updated_at": "2026-11-28T10:00:00+00:00",
+    }
+
+
+def _app(tmp_path, monkeypatch, mode="public", nodes=(), hook=None, debounce=0.01):
+    """An unguarded app in ``mode`` with the skills extension and a schema file."""
+    monkeypatch.setattr(discovery_routes, "REBUILD_DEBOUNCE_SECONDS", debounce)
+    schema = json.loads((REPO_ROOT / "config/default/schema_config.json").read_text())
+    front = "direct" if mode == "public" else "oauth_gateway"
+    _profile(
+        tmp_path, monkeypatch, {**DISCOVERY, "mode": mode, "mcp_front": front}, schema
+    )
+    os.utime(tmp_path / "profile/schema_config.json", (MTIME + 60, MTIME + 60))
+    config, graph_path = _make_config()
+    Path(graph_path).write_text(json.dumps({"nodes": list(nodes), "edges": []}))
+    with patch(
+        "backend.config.config_loader.get_skills_config",
+        return_value=SkillsConfig(mcp=MCPSkillsConfig(enabled=True)),
+    ):
+        return create_app(config, authorization_hook=hook)
+
+
+def _settled(app):
+    """The served manifest once the pending rebuild, if any, has finished."""
+    cache = app.state.discovery_manifest
+    worker = cache._worker
+    if worker is not None:
+        worker.join(10)
+    return {e["identifier"]: e for e in json.loads(cache.manifest.body)["entries"]}
+
+
+def _changed_schema():
+    raw = config_loader.FileSchemaSource().load()
+    raw["schema"]["node_types"]["Dataset"] = {"description": "Tables"}
+    return raw
+
+
+OWN = "urn:air:graph.example.org:research-graph:"
+SERVER, METHOD, SEMANTICS, PUBLISHED = (
+    f"{OWN}mcp",
+    f"{OWN}skill.graph-working-method",
+    f"{OWN}skill.graph-semantics",
+    f"{OWN}skill.published-skill",
+)
+
+
+@pytest.mark.parametrize("mode", ["listed", "public"])
+def test_restart_with_unchanged_sources_keeps_updated_at_and_etag(
+    tmp_path, monkeypatch, mode
+):
+    nodes = [_skill_node("Published skill", discoverable=True)]
+
+    def served(app):
+        response = TestClient(app).get(ARD_MANIFEST_PATH)
+        return (
+            response.content,
+            response.headers["etag"],
+            response.headers["last-modified"],
+        )
+
+    app = _app(tmp_path, monkeypatch, mode, nodes)
+    first = served(app)
+    assert served(_app(tmp_path, monkeypatch, mode, nodes)) == first
+    entries = _settled(app)
+    if mode == "public":
+        source = Path(inspect.getsourcefile(CoreSkillProvider)).stat().st_mtime
+        assert entries[METHOD]["updatedAt"] == datetime.fromtimestamp(
+            int(source), tz=timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        assert entries[SEMANTICS]["updatedAt"] == "2026-11-28T09:01:00Z"
+        return
+    # listed holds no schema-derived text, so a schema change never rebuilds it.
+    with TestClient(app) as client:
+        result = client.portal.call(app.state.schema_changes.apply, _changed_schema())
+    assert result == {"accepted": True, "changed": True}
+    assert served(app) == first
+    assert app.state.discovery_manifest._worker is None
+
+
+def test_skill_node_schema_and_catalogue_changes_move_only_their_entries(
+    tmp_path, monkeypatch
+):
+    app = _app(
+        tmp_path, monkeypatch, nodes=[_skill_node("Published skill", discoverable=True)]
+    )
+    storage, cache = app.state.graph_storage, app.state.discovery_manifest
+    extension = app.state.mcp._extensions[0]
+    events, builds = [], []
+    storage.add_system_listener(events.append)
+    build = cache._build
+    cache._build = lambda **rebuild: builds.append(rebuild) or build(**rebuild)
+    start = _settled(app)
+    start_etag = cache.manifest.etag
+
+    def stamp(event):
+        return event.occurred_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # A Skill node change outside the entry rebuilds to the same bytes.
+    storage.update_node(SKILL_ID, {"description": "Another description"})
+    assert _settled(app) == start
+    assert (len(builds), cache.manifest.etag) == (1, start_etag)
+
+    storage.update_node(
+        SKILL_ID, {"metadata": {"when_to_use": "Use it now"}}, metadata_merge=True
+    )
+    after_node = _settled(app)
+    assert after_node[PUBLISHED]["description"] == "Use it now"
+    assert after_node[PUBLISHED]["updatedAt"] == stamp(events[-1])
+    assert {k: after_node[k] for k in (SERVER, METHOD, SEMANTICS)} == {
+        k: start[k] for k in (SERVER, METHOD, SEMANTICS)
+    }
+    assert cache.manifest.etag != start_etag
+
+    with TestClient(app) as client:
+        client.portal.call(app.state.schema_changes.apply, _changed_schema())
+        after_schema = _settled(app)
+        assert after_schema[SEMANTICS]["metadata"] != after_node[SEMANTICS]["metadata"]
+        assert after_schema[SEMANTICS]["updatedAt"] > after_node[SEMANTICS]["updatedAt"]
+        assert {k: after_schema[k] for k in (SERVER, METHOD)} == {
+            k: after_node[k] for k in (SERVER, METHOD)
+        }
+        # The schema change also refreshed the catalogue, which serves the
+        # node's new revision, so its digest moved too.
+        assert builds[-1]["schema_revision"] == 1
+
+        # A new node is listed once the catalogue serves it.
+        storage.add_nodes(
+            [Node(**_skill_node("Second skill", "second-id", discoverable=True))], []
+        )
+        assert f"{OWN}skill.second-skill" not in _settled(app)
+        client.portal.call(
+            apply_catalog,
+            app.state.mcp,
+            extension,
+            SkillsExtension(
+                extension.providers, extension.ttl_ms, extension.cache_scope
+            ),
+            InProcessSkillChangePublisher(app.state.mcp._subscriptions),
+        )
+    assert f"{OWN}skill.second-skill" in _settled(app)
+    response = TestClient(app).get(ARD_MANIFEST_PATH)
+    assert response.headers["etag"] == (
+        f'"{hashlib.sha256(response.content).hexdigest()}"'
+    )
+
+
+class _Narrowable:
+    """Allows reads; narrowing to the local graph is switched on later."""
+
+    def __init__(self):
+        self.narrowed = False
+
+    def evaluate(self, context):
+        return GraphAuthorizationDecision(
+            allowed=True, graph_access=GraphAccessNarrowing(enabled=self.narrowed)
+        )
+
+
+@pytest.mark.parametrize(
+    "revoke",
+    [
+        lambda app, hook: app.state.graph_storage.update_node(
+            SKILL_ID, {"metadata": {"discoverable": False}}, metadata_merge=True
+        ),
+        lambda app, hook: app.state.graph_storage.set_nodes_archived([SKILL_ID], True),
+        lambda app, hook: app.state.graph_storage.delete_nodes([SKILL_ID], True),
+        # Policy changes raise no graph event; any later rebuild applies them.
+        lambda app, hook: (
+            setattr(hook, "narrowed", True),
+            app.state.discovery_manifest.changed(),
+        ),
+    ],
+    ids=["undiscoverable", "archived", "deleted", "narrowed"],
+)
+def test_revoked_skill_leaves_the_manifest_at_the_next_rebuild(
+    tmp_path, monkeypatch, revoke
+):
+    hook = _Narrowable()
+    node = _skill_node("Published skill", discoverable=True, origin_graph_id="other")
+    app = _app(tmp_path, monkeypatch, nodes=[node], hook=hook)
+    assert PUBLISHED in _settled(app)
+
+    revoke(app, hook)
+
+    assert PUBLISHED not in _settled(app)
+    assert "skill://published-skill/SKILL.md" in app.state.mcp._extensions[0].entries
+    assert PUBLISHED not in TestClient(app).get(ARD_MANIFEST_PATH).text
+
+
+def test_failed_rebuild_keeps_serving_the_last_valid_manifest(tmp_path, monkeypatch):
+    sentinel = f"sentinel{secrets.token_hex(8)}"
+    app = _app(
+        tmp_path, monkeypatch, nodes=[_skill_node("Published skill", discoverable=True)]
+    )
+    cache = app.state.discovery_manifest
+    served = cache.manifest
+
+    def invalid(manifest):
+        raise DiscoveryConfigError(sentinel, rule="manifest")
+
+    monkeypatch.setattr(discovery_routes, "_validate_against_pinned_schemas", invalid)
+    with patch.object(discovery_routes, "logger") as logger:
+        app.state.graph_storage.update_node(
+            SKILL_ID, {"metadata": {"when_to_use": sentinel}}, metadata_merge=True
+        )
+        _settled(app)
+
+    response = TestClient(app).get(ARD_MANIFEST_PATH)
+    assert cache.manifest is served
+    assert (response.content, response.headers["etag"]) == (served.body, served.etag)
+    assert logger.warning.call_count == 1
+    assert sentinel not in repr(logger.warning.call_args)
+
+
+def test_a_burst_of_changes_costs_bounded_rebuilds_and_requests_see_whole_builds(
+    tmp_path, monkeypatch
+):
+    debounce = 0.2
+    app = _app(
+        tmp_path,
+        monkeypatch,
+        nodes=[_skill_node("Published skill", discoverable=True)],
+        debounce=debounce,
+    )
+    storage, cache = app.state.graph_storage, app.state.discovery_manifest
+    builds = []
+    build = cache._build
+    cache._build = lambda **rebuild: builds.append(rebuild) or build(**rebuild)
+
+    began = time.monotonic()
+    for index in range(50):
+        storage.update_node(
+            SKILL_ID, {"metadata": {"when_to_use": f"Use {index}"}}, metadata_merge=True
+        )
+    elapsed = time.monotonic() - began
+    assert _settled(app)[PUBLISHED]["description"] == "Use 49"
+    assert 1 <= len(builds) <= elapsed / debounce + 2
+
+    # Each read of ``manifest`` returns the other build, as a swap between two
+    # reads in one request would; every response must still be one build.
+    body = b'{"entries":[]}'
+    other = DiscoveryManifest(
+        body=body,
+        etag=f'"{hashlib.sha256(body).hexdigest()}"',
+        last_modified="Thu, 01 Jan 2026 00:00:00 GMT",
+        max_age=1,
+    )
+
+    class Swapping:
+        def __init__(self, *manifests):
+            self.builds = itertools.cycle(manifests)
+
+        @property
+        def manifest(self):
+            return next(self.builds)
+
+    served = FastAPI()
+    discovery_routes.register_discovery_routes(served, Swapping(cache.manifest, other))
+    client = TestClient(served)
+    for _ in range(4):
+        response = client.get(ARD_MANIFEST_PATH, headers={"If-None-Match": other.etag})
+        build = other if response.status_code == 304 else cache.manifest
+        assert response.headers["etag"] == build.etag
+        assert response.headers["last-modified"] == build.last_modified
+        assert response.content in (b"", build.body)

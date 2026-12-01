@@ -7,6 +7,7 @@ All files are UTF-8 text and are validated before any are published.
 import hashlib
 import anyio
 import json
+import logging
 from copy import deepcopy
 from datetime import date, timedelta
 import re
@@ -24,6 +25,8 @@ from mcp_types import INVALID_PARAMS, RequestParams
 from backend import __version__
 from backend.skills.loader import _DANGEROUS_TAG_RE, _INJECTION_RE, SkillsLoader
 from backend.runtime.authorization import DefaultGraphAuthorizationHook
+
+logger = logging.getLogger(__name__)
 
 MAX_FILES = 512
 MAX_BYTES = 16 * 1024 * 1024
@@ -219,6 +222,8 @@ class SkillsExtension(Extension):
         self.providers = providers
         self.authorization_hook = None
         self.refresh_lock = anyio.Lock()
+        # Called with no arguments after a swap that changed served files.
+        self.catalog_listeners = []
         self.ttl_ms = ttl_ms
         self.cache_scope = cache_scope
         self.entries = {}
@@ -534,6 +539,11 @@ async def apply_catalog(mcp, extension, updated, publisher):
 
     before, after = digests(old), digests(new)
     await publisher.publish()
+    for listener in list(extension.catalog_listeners):
+        try:
+            listener()
+        except Exception:
+            logger.exception("Skill catalog listener failed")
     return sorted(
         uri for uri in before.keys() | after.keys() if before.get(uri) != after.get(uri)
     )
