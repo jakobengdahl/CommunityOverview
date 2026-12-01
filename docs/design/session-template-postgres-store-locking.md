@@ -61,6 +61,8 @@ settled in the section named.
 | F11 | Test for lock order and pool | Test 9 ([Test plan](#test-plan)). |
 | F12 | The binding is per thread, but entity writes and merges run on the I/O worker (`storage.py:1472-1477`, `:4221`), so a unit's graph batch would commit on its own connection and the unit's thread would wait on the worker holding a connection | Inside a unit, `_commit` drains the I/O queue before checkout and then runs its batch on the calling thread; the binding never crosses threads, and no thread waits on the worker while holding a connection. The outside-a-unit guard runs in `GraphStorage` on the calling thread ([Unit of work](#unit-of-work), [Why there is no cycle](#lock-order-and-deadlock-avoidance)). |
 | F13 | Part 1 resolves the unit's unknown `COMMIT` on the graph write's `read_write_evidence` | The session row is the primary evidence when the unit saved one: the `row_version` its `UPDATE` returned proves the commit, the base version it was conditioned on proves none, and any other reading is unknown. `read_write_evidence`, with the unit's write token, serves only when no session was saved ([Unit of work](#unit-of-work)). |
+| F14 | Inside a unit `_commit` set `_last_write` to a completed result, so a lock-free `get_related_nodes` traversed a store without the unit's uncommitted writes, on a second connection from the unit's thread | `_last_write` stays pending until the unit commits or rolls back, so traversals inside a unit use the in-memory walk ([Unit of work](#unit-of-work)). |
+| F15 | A joined batch that raised after writing rows marked the binding rollback-only only on deadlock, so a caller that swallowed the error let the owner commit a partial batch | Any failed joined batch marks the binding rollback-only, and a rollback-only unit rolls back and raises at exit even when its body returned ([Unit of work](#unit-of-work)). |
 
 ## Current state the design relies on
 
@@ -534,21 +536,49 @@ Inside a unit:
 
 - `GraphStorage._commit` calls `_do_apply` directly on the calling thread
   instead of submitting it to the I/O worker (`storage.py:1472-1477`), and
-  sets `_last_write` to the completed result. The thread that holds the
-  binding is therefore the one that reaches `apply_batch`. The queue is
+  sets `_last_write` to a pending future that the unit resolves at its exit,
+  after `COMMIT` or rollback, not to a completed result. The thread that
+  holds the binding is therefore the one that reaches `apply_batch`. The queue is
   empty (drained at entry, and lock 3 keeps it so), so running inline
   cannot land this batch ahead of an earlier queued write. No other path
   inside a unit submits to or waits on the worker; one that would (a
   `save()`, a heal, `merge`) is a programming error that the
   instrumentation reports and production refuses before submitting.
+- `_last_write` stays pending for the whole unit because the store does not
+  hold the unit's writes until the owner commits, while memory already
+  does. `_store_traversal_is_current()` (`storage.py:3134-3151`) is
+  therefore false inside a unit, so the lock-free `get_related_nodes`
+  (`storage.py:3030-3124`) answers from the in-memory walk. A completed
+  result there would let it traverse the store, which lacks the unit's
+  uncommitted rows, and on the unit's own thread `traverse` would check out
+  a second pooled connection (`postgres_backend.py:1209`), breaking the
+  store-lock holder's one-connection invariant
+  ([Pool sizing](#connection-pool-sizing)). On an unknown outcome the
+  future is resolved only once the evidence below is read, and the
+  still-unknown case sets `_resync_pending` as `_do_apply` does today.
 - `_apply_batch_once` joins the bound connection
   ([Setup statements](#setup-statements-are-issued-once)), without its
-  retry loop. A deadlock marks the binding rollback-only.
+  retry loop. **Any** exception from a joined batch marks the binding
+  rollback-only, not only a deadlock. The batch runs without a savepoint,
+  and it can raise after earlier rows were written: `_apply_one` succeeds
+  and `_refuse_dangling_edges_on_create` then raises
+  `EntityRevisionConflict` (`postgres_backend.py:1656-1660`), or the driver
+  refuses a later statement, surfaced as `GraphWriteFailed`
+  (`storage.py:1484-1489`). Memory is undone, but callers may swallow the
+  error: `add_nodes`' `persist_landed` logs non-conflict failures and
+  returns a result (`storage.py:3294-3307`). Without the flag the owner
+  would commit a partial batch that memory no longer holds. A savepoint per
+  batch would instead let the owner commit the rest of the unit, such as a
+  session row that references nodes that were never stored, so rollback-only
+  is the rule.
+- A unit whose binding is rollback-only rolls back at its exit and raises
+  `GraphWriteFailed`, even when its body returned normally, so a swallowed
+  batch failure still fails the operation.
 - `GraphStorage._commit` registers its in-memory undo (`_Undo`) with the
   binding and holds the write's events as after-commit callbacks. A joined
   batch that raises has certainly not committed, because nothing commits
-  before the owner. `_commit` therefore undoes memory and raises
-  `GraphWriteFailed` without `_resolve_failed_write`'s evidence read
+  before the owner. `_commit` therefore marks the binding rollback-only,
+  undoes memory and raises `GraphWriteFailed` without `_resolve_failed_write`'s evidence read
   (`storage.py:1603`), which would need a second connection.
 - The session save, the staged layer writes and the template read run on
   the same connection under part 1's rules.
@@ -686,6 +716,9 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
    - no thread waited on an I/O worker future while holding a connection,
      and every joined `apply_batch` ran on the thread that owns the
      binding;
+   - a `get_related_nodes` issued from inside a copy insertion's unit,
+     after its graph write, answers from the in-memory walk, returns the
+     unit's new nodes and checks out no connection;
    - the connection's statement log shows `SET TRANSACTION` and `set_config`
      only as the first two statements of each transaction.
 
@@ -705,6 +738,11 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
     - A graph write issued on a thread whose binding holds a connection,
       outside a unit, raises before anything reaches the I/O worker, and
       no row changes.
+    - A joined batch that writes its nodes and then raises (a dangling-edge
+      refusal injected after `_apply_one`), inside a unit whose body
+      swallows the error as `add_nodes`' `persist_landed` does and returns
+      normally, rolls back at unit exit and raises: no row of the batch and
+      no session change is committed, and memory equals the database.
     - Without injection, a copy insertion into a staged session commits.
     - A reference insertion and a staged write whose `COMMIT` fails publish
       no op, and the staged write schedules no embedding job. On success,
@@ -749,8 +787,10 @@ These replace part 1's part 2 items 5-9.
    `:373`).
 6. `unit_of_work()` and `cross_store_transactions`. The queue drain at
    unit entry, `_commit` running its batch on the calling thread inside a
-   unit, and the outside-a-unit guard on the calling thread. Joined
-   `_apply_batch_once`. `GraphStorage._commit`'s registered undo and held
+   unit, `_last_write` held pending until the unit exits, and the
+   outside-a-unit guard on the calling thread. Joined `_apply_batch_once`,
+   with rollback-only on any failure and the raising exit of a
+   rollback-only unit. `GraphStorage._commit`'s registered undo and held
    events, and the failed-joined-batch path without the evidence read. The
    after-commit callbacks and `SessionStore.after_commit`, with
    `SessionManager`'s publishes routed through it. The unknown-outcome
