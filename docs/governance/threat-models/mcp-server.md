@@ -64,7 +64,14 @@ When `discovery.mode` in the profile's `discovery_config.json` is `listed` or
 `public`, `GET`/`HEAD /.well-known/ard.json` is served without authentication
 by [register_discovery_routes](../../../backend/api_host/discovery_routes.py).
 It announces the MCP server: its `urn:air` identifier, the MCP URL and the
-operator's display name, description, example queries and tags. With the mode
+operator's display name, description, example queries and tags. In `public`
+it also lists the built-in skills and the Skill nodes flagged `discoverable`
+that an anonymous MCP caller may read: their `skill://` URI, `SKILL.md`
+digest, and for Skill nodes the name, `when_to_use` and update time. The
+manifest is built at startup: clearing `discoverable`, archiving or deleting a
+Skill node, or tightening narrowing stops MCP reads of that skill at once, but
+its listing stays in the manifest until the next restart (rebuilds are a later
+discovery item). With the mode
 `off` (the default, also when the file is missing) the route does not exist.
 Design: [ARD discovery](../../design/ard-discovery.md).
 
@@ -95,8 +102,8 @@ Skill nodes created by existing tools are not the planned protocol capability.
   session data beyond its authority, or a client model exposes it after prompt
   injection.
   An unauthenticated requester reads the discovery manifest hoping for schema,
-  graph or instance details, or reaches a guarded path through a variant of the
-  manifest path.
+  graph or instance details, or for Skill nodes it could not read over MCP, or
+  reaches a guarded path through a variant of the manifest path.
 - **Denial of service:** large requests, expensive searches, attachment extraction
   or repeated session mutations exhaust resources.
   Unauthenticated manifest requests through the gateway each cost an upstream
@@ -145,8 +152,9 @@ Skill nodes created by existing tools are not the planned protocol capability.
   it for content carried in tool arguments.
 - The discovery manifest is built once at startup by
   [build_server_entry](../../../backend/api_host/discovery_routes.py) from an
-  allowlist: the validated discovery configuration and fixed core strings, and
-  nothing from the schema, presentation, MCP instructions, tools or graph. Its
+  allowlist: the validated discovery configuration and fixed core strings, and,
+  in `public` only, the skill entries below; nothing else from the schema,
+  presentation, MCP instructions, tools or graph. Its
   text passes [the plain-text and namespace checks](../../../backend/config/discovery_config.py)
   at startup, and the MCP URL and identifier come from `public_base_url` and
   `publisher_domain`, never from the request. Requests serve the cached bytes
@@ -175,6 +183,23 @@ Skill nodes created by existing tools are not the planned protocol capability.
   validates the built manifest against the pinned ARD entry and server card
   schemas; any failure stops startup rather than serving a reduced manifest.
   The gateway bounds each upstream manifest request to 10 seconds.
+- Skill entries exist only in `public`, where MCP is already open, so they
+  name only what an anonymous MCP client can list itself.
+  [build_skill_entries](../../../backend/api_host/discovery_routes.py) takes
+  them from the validated skills catalogue, lists a Skill node only when its
+  `metadata.discoverable` is the boolean `true` (default `false`, so no
+  existing node is listed), and keeps a skill only when
+  `SkillsExtension.allowed`, the MCP skill read check ending in the
+  provider's `can_read`, allows it in a fresh thread with no request
+  identity bound; an error counts as a refusal. Skills of any provider other
+  than the two built-in ones and the Skill node provider are never listed.
+  Skill node text is the sanitised name and `when_to_use`, refused (never
+  cleaned) when it fails the discovery plain-text rules, and
+  [checked_core_entries](../../../backend/api_host/discovery_provider.py)
+  then applies every check below for provider output to each skill entry,
+  dropping a failing entry whole. No `SKILL.md` is served over HTTP: an entry
+  points at the `skill://` resource on the MCP endpoint, so the unauthenticated
+  surface stays the one manifest path.
 - A deployment's `DiscoveryProvider` (`RuntimeExtensions.discovery_provider`)
   is never called in `listed`. In `public`
   [apply_discovery_provider](../../../backend/api_host/discovery_provider.py)

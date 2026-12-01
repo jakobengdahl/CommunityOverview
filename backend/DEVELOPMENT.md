@@ -1286,7 +1286,11 @@ core strings, validated against the pinned ARD entry and MCP server card
 schemas, and served from memory: one MCP server entry with
 `identifier` `urn:air:<publisher_domain>:<slug>:mcp`, the configured text and an
 inline server card whose only remote is `<public_base_url>/mcp`
-(streamable HTTP). `public` currently lists the same single entry. A request
+(streamable HTTP). `public` follows it with one `application/agent-skills+md`
+entry per built-in skill and per Skill node with `metadata.discoverable: true`
+that the MCP skill read check allows for a caller with no identity, each
+checked like `DiscoveryProvider` output (see
+[PROFILES.md](../docs/PROFILES.md#ard-discovery-discovery_configjson)). A request
 never touches storage, and credentials, cookies, actor and `Host` headers do not
 change the response. Responses are `application/json` with
 `Cache-Control: public, max-age=<cache_max_age_seconds>`, a strong `ETag` (the
@@ -1385,7 +1389,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `add_nodes` | Add new nodes and edges |
 | `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship |
 | `create_event_subscription` | Create a subscription with validated filters and a public HTTP(S) delivery URL |
-| `create_skill` | Create a Skill with nonempty content and when-to-use instructions |
+| `create_skill` | Create a Skill with nonempty content and when-to-use instructions; `discoverable` (default `false`) lists it in a `public` ARD manifest |
 | `create_active_knowledge_collection` | Create a collection with a validated, unique kiosk short name |
 | `create_collection_response` | Persist answers and link the response to its collection by ID |
 | `update_node` | Update node properties |

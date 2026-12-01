@@ -386,38 +386,8 @@ def apply_discovery_provider(
         )
         return core_entries
 
-    skill_urls = frozenset(
-        entry["url"]
-        for entry in core_entries
-        if isinstance(entry.get("url"), str)
-        and entry["url"].startswith(_SKILL_URL_PREFIX)
-    )
-    validator = _EntryValidator(settings, skill_urls)
-    kept: List[Dict[str, Any]] = []
-    seen = set()
-    for raw in returned:
-        try:
-            if not isinstance(raw, Mapping):
-                raise _Invalid("not a mapping")
-            entry = _plain_json(raw)
-            validator.check(entry)
-            # Also refuses what json.dumps cannot write, such as an int past
-            # the interpreter's digit limit.
-            _serialised_size([entry])
-            # RFC 8141 equivalence: the checked prefix folds, the rest is exact.
-            prefix = len(AIR_URN_PREFIX) + len(settings.publisher_domain) + 1
-            identifier = entry["identifier"]
-            key = identifier[:prefix].lower() + identifier[prefix:]
-            if key in seen:
-                raise _Invalid("duplicate identifier")
-            seen.add(key)
-        except Exception:
-            # Includes a provider Mapping or list whose methods raise.
-            logger.warning(
-                "Discovery provider entry dropped: %s", _identifier_for_log(raw)
-            )
-            continue
-        kept.append(entry)
+    skill_urls = _skill_urls(core_entries)
+    kept = _valid_entries(returned, settings, skill_urls, "Discovery provider entry")
 
     server_identifier = settings.server_identifier
     core_server = next(e for e in core_entries if e["identifier"] == server_identifier)
@@ -436,6 +406,82 @@ def apply_discovery_provider(
         # that would fit beside the core server entry.
         logger.warning("Discovery provider server entry exceeds the size limits")
         kept[server_index] = copy.deepcopy(core_server)
+    _fit_size_limits(kept, server_identifier)
+    return kept
+
+
+def checked_core_entries(
+    server_entry: Dict[str, Any],
+    skill_entries: Sequence[Mapping[str, Any]],
+    settings: DiscoverySettings,
+) -> List[Dict[str, Any]]:
+    """The server entry and the skill entries that pass the provider checks.
+
+    Skill text comes from the graph, so core holds its own skill entries to
+    the rules it applies to provider output; an entry that fails is dropped
+    whole, and the size limits drop skill entries from the end.
+    """
+    candidates: Sequence[Any] = skill_entries
+    while True:
+        # A description may name only the skill:// URI of a published skill,
+        # so the checks rerun on the survivors until no entry drops.
+        skill_urls = _skill_urls(candidates)
+        kept = [
+            server_entry,
+            *_valid_entries(candidates, settings, skill_urls, "Discovery skill entry"),
+        ]
+        _fit_size_limits(kept, settings.server_identifier)
+        if _skill_urls(kept) == skill_urls:
+            return kept
+        candidates = kept[1:]
+
+
+def _skill_urls(entries: Sequence[Any]) -> frozenset:
+    return frozenset(
+        entry["url"]
+        for entry in entries
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get("url"), str)
+        and entry["url"].startswith(_SKILL_URL_PREFIX)
+    )
+
+
+def _valid_entries(
+    raw_entries: Sequence[Any],
+    settings: DiscoverySettings,
+    skill_urls: frozenset,
+    label: str,
+) -> List[Dict[str, Any]]:
+    """Detached copies of the entries that pass every check, first one per identifier."""
+    validator = _EntryValidator(settings, skill_urls)
+    kept: List[Dict[str, Any]] = []
+    seen = set()
+    for raw in raw_entries:
+        try:
+            if not isinstance(raw, Mapping):
+                raise _Invalid("not a mapping")
+            entry = _plain_json(raw)
+            validator.check(entry)
+            # Also refuses what json.dumps cannot write, such as an int past
+            # the interpreter's digit limit.
+            _serialised_size([entry])
+            # RFC 8141 equivalence: the checked prefix folds, the rest is exact.
+            prefix = len(AIR_URN_PREFIX) + len(settings.publisher_domain) + 1
+            identifier = entry["identifier"]
+            key = identifier[:prefix].lower() + identifier[prefix:]
+            if key in seen:
+                raise _Invalid("duplicate identifier")
+            seen.add(key)
+        except Exception:
+            # Includes a provider Mapping or list whose methods raise.
+            logger.warning("%s dropped: %s", label, _identifier_for_log(raw))
+            continue
+        kept.append(entry)
+    return kept
+
+
+def _fit_size_limits(kept: List[Dict[str, Any]], server_identifier: str) -> None:
+    """Drop entries from the end, never the server entry, until the limits hold."""
     while len(kept) > MAX_ENTRIES or _serialised_size(kept) > MAX_MANIFEST_BYTES:
         for index in range(len(kept) - 1, -1, -1):
             if not _air_urn_equivalent(kept[index]["identifier"], server_identifier):
@@ -447,4 +493,3 @@ def apply_discovery_provider(
                 break
         else:
             break
-    return kept

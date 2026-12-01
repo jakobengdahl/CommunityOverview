@@ -380,6 +380,9 @@ With MCP skills enabled, each non-archived Skill node with `metadata.content` is
 served as a skill: the content (frontmatter replaced) is the `SKILL.md` body;
 the frontmatter holds the hyphenated node name, description (or `when_to_use`),
 `allowed_tools` and `metadata` (`node-id`, `revision`, `version`).
+`metadata.discoverable: true` also lists the skill in a `public` ARD manifest
+when an anonymous caller may read it (see
+[ARD discovery](#ard-discovery-discovery_configjson)).
 `metadata.skill_path` sets the URI path (`team/review` serves
 `skill://team/review/SKILL.md`). With MCP attachment reading enabled, UTF-8
 text attachments are served as `references/<filename>`. Nodes are validated and
@@ -545,7 +548,7 @@ discovery file has discovery `off`. The file is kept apart from
 
 | Key | Default | Rule |
 |---|---|---|
-| `mode` | `off` | `off`: no manifest and no route. `listed`: the manifest is served without authentication and lists one MCP server entry built from this file only. `public`: the same today (skill entries are not built yet), allowed only when MCP is open (see below). |
+| `mode` | `off` | `off`: no manifest and no route. `listed`: the manifest is served without authentication and lists one MCP server entry built from this file only. `public`: that entry followed by one entry per listed skill (see *Skill entries* below), allowed only when MCP is open (see below). |
 | `mcp_front` | none; required unless `off` | `direct` or `oauth_gateway`: what clients reach the MCP endpoint through. The backend cannot detect a gateway in front of it. |
 | `public_base_url` | none; required unless `off` | `https://<host>[:<port>]` exactly: lower-case scheme and host, no path (not even `/`), query, fragment or user info, port 1–65535 without leading zeros. `http` only for `localhost`. The host is a DNS name of at least two labels (IDNA 2008 A-labels) or `localhost`, never an IP address. The MCP URL published is `<public_base_url>/mcp`; nothing is taken from the request's `Host` header. |
 | `publisher_domain` | none; required unless `off` | Lower-case FQDN of at least two labels (IDNA 2008 A-labels, no port) or `localhost`, equal to the host of `public_base_url`; a parent domain is refused. |
@@ -591,8 +594,25 @@ validate against the pinned ARD entry and server card schemas in
 `backend/config/discovery_schemas/`. *Allowed, warning* logs a startup warning
 that `public` would describe the open server more fully.
 
+**Skill entries.** In `public` with MCP skills enabled, the manifest lists, in
+catalogue order, `graph-working-method` and `graph-semantics` (with fixed text,
+no schema names) and each Skill node with `metadata.discoverable: true` (the
+JSON boolean; `create_skill` takes `discoverable`, default `false`). A skill is
+listed only when the MCP skill read check allows a caller with no identity, so
+the flag never grants access: a node hidden by graph narrowing or a denying
+authorization hook stays out. The entry's `identifier` is
+`urn:air:<publisher_domain>:<slug>:skill.<skill-name>`, `url` its
+`skill://…/SKILL.md` resource, `metadata.mcpServer` the server identifier and
+`metadata.sha256` the hex digest of the served `SKILL.md`. A Skill node's
+`displayName` and `description` are its name and `when_to_use` after skill
+sanitisation, whitespace runs folded to one space; a node whose text then fails
+the plain-text rules above (or exceeds 100 and 1024 characters) is left out, and
+every entry must pass the checks applied to `DiscoveryProvider` output or it is
+dropped whole. `listed` never lists skills, whatever the flag.
+
 The manifest is built once at startup and served from memory; edit the file
-and restart to change it. The entry's `updatedAt` and the `Last-Modified`
+and restart to change it. Skill node changes, including the flag, reach the
+manifest at the next restart. The entry's `updatedAt` and the `Last-Modified`
 header are the file's modification time, so a restart with an unchanged file
 keeps the same ETag. The endpoint is described in
 [backend/DEVELOPMENT.md](../backend/DEVELOPMENT.md#authentication-and-the-unauthenticated-read-surface);
