@@ -530,8 +530,7 @@ session backend (`shape_library.py:385`; wired with `session_backend` at
 `SessionStore`), so a `SessionWriteConflict` there evicts and publishes
 `resync`, and the detached-object guard below applies.
 
-That save is the last fallible step of `_mutate`'s session transaction, and
-the cached `Session` adopts the snapshot only once that transaction commits.
+That save is the last fallible step of `_mutate`'s session transaction.
 Today the file-backed library commits at `shape_library.py:382`, the session
 save follows at `:385`, the cached `Session` is mutated at `:386-388`, and
 the `references()` backend loads (`:389`) and `after_writes` registration
@@ -540,16 +539,28 @@ saved session row while the library change, which no session transaction
 undoes, and the in-memory adoption stood, leaving the cached object ahead of
 both its row and its remembered version (**Pending until commit** keeps the
 committed one). So `_mutate` computes `users` and registers the
-`after_writes` callback before the save: `users` is `references()` over the
-rows as they are before the save, plus the session's own id when `key` is in
-`_saved_refs(snapshot["state"])`, which is what the reverse index would
-return after it. It then copies `snapshot["state"]` and `updated_at` into
-the cached `Session` after the `with` block exits without an exception. A
-failure from the save itself or from `COMMIT` therefore leaves the cached
-object matching the committed row and its remembered version, except an
-unknown `COMMIT` outcome, which evicts it (**Pending until commit**). The
-library change stands in every case, as it does today when the session save
-fails, and its invalidation reaches clients on their next connect.
+`after_writes` callback before the save. `users` is `references()` over the
+rows as they are before the save, with the session's own id removed and then
+added back only when `key` is in `_saved_refs(snapshot["state"])`; that is
+what the reverse index returns once the save has written the snapshot, also
+when the apply removed the session's own reference to `key`.
+
+Adoption stays where it is today: the snapshot's `state` and `updated_at` are
+copied into the cached `Session` right after the save returns, inside the
+session transaction. `writing()` waits on that transaction
+(`session_store.py:1158`), so no writer can start on the session between the
+`is_writing` check and the adoption, on either backend. Should the outermost
+transaction then roll back or its `COMMIT` outcome be unknown, the cached
+object would be ahead of its row; so the backend reports, with the ids whose
+pending `remember` it discarded, the ids whose pending `save` it discarded,
+and `SessionStore` evicts (below) such an id when `_sessions.get(id)` is
+still the object `_mutate` passed as `source`. A writer that enters in the
+gap before that eviction holds a detached object afterwards, and its next
+save raises (the detached-object guard below). A failure from the save itself
+rolls back before adoption and leaves the cached object matching the
+committed row and its remembered version. The library change stands in every
+case, as it does today when the session save fails, and its invalidation
+reaches clients on their next connect.
 
 `persist_snapshot` takes `SessionStore._lock` (`session_store.py:1144`), and
 `_mutate` holds the session backend's `transaction()` when it saves
@@ -892,13 +903,11 @@ check (`server.py:547-552`) reads the table instead of the directory.
   transaction under the session advisory lock (part 1,
   [The backends](#the-backends)).
 
-## Fit with the shared storage plan
+## Fit with a shared PostgreSQL session backend
 
-A hosted deployment's shared storage plan expects session persistence behind
-the core's `SessionPersistenceBackend` seam in a shared PostgreSQL database;
-the core already records a shared PostgreSQL session backend as designed
-outside this repository
-(`MULTI_USER_SESSIONS_DESIGN.md:345-347`). This design fits it:
+The core records a shared PostgreSQL session backend behind the
+`SessionPersistenceBackend` seam as designed outside this repository
+(`MULTI_USER_SESSIONS_DESIGN.md:345-347`). This design fits such a backend:
 
 - The protocol signatures do not change (contract obligation 1,
   `MULTI_USER_SESSIONS_DESIGN.md:966`); the core backend is one
@@ -946,9 +955,11 @@ backend's tests do. Each names the guarantee it falsifies.
    session uncached, so the next `get()` reloads it and its persist commits
    an `UPDATE` without `SessionIdTaken`.
    A `ShapeLibrary._mutate` whose session transaction rolls back after its
-   session save succeeded (an injected `COMMIT` failure) leaves the cached `Session`'s
-   `state` and `updated_at` equal to the committed row's, and its next
-   persist commits without `SessionWriteConflict`.
+   session save succeeded (an injected `COMMIT` failure) evicts the session:
+   the next `get()` returns the committed row's `state` and `updated_at`, and
+   its persist commits without `SessionWriteConflict`. A `_mutate` whose apply
+   removes the session's own reference to `key` leaves that session's id out
+   of `users`.
 6. **Loads do not advance.** With a session cached at one version, B saves a
    newer one and A runs `erase_actor`: erasure succeeds, the row keeps B's
    write with the actor scrubbed, and A's persist of its old cached object
@@ -1048,7 +1059,7 @@ backend's tests do. Each names the guarantee it falsifies.
 ## Open questions for the owner
 
 1. For several instances, is the conditional write plus notify-driven
-   eviction enough for the shared storage plan's first phase, or should the
+   eviction enough for a multi-instance deployment, or should the
    spec require sticky routing per session explicitly?
 2. Should the default flip to `SESSION_BACKEND=postgres` for PostgreSQL-graph
    deployments in a later release, or stay opt-in?
