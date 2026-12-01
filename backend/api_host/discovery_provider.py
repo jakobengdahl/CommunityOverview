@@ -386,12 +386,7 @@ def apply_discovery_provider(
         )
         return core_entries
 
-    skill_urls = frozenset(
-        entry["url"]
-        for entry in core_entries
-        if isinstance(entry.get("url"), str)
-        and entry["url"].startswith(_SKILL_URL_PREFIX)
-    )
+    skill_urls = _skill_urls(core_entries)
     kept = _valid_entries(returned, settings, skill_urls, "Discovery provider entry")
 
     server_identifier = settings.server_identifier
@@ -426,18 +421,29 @@ def checked_core_entries(
     the rules it applies to provider output; an entry that fails is dropped
     whole, and the size limits drop skill entries from the end.
     """
-    skill_urls = frozenset(
+    candidates: Sequence[Any] = skill_entries
+    while True:
+        # A description may name only the skill:// URI of a published skill,
+        # so the checks rerun on the survivors until no entry drops.
+        skill_urls = _skill_urls(candidates)
+        kept = [
+            server_entry,
+            *_valid_entries(candidates, settings, skill_urls, "Discovery skill entry"),
+        ]
+        _fit_size_limits(kept, settings.server_identifier)
+        if _skill_urls(kept) == skill_urls:
+            return kept
+        candidates = kept[1:]
+
+
+def _skill_urls(entries: Sequence[Any]) -> frozenset:
+    return frozenset(
         entry["url"]
-        for entry in skill_entries
-        if isinstance(entry.get("url"), str)
+        for entry in entries
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get("url"), str)
         and entry["url"].startswith(_SKILL_URL_PREFIX)
     )
-    kept = [
-        server_entry,
-        *_valid_entries(skill_entries, settings, skill_urls, "Discovery skill entry"),
-    ]
-    _fit_size_limits(kept, settings.server_identifier)
-    return kept
 
 
 def _valid_entries(

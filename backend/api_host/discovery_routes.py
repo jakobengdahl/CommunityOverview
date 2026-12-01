@@ -145,6 +145,11 @@ def _skill_node_text(provider, name: str):
     updated_at = node.updated_at
     if updated_at.tzinfo is None:
         updated_at = updated_at.replace(tzinfo=timezone.utc)
+    try:
+        # A stored offset can push a moment near the calendar edges past it.
+        updated_at = updated_at.astimezone(timezone.utc)
+    except (OverflowError, ValueError):
+        return None
     return display_name, description, updated_at
 
 

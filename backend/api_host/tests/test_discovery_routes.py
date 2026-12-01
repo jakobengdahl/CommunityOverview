@@ -236,6 +236,10 @@ def test_public_lists_only_discoverable_anonymously_readable_valid_skills(
             f"{sentinel} urn", f"urn:air:{sentinel}.example:x:mcp", discoverable=True
         ),
         skill(f"{sentinel} html", f"Use <b>{sentinel}</b>", discoverable=True),
+        {
+            **skill(f"{sentinel} edge", sentinel, discoverable=True),
+            "updated_at": "0001-01-01T00:00:00+01:00",
+        },
     ]
     Path(graph_path).write_text(json.dumps({"nodes": nodes, "edges": []}))
     with patch(

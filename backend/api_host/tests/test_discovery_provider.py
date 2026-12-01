@@ -13,6 +13,7 @@ from backend.api_host.discovery_provider import (
     MAX_MANIFEST_BYTES,
     DiscoveryContext,
     apply_discovery_provider,
+    checked_core_entries,
 )
 from backend.api_host.discovery_routes import (
     ARD_MANIFEST_PATH,
@@ -257,6 +258,35 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     assert linked == [*CORE, own_links]
     assert text_kept == [*CORE, url_led_text]
     assert json.loads(built.body)["entries"] == [*CORE, card_by_url]
+
+
+def _skill(name, **fields):
+    return {
+        **EXTRA,
+        "identifier": f"{OWN}:skill.{name}",
+        "url": f"skill://{name}/SKILL.md",
+        "description": f"Skill {name}",
+        **fields,
+    }
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    [
+        _skill("b", description="Mirror at https://evil.example/x"),
+        _skill(
+            "b", metadata={"mcpServer": SERVER_ID, "note": "x" * MAX_MANIFEST_BYTES}
+        ),
+    ],
+)
+def test_core_skill_entry_naming_a_dropped_skill_is_dropped_too(dropped):
+    referrer = _skill("a", description="Pairs with skill://b/SKILL.md")
+    chained = _skill("c", description="After skill://a/SKILL.md")
+    plain = _skill("d")
+
+    kept = checked_core_entries(CORE[0], [plain, chained, referrer, dropped], SETTINGS)
+
+    assert kept == [*CORE, plain]
 
 
 def test_provider_sees_a_frozen_context_and_cannot_change_core_inputs():
