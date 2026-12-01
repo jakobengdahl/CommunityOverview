@@ -67,7 +67,7 @@ settled in the section named.
 | F14 | `_apply_op_sync` restores `state`, `seq` and the ring only when `persist` raises (`session_manager.py:3261-3270`). A joined persist succeeds, so a later rollback of a plain session transaction (reference insertion, the staged write path) leaves the cached session holding the rolled-back op at the committed row's version, and its next conditional `UPDATE` commits that op. Part 1 evicts after a rollback only ids cached with no remembered version, and after a `COMMIT` failure only for `_mutate` | Extends part 1: when a session or template transaction rolls back, every session persisted in it is evicted, as on an unknown outcome ([After commit only](#after-commit-only-broadcasts-and-notifications)). |
 | F15 | Not every layer-side read goes through `_run_layer`: `holds_staged_sessions` checks out its own connection and, with staging off, runs on every session request under the store lock, including inside a copy insertion's unit, so the store-lock holder would take a second connection and at size 1 stall until the checkout timeout | `holds_staged_sessions` joins the binding; every other checkout goes through one helper that raises, instead of waiting, when the thread's binding already holds a connection. Test 9 also runs with staging off ([Setup statements](#setup-statements-are-issued-once), [Test plan](#test-plan)). |
 | F16 | Follow-up B's direct system-node creation, entering the store's `transaction()` as the staged path does, would bind a connection at the nested `_mode` reads, so its direct graph write would reach `_commit` outside a unit with a bound connection | Direct creation holds the store lock itself, not a `transaction()`; its nested session reads then run as calls outside `transaction()` and return their connection, so `_commit` runs with none bound ([Store lock and lazy checkout](#store-lock-and-lazy-checkout), [Follow-ups](#follow-ups)). |
-| F17 | Copy insertion's unit sits inside the session and template `transaction()` contexts (`templates.py:941-947`, `ExitStack`), so after the unit commits, lazy checkout would let a callback's statement, or any statement before the `ExitStack` exits, bind a fresh connection owned by the outermost `transaction()`, take keys 4 and 5 again and defer nested `after_commit` registrations | A unit's commit or rollback marks the binding spent until the outermost `transaction()` exits; while spent, the enclosing contexts own nothing, statements run as calls outside `transaction()`, `after_commit` runs at once, and the contexts commit nothing on exit ([Store lock and lazy checkout](#store-lock-and-lazy-checkout), [After commit only](#after-commit-only-broadcasts-and-notifications)). |
+| F17 | Copy insertion's unit sits inside the session and template `transaction()` contexts (`templates.py:941-947`, `ExitStack`), so after the unit commits, lazy checkout would let a callback's statement, or any statement before the `ExitStack` exits, bind a fresh connection owned by the outermost `transaction()`, take keys 4 and 5 again and defer nested `after_commit` registrations | Any owner's commit or rollback marks the binding spent until the owner's context exits, or for a unit inside `transaction()` contexts until the outermost one exits; while spent, no open context owns anything, statements run as calls outside `transaction()`, `after_commit` runs at once, and the contexts commit nothing on exit ([Store lock and lazy checkout](#store-lock-and-lazy-checkout), [After commit only](#after-commit-only-broadcasts-and-notifications)). |
 
 
 ## Current state the design relies on
@@ -196,17 +196,20 @@ joined never commits. A `transaction()` that issued no statement, such as
 out nothing and commits nothing: it costs only the store lock, which is
 all `is_writing` needs, since the writer map is per instance.
 
-A `unit_of_work()` entered inside open `transaction()` contexts, as copy
+Whatever the owner, a `unit_of_work()` or the outermost `transaction()`
+(reference insertion, the staged write path), when it commits or rolls
+back it marks the binding **spent**. The mark stays until the owner's
+context exits, its after-commit callbacks included; when the owner is a
+`unit_of_work()` entered inside open `transaction()` contexts, as copy
 insertion enters it inside the session and template contexts
-(`templates.py:941-947`, one `ExitStack`), owns the transaction outright.
-When it commits or rolls back, it marks the binding **spent**, and the
-mark stays until the outermost `transaction()` on the thread exits. While
-the binding is spent, the enclosing contexts own nothing: a statement
-issued on the thread, whether by an after-commit callback or by code
-between the unit's exit and the `ExitStack`'s, binds nothing and runs as
-a [call outside `transaction()`](#calls-outside-transaction), and
-`after_commit` runs its callback at once. The enclosing contexts never
-check out, take no key again and commit nothing when they exit.
+(`templates.py:941-947`, one `ExitStack`), the unit owns the transaction
+outright and the mark stays until the outermost `transaction()` on the
+thread exits. While the binding is spent, no open context owns anything:
+a statement issued on the thread, whether by an after-commit callback or
+by code between the unit's exit and the `ExitStack`'s, binds nothing and
+runs as a [call outside `transaction()`](#calls-outside-transaction), and
+`after_commit` runs its callback at once. No open context checks out
+again, takes key 4 or 5 again or commits anything when it exits.
 
 ### Calls outside `transaction()`
 
@@ -497,12 +500,13 @@ or graph `pg_notify`.
   returns. Between the two, the owner returns its connection to the pool
   and clears the thread's binding, and only then runs the callbacks, so a
   callback holds no connection and any statement it issues runs as a
-  [call outside `transaction()`](#calls-outside-transaction). This holds
-  even when the owner is a unit with `transaction()` contexts still open
-  around it, as in copy insertion: the binding is then spent
+  [call outside `transaction()`](#calls-outside-transaction). The
+  binding is spent by then
   ([Store lock and lazy checkout](#store-lock-and-lazy-checkout)), so
-  those contexts bind nothing for the callback, and an `after_commit`
-  the callback registers runs at once. In-process locks the caller took
+  neither the owner's still-open context nor, when the owner is a unit
+  inside `transaction()` contexts as in copy insertion, those contexts
+  bind anything for the callback, and an `after_commit` the callback
+  registers runs at once. In-process locks the caller took
   outside the owner (for copy insertion, locks 1-3 and the store lock the
   open contexts hold) are still held, as they are around today's
   publishes. Each runs in its own `try`. A callback that raises is logged, and the
@@ -748,6 +752,14 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
       returns, the thread's binding holds no connection when the
       `ExitStack` exits, and the statement log shows no `BEGIN` or
       advisory lock after the unit's `COMMIT` other than the read's own.
+    - The same holds for a plain outermost `transaction()` owner: a
+      reference insertion and a staged write each commit, and a test
+      callback registered in their transaction issues a session read and
+      registers a nested `after_commit`. The read checks out and returns
+      its own connection, the nested callback runs before `after_commit`
+      returns, the binding holds no connection when the owner's context
+      exits, and the statement log shows no `BEGIN` or advisory lock
+      after the owner's `COMMIT` other than the read's own.
     - A reference insertion and a staged write whose `COMMIT` fails publish
       no op, and the staged write schedules no embedding job.
     - A reference insertion and a staged write whose transaction rolls back
@@ -777,7 +789,7 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
 These replace part 1's part 2 items 5-9.
 
 5. The binding, the shared store lock and lazy checkout, the spent mark
-   after a unit ends, owner-only setup
+   after any owner ends, owner-only setup
    statements, the explicit `checkout()` (shape library, reference
    insertion), and `_ensure_schema` at
    construction. Joined `_run_layer` in a savepoint without retry, and
