@@ -92,6 +92,14 @@ running instance, and nothing here detects an instance the operator failed
 to stop. Part 3a's Fence 1 and Fence 2 stay as part 3a specifies them; this
 part neither extends nor relies on them (open question 1).
 
+**One `sessions_dir` per scope.** Every instance of a scope uses one shared
+`sessions_dir` (and so one `templates_dir`). The fresh claim, the
+migration, `--export` and the rollback read only that directory, so this
+is a precondition of all four. A deployment running a `sessions_dir` per
+instance merges them, with every instance stopped, into one shared
+directory before it cuts over. The guard cannot detect a violation: each
+instance sees only the directory it is configured with.
+
 ## Differences from part 3a
 
 | # | Part 3a | Part 3b |
@@ -330,7 +338,7 @@ files stayed authoritative (part 3a, Resume).
 | `foreign` | *X* | refuse, `foreign_marker` |
 | `authority-unsynced` | *A*, *M* not `synced` | refuse, `backups` |
 | `rows` | *A*, *K2* | boot on rows |
-| `rows-restore-markers` | *A*, not *K2*, no *Files* | write the missing markers, boot on rows. Nothing in the directories can be lost; this is a new or emptied `sessions_dir`, one restored from before a fresh claim, or another instance's own directory, empty as the claim requires, after a fresh claim |
+| `rows-restore-markers` | *A*, not *K2*, no *Files* | write the missing markers, boot on rows. Nothing in the directories can be lost; this is a new or emptied `sessions_dir`, or one restored from before a fresh claim |
 | `rows-unmarked-files` | *A*, not *K2*, *Files* | refuse, `migrate`: the directory was replaced since the cut-over. The migration restores the markers when the files are a replica it knows, and otherwise names the backups |
 | `export-interrupted` | *M* `to_files` | refuse, `export` |
 | `export-markers-left` | *M* `synced`, *K* | refuse, `export` |
@@ -344,37 +352,12 @@ directory locks, write the missing markers. Then, in the guard's
 transaction, still holding the session key, insert *A*
 `{"store": "postgres", "origin": "fresh", "fingerprint": E, "at": ...}` and
 *M* `{"state": "synced", "fingerprint": E, "records": 0, "at": ...}`, and
-commit. Instances booting together are serialized by the session key and,
-on a shared `sessions_dir`, by the directory locks; the second re-reads in
-its own transaction after the first committed. On a shared `sessions_dir`
-it finds the first's markers and takes `rows`. With per-instance
-directories the first wrote markers only into its own, so the second finds
-*A*, no markers and no *Files* and takes `rows-restore-markers`: it writes
-its own markers and serves the rows. Killed
+commit. Instances booting together are serialized by the session key and
+the directory locks; the second re-reads in its own transaction after the
+first committed, finds the first's markers and takes `rows`. Killed
 after the markers and before the commit, the scope is left with markers
 and nothing else: `claim-interrupted` for a file boot, `claim` again for a
 `postgres` boot.
-
-**The claim sees one directory.** *Files* is read in the booting
-instance's own `sessions_dir` and `templates_dir` only; no instance can see
-another's directories. A fresh claim is therefore correct only when every
-instance of the scope shares one `sessions_dir`, or every instance's
-directory is empty. Per-instance directories holding files are not
-supported for a claim, nor by the scripts, which read one directory too:
-merge them into one shared `sessions_dir` before the scope's first
-`postgres` boot. The guard cannot
-detect a violation. If one happens, which instance claims depends on boot
-order (one booting first from a directory with files is refused
-`not-migrated`), and an instance whose files the claim never saw is refused
-`rows-unmarked-files`, after which the migration exits 2 `backups`: the
-files equal neither *R* nor *B* (= *E*). That remedy's premise, a replica
-changed outside the scripts, does not hold, and restoring a backup does not
-help. Instead, with every instance stopped, run `--export` from the
-claiming instance's directory (it releases the scope, *F* = *B* = *E*
-there, and writes every record served since the claim into that
-directory), merge the directories by hand into one shared `sessions_dir`
-holding no marker, and run the migration on it (*R* = *B* after the
-export, so it overwrites the rows).
 
 ### What the table covers
 
@@ -414,9 +397,7 @@ These amend part 3a's `scripts/migrate_sessions_to_postgres.py` and its
 - **`--export` step 1, no *A* and no `to_files`, *R* = *F*** (part 3a)
   removes the markers that are ours, whichever of the two remain. With no
   *M* and no *Rows* this is the drop of an interrupted claim (*R* = *E*; the
-  claim found no files in its directory, and by its precondition in no
-  other instance's; see *The claim sees one directory* in
-  [Boot guard](#boot-guard)).
+  claim checked there were no files).
 - **Markers in part 3a's steps** (migration step 4 and "Leaving without a
   cut-over", export step 3) are written and removed per directory as
   [The markers](#the-markers) describes.
@@ -430,7 +411,7 @@ that names it:
 |---|---|---|
 | `migrate` | the migration script | From `to_rows`: resumes and cuts over, or exits removing its markers so the files are served again (part 3a, Resume). Under *A* with an unmarked directory: restores the markers (exit 0) or names the backups. With files and no *M*, or after a release: migrates. |
 | `export` | `--export` | From `to_files`: finishes the export. From `synced` with markers: removes them when *F* = *R*, else names the backups. From an interrupted claim: removes the markers. From *A*: releases the scope to files (part 3a, Export). |
-| `backups` | none | A replica changed outside the scripts (under a fresh claim, a directory the claim never saw is the exception: see *The claim sees one directory* in [Boot guard](#boot-guard)). Restore the replica to drop from its backup taken in the runbook's step 2 (part 3a, Runbook), then run the script again. |
+| `backups` | none | A replica changed outside the scripts. Restore the replica to drop from its backup taken in the runbook's step 2 (part 3a, Runbook), then run the script again. |
 | `foreign_marker` | `--export` under the marker's scope's settings | Releases that scope's cut-over from the directory (two scopes sharing a `sessions_dir`, or a setting changed while cut over: the old settings still find the old scope's *A* and *M*). Or give this scope its own `sessions_dir`. |
 | `damaged_marker` | none; the operator removes the file | Inspect it, remove it by hand, then boot or run the scripts again; the state is decided without it ([The markers](#the-markers)). |
 | `postgres_settings` | none on a file graph | Boot or run the scripts with the PostgreSQL graph's settings the marker belongs to. |
@@ -457,8 +438,7 @@ With every instance of the scope stopped:
   `files`. If it cut over, `--export` (nothing written since, so *F* = *R*
   and no file changes), then boot `file`.
 - **A fresh claim.** `--export` deletes *A* and finds *F* = *E* = *B* (the
-  claim found no files, given its precondition that it saw every
-  instance's directory), so it starts; it writes to files
+  claim checked there were no files), so it starts; it writes to files
   every record served since the claim (none, and no file changes, only if
   nothing was written since), records the sync point and removes the
   markers; boot `file`.
@@ -545,18 +525,10 @@ rows and file bytes, never message text.
     `PersistenceConfigurationError`. A `file` boot on a PostgreSQL graph
     without the session tables boots and creates neither. Two `postgres`
     instances booting together on an empty scope both boot, and exactly
-    one *A* and one *M* exist, parametrized over a shared `sessions_dir`
-    (the second takes `rows`) and empty per-instance directories (the
-    second takes `rows-restore-markers` and both directories end with
-    *K2*). With per-instance directories where only the second holds
-    files, the recovery of *The claim sees one directory* (export from the
-    claiming directory, merge by hand, migrate) ends with every record of
-    both directories in the rows, each once, and a `postgres` boot on the
-    merged directory takes `rows`. A
-    session written after a fresh claim is
-    in the files after `--export`, and a `file` boot serves it. A boot
-    started while a script holds the directory locks decides only after
-    the script exits.
+    one *A* and one *M* exist; the second takes `rows`. A session written
+    after a fresh claim is in the files after `--export`, and a `file` boot
+    serves it. A boot started while a script holds the directory locks
+    decides only after the script exits.
 
 ## Build tasks
 
