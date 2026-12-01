@@ -155,7 +155,9 @@ Skill nodes created by existing tools are not the planned protocol capability.
   the answer. `add_auth_middleware` exempts only `GET`/`HEAD`
   whose undecoded ASGI `raw_path` and decoded path both equal
   `/.well-known/ard.json`, so encoded, case, slash and dot-segment variants stay
-  guarded; with the mode `off` there is no exemption.
+  guarded; with the mode `off` there is no exemption. The CORS middleware
+  passes that path through without CORS headers, so a preflight to it is not
+  answered and a cross-origin page gets no permission to read it.
   Behind the optional gateway the manifest is reachable only when the gateway's
   `ARD_DISCOVERY_PASSTHROUGH` flag is on: [ard_manifest](../../../services/mcp_oauth_gateway/main.py)
   then forwards `GET`/`HEAD` of the exact undecoded path without a gateway
@@ -173,6 +175,29 @@ Skill nodes created by existing tools are not the planned protocol capability.
   validates the built manifest against the pinned ARD entry and server card
   schemas; any failure stops startup rather than serving a reduced manifest.
   The gateway bounds each upstream manifest request to 10 seconds.
+- A deployment's `DiscoveryProvider` (`RuntimeExtensions.discovery_provider`)
+  is never called in `listed`. In `public`
+  [apply_discovery_provider](../../../backend/api_host/discovery_provider.py)
+  checks every entry it returns and drops any that fails: the pinned ARD and
+  server card schemas, an identifier and `metadata.mcpServer` in the
+  instance's own `urn:air` namespace (prefix and publisher matched
+  case-insensitively), every mapping key and string at any depth free of
+  foreign `urn:air` names, and every URL in them spelled as an absolute URL
+  on the `public_base_url` origin or a `skill://` in the build. A string
+  under any key the pinned schemas declare as a URI (`url`, `websiteUrl`,
+  `src`, `uri`, `governanceUri`, `@context`, `$schema`), at any depth, must be
+  such a URL, so a `javascript:`, `data:` or `mailto:` value drops the entry.
+  The one exception is a server card's top-level `data.$schema`, which must
+  equal the pinned card schema URI and is then exempt; a `$schema` anywhere
+  else is held to the rule. Other strings are split on whitespace and each
+  token is checked; a string is checked whole only when the authority of its
+  leading URL reads differently once TAB, LF and CR are dropped, or holds
+  whitespace or a control character. Only an MCP server card may carry the server
+  identifier, and the core server entry is restored when no valid provider
+  card does. A provider that raises, or whose returned objects raise while
+  being read, leaves the core entries. Core does not bound the call: a
+  provider that hangs blocks startup, which fails closed, and the provider
+  is deployment-owned code.
 - Mutation context and attribution flow through graph operations; for example,
   `add_nodes` sets its event origin to MCP in
   [mcp_tools.py](../../../backend/service/mcp_tools.py). This records an origin,

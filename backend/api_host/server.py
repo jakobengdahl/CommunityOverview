@@ -366,8 +366,10 @@ def create_app(
             trust_front_layer_actor=config.trust_front_layer_actor,
         ),
     )
-    discovery_manifest = load_discovery_manifest(discovery, discovery_path)
     extensions = _select_extensions(graph_storage, runtime_extensions)
+    discovery_manifest = load_discovery_manifest(
+        discovery, discovery_path, extensions.discovery_provider
+    )
     configure_root_logging(config.log_format)
     for warning in discovery_warnings:
         logger.warning(warning)
@@ -443,7 +445,11 @@ def _create_app(
     )
     _auth_active = compute_auth_active(config)
     add_auth_middleware(app, config, discovery_mode=discovery_mode)
-    add_cors_middleware(app, config)
+    add_cors_middleware(
+        app,
+        config,
+        exempt_path=ARD_MANIFEST_PATH if discovery_mode != "off" else None,
+    )
 
     runtime = _build_runtime(
         config, graph_storage, authorization_hook, runtime_extensions

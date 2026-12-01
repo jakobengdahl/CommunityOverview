@@ -326,3 +326,28 @@ def test_matching_if_none_match_gets_304_and_the_build_is_reused(tmp_path, monke
     changed["entry"]["tags"] = ["other-tag"]
     _profile(tmp_path, monkeypatch, changed)
     assert _client(True).get(ARD_MANIFEST_PATH).headers["etag"] != etag
+
+
+@pytest.mark.parametrize("origins", [["*"], ["https://page.example"]])
+@pytest.mark.parametrize("guarded", [True, False])
+def test_manifest_gets_no_cors_headers_while_other_paths_keep_them(
+    tmp_path, monkeypatch, origins, guarded
+):
+    _profile(
+        tmp_path, monkeypatch, {**DISCOVERY, "mode": "listed", "mcp_front": "direct"}
+    )
+    client = _client(guarded, cors_allowed_origins=origins)
+    origin = {"Origin": "https://page.example"}
+    preflight = {**origin, "Access-Control-Request-Method": "GET"}
+
+    get = client.get(ARD_MANIFEST_PATH, headers=origin)
+    options = client.options(ARD_MANIFEST_PATH, headers=preflight)
+    other = client.options("/health", headers=preflight)
+
+    assert get.status_code == 200
+    assert options.status_code == 405
+    for response in (get, options):
+        assert not [
+            k for k in response.headers if k.lower().startswith("access-control-")
+        ]
+    assert "access-control-allow-origin" in other.headers

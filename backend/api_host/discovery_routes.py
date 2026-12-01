@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI
 from jsonschema import Draft202012Validator
@@ -29,6 +29,12 @@ from backend.config.discovery_config import (
     SERVER_CARD_SCHEMA_URI,
     DiscoveryConfigError,
     DiscoverySettings,
+)
+
+from .discovery_provider import (
+    DiscoveryProvider,
+    apply_discovery_provider,
+    parse_rfc3339_utc,
 )
 
 ARD_MANIFEST_PATH = "/.well-known/ard.json"
@@ -93,7 +99,8 @@ def _validate_against_pinned_schemas(manifest: Dict[str, Any]) -> None:
     try:
         Draft202012Validator({**ard, "$ref": "#/$defs/ArdManifest"}).validate(manifest)
         for entry in manifest["entries"]:
-            if entry["type"] == MCP_SERVER_CARD_MEDIA_TYPE:
+            # A card may also be given by ``url``, which core does not fetch.
+            if entry["type"] == MCP_SERVER_CARD_MEDIA_TYPE and "data" in entry:
                 card_validator.validate(entry["data"])
     except ValidationError:
         raise DiscoveryConfigError(
@@ -103,29 +110,43 @@ def _validate_against_pinned_schemas(manifest: Dict[str, Any]) -> None:
         ) from None
 
 
+def _latest_updated_at(entries: List[Dict[str, Any]], default: datetime) -> datetime:
+    moments = [parse_rfc3339_utc(entry.get("updatedAt")) for entry in entries]
+    return max([default, *(moment for moment in moments if moment is not None)])
+
+
 def build_discovery_manifest(
-    settings: DiscoverySettings, updated_at: datetime
+    settings: DiscoverySettings,
+    updated_at: datetime,
+    provider: Optional[DiscoveryProvider] = None,
 ) -> DiscoveryManifest:
     """Serialise the manifest once; the ETag is the SHA-256 of these bytes.
 
-    Skill entries in ``public`` are not built yet, so both modes list the
-    server entry only.
+    Skill entries in ``public`` are not built yet, so the core entries are the
+    server entry only. ``provider`` is consulted in ``public`` only.
     """
-    manifest = {"entries": [build_server_entry(settings, updated_at)]}
+    core_entries = [build_server_entry(settings, updated_at)]
+    entries = apply_discovery_provider(provider, core_entries, settings)
+    manifest = {"entries": entries}
     _validate_against_pinned_schemas(manifest)
     body = json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode(
         "utf-8"
     )
+    last_modified = _latest_updated_at(entries, updated_at)
     return DiscoveryManifest(
         body=body,
         etag=f'"{hashlib.sha256(body).hexdigest()}"',
-        last_modified=format_datetime(updated_at.astimezone(timezone.utc), usegmt=True),
+        last_modified=format_datetime(
+            last_modified.astimezone(timezone.utc), usegmt=True
+        ),
         max_age=settings.cache_max_age_seconds,
     )
 
 
 def load_discovery_manifest(
-    settings: DiscoverySettings, config_path: Path
+    settings: DiscoverySettings,
+    config_path: Path,
+    provider: Optional[DiscoveryProvider] = None,
 ) -> Optional[DiscoveryManifest]:
     """Build the manifest, or None for ``mode: off``.
 
@@ -142,7 +163,7 @@ def load_discovery_manifest(
             rule="unreadable",
         ) from None
     updated_at = datetime.fromtimestamp(int(mtime), tz=timezone.utc)
-    return build_discovery_manifest(settings, updated_at)
+    return build_discovery_manifest(settings, updated_at, provider)
 
 
 def _etag_matches(if_none_match: Optional[str], etag: str) -> bool:
