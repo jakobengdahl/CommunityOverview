@@ -15,7 +15,8 @@ document holds; [Settled findings](#settled-findings) lists every difference.
 
 Line references are to `main` at the commit that added this document. Paths
 without a directory are under `backend/core/`, except `templates.py`,
-`service.py` and `staging.py`, which are under `backend/service/`.
+`service.py`, `staging.py`, `system_nodes.py` and `mutations.py`, which are
+under `backend/service/`.
 
 ## What part 2 decides
 
