@@ -92,13 +92,21 @@ running instance, and nothing here detects an instance the operator failed
 to stop. Part 3a's Fence 1 and Fence 2 stay as part 3a specifies them; this
 part neither extends nor relies on them (open question 1).
 
-**One `sessions_dir` per scope.** Every instance of a scope uses one shared
-`sessions_dir` (and so one `templates_dir`). The fresh claim, the
-migration, `--export` and the rollback read only that directory, so this
-is a precondition of all four. A deployment running a `sessions_dir` per
-instance merges them, with every instance stopped, into one shared
-directory before it cuts over. The guard cannot detect a violation: each
-instance sees only the directory it is configured with.
+**One `sessions_dir` per scope, used by no other scope.** Every instance
+of a scope uses one shared `sessions_dir` (and so one `templates_dir`), and
+no instance of another scope, or of the same scope and schema in another
+database, uses it. The fresh claim, the migration, `--export` and the
+rollback read only that directory, and a record file carries no scope
+(part 1: scoped instances keep sessions in their own `sessions_dir`), so
+in a directory two scopes share, migrating one would take in the other's
+records and lock the other out. This is a precondition of all four. A
+deployment running a `sessions_dir` per instance merges them, with every
+instance stopped, into one shared directory before it cuts over; two
+scopes sharing one are split by the operator, per record, before either
+cuts over. The guard cannot detect a per-instance directory: each instance
+sees only the directory it is configured with. A directory another scope
+has cut over is detected (a foreign marker, [The markers](#the-markers)),
+one another scope merely uses is not.
 
 ## Differences from part 3a
 
@@ -203,10 +211,12 @@ where `schema` is `GRAPH_POSTGRES_SCHEMA` exactly as configured and
 - *ours*: a JSON object with exactly the keys `store` and `scope_digest`,
   `store` equal to `"postgres"`, and `scope_digest` equal to this
   instance's digest;
-- *foreign*: the same shape with another digest. The directory belongs to
-  another scope's cut-over (two scopes sharing one `sessions_dir`, or
-  `GRAPH_POSTGRES_SCOPE` or `GRAPH_POSTGRES_SCHEMA` changed while the scope
-  was cut over);
+- *foreign*: the same shape with another digest. Another scope's cut-over
+  wrote it: `GRAPH_POSTGRES_SCOPE` or `GRAPH_POSTGRES_SCHEMA` changed while
+  the scope was cut over, or a misconfiguration that points this scope at
+  a directory another scope uses, which the precondition
+  ([One `sessions_dir` per scope](#offline-cut-over-no-live-fencing))
+  forbids;
 - *damaged*: anything else (not JSON, other keys, another `store`).
 
 A foreign or damaged marker refuses every boot of this scope, both
@@ -221,7 +231,9 @@ No boot and no script removes or overwrites either:
   changed setting the old settings still find the old scope's *A* and *M*,
   and `--export` there releases it as from any cut-over state. To rename a
   scope: `--export` under the old settings, change the setting, migrate
-  under the new one.
+  under the new one. If this scope was pointed at the wrong directory,
+  the remedy is to correct its `sessions_dir` setting, not to release the
+  other scope.
 - **A damaged marker** (`damaged_marker`) belongs to no scope the guard can
   name, so no automated run may assume it is this scope's. The operator
   inspects it and removes the file by hand, then boots or runs the scripts
@@ -254,9 +266,9 @@ before *A* is inserted and removed after *A* is deleted. So *A* implies
 volume). The `postgres` boot and the migration restore *K2* in that case
 when it is safe ([Boot guard](#boot-guard), [Script changes](#script-changes)).
 
-The digest does not include the database: a `sessions_dir` shared by two
-databases whose schema and scope are spelled the same is not detected
-(open question 2).
+The digest does not include the database: a `sessions_dir` shared, against
+the precondition, by two databases whose schema and scope are spelled the
+same is not detected (open question 2).
 
 ## Boot guard
 
@@ -285,6 +297,17 @@ below is tested row by row without a database ([Test plan](#test-plan)).
    The scripts hold the same locks from setup to exit (part 3a), so a boot
    started while a script runs waits for it and decides on the state it
    left. This is ordering against a script, not a live fence.
+
+   **Lock order.** Each `.sessions.lock` is a separate flock on its own
+   handle, so a boot and a script that took them in opposite orders could
+   each hold one and wait for ever. The guard and both scripts take, in
+   this order and through the one helper: the `sessions_dir` lock, then
+   the `templates` lock, then (on a PostgreSQL graph, where taken) the
+   session advisory key (part 2a, key 4). None of them waits on an earlier
+   lock while holding a later one. Part 1's lock order ranks only
+   in-process and advisory locks; the guard and the scripts hold none of
+   its in-process locks (they run before any `SessionStore` exists), so
+   the directory locks precede that order as a whole.
 2. Read both markers and enumerate *Files*.
 3. On a PostgreSQL graph, read *A*, *M* and whether *Rows* exist in one
    transaction on one pooled connection, with part 2a's setup statements
@@ -384,7 +407,9 @@ These amend part 3a's `scripts/migrate_sessions_to_postgres.py` and its
 `--export`; everything else there stands.
 
 - **Setup, both scripts.** Open both directories with `fenced_ok=True` and
-  enter both `transaction()`s first; then read the markers, and with *X*
+  enter both `transaction()`s first, `sessions_dir` before `templates`, and
+  take the session advisory key only after both, in the guard's lock order
+  ([How the guard reads](#how-the-guard-reads)); then read the markers, and with *X*
   exit 2 naming them and the remedy (`damaged_marker` or `foreign_marker`),
   before the migration creates any table (D7).
 - **Migration step 2, *A* present** (replaces part 3a's rule, D4). The
@@ -415,7 +440,7 @@ that names it:
 | `migrate` | the migration script | From `to_rows`: resumes and cuts over, or exits removing its markers so the files are served again (part 3a, Resume). Under *A* with an unmarked directory: restores the markers (exit 0) or names the backups. With files and no *M*, or after a release: migrates. |
 | `export` | `--export` | From `to_files`: finishes the export. From `synced` with markers: removes them when *F* = *R*, else names the backups. From an interrupted claim: removes the markers. From *A*: releases the scope to files (part 3a, Export). |
 | `backups` | none | A replica changed outside the scripts. Restore the replica to drop from its backup taken in the runbook's step 2 (part 3a, Runbook), then run the script again. |
-| `foreign_marker` | `--export` under the marker's scope's settings | Releases that scope's cut-over from the directory (two scopes sharing a `sessions_dir`, or a setting changed while cut over: the old settings still find the old scope's *A* and *M*). Or give this scope its own `sessions_dir`. |
+| `foreign_marker` | `--export` under the marker's scope's settings, or correct this scope's `sessions_dir` | A setting changed while cut over: `--export` under the old settings, which still find the old scope's *A* and *M*, releases the directory; then migrate under the new one. A misconfiguration pointing this scope at another scope's directory: set this scope's own `sessions_dir`; the other scope's cut-over stays as it is. |
 | `damaged_marker` | none; the operator removes the file | Inspect it, remove it by hand, then boot or run the scripts again; the state is decided without it ([The markers](#the-markers)). |
 | `postgres_settings` | none on a file graph | Boot or run the scripts with the PostgreSQL graph's settings the marker belongs to. |
 
@@ -497,11 +522,13 @@ rows and file bytes, never message text.
     schema differing only in case give four digests. A temp file left by a
     crash mid-write is not listed by `list_ids` and is removed by the next
     file backend constructor. With scope `a` migrated over a directory,
-    scope `b`'s boots of both backends and both scripts refuse with
-    `foreign_marker`, exit 2, and leave the marker, the rows and the files
-    byte-identical; `--export` under scope `a`'s settings then releases
-    the directory and scope `b` boots. The same holds with scope `a`'s
-    setting changed to `b` while cut over. The migration under a schema
+    scope `b`'s boots of both backends and both scripts, misconfigured to
+    that directory, refuse with `foreign_marker`, exit 2, and leave the
+    marker, the rows and the files byte-identical; scope `b` pointed at its
+    own directory then boots, and scope `a` still serves its rows. With
+    scope `a`'s setting changed to `b` while cut over, the same refusal
+    holds; `--export` under scope `a`'s settings then releases the
+    directory and scope `b` migrates and boots. The migration under a schema
     without the session tables, over a directory carrying scope `a`'s
     markers from another schema, exits 2 with `foreign_marker`, and that
     schema still has no session table (D7). A damaged marker is refused
@@ -543,7 +570,10 @@ rows and file bytes, never message text.
     one *A* and one *M* exist; the second takes `rows`. A session written
     after a fresh claim is in the files after `--export`, and a `file` boot
     serves it. A boot started while a script holds the directory locks
-    decides only after the script exits.
+    decides only after the script exits, and a boot and a script started
+    together, each paused after its first lock (the helper's order
+    instrumented), both complete: the second waits on the `sessions_dir`
+    lock, never holding the `templates` lock or the advisory key first.
 
 ## Build tasks
 
@@ -576,8 +606,8 @@ parts puts them. Live cut-over and multi-instance fencing are dropped
    that changed outside the scripts (`backups`). Keep them as a safety net,
    or drop them to keep the build smaller?
 2. **Database in the digest.** `scope_digest` covers schema and scope only.
-   Adding the database name would catch a `sessions_dir` shared by two
-   databases with the same schema and scope, but makes every marker
+   Adding the database name would catch a `sessions_dir` shared, against
+   the precondition, by two databases with the same schema and scope, but makes every marker
    foreign after a dump is restored into a database with another name.
    Leave it out?
 3. **Marker restore at boot.** `rows-restore-markers` writes markers into a
