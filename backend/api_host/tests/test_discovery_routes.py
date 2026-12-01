@@ -13,7 +13,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -596,20 +596,24 @@ def test_skill_node_schema_and_catalogue_changes_move_only_their_entries(
         # node's new revision, so its digest moved too.
         assert builds[-1]["schema_revision"] == 1
 
-        # A new node is listed once the catalogue serves it.
+        # A new node is listed once the catalogue serves it, even when
+        # publishing the resource-list change fails after the swap.
         storage.add_nodes(
             [Node(**_skill_node("Second skill", "second-id", discoverable=True))], []
         )
         assert f"{OWN}skill.second-skill" not in _settled(app)
-        client.portal.call(
-            apply_catalog,
-            app.state.mcp,
-            extension,
-            SkillsExtension(
-                extension.providers, extension.ttl_ms, extension.cache_scope
-            ),
-            InProcessSkillChangePublisher(app.state.mcp._subscriptions),
-        )
+        failing = InProcessSkillChangePublisher(app.state.mcp._subscriptions)
+        failing.publish = AsyncMock(side_effect=RuntimeError("bus down"))
+        with pytest.raises(RuntimeError):
+            client.portal.call(
+                apply_catalog,
+                app.state.mcp,
+                extension,
+                SkillsExtension(
+                    extension.providers, extension.ttl_ms, extension.cache_scope
+                ),
+                failing,
+            )
         assert f"{OWN}skill.second-skill" in _settled(app)
 
         # An owner-only swap serves the same files yet can end a listing.

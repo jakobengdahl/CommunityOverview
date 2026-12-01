@@ -534,16 +534,17 @@ async def apply_catalog(mcp, extension, updated, publisher):
         extension.entries, extension.files = updated.entries, updated.files
         extension.owners, extension.skill_hints = updated.owners, updated.skill_hints
     extension.providers = updated.providers
-    if old != new:
-        await publisher.publish()
     # Listeners hear every swap: an owner change alone can change who may read
-    # a skill, so it is not enough to hear only about changed files.
+    # a skill, so it is not enough to hear only about changed files. They run
+    # before publishing because a retry after a failed publish sees no swap.
     if swapped:
         for listener in list(extension.catalog_listeners):
             try:
                 listener()
             except Exception:
                 logger.exception("Skill catalog listener failed")
+    if old != new:
+        await publisher.publish()
     if old == new:
         return []
 
