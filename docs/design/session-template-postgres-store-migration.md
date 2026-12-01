@@ -50,7 +50,7 @@ back a deleted one:
    restored ([Backup and restore](#backup-and-restore), [Runbook](#runbook)).
 
 **Offline cut-over.** Migration and export run with every instance of the
-scope stopped, the precondition the offline backup already has
+scope stopped, the precondition the offline session backup already has
 (`docs/SESSION_BACKUP.md`). The operator meets it; the fences make an
 instance that was missed fail its session work instead of writing to the
 store that lost authority, and the boot guards refuse an instance that
@@ -63,10 +63,10 @@ would serve the wrong store.
 | D1 | Source fingerprint over sorted `(id, sha256(file bytes))` (part 1, "Migration from file-backed stores", step 1) | Over sorted `[kind, id, sha256]` ([The source fingerprint](#the-source-fingerprint)). Sessions and templates share the row key, so after a session is deleted a template may take its id; without `kind` a session and a template with the same id and bytes would fingerprint alike. |
 | D2 | A migration copies only into an empty scope or resumes over identical files; `ON CONFLICT DO NOTHING`, a differing row stops the run | The migration may run over rows that equal the last sync point *B*, deleting rows whose `(kind, id)` has no file and overwriting rows whose file changed; a re-migration after an export needs that. Rows that differ from *B* refuse the run. |
 | D3 | `--release-authority` deletes the scope's rows; `--export-in-place --release-authority` writes them to files first | One `--export`: it writes the rows to the files where they differ (none when nothing was written since the cut-over), then releases authority. The rows stay as the unserved replica. |
-| D4 | `--abort` deletes the rows of an uncut migration | Dropped. Authority stays with the files during a migration, so an interrupted one is left as it is and the files are served; the next migration resumes. |
-| D5 | File boot refuses with no `authority` row and any `migration` row | File boot refuses on a marker, an `authority` row, or a `migration` row in `to_files`; it boots on `synced` and `to_rows` ([Boot guards](#boot-guards)). |
+| D4 | `--abort` deletes the rows of an uncut migration | Dropped. Authority stays with the files during a migration, so an interrupted one is left as it is and the files are served; the next migration resumes. A run that stops after writing the markers removes them, or its re-run does ([Resume](#resume)). |
+| D5 | File boot refuses with no `authority` row and any `migration` row | File boot refuses on a marker, an `authority` row, or a `migration` row in `to_files`; without those it boots on `synced` and `to_rows` ([Boot guards](#boot-guards)). |
 | D6 | No live protection | Marker files and two fences ([Multi-instance safety](#multi-instance-safety-during-cut-over)). |
-| D7 | PostgreSQL backup and restore integrations and the erasure entry (part 1 task 12) | Moved to a later part; part 3a uses the offline file backup and a database-level dump ([Backup and restore](#backup-and-restore)). |
+| D7 | PostgreSQL backup and restore integrations and the erasure entry (part 1 task 12) | Moved to a later part; part 3a uses an offline copy of `sessions_dir` and a database-level dump ([Backup and restore](#backup-and-restore)). |
 | D8 | `doc` byte-equal to the file | Unchanged, made explicit: `doc` holds the file's bytes decoded as strict UTF-8, never a re-encoding; export writes `doc` as bytes ([Export](#export-and-release-rows-to-files)). |
 | D9 | `server.py:534-552` for the wiring | The wiring has moved: session store `server.py:551-556`, template store `:560-564`, profile collision `:565-570`, shape library `:573-580`. |
 
@@ -117,7 +117,12 @@ would serve the wrong store.
   (`:147-200`). `restore_backup` (`session_restore.py:97`) refuses a
   non-empty target (`:373-402`). The supplied integrations are offline file
   snapshots (`scripts/session_backup_file_snapshot.py:53`,
-  `scripts/session_restore_file_snapshot.py:53`).
+  `scripts/session_restore_file_snapshot.py:53`). The backup integration
+  requires a JSON graph file and refuses without one
+  (`scripts/session_backup_file_snapshot.py:62-70`), and no PostgreSQL
+  integration is supplied (`docs/SESSION_BACKUP.md:43-48`). Since
+  `SESSION_BACKEND=postgres` requires a PostgreSQL graph (part 1), no
+  supplied integration serves a scope this document covers.
 - **Erasure** reads the DSN only from the environment, never argv, since
   argv is visible to other local users (`actor_erasure.py:158-161`).
 
@@ -195,8 +200,8 @@ carrying the *B* it started from as `base`.
 
 A run starts only while the replica it overwrites still equals *B*. With
 the fences, the unserved replica cannot be written by an instance; *B*
-catches what the fences do not see, such as a dump or file backup restored
-into it.
+catches what the fences do not see, such as a dump or directory copy
+restored into it.
 
 ## Multi-instance safety during cut-over
 
@@ -238,8 +243,9 @@ statements, the read keeps part 2a's check that `SET TRANSACTION` and
 - **Migration.** Authority stays with the files until the last transaction,
   so a PostgreSQL instance writes no row during the run (Fence 2), and the
   script holds both directories' `.sessions.lock` from setup to exit, so a
-  file instance waits, then finds the markers and is fenced (Fence 1). The
-  rows therefore change only through the script, which is what makes a
+  file instance waits, then finds the markers and is fenced (Fence 1), or,
+  after a run that ended without a cut-over, finds none and serves the
+  files, which stayed authoritative. The rows therefore change only through the script, which is what makes a
   resume over part-way rows safe ([Resume](#resume)).
 - **Export.** Its first transaction deletes the row (Fence 2 from then on);
   the markers stay until the files are written and verified, so a file
@@ -261,9 +267,9 @@ reads the catalog and never creates them (part 1). *A* is the scope's
 
 | `SESSION_BACKEND` | State | Boot |
 |---|---|---|
-| `file` | *K* | refuse, naming `--export` (no database read needed, so this covers a file graph too) |
 | `file` | tables, *A* | refuse, naming `--export` |
 | `file` | tables, *M* is `to_files` | refuse, naming `--export` |
+| `file` | *K* | refuse, naming the migration script: a cut-over stopped before *A* committed, and a re-run finishes it or removes the markers (no database read needed, so this covers a file graph too) |
 | `file` | otherwise (including *M* `synced` or `to_rows`) | boot on files |
 | `postgres` | *A*, *Files* without *K* | refuse: files were written outside the cut-over |
 | `postgres` | *A*, otherwise | boot on rows |
@@ -320,29 +326,42 @@ every transaction holds the scope's session and template advisory keys
    nextval(...), updated_at = now()`, with `meta` computed by the backend's
    own `save` helper. Batches of 100, one transaction each, each updating
    `done` and `total`.
-4. **Verify, record the sync point and cut over.** Write both markers. Then,
-   in one transaction: re-read every file from disk and every row of the
-   scope; the `(kind, id)` sets are equal, each `doc` equals its file's
-   bytes, each session's `meta` equals the one computed from its `doc`, and
-   *R* = *F* = the step-1 *F*. Any difference exits 1, leaving the markers
-   (a file boot is refused; a re-run finishes). Otherwise write `synced`
-   with *F* and `records`, insert *A* with `origin: "migration"` and *F*,
-   and commit.
+4. **Verify, record the sync point and cut over.** Write both markers, so
+   they exist before *A* can commit (a `postgres` boot refuses *A* without
+   *K*). Then, in one transaction: re-read every file from disk and every
+   row of the scope; the `(kind, id)` sets are equal, each `doc` equals its
+   file's bytes, each session's `meta` equals the one computed from its
+   `doc`, and *R* = *F* = the step-1 *F*. Any difference rolls back and
+   exits 1. Otherwise write `synced` with *F* and `records`, insert *A* with
+   `origin: "migration"` and *F*, and commit.
 
-The files are never modified or deleted.
+**Leaving without a cut-over.** Every exit other than 0 after step 0, a
+verify failure included, ends with one transaction reading *A* and the
+`migration` row; with no *A* and no `to_files`, the script removes both
+markers before it releases the directory locks, so the files stay
+authoritative and a file boot succeeds. A marker is removed only while no
+*A* exists, so an instance that boots on files never meets rows that were
+served.
+
+No record file is modified or deleted; in `sessions_dir` the script writes
+and removes only the markers. If it cannot read *A* and the `migration`
+row as it exits, it leaves the markers, and the re-run decides.
 
 ### Resume
 
 An interruption before step 4 commits leaves `to_rows` (or no change) and
-no *A*; a re-run resumes: step 2 keeps `base`, step 3 writes only what
-still differs, step 4 runs again. Resume does not compare *R* with *B*,
+no *A*. If the script exited, it removed any markers; if it was killed
+inside step 4, the markers remain and a file boot is refused, naming the
+migration script. Either way a re-run resumes: step 2 keeps `base`, step 3
+writes only what still differs, step 4 runs again, and a re-run that
+cannot cut over removes the markers as it exits. Resume does not compare *R* with *B*,
 since part-way rows differ from it; it does not need to, because without
 *A* no instance can write a row (Fence 2), so every row differing from *B*
 was written by the script from a file. If the files changed in between (an
 instance served them meanwhile, as the boot guards allow), the re-run syncs
 to the new files and nothing served is lost: the files were the served
 replica the whole time. An interrupted migration may also be left as it
-is; the files stay authoritative.
+is once no marker remains; the files stay authoritative.
 
 ### Why a deleted record cannot come back
 
@@ -425,25 +444,37 @@ library revision.
 
 ## Backup and restore
 
-Both replicas are backed up with tools that exist today, offline:
+The logical session backup (`scripts/backup_sessions.py`) cannot run here:
+its only integration needs a JSON graph file (see
+[Current state](#current-state-the-design-relies-on)). Once the markers
+exist, an integration that opened the directories as that one does
+(`FileSessionPersistenceBackend(...).list_ids()`,
+`scripts/session_backup_file_snapshot.py:110-114`) would also be refused by
+Fence 1. Both replicas are therefore backed up offline, with every instance
+of the scope stopped, by tools outside the application:
 
-- **Files:** the offline file backup (`scripts/backup_sessions.py` with
-  `scripts/session_backup_file_snapshot.py`), authorization-checked and
-  portable.
+- **Files:** a filesystem-level copy of the whole `sessions_dir` (an
+  archive or a volume snapshot), preserving permissions. It holds both
+  directories, the markers and the stores that stay there
+  ([Stores that stay in `sessions_dir`](#stores-that-stay-in-sessions_dir)),
+  as one consistent state, since no instance and no script runs. It is
+  user data under the same access rules as the directory itself.
 - **Rows:** a database-level dump of the graph schema. Graph, session rows,
   the `authority` row and the `migration` row share the schema, so one dump
   in one snapshot captures them consistently.
 
-A logical session backup straight from the rows (a PostgreSQL integration
-for `scripts/backup_sessions.py`) is a later part. Until then a logical
-backup of served rows is an export followed by a file backup.
+The PostgreSQL backup and restore integrations for
+`scripts/backup_sessions.py` and `scripts/restore_sessions.py` are a later
+part; they read the served replica and open a fenced directory with
+`fenced_ok=True`.
 
-**Restoring.** While the files are served (no *A*), a file backup is
-restored with the file integration into an empty `sessions_dir`, as today,
-and reaches the rows by the next migration: the rows are still at *B*, so
-it syncs them to the restored set, deleting rows the backup does not hold.
-While the rows are served, a file backup restored into `sessions_dir` has
-no markers, so a `postgres` boot refuses, and an export refuses it as files
+**Restoring.** A directory copy is restored as a whole into an emptied
+`sessions_dir`, with every instance of the scope stopped, and brings back
+the markers it was taken with. While the files are served (no *A*), the
+restored files reach the rows by the next migration: the rows are still at
+*B*, so it syncs them to the restored set, deleting rows the copy does not
+hold. While the rows are served, a copy taken before the migration has no
+markers, so a `postgres` boot refuses, and an export refuses it as files
 changed since *B*; the operator restores the dump instead, or exports
 first. A dump is restored with the database's own tools; it brings back
 *A* and the `migration` row with the rows, so the guards and the scripts
@@ -455,8 +486,8 @@ moved on since is reported as changed.
 Migration:
 
 1. Stop every instance of the scope.
-2. Back up both replicas: the offline file backup, and a dump of the graph
-   schema.
+2. Back up both replicas: a copy of `sessions_dir`, and a dump of the
+   graph schema.
 3. Run `scripts/migrate_sessions_to_postgres.py`; re-run until exit 0. On
    exit 0, *A* and the markers exist.
 4. Back up the schema again, then start the instances with
@@ -465,15 +496,18 @@ Migration:
 Back to files (release), at any time later:
 
 1. Stop every instance of the scope.
-2. Back up both replicas: a dump of the schema, and the offline file backup
-   of the files the export will replace.
+2. Back up both replicas: a dump of the schema, and a copy of
+   `sessions_dir`, which holds the files the export will replace.
 3. Run `--export`; re-run until exit 0. On exit 0, *A* and the markers are
    gone.
-4. Take an offline file backup, then start the instances with
+4. Copy `sessions_dir` again, then start the instances with
    `SESSION_BACKEND=file`.
 
 An interrupted migration may be left as it is: the files are still
-authoritative and current, and file instances may start. An interrupted
+authoritative and current, and file instances may start. If a file boot
+refuses naming the migration script, the run was killed while cutting over:
+re-run it; it either cuts over (exit 0) or exits removing the markers,
+after which file instances may start. An interrupted
 export must be finished before any instance starts; the boot guards refuse
 both backends until it is. A refusal naming the backups means the replica a
 run would overwrite has changed outside the scripts: restore the one to
@@ -481,8 +515,9 @@ drop from its backup taken in step 2, then run the script again.
 
 ## Test plan
 
-These replace part 1's tests 15-18 and keep their numbers; part 1's test 19
-(the PostgreSQL backup round-trip) moves to a later part, and part 2b
+These replace part 1's tests 15-18 and keep their numbers. Part 1's test 19
+(the PostgreSQL backup round-trip) keeps its number and moves to a later
+part with the integrations it tests; part 3a has no test 19, and part 2b
 numbers its tests from 20. PostgreSQL tests use the per-test schema
 convention and skip without a DSN. Each names what it falsifies.
 
@@ -492,16 +527,25 @@ convention and skip without a DSN. Each names what it falsifies.
     with `\u0000` and non-ASCII text, and a template tombstone), a `synced`
     row with *F*, *A* and both markers. A second run exits 0 and changes no
     row. A preflight failure (an id in both directories, an invalid
-    session, a file that is not strict UTF-8) exits 2 and writes no row.
+    session, a file that is not strict UTF-8) exits 2 and writes no row. A
+    verify that finds a row differing from its file exits 1 with no *A* and
+    no marker, and a file boot then succeeds; a run killed after writing
+    the markers and before the verify commits leaves no *A*, a file boot is
+    refused naming the migration script, and a re-run cuts over, or, with a
+    row made to differ, exits 1 removing the markers.
 16. **Per scope.** Migrating and exporting scope A leave scope B's and the
     unscoped instance's rows, `authority` and `migration` rows
     byte-identical.
-17. **Re-migration removes records deleted at the source.** After a
-    migration and an export, deleting a session file, deleting a template
-    in file mode, and creating in file mode a template with the deleted
-    session's id, a re-migration leaves no row for the deleted session, a
-    tombstone row for the deleted template and a `template` row under the
-    reused id, and verifies.
+17. **Re-migration and the sync point.** After a migration and an export,
+    deleting a session file, deleting a template in file mode, and creating
+    in file mode a template with the deleted session's id, a re-migration
+    leaves no row for the deleted session, a tombstone row for the deleted
+    template and a `template` row under the reused id, and verifies. With
+    rows changed since the last sync outside the scripts, a migration exits
+    2 and changes no row; with files changed while the rows were served, an
+    export exits 2 and changes no file or row. A copy of `sessions_dir`
+    taken before a migration, restored into an emptied directory after an
+    export and file writes, migrates to rows equal to the copy.
 18. **Export, fences and boot guards.** After a session is updated, one
     deleted, one created, and a template created under the deleted
     session's id through the PostgreSQL backends, `--export` leaves the
@@ -519,12 +563,6 @@ convention and skip without a DSN. Each names what it falsifies.
     refuses or boots as listed; with the tables absent, `--export` exits 0
     over an empty directory and 2 over one holding a record, creating
     nothing.
-19. **Sync point.** With rows changed since the last sync outside the
-    scripts, a migration exits 2 and changes no row; with files changed
-    while the rows were served, an export exits 2 and changes no file or
-    row. A file backup taken before a migration, restored into an empty
-    directory after an export and file writes, migrates to rows equal to
-    the backup.
 
 ## Build tasks
 
@@ -538,7 +576,7 @@ later part, and part 2b numbers its tasks from 14.
 11. `scripts/migrate_sessions_to_postgres.py`: preflight, the decisions,
     the resumable sync, two-way verify, cut-over and `--export`;
     `FileSessionPersistenceBackend.save_text` and `fenced_ok`.
-13. Tests 15-19. Docs: `PERSISTENCE_BACKENDS.md` (setting, migration,
+13. Tests 15-18. Docs: `PERSISTENCE_BACKENDS.md` (setting, migration,
     export, grants), `SESSION_BACKUP.md` (which backup around each step),
     and the operator steps in `docs/MIGRATION_NOTES.md`.
 
