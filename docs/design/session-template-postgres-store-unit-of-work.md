@@ -7,13 +7,14 @@
 (part 1: overview, schema and write rules).
 **Builds on:** [part 2a: locking, connections and joined transactions](session-template-postgres-store-locking.md).
 Part 2a's binding, lazy checkout, spent mark, setup statements, joined layer
-calls, lock order, pool sizing, after-commit rule and the unit's entry,
-thread and connection rules ([Unit of work](session-template-postgres-store-locking.md#unit-of-work))
-apply here unchanged. Part 2a leaves the unit's commit and failure
-semantics to this document; where part 1's
-[Unit of work](session-template-postgres-store.md#unit-of-work) summary
-differs, this document holds, and [Settled findings](#settled-findings)
-lists every difference.
+calls, lock order, pool sizing and the unit's entry, thread and connection
+rules ([Unit of work](session-template-postgres-store-locking.md#unit-of-work))
+apply here unchanged. Its after-commit rule applies too, except on an
+unknown `COMMIT` outcome whose evidence proves the commit (F23). Part 2a
+leaves the unit's commit and failure semantics to this document; where
+part 1's [Unit of work](session-template-postgres-store.md#unit-of-work)
+summary or part 2a differs, this document holds, and
+[Settled findings](#settled-findings) lists every difference.
 
 Line references are to `main` at the commit that added this document. Paths
 without a directory are under `backend/core/`, except `templates.py`,
@@ -60,6 +61,7 @@ Numbered after part 2a's F1-F17.
 | F21 | The unknown-outcome path set `_resync_pending` | R3. |
 | F22 | A failed joined batch was said to raise `GraphWriteFailed` for every error, and `add_nodes`' `persist_landed` was said to carry the dangling-edge refusal to the insertion | R4. The refusal leaves `GraphStorage.add_nodes` through its own re-raise (`storage.py:3496-3504`), not `persist_landed`, and `mutations.add_nodes` turns it into a result (`mutations.py:259-262`), so it never leaves copy insertion's unit as itself. That is why R2 holds for every failure, not only for one a caller swallowed by mistake. |
 | F23 | Part 2a drops every after-commit callback on an unknown outcome and leaves the unit's evidence read to part 2b | For a unit whose evidence proves the commit, the held callbacks run except the bus publishes of the sessions it wrote, which eviction's `resync` replaces; memory already holds the graph writes, and their events, history included, would otherwise never be emitted. Every other unknown outcome drops them, as part 2a states ([Unknown outcome](#unknown-commit-outcome)). |
+| F24 | Judged across batches with `_resolve_failed_write`'s rules (`storage.py:1626-1634`, `:1668-1670`), a key the unit created and then deleted is absent before and after a landed `COMMIT`, so it counted as unchanged; a landed unit with no surviving upsert token was judged not landed and its committed events and history dropped | A key absent before the unit whose last write is a delete is left out of both proofs, and an empty remainder proves no absence ([Unknown outcome](#unknown-commit-outcome)). |
 
 ## Current state the design relies on
 
@@ -290,9 +292,13 @@ was lost during it) is unknown. Then:
   the unit that wrote it: the unit commits atomically, so an entity a later
   batch overwrote carries that batch's token, never the earlier one's. Every
   key whose last write is an upsert carrying that write's token proves the
-  commit; every key unchanged from before the unit (its value before the
-  unit's first write of it) in both readings proves none; anything else is
-  still unknown.
+  commit. A key absent before the unit whose last write in the unit is a
+  delete proves nothing either way: it is absent whether or not the unit
+  landed, so it is left out of both proofs, which a single batch never
+  needs because it writes each key once. Every remaining key unchanged
+  from before the unit (its value before the unit's first write of it) in
+  both readings proves none; if no key remains, nothing proves none.
+  Anything else is still unknown.
 
 **Outcome.**
 
@@ -406,7 +412,13 @@ falsifies.
     - a unit driven directly, saving no session row, in which two
       batches upsert the same entity, with the `COMMIT` landed: the evidence proves the commit
       from the later batch's token on that entity and the outcome is
-      landed, not still unknown.
+      landed, not still unknown;
+    - a unit driven directly, saving no session row, whose one batch
+      creates an entity and a later batch deletes it, with the `COMMIT`
+      landed and no other key written: the outcome is still unknown, not
+      not landed, so the graph is re-read and the answer is
+      `GraphWriteOutcomeUnknown`; with a second, pre-existing entity
+      updated and the `COMMIT` not landed, the outcome is not landed.
 
     In each case the evidence read and the re-read run with no connection
     bound before them, and the statement log shows no `BEGIN` or advisory
