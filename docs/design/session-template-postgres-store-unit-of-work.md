@@ -63,7 +63,7 @@ Numbered after part 2a's F1-F17.
 | F23 | Part 2a drops every after-commit callback on an unknown outcome and leaves the unit's evidence read to part 2b | For a unit whose evidence proves the commit, the held callbacks run except the bus publishes of the sessions it wrote, which eviction's `resync` replaces; memory already holds the graph writes, and their events, history included, would otherwise never be emitted. Every other unknown outcome drops them, as part 2a states ([Unknown outcome](#unknown-commit-outcome)). |
 | F24 | Judged across batches with `_resolve_failed_write`'s rules (`storage.py:1626-1634`, `:1668-1670`), a key the unit created and then deleted is absent before and after a landed `COMMIT`, so it counted as unchanged; a landed unit with no surviving upsert token was judged not landed and its committed events and history dropped | A key absent before the unit whose last write is a delete is left out of both proofs, and an empty remainder proves no absence ([Unknown outcome](#unknown-commit-outcome)). |
 | F25 | Part 1 holds a unit's in-memory graph changes as after-commit callbacks ([part 1](session-template-postgres-store.md#unit-of-work)) | Each joined batch changes memory when it runs and registers its `_Undo`; a rollback runs the undos, and an unknown outcome runs them or re-reads the graph as its evidence decides ([Failed joined batch](#failed-joined-batch), [Copy insertion on an exception](#copy-insertion-on-an-exception), [Unknown outcome](#unknown-commit-outcome)). Part 2a's binding already holds that undo ([The binding](session-template-postgres-store-locking.md#the-binding)) and leaves its semantics here, so the difference is with part 1 only. |
-| F26 | Any `COMMIT` the server answered with an error counted as rolled back, though a `FATAL` answer can follow a `COMMIT` that committed locally, and `refused_outright` treats only listed SQLSTATE classes as having applied nothing | Only an `ERROR`-severity answer with a known-rollback SQLSTATE class on a usable connection rolls back; everything else is unknown and reads the evidence ([Unknown outcome](#unknown-commit-outcome)). |
+| F26 | Any `COMMIT` the server answered with an error counted as rolled back, though a `FATAL` answer can follow a `COMMIT` that committed locally, and `refused_outright` treats only listed SQLSTATE classes as having applied nothing | Only an `ERROR`-severity answer with a known-rollback SQLSTATE (a refusal class, `40001` or `40P01`) on a usable connection rolls back; everything else is unknown and reads the evidence ([Unknown outcome](#unknown-commit-outcome)). |
 
 ## Current state the design relies on
 
@@ -263,10 +263,11 @@ like any other: the unit rolls back and the insertion answers
 ## Unknown `COMMIT` outcome
 
 A `COMMIT` counts as rolled back only when the server answered it with an
-`ERROR`-severity error whose SQLSTATE class is known to roll back - a
+`ERROR`-severity error whose SQLSTATE is known to roll back - a
 class in `REFUSAL_SQLSTATE_CLASSES` (`storage_backends.py:521`), which a
-deferred constraint raises at `COMMIT`, or class `40` (transaction
-rollback: a serialization failure or deadlock) - and the connection is
+deferred constraint raises at `COMMIT`, or exactly `40001` (serialization
+failure) or `40P01` (deadlock); not class `40` as a whole, since `40003`
+(statement completion unknown) leaves the outcome unknown - and the connection is
 still usable afterwards. Only then does the unit take the rollback path
 above. Every other failed `COMMIT` is unknown: no answer (the connection
 was lost during it), a `FATAL` or `PANIC` answer, a broken connection or
@@ -354,7 +355,7 @@ transaction (the staged write path, `service.py:165-169`;
 | Commit | committed | spent once `COMMIT` returns and the connection is back in the pool | run in order | kept |
 | Rollback (body raised) | rolled back | spent after the rollback | dropped | evicted (part 2a) |
 | Rollback-only, body returned | rolled back | spent after the rollback | dropped | evicted; the owner raises |
-| `COMMIT` refused: `ERROR` severity, known-rollback SQLSTATE class, connection usable | rolled back | spent | dropped | evicted |
+| `COMMIT` refused: `ERROR` severity, known-rollback SQLSTATE (refusal class, `40001`, `40P01`), connection usable | rolled back | spent | dropped | evicted |
 | Unknown outcome: no answer, `FATAL`/`PANIC`, broken connection or no SQLSTATE | unknown | spent once the connection is discarded | unit: per the evidence; other owners: dropped | evicted |
 
 The mark comes first on every row. Everything after it, the in-memory
@@ -441,8 +442,8 @@ falsifies.
       the `_Undo`s do not run, the outcome is landed and graph events and
       history are emitted; a `COMMIT` answered `ERROR` `23505` (a deferred
       unique constraint) or `40001` on a usable connection takes the
-      rollback path and reads no evidence; an error with no SQLSTATE takes
-      the evidence path.
+      rollback path and reads no evidence; a `COMMIT` answered `ERROR`
+      `40003` and an error with no SQLSTATE take the evidence path.
 
     In each case the evidence read and the re-read run with no connection
     bound before them, and the statement log shows no `BEGIN` or advisory
