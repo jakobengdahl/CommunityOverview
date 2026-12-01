@@ -143,6 +143,8 @@ FOREIGN_URLS = [
         _with((("icons",), [{"src": " https://graph.example.org\r@evil.example/"}])),
         _with((("websiteUrl",), "\u00a0https://graph.example.org\u00a0@evil.example/")),
         _with((("websiteUrl",), "\ufeffhttps://graph.example.org\t@evil.example/")),
+        _with((("websiteUrl",), "https\t:/\t/evil.example/")),
+        _with((("websiteUrl",), " ht\ntps\r:/\t/evil.example/")),
         _with((("description",), "Also Urn:Air:graph.example.org:other-slug:mcp")),
         _with((("description",), "Also URN:AIR:other.example:research-graph:mcp")),
         _with((("description",), "Also urn:air:graph.example.org:Research-Graph:mcp")),

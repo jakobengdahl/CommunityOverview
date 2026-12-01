@@ -60,6 +60,8 @@ _URL_CANDIDATE_RE = re.compile(
     r"[A-Za-z][A-Za-z0-9+.-]*:[/\\]|(?:https?|wss?|ftp|file):|[/\\][/\\]",
     re.IGNORECASE | re.ASCII,
 )
+# ASCII TAB, LF and CR, which a WHATWG URL parser removes from anywhere.
+_WHATWG_STRIPPED = dict.fromkeys(map(ord, "\t\n\r"))
 _ABSOLUTE_HTTP_RE = re.compile(r"(https?)://([^/?#]*)", re.ASCII)
 _SKILL_URL_PREFIX = "skill://"
 _DEFAULT_PORTS = {"http": "80", "https": "443"}
@@ -224,8 +226,11 @@ class _EntryValidator:
         # whole: a WHATWG parser drops TAB and newlines and keeps a space in
         # the user info, so a split could hide its real host. Clients trim
         # more than WHATWG does (JS trim() takes U+00A0 and U+FEFF), so every
-        # leading space or non-printable character is skipped.
-        if _URL_CANDIDATE_RE.match(_strip_leading_blank(text)):
+        # leading space or non-printable character is skipped. TAB, LF and CR
+        # are dropped anywhere first, as WHATWG does, so "https\t:/\t/" is
+        # still seen as a URL.
+        unwrapped = text.translate(_WHATWG_STRIPPED)
+        if _URL_CANDIDATE_RE.match(_strip_leading_blank(unwrapped)):
             self._check_url(text)
         for token in text.split():
             if is_air_urn(token):

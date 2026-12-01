@@ -163,8 +163,8 @@ Skill nodes created by existing tools are not the planned protocol capability.
   case-insensitively), every mapping key and string at any depth free of
   foreign `urn:air` names, and every URL in them spelled as an absolute URL
   on the `public_base_url` origin or a `skill://` in the build; a string a
-  client would parse as one URL, after skipping any leading whitespace or
-  non-printable character, is checked whole, so it may hold no whitespace or
+  client would parse as one URL, after dropping TAB, LF and CR anywhere and
+  skipping any leading whitespace or non-printable character, is checked whole, so it may hold no whitespace or
   control character. Only an MCP server card may carry the server
   identifier, and the core server entry is restored when no valid provider
   card does. A provider that raises, or whose returned objects raise while
