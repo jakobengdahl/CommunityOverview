@@ -68,10 +68,18 @@ operator's display name, description, example queries and tags. In `public`
 it also lists the built-in skills and the Skill nodes flagged `discoverable`
 that an anonymous MCP caller may read: their `skill://` URI, `SKILL.md`
 digest, and for Skill nodes the name, `when_to_use` and update time. The
-manifest is built at startup: clearing `discoverable`, archiving or deleting a
-Skill node, or tightening narrowing stops MCP reads of that skill at once, but
-its listing stays in the manifest until the next restart (rebuilds are a later
-discovery item). With the mode
+manifest is built at startup and, in `public`, rebuilt after every Skill node
+write, whole-graph reload, applied schema change and skills catalogue swap
+([follow_discovery_sources](../../../backend/api_host/discovery_routes.py)).
+Archiving or deleting a Skill node stops MCP reads of that skill at once;
+clearing `discoverable` (which governs the listing only, not MCP reads),
+archiving or deleting drops its listing at that rebuild, without a restart.
+Tightening narrowing raises no graph event, so its listing goes at the next
+rebuild for any of those causes, or at a restart. Rebuilds run on one worker
+thread, at most once per second however many changes arrive, never on a
+request; a request serves the last build whole. A build that fails leaves the
+previous one served and is retried, backing off to once a minute, until one
+succeeds, so a revocation pending at a failure still takes effect. With the mode
 `off` (the default, also when the file is missing) the route does not exist.
 Design: [ARD discovery](../../design/ard-discovery.md).
 
@@ -150,7 +158,8 @@ Skill nodes created by existing tools are not the planned protocol capability.
   extraction and search work. `ReadLimits.from_env` caps the decoded attachment
   limit at 3,000,000 bytes (also its default), and `_store_attachment` enforces
   it for content carried in tool arguments.
-- The discovery manifest is built once at startup by
+- The discovery manifest is built at startup, and in `public` rebuilt after
+  the changes listed above, by
   [build_server_entry](../../../backend/api_host/discovery_routes.py) from an
   allowlist: the validated discovery configuration and fixed core strings, and,
   in `public` only, the skill entries below; nothing else from the schema,
