@@ -21,7 +21,9 @@ Also [SESSION_BACKUP.md](../SESSION_BACKUP.md),
 
 Line references are to `main` at the commit that added this document. Paths
 without a directory are under `backend/core/`, except `server.py`,
-`config.py` and `persistence.py`, which are under `backend/api_host/`.
+`config.py` and `persistence.py`, which are under `backend/api_host/`, and
+`session_backup.py` and `session_restore.py`, which are under
+`backend/service/`.
 
 ## What part 3 decides
 
@@ -161,7 +163,9 @@ came from checking the draft against the code.
 
 Every instance of a scope must run the same `SESSION_BACKEND`. The boot
 guards refuse a mismatch at the next boot of the instance that differs; a
-mixed boot race is caught by the fences below, not prevented.
+mixed boot race is caught by the fences below, not prevented, because a
+`postgres` boot checks the session files and writes the marker under the
+directories' own lock ([Boot guards](#boot-guards)).
 
 ## Authority per scope
 
@@ -230,11 +234,17 @@ lock is held for the connection's life and released by the server when it
 ends, so a crashed instance never leaves it held. Instances of both
 session backends take it: the migration must exclude file instances too.
 
-Every script in this part takes the exclusive
+Every script in this part that changes the scope (migration, `--abort`,
+release and the restore integration) takes the exclusive
 `pg_try_advisory_lock(PRESENCE_LOCK_KEY, ...)` on its own connection first
 and exits 2, having touched nothing, when it is not granted: an instance of
 the scope is running. It holds the lock until it exits. A hash collision
 between two scopes can only refuse a script while the other scope runs.
+The [PostgreSQL snapshot backup](#backup-from-postgresql) is the
+exception: it only reads, from one snapshot, and is meant to run with the
+instances live, so it takes no exclusive presence lock; its graph view's
+listener takes the shared one, as an instance's does, so it cannot run
+during a migration or release.
 
 The presence lock does not cover an instance whose listening connection
 was down when the script took the lock, nor a build that predates this
@@ -249,9 +259,23 @@ and raises `SessionStoreFenced`, an `OSError` subclass defined in
 `session_store.py` (so the file path imports nothing from the PostgreSQL
 module). REST callers already answer `OSError` with `storage_error` (part
 1, [Conditional writes](session-template-postgres-store.md#conditional-writes)).
-Every load, save and delete enters `transaction()`, so a file instance
-sharing the directory reads and writes nothing once the marker exists. The
-check costs one `stat` under a lock already taken.
+Every load, save and delete enters `transaction()`. `list_ids` and
+`list_meta` do not (`session_store.py:629-659`), so they make the same
+check first. The check costs one `stat`.
+
+That alone would still let a fenced instance serve what it holds in
+memory: `SessionStore.get` returns a cached session without reading the
+backend (`session_store.py:1071-1074`), and `SessionStore.list_meta` answers
+from its meta cache and its cached sessions (`:1089-1103`). So both
+persistence backends gain `fenced()`: the file backend's checks the marker;
+either backend's is true for the rest of its life once it has raised
+`SessionStoreFenced`, which for the PostgreSQL backend makes it a flag read
+with no round trip. Every `SessionStore` entry that can answer from
+`_sessions` or `_meta_cache` calls `fenced()` first and, when true, clears
+both caches and raises `SessionStoreFenced`. Templates are never cached
+(part 1), so `TemplateStore` needs nothing beyond the backend checks. A
+file instance sharing the directory therefore reads and writes no session
+or template once the marker exists.
 
 The migration writes the marker while it holds `.sessions.lock` of both
 directories, which it holds from preflight to cut-over, so a file
@@ -300,6 +324,16 @@ enumeration of `_session_files`). *K* means either marker exists.
 | `postgres` | *A*, otherwise | write *K* if absent, boot on tables |
 | `postgres` | no *A*, and *F*, *M* or *R* | refuse, naming the migration script (and `--abort` for *M* or *R*) |
 | `postgres` | no *A*, none of those | claim: write *K*, then insert *A* with `origin: "fresh"` and the empty set's fingerprint, `ON CONFLICT DO NOTHING` under the session key, so instances booting together agree; boot on tables |
+
+A `postgres` boot evaluates *F* and *K*, and writes *K* when a row above
+says so, while holding both directories' `.sessions.lock`, taken as
+`transaction()` takes it (no backend is constructed yet). It releases them
+only after *K* exists, before it inserts *A*. A file instance of the same
+directories, whose presence lock is shared, either committed its session
+file before the check, so *F* holds and the boot is refused, or starts its
+transaction after *K* exists and is fenced (Fence 1). No file can land
+between the check and the marker, where the claim's empty fingerprint
+would orphan it and a later `--export-in-place` would delete it.
 
 A marker without a row, with nothing else in the scope (a release that
 committed and stopped before removing the marker), boots `postgres` as a
@@ -406,8 +440,13 @@ restore (`fingerprint: null`) this form always refuses.
 write `doc` to `<sessions_dir>/<id>.json` (kind `session`) or
 `<sessions_dir>/templates/<id>.json` (kind `template`, tombstones
 included), only where the file's bytes differ, through the file backend's
-atomic write (`session_store.py:587-621`). Remove each `<id>.json` there
-whose id the scope's rows do not hold. Verify both ways as in migration
+atomic write (`session_store.py:587-621`). Remove each `<id>.json` in
+`<sessions_dir>` with no row of kind `session` and that id, and each in
+`templates/` with no row of kind `template` and that id. Sessions and
+templates share the row key `(scope_key, record_id)`, so after a session is
+deleted in PostgreSQL mode a template may take its id; matching on
+`(kind, id)` removes the retained session file, which matching on the id
+alone would keep, failing the two-way verify on every run. Verify both ways as in migration
 step 3, then release. Interrupted anywhere before the commit, *A* and the
 markers remain, so a file boot is refused, a PostgreSQL boot still serves
 the unchanged rows, and a re-run writes only the files that still differ.
@@ -573,7 +612,9 @@ Each names what it falsifies.
       to the rows (the deleted session's file gone), keeps `shape-library`,
       `user-preferences`, `conversation-taint` and `.sessions.lock`
       byte-identical, and a file boot serves the rows' sessions and
-      templates with the same shape library. Killed after its first file
+      templates with the same shape library. With a template then created
+      in PostgreSQL mode under the deleted session's id, the export removes
+      the session file, writes the template file and verifies. Killed after its first file
       write, a file boot is refused and a re-run completes.
     - Then deleting a session file and deleting a template in file mode,
       and migrating again, leaves no row for the session and a tombstone
@@ -597,18 +638,26 @@ Each names what it falsifies.
     into a scope with rows, *M* or *A* is refused; a restore that fails
     validation leaves no row and no *A*.
 23. **Presence and fences.**
-    - With an instance of the scope running (either backend), every script
-      exits 2 and changes nothing; with an instance of another scope
-      running, the scripts proceed.
+    - With an instance of the scope running (either backend), migration,
+      `--abort`, release and restore exit 2 and change nothing; with an
+      instance of another scope running, they proceed. The snapshot backup
+      succeeds with an instance of the scope running.
     - An instance started while a script holds the presence lock fails to
       boot.
     - A file instance whose listener is down while the migration runs,
-      sharing the directory, has its next session save after the migration
-      refused with `storage_error` and no file written.
+      sharing the directory, has its next session save, `get` of a session
+      it cached before the migration, and session list after the migration
+      refused with `storage_error`, and no file written.
+    - A file instance that saves a session while a `postgres` instance
+      makes a fresh claim, with a barrier between the claim's *F* check and
+      its marker write, either has its file seen (the claim refused) or its
+      save fenced; no session file exists beside an *A* with the empty
+      fingerprint.
     - A PostgreSQL instance missed by a release has its next session read
-      and save refused with `storage_error`, and no row is written; the
-      statement log still shows `SET TRANSACTION` and `set_config` only as
-      the first two statements.
+      and save refused with `storage_error`, and after that a `get` of a
+      cached session too, and no row is written; the statement log still
+      shows `SET TRANSACTION` and `set_config` only as the first two
+      statements.
 24. **Erasure.** With the scope migrated, erasure scrubs the actor in every
     session row and in the retained files; after it, `--release-authority`
     names the export.
