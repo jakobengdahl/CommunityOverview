@@ -65,6 +65,8 @@ settled in the section named.
 | F12 | The binding is per thread, but entity writes and merges run on the I/O worker (`storage.py:1472-1477`, `:4221`), so a unit's graph batch would commit on its own connection and the unit's thread would wait on the worker holding a connection | The unit drains the I/O queue at entry, before it checks out; after checkout, `_commit` runs its batch on the calling thread and never submits to or waits on the worker; the binding never crosses threads, and no thread waits on the worker while holding a connection. The outside-a-unit guard runs in `GraphStorage` on the calling thread ([Unit of work](#unit-of-work), [Why there is no cycle](#lock-order-and-deadlock-avoidance)). |
 | F13 | Part 1 commits to auditing the bodies run under locks 1-3 (the staged `run`, the copy insertion) for a later lock-3 acquisition and moving it to the entry | Replaced: no hand audit in this spec. Test 9's lock-order checks enforce the order on every path it runs, and the one inversion known today is Follow-up B ([Lock order](#lock-order-and-deadlock-avoidance), [Follow-ups](#follow-ups)). |
 | F14 | `_apply_op_sync` restores `state`, `seq` and the ring only when `persist` raises (`session_manager.py:3261-3270`). A joined persist succeeds, so a later rollback of a plain session transaction (reference insertion, the staged write path) leaves the cached session holding the rolled-back op at the committed row's version, and its next conditional `UPDATE` commits that op. Part 1 evicts after a rollback only ids cached with no remembered version, and after a `COMMIT` failure only for `_mutate` | Extends part 1: when a session or template transaction rolls back, every session persisted in it is evicted, as on an unknown outcome ([After commit only](#after-commit-only-broadcasts-and-notifications)). |
+| F15 | Not every layer-side read goes through `_run_layer`: `holds_staged_sessions` checks out its own connection and, with staging off, runs on every session request under the store lock, including inside a copy insertion's unit, so the store-lock holder would take a second connection and at size 1 stall until the checkout timeout | `holds_staged_sessions` joins the binding; every other checkout goes through one helper that raises, instead of waiting, when the thread's binding already holds a connection. Test 9 also runs with staging off ([Setup statements](#setup-statements-are-issued-once), [Test plan](#test-plan)). |
+| F16 | Follow-up B's direct system-node creation, entering the store's `transaction()` as the staged path does, would bind a connection at the nested `_mode` reads, so its direct graph write would reach `_commit` outside a unit with a bound connection | Direct creation holds the store lock itself, not a `transaction()`; its nested session reads then run as calls outside `transaction()` and return their connection, so `_commit` runs with none bound ([Store lock and lazy checkout](#store-lock-and-lazy-checkout), [Follow-ups](#follow-ups)). |
 
 
 ## Current state the design relies on
@@ -114,6 +116,12 @@ settled in the section named.
   `_resolve_failed_write` calls `read_write_evidence`
   (`storage.py:1603-1686`), which checks out a pooled connection
   (`postgres_backend.py:2083`).
+- **The staged-records check checks out its own connection.** With staging
+  off, `_mode` (`staging.py:1130`) calls
+  `store_holds_unreadable_records` (`write_modes.py:124-145`), which on a
+  shared PostgreSQL store calls `holds_staged_sessions`
+  (`postgres_backend.py:2132`) on every request until it first answers
+  true.
 - **Entity writes and merges run on the I/O worker, not the caller.**
   `GraphStorage._commit` submits `_do_apply` to the single I/O worker and
   blocks on `future.result()` (`storage.py:1472-1477`); `_persist`
@@ -163,7 +171,11 @@ The session and template backends of one instance share one `RLock`, the
 *store lock* (part 1, [The backends](session-template-postgres-store.md#the-backends)).
 `transaction()` on either backend takes the store lock and records the
 kind it opened. It checks out nothing. The first statement issued on the
-thread while the store lock is held checks out one connection. The
+thread while a `transaction()` or `unit_of_work()` is open checks out one
+connection and binds it. A statement issued while the thread holds only the
+store lock itself, with no `transaction()` or unit open, binds nothing: it
+runs as a [call outside `transaction()`](#calls-outside-transaction) and
+returns its connection before it returns. The
 **owner** of the database transaction is then the open `unit_of_work()`
 if there is one, else the outermost open `transaction()` on the thread,
 never a nested context that happened to issue the statement (a `get()`
@@ -187,10 +199,11 @@ all `is_writing` needs, since the writer map is per instance.
 
 A protocol method called with no `transaction()` open on the thread runs
 as one: it takes the store lock, checks out, issues the setup, takes its
-kind's key, runs its statement and commits. That matches the file backend,
-whose `load`, `save` and `delete` each enter `transaction()`. The op-persist
-path (`persist`, `persist_snapshot`) is therefore covered by the same lock
-and connection rules. Lock order is kept: these callers hold
+kind's key, runs its statement, commits and returns the connection to the
+pool, so the thread's binding holds no connection afterwards. That matches
+the file backend, whose `load`, `save` and `delete` each enter
+`transaction()`. The op-persist path (`persist`, `persist_snapshot`) is
+therefore covered by the same lock and connection rules. Lock order is kept: these callers hold
 `SessionStore._lock` (lock 1) before the store lock (lock 2), as `get()`
 does.
 
@@ -208,9 +221,26 @@ first. So:
   the same level and scope (`postgres_backend.py:1629-1630`, `:2189-2190`),
   and start at their first data statement.
 - `staged_status`, `load_layer`, `record_staged`, `stage`, `retire` and the
-  other layer methods reach the connection only through `_run_layer`, so
-  they inherit that rule. So does `staged_status` reached from
+  other layer methods reach the connection through `_run_layer`, so they
+  inherit that rule. So does `staged_status` reached from
   `create_with_capacity` inside a plain `transaction()`.
+- `holds_staged_sessions` (`postgres_backend.py:2124-2153`) checks out its
+  own connection today, and it is reached under the store lock: with
+  staging off it is `WriteModes`' `unreadable_records` check
+  (`server.py:535`, `storage.py:723-726`), asked on every request that
+  names a session until a record is seen, since a negative answer is never
+  cached (`write_modes.py:135-145`). `_mode` asks it first
+  (`staging.py:1130`), and copy insertion reaches `_mode` inside its unit
+  (`templates.py:1271` → `service._write` → `for_write`). So it joins the
+  binding like `_run_layer`: on a bound connection it runs its two reads in
+  a savepoint, without `_bind_scope`.
+- Every other pooled checkout in the backend (`postgres_backend.py:487`,
+  `:847`, `:906`, `:1209`, `:1290`, `:1325`, `:1377`, `:2623` and the
+  rest) goes through the same checkout helper, which consults the binding.
+  A checkout on a thread whose binding holds a connection, by a method
+  that does not join, raises instead of waiting on the pool; the
+  instrumentation reports it. A second checkout by the store-lock holder
+  then fails at once rather than stalling until the checkout timeout.
 - `read_write_evidence` never joins: it is called only after the owning
   transaction has ended (part 2b).
 - `_ensure_schema` (`postgres_backend.py:471`) checks out its own connection
@@ -324,8 +354,10 @@ the instrumentation asserts.
   while it holds a connection.** A unit drains the queue at entry, before
   it checks out, and after checkout runs its graph batch on its own thread
   and submits nothing ([Unit of work](#unit-of-work)). Outside a unit, a
-  graph writer waits on the worker holding lock 3 and no connection (the
-  guard above refuses a write from a thread with a bound connection). The
+  graph writer waits on the worker holding lock 3, possibly locks 1 and 2
+  as well (direct system-node creation after Follow-up B), and no
+  connection (the guard above refuses a write from a thread with a bound
+  connection). The
   worker itself holds no ordered lock and never takes lock 3, so a drain
   under lock 3 ends. Handing the binding to the worker instead was rejected:
   a whole-graph save queued first-in-first-out ahead of a later batch of the
@@ -669,7 +701,11 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
      only as the first two statements of each transaction.
 
    The same run with the boot minimum bypassed at `pool_size=1` completes
-   too, which shows the minimum is not what prevents deadlock. A layer
+   too, which shows the minimum is not what prevents deadlock. Both runs
+   are repeated with staging off and the store's `unreadable_records`
+   check wired as at boot (the staged operations left out): the copy
+   insertions then reach `holds_staged_sessions` inside their units, and
+   the same assertions hold, with no checkout timeout at `pool_size=1`. A layer
    deadlock forced from a second connection, which holds an entry row the
    joined `stage` needs and then waits on a row the creation transaction
    holds, fails `copy_session` with `storage_error`: no record, entry or
@@ -732,7 +768,7 @@ These replace part 1's part 2 items 5-9.
 
 ## Follow-ups
 
-- **Code fix (B):** remove the inversion in direct system-node creation (`system_nodes.py:247`, `:262`). Every path takes locks 1, 2, 3 in order, so direct creation takes `SessionStore._lock` and the store lock first, then `node_lifecycle_lock`, then the write lock: the order the staged path uses (`service.py:165-168`) with the lifecycle lock added, as `GraphStorage.add_nodes` takes it before the write lock (`storage.py:3212`). The nested `service.add_nodes` (`:262`) then only re-enters locks it already holds: `_write` → `for_write` → `get_session` re-enters lock 1 (an `RLock`, `session_store.py:921`), and its lifecycle acquisition (`service.py:910`) re-enters lock 3. Resolving the session mode or calling `get_session` before any lock does not remove the inversion, since that nested `get_session` would still be the thread's first acquisition of lock 1 while it holds lock 3, and test 9's lock-order checks would fail. Test 9 leaves direct system-node creation out until this lands, since those checks fail on today's code; the fix adds it to test 9's concurrent set, with a direct-mode session bound.
+- **Code fix (B):** remove the inversion in direct system-node creation (`system_nodes.py:247`, `:262`). Every path takes locks 1, 2, 3 in order, so direct creation takes `SessionStore._lock` and the store lock first, then `node_lifecycle_lock`, then the write lock: the order the staged path uses (`service.py:165-168`) with the lifecycle lock added, as `GraphStorage.add_nodes` takes it before the write lock (`storage.py:3212`). The nested `service.add_nodes` (`:262`) then only re-enters locks it already holds: `_write` → `for_write` → `get_session` re-enters lock 1 (an `RLock`, `session_store.py:921`), and its lifecycle acquisition (`service.py:910`) re-enters lock 3. Resolving the session mode or calling `get_session` before any lock does not remove the inversion, since that nested `get_session` would still be the thread's first acquisition of lock 1 while it holds lock 3, and test 9's lock-order checks would fail. Direct creation takes the store lock itself (the shared `RLock`), not the store's `transaction()` as the staged path does: with a `transaction()` open, the nested `_mode` reads (`staged_status`, `get_session`, `staging.py:1130-1141`) would bind a connection that the outer context owns, and the direct `run(None)` (`service.py:161-162`) would then reach `GraphStorage._commit` outside a unit on a thread with a bound connection, which the guard refuses. With the bare store lock, each nested read runs as a call outside `transaction()` and returns its connection, so `_commit` waits on the I/O worker holding locks 1-3 and no connection. Test 9 leaves direct system-node creation out until this lands, since those checks fail on today's code; the fix adds it to test 9's concurrent set, with a direct-mode session bound, in both the staging-on and the staging-off runs, and asserts that its `_commit` ran with no connection bound on the thread.
 - **Audit (C):** during the store build, audit the remaining paths with test 9's lock-order checks, not prose.
 
 ## Open questions for the owner
