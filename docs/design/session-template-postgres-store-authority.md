@@ -498,11 +498,14 @@ rows and file bytes, never message text.
     `foreign_marker`, exit 2, and leave the marker, the rows and the files
     byte-identical; `--export` under scope `a`'s settings then releases
     the directory and scope `b` boots. The same holds with scope `a`'s
-    setting changed to `b` while cut over. A damaged marker is refused
-    the same way with `damaged_marker`; once it is removed, a `postgres`
-    boot of the scope that owns the directory boots on rows with both
-    markers written, from the cut-over state and from an emptied
-    directory.
+    setting changed to `b` while cut over. The migration under a schema
+    without the session tables, over a directory carrying scope `a`'s
+    markers from another schema, exits 2 with `foreign_marker`, and that
+    schema still has no session table (D7). A damaged marker is refused
+    the same way with `damaged_marker`, the empty-schema check included;
+    once it is removed, a `postgres` boot of the scope that owns the
+    directory boots on rows with both markers written, from the cut-over
+    state and from an emptied directory.
 25. **Interrupted states, end to end.** Each state of
     [What the table covers](#what-the-table-covers) is produced by killing
     a real run at that point (between the two marker writes and between
@@ -519,7 +522,12 @@ rows and file bytes, never message text.
     were served, restored after an export, has the cut-over's files:
     `--export` removes its markers when nothing was written between the
     cut-over and the export, and names the backups when a write came
-    before the copy was taken.
+    before the copy was taken. The one state no run writes, *A* with *M*
+    absent, `to_rows` or `to_files`, is built by writing the rows
+    directly, with both markers ours and *F* = *R*: the migration and
+    `--export` each exit 2 with `backups` and leave the rows, the markers
+    and the files byte-identical (D6), where without the check the
+    migration would exit 0 and `--export` would release or resume.
 26. **Setting and claim.** `SESSION_BACKEND` trimmed and case-folded;
     empty is `file`; another value, and `postgres` on a file graph, are
     `PersistenceConfigurationError`. A `file` boot on a PostgreSQL graph
