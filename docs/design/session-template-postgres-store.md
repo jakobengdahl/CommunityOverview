@@ -863,6 +863,12 @@ asks it to.
    file-backed, are kept. A run interrupted before release leaves the
    authority row, so a file boot is still refused and a re-run rewrites the
    same files.
+7. **Abort**, instances stopped. `--abort` ends a migration that never cut
+   over: if the scope has no `authority` row, it deletes in one transaction
+   every `session_records` row of the scope and its `migration` row, and
+   touches no file; with an `authority` row it refuses, naming
+   `--release-authority`. Rows of an uncut migration were never served, so
+   the files are current and nothing is exported.
 
 **Boot guards**, per scope, so neither store is lost silently:
 
@@ -872,6 +878,11 @@ asks it to.
 - `SESSION_BACKEND=postgres`, none of these: claim authority (fresh install).
 - `SESSION_BACKEND=file` and the scope's `authority` row says `postgres`:
   refuse, naming `--release-authority`.
+- `SESSION_BACKEND=file`, no `authority` row, and the scope has a
+  `migration` row: refuse, naming a re-run of the migration and `--abort`.
+  Otherwise files written after an interrupted run would leave its rows
+  unmatchable: a re-run is refused (fingerprint differs) and a PostgreSQL
+  boot is refused (rows present).
 
 Profile templates are configuration and are not migrated; the boot collision
 check (`server.py:547-552`) reads the table instead of the directory.
@@ -910,7 +921,7 @@ The core records a shared PostgreSQL session backend behind the
 (`MULTI_USER_SESSIONS_DESIGN.md:345-347`). This design fits such a backend:
 
 - The protocol signatures do not change (contract obligation 1,
-  `MULTI_USER_SESSIONS_DESIGN.md:966`); the core backend is one
+  `MULTI_USER_SESSIONS_DESIGN.md:967`); the core backend is one
   implementation a deployment may use or replace.
 - Rows hold exactly the `Session` document (obligation 2) and no graph
   internals.
@@ -1050,6 +1061,10 @@ backend's tests do. Each names the guarantee it falsifies.
     writes, `--export-in-place --release-authority` leaves the directory
     equal to the rows, keeps `shape-library`, `user-preferences` and
     `conversation-taint` byte-identical, and a file boot then succeeds.
+    A run killed after its first batch refuses a file boot; `--abort` then
+    empties the scope's rows and `migration` row, leaves every file
+    byte-identical, and a file boot succeeds; `--abort` after cut-over is
+    refused and changes no row.
 18. **Boot guards.** Each guard refuses or claims as listed.
 19. **Backup round-trip.** A PostgreSQL snapshot backup taken while a writer
     runs restores into an empty scope with every session, template,
@@ -1124,7 +1139,7 @@ Three items, each its own PR and review, in this order.
 10. `SESSION_BACKEND`, boot validation and guards, server wiring, startup
     log.
 11. `scripts/migrate_sessions_to_postgres.py`: resume, two-way verify,
-    release and in-place export.
+    release, abort and in-place export.
 12. PostgreSQL backup and restore integrations, actor erasure entry;
     `SESSION_BACKUP.md` and the threat model.
 13. Tests 15-19.
