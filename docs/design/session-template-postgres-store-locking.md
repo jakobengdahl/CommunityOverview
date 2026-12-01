@@ -306,9 +306,11 @@ the instrumentation asserts.
   this spec does not audit paths by hand. One inversion exists in the code
   today, on the file backend as well: direct system-node creation holds the
   write lock (`system_nodes.py:247`) and then, through `service.add_nodes`
-  (`:262`), takes `node_lifecycle_lock` and locks 1 and 2 (`for_write`,
-  `_mode`, `get_session`). Removing it is a code fix outside this spec
-  ([Follow-ups](#follow-ups)).
+  (`:262`), takes locks 1 and 2 (`for_write`, `_mode`, `get_session`) and
+  `node_lifecycle_lock` (`service.py:910`), while copy insertion and
+  `GraphStorage.add_nodes`/`delete_nodes` take the lifecycle lock first
+  (`templates.py:944-945`, `storage.py:3212`, `:4677`). Removing it is a
+  code fix outside this spec ([Follow-ups](#follow-ups)).
 - *In-process waits against connections.* A thread waiting on the pool holds
   no lock 1-3 that the connection holders need. The store-lock holder never
   waits on lock 1-3 again (it took them first). A graph writer holding lock 3
@@ -730,7 +732,7 @@ These replace part 1's part 2 items 5-9.
 
 ## Follow-ups
 
-- **Code fix (B):** remove the inversion in direct system-node creation (`system_nodes.py:247`, `:262`) by resolving the session mode and `get_session` before the write lock when nothing is staged. Test 9 leaves direct system-node creation out until this lands, since its lock-order checks would fail on today's code; the fix adds it to test 9's concurrent set, with a direct-mode session bound.
+- **Code fix (B):** remove the inversion in direct system-node creation (`system_nodes.py:247`, `:262`). When nothing is staged, the path resolves the session mode and `get_session` before any lock, then takes `node_lifecycle_lock` before the write lock, as `GraphStorage.add_nodes` does (`storage.py:3212`); `service.add_nodes`' own acquisition (`service.py:910`) then re-enters a lock the thread already holds. Resolving the session alone is not enough: the lifecycle lock would still be taken under the write lock. The staged path keeps its order (locks 1 and 2, then the write lock) and takes no lifecycle lock. Test 9 leaves direct system-node creation out until this lands, since its lock-order checks would fail on today's code; the fix adds it to test 9's concurrent set, with a direct-mode session bound.
 - **Audit (C):** during the store build, audit the remaining paths with test 9's lock-order checks, not prose.
 
 ## Open questions for the owner
