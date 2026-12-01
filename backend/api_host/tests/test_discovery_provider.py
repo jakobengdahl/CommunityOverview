@@ -24,6 +24,7 @@ from backend.api_host.tests.test_auth_middleware import _make_config
 from backend.api_host.tests.test_discovery_routes import DISCOVERY, _profile
 from backend.config.discovery_config import (
     MCP_SERVER_CARD_MEDIA_TYPE,
+    SERVER_CARD_SCHEMA_URI,
     parse_discovery_config,
 )
 from backend.runtime.extensions import RuntimeExtensions
@@ -186,6 +187,10 @@ FOREIGN_URLS = [
         "not a mapping",
         *[_card(websiteUrl=uri) for uri in NON_OWN_URIS],
         *[_card(icons=[{"src": uri}]) for uri in NON_OWN_URIS],
+        _with((("metadata", "$schema"), SERVER_CARD_SCHEMA_URI)),
+        _with((("data", "$schema"), SERVER_CARD_SCHEMA_URI), drop=("url",)),
+        _card(_meta={"$schema": SERVER_CARD_SCHEMA_URI}),
+        _card(**{"$schema": "https://graph.example.org/card.schema.json"}),
     ],
 )
 def test_public_drops_each_invalid_provider_entry_and_keeps_the_core_entries(entry):

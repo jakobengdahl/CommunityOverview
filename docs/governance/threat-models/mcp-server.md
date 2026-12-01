@@ -185,8 +185,11 @@ Skill nodes created by existing tools are not the planned protocol capability.
   foreign `urn:air` names, and every URL in them spelled as an absolute URL
   on the `public_base_url` origin or a `skill://` in the build. A string
   under any key the pinned schemas declare as a URI (`url`, `websiteUrl`,
-  `src`, `uri`, `governanceUri`, `@context`), at any depth, must be such a
-  URL, so a `javascript:`, `data:` or `mailto:` value drops the entry; a string a
+  `src`, `uri`, `governanceUri`, `@context`, `$schema`), at any depth, must be
+  such a URL, so a `javascript:`, `data:` or `mailto:` value drops the entry.
+  The one exception is a server card's top-level `data.$schema`, which must
+  equal the pinned card schema URI and is then exempt; a `$schema` anywhere
+  else is held to the rule. A string a
   client would parse as one URL, after dropping TAB, LF and CR anywhere and
   skipping any leading whitespace or non-printable character, is checked whole, so it may hold no whitespace or
   control character. Only an MCP server card may carry the server
