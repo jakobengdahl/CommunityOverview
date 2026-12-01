@@ -269,11 +269,12 @@ reads the catalog and never creates them (part 1). *A* is the scope's
 |---|---|---|
 | `file` | tables, *A* | refuse, naming `--export` |
 | `file` | tables, *M* is `to_files` | refuse, naming `--export` |
-| `file` | *K* | refuse, naming the migration script: a cut-over stopped before *A* committed, and a re-run finishes it or removes the markers (no database read needed, so this covers a file graph too) |
+| `file` | tables, *K*, *M* is `synced` | refuse, naming `--export`: a release stopped after its verify, and a re-run removes the markers (or, after a directory restore, refuses naming the backups) |
+| `file` | *K* | refuse, naming the migration script: a cut-over stopped before *A* committed, and a re-run finishes it or removes the markers. On a file graph, which reads no database, it names both scripts; each refuses the other's interrupted run, naming it |
 | `file` | otherwise (including *M* `synced` or `to_rows`) | boot on files |
 | `postgres` | *A*, *Files* without *K* | refuse: files were written outside the cut-over |
 | `postgres` | *A*, otherwise | boot on rows |
-| `postgres` | no *A*, and *Files*, *Rows* or *M* | refuse, naming the migration script |
+| `postgres` | no *A*, and *Files*, *Rows* or *M* | refuse, naming `--export` when *M* is `to_files`, or `synced` with *K*; otherwise the migration script |
 | `postgres` | no *A*, none of those | fresh claim: write *K*, then insert *A* with `origin: "fresh"` and *E* and a `synced` row with *E*, `ON CONFLICT DO NOTHING` under the session key, so instances booting together agree; boot on rows |
 
 A `postgres` boot evaluates *Files* and *K* and writes *K* while holding
@@ -311,9 +312,15 @@ every transaction holds the scope's session and template advisory keys
    - `to_files`: an export was interrupted; exit 2, naming `--export`.
    - *A* present: the rows are served. *R* = *F*: exit 0 (already cut
      over). Otherwise exit 2, naming `--export`.
-   - *R* = *F*: continue at step 4.
+   - `synced` and a marker exists: the markers outlived a release, since a
+     migration writes them only after `to_rows` ([Export](#export-and-release-rows-to-files)).
+     *R* = *F*: an export stopped after its verify committed; exit 2,
+     naming `--export`, which removes them. Otherwise the directory was
+     restored from a copy taken while the rows were served; exit 2, naming
+     the backups ([Backup and restore](#backup-and-restore)).
    - `to_rows`: resume; set `target` to *F*.
-   - *R* = *B*: start; write `to_rows` with `base` *B* and `target` *F*.
+   - *R* = *B* or *R* = *F*: start; write `to_rows` with `base` *B* and
+     `target` *F* (step 3 then has nothing to write when *R* = *F*).
    - otherwise the rows changed since the last sync without being served
      (a restored dump, say); exit 2, naming the backups.
 3. **Sync.** Compute the plan from the files and the rows' `(kind, id,
@@ -337,11 +344,12 @@ every transaction holds the scope's session and template advisory keys
 
 **Leaving without a cut-over.** Every exit other than 0 after step 0, a
 verify failure included, ends with one transaction reading *A* and the
-`migration` row; with no *A* and no `to_files`, the script removes both
+`migration` row; with no *A* and `to_rows`, the script removes both
 markers before it releases the directory locks, so the files stay
 authoritative and a file boot succeeds. A marker is removed only while no
 *A* exists, so an instance that boots on files never meets rows that were
-served.
+served. Markers found with `synced` or `to_files` belong to an export and
+are left for `--export`.
 
 No record file is modified or deleted; in `sessions_dir` the script writes
 and removes only the markers. If it cannot read *A* and the `migration`
@@ -374,8 +382,8 @@ is once no marker remains; the files stay authoritative.
   `(session, id)` row with no session file: it is deleted before the
   `(template, id)` row is written under the same key.
 - Rows are never merged with files of unknown age: a run starts only over
-  rows equal to *B*, a state the files also held, and only the script
-  writes rows until it cuts over.
+  rows equal to *B*, a state the files also held, or already equal to the
+  files, and only the script writes rows until it cuts over.
 
 ## Export and release: rows to files
 
@@ -393,12 +401,15 @@ tables.
 1. **Decide**, in one transaction, the first rule that matches:
    - `to_rows`: a migration was interrupted; exit 2, naming the migration.
    - no *A* and no `to_files`: the files are served. *R* = *F*: remove any
-     markers, exit 0. Otherwise exit 2, naming the migration.
+     markers, exit 0. Otherwise, with a marker present, the directory was
+     restored from a copy taken while the rows were served; exit 2, naming
+     the backups ([Backup and restore](#backup-and-restore)). Otherwise
+     exit 2, naming the migration.
    - `to_files`: resume; read *R* and set `target` to it.
-   - *A* present: delete *A* (Fence 2), then read *R*. *F* = *R*: continue
-     at step 3. *F* = *B*: start; write `to_files` with `base` *B* and
-     `target` *R*. Otherwise the files changed while the rows were served;
-     roll back and exit 2, naming the backups.
+   - *A* present: delete *A* (Fence 2), then read *R*. *F* = *B* or *F* =
+     *R*: start; write `to_files` with `base` *B* and `target` *R* (step 2
+     then has nothing to write when *F* = *R*). Otherwise the files changed
+     while the rows were served; roll back and exit 2, naming the backups.
 2. **Write.** For each row, write `doc` to `<sessions_dir>/<id>.json` (kind
    `session`) or `<sessions_dir>/templates/<id>.json` (kind `template`,
    tombstones included) where the file is missing or its bytes differ.
@@ -419,11 +430,15 @@ The rows are never modified or deleted; after an export both replicas hold
 the same records and the scope keeps its rows. Releasing a scope never
 reads or writes another scope's rows.
 
-**Resume.** An interruption after step 1 leaves `to_files` and the markers;
-a file boot is refused and a re-run writes and removes only what still
-differs, then verifies. An interruption after step 3 commits leaves only
-the markers; a re-run takes the "no *A*" rule, finds *R* = *F* and removes
-them.
+**Resume.** Every run that deletes *A* writes `to_files` in the same
+transaction, so an interruption after step 1 leaves `to_files` and the
+markers; a file boot and a migration are refused, naming `--export`, and a
+re-run writes and removes only what still differs, then verifies. An
+interruption after step 3 commits leaves `synced`, no *A* and the markers;
+a file boot and a migration are refused, naming `--export` (a migration
+never leaves markers beside `synced` without *A*), and a re-run takes the
+"no *A*" rule, finds *R* = *F* and removes them. No interruption of an
+export leaves a state from which a migration cuts back over.
 
 ## Stores that stay in `sessions_dir`
 
@@ -470,10 +485,18 @@ part; they read the served replica and open a fenced directory with
 
 **Restoring.** A directory copy is restored as a whole into an emptied
 `sessions_dir`, with every instance of the scope stopped, and brings back
-the markers it was taken with. While the files are served (no *A*), the
-restored files reach the rows by the next migration: the rows are still at
-*B*, so it syncs them to the restored set, deleting rows the copy does not
-hold. While the rows are served, a copy taken before the migration has no
+the markers it was taken with. While the files are served (no *A*), a copy
+taken while the files were served (no markers) is served as restored, and
+its files reach the rows by the next migration: the rows are still at *B*,
+so it syncs them to the restored set, deleting rows the copy does not hold.
+A copy taken while the rows were served (before an export, say) holds the
+markers and the unserved replica of that time, not served data: restored
+after an export, a file boot, the migration and `--export` all refuse it,
+naming the backups, and change nothing. It is restored only together with the dump taken in the
+same step, which brings back *A* and the rows of that time; a later
+`--export` then returns that point to files. To keep the current files
+served instead, restore a copy taken after the export (release step 4).
+While the rows are served, a copy taken before the migration has no
 markers, so a `postgres` boot refuses, and an export refuses it as files
 changed since *B*; the operator restores the dump instead, or exports
 first. A dump is restored with the database's own tools; it brings back
@@ -509,9 +532,12 @@ refuses naming the migration script, the run was killed while cutting over:
 re-run it; it either cuts over (exit 0) or exits removing the markers,
 after which file instances may start. An interrupted
 export must be finished before any instance starts; the boot guards refuse
-both backends until it is. A refusal naming the backups means the replica a
-run would overwrite has changed outside the scripts: restore the one to
-drop from its backup taken in step 2, then run the script again.
+both backends, and the migration refuses, naming `--export`, until it is. A
+refusal naming the backups means the replica a run would overwrite has
+changed outside the scripts: restore the one to drop from its backup taken
+in step 2, then run the script again. After a directory restore that
+brought back markers, restore the dump taken in the same step with it
+([Backup and restore](#backup-and-restore)).
 
 ## Test plan
 
@@ -545,7 +571,11 @@ convention and skip without a DSN. Each names what it falsifies.
     2 and changes no row; with files changed while the rows were served, an
     export exits 2 and changes no file or row. A copy of `sessions_dir`
     taken before a migration, restored into an emptied directory after an
-    export and file writes, migrates to rows equal to the copy.
+    export and file writes, migrates to rows equal to the copy. A copy
+    taken while the rows were served, restored the same way, is refused by
+    a file boot, the migration and `--export`, each changing nothing;
+    restoring the dump taken with it, `--export` then completes and a file
+    boot serves the copy's point.
 18. **Export, fences and boot guards.** After a session is updated, one
     deleted, one created, and a template created under the deleted
     session's id through the PostgreSQL backends, `--export` leaves the
@@ -556,6 +586,12 @@ convention and skip without a DSN. Each names what it falsifies.
     and the markers, and a file boot then loads every record with the same
     shape library revision. Killed after its first file write, a file boot,
     a `postgres` boot and a migration are refused and a re-run completes.
+    An export over files already equal to the rows (*F* = *R*), killed
+    after its decision commits and again after its verify commits, leaves
+    `to_files` and then `synced` with the markers; in both states a file
+    boot and a `postgres` boot are refused naming `--export`, a migration
+    exits 2 inserting no *A*, and a re-run of `--export` ends with no *A*
+    and no marker.
     A PostgreSQL backend that was serving fails its next write with
     `SessionStoreFenced` once the export has deleted *A*, and that write is
     in no replica; a file backend opened before the migration fails its
