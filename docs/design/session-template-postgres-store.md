@@ -497,20 +497,18 @@ and, before re-raising, *evicts* the session under `SessionStore._lock`:
   `apply_ops`, and copy insertion's undo (`templates.py:1311-1314`), which
   passes the inserted-into `session`. That undo then calls
   `manager.store.persist(session)` (`:1315-1318`), which after an eviction
-  meets the detached-object guard below and raises without a statement. The
-  insertion records whether the op's `store.persist` succeeded, not whether
-  `_apply_op_sync` returned: that call persists inside its rollback `try`
-  (`session_manager.py:3260`) but runs `before_broadcast`, for a staged
-  target `publish_staged_events` (`templates.py:1292-1296`), after it and
-  outside it (`:3275-3276`), so a raising `before_broadcast` leaves the op in
-  the row although `_apply_op_sync` never returned. `_apply_op_sync` therefore
-  takes an `on_persisted` callback it calls right after `store.persist`
-  returns, and the insertion sets its flag there. If the flag is unset, the
-  row never held the op, so the guarded `persist` is not a failed undo step
-  and adds no residue. If it is set, the op stays in the row (or a peer's later write does) and the step is a failed
-  one: the residue reports the session as not re-persisted, and the
-  response is `storage_error` with `rollback_incomplete: true` (as under
-  "File-backed graph" above);
+  meets the detached-object guard below and raises without a statement. That
+  guarded `persist` is not a failed undo step and adds no residue, whether or
+  not the op's own `store.persist` succeeded (a raising `before_broadcast`,
+  for a staged target `publish_staged_events`, `templates.py:1292-1296`, runs
+  after the persist, `session_manager.py:3275-3276`). Only the PostgreSQL
+  session backend evicts, and there the insertion runs inside the session
+  backend `transaction()` it entered at `templates.py:943`; the op's persist
+  joins that transaction, and the insertion's re-raise (`:1345`) leaves the
+  `ExitStack` with the exception, so the transaction rolls back with the
+  op's persist in it and the row keeps its pre-op state. No `on_persisted`
+  callback is needed: an op persisted inside a rolled-back transaction does
+  not remain;
 - it calls an `on_evict(session_id)` hook, which `SessionManager` sets (as it
   sets `id_reserved`) to publish `{"type": "resync"}` on the session's bus,
   the sentinel the slow-consumer path already sends (`session_hub.py:138-143`);
@@ -947,12 +945,12 @@ backend's tests do. Each names the guarantee it falsifies.
    seq 5 after B wrote seqs 6-8 returns `None`, never `[4, 5]`, also when a
    `get()` on another thread reloads the row between the eviction and
    `restore_ring` (through `_apply_op_sync`, `apply_ops` and copy
-   insertion's undo). A copy insertion whose op persisted, then failed, on a
-   session evicted before its undo answers `storage_error` with
-   `rollback_incomplete: true` and the session reported not re-persisted,
-   also when the failure is a raising `before_broadcast` (staged target's
-   `publish_staged_events`) after the persist;
-   one whose op save conflicted answers its original error. A `persist`
+   insertion's undo). A copy insertion on a session evicted before its undo,
+   with every other undo step succeeding, answers its original error without
+   `rollback_incomplete`, and the next `get()` returns the row's pre-op
+   state, both when its op save conflicted and when its op persisted, then
+   failed, also when the failure is a raising `before_broadcast` (staged
+   target's `publish_staged_events`) after the persist. A `persist`
    or `persist_snapshot` of the evicted object raises and issues no statement.
    A shape library commit whose session save conflicts evicts and publishes
    `resync`, and one given an evicted `Session` raises without a statement.
