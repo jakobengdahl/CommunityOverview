@@ -330,7 +330,7 @@ files stayed authoritative (part 3a, Resume).
 | `foreign` | *X* | refuse, `foreign_marker` |
 | `authority-unsynced` | *A*, *M* not `synced` | refuse, `backups` |
 | `rows` | *A*, *K2* | boot on rows |
-| `rows-restore-markers` | *A*, not *K2*, no *Files* | write the missing markers, boot on rows. Nothing in the directories can be lost; this is a new or emptied `sessions_dir`, or one restored from before a fresh claim |
+| `rows-restore-markers` | *A*, not *K2*, no *Files* | write the missing markers, boot on rows. Nothing in the directories can be lost; this is a new or emptied `sessions_dir`, one restored from before a fresh claim, or another instance's own directory after a fresh claim |
 | `rows-unmarked-files` | *A*, not *K2*, *Files* | refuse, `migrate`: the directory was replaced since the cut-over. The migration restores the markers when the files are a replica it knows, and otherwise names the backups |
 | `export-interrupted` | *M* `to_files` | refuse, `export` |
 | `export-markers-left` | *M* `synced`, *K* | refuse, `export` |
@@ -346,7 +346,11 @@ transaction, still holding the session key, insert *A*
 *M* `{"state": "synced", "fingerprint": E, "records": 0, "at": ...}`, and
 commit. Instances booting together are serialized by the session key and,
 on a shared `sessions_dir`, by the directory locks; the second re-reads in
-its own transaction after the first committed and takes `rows`. Killed
+its own transaction after the first committed. On a shared `sessions_dir`
+it finds the first's markers and takes `rows`. With per-instance
+directories the first wrote markers only into its own, so the second finds
+*A*, no markers and no *Files* and takes `rows-restore-markers`: it writes
+its own markers and serves the rows. Killed
 after the markers and before the commit, the scope is left with markers
 and nothing else: `claim-interrupted` for a file boot, `claim` again for a
 `postgres` boot.
@@ -448,11 +452,13 @@ an emptied directory. With this part's rules (D8):
 - **Copy taken while the files were served** (no markers), restored while
   the files are served: `files`. The next migration syncs the rows to it.
 - **Copy taken while the rows were served** (both markers), restored after
-  an export: a file boot refuses (`export-markers-left`). `--export` removes
-  the markers when the copy's files equal the rows (*F* = *R*, nothing was
-  written while it was served after the copy), and otherwise names the
-  backups; then restore the dump taken with the copy, and `--export`
-  returns that point to files.
+  an export: a file boot refuses (`export-markers-left`). Files are never
+  written while the rows are served, so the copy's files are those of the
+  cut-over (the migration's *B*), whenever during that period it was taken.
+  `--export` removes the markers when they equal the rows (*F* = *R*, which
+  holds only if nothing was written between the cut-over and the export),
+  and otherwise names the backups; then restore the dump taken with the
+  copy, and `--export` returns that point to files.
 - **Copy taken before the migration** (no markers), restored while the rows
   are served: a `postgres` boot refuses (`rows-unmarked-files`). A copy
   taken after the last write before the migration has *F* = *B*, so the
@@ -505,13 +511,20 @@ rows and file bytes, never message text.
     a later `--export` leaves the files equal to the rows. A copy taken
     before a write that preceded the migration, and files changed from
     both *R* and *B* under an unmarked directory, make the migration exit
-    2 naming the backups, changing nothing.
+    2 naming the backups, changing nothing. A copy taken while the rows
+    were served, restored after an export, has the cut-over's files:
+    `--export` removes its markers when nothing was written between the
+    cut-over and the export, and names the backups when a write came
+    before the copy was taken.
 26. **Setting and claim.** `SESSION_BACKEND` trimmed and case-folded;
     empty is `file`; another value, and `postgres` on a file graph, are
     `PersistenceConfigurationError`. A `file` boot on a PostgreSQL graph
     without the session tables boots and creates neither. Two `postgres`
     instances booting together on an empty scope both boot, and exactly
-    one *A* and one *M* exist. A session written after a fresh claim is
+    one *A* and one *M* exist, parametrized over a shared `sessions_dir`
+    (the second takes `rows`) and per-instance directories (the second
+    takes `rows-restore-markers` and both directories end with *K2*). A
+    session written after a fresh claim is
     in the files after `--export`, and a `file` boot serves it. A boot
     started while a script holds the directory locks decides only after
     the script exits.
