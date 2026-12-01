@@ -344,7 +344,7 @@ the instrumentation asserts.
 - *In-process waits against connections.* A thread waiting on the pool holds
   no lock 1-3 that the connection holders need. The store-lock holder never
   waits on lock 1-3 again (it took them first). A graph writer holding lock 3
-  never takes lock 1 or 2 (order). The I/O worker holds no ordered lock.
+  never takes lock 1 or 2 (order). The I/O worker never takes lock 1, 2 or 3.
   Lock-free layer reads hold a connection only for plain SQL that waits on no
   row lock. Every connection holder therefore progresses, and a pool wait
   ends.
@@ -358,8 +358,11 @@ the instrumentation asserts.
   as well (direct system-node creation after Follow-up B), and no
   connection (the guard above refuses a write from a thread with a bound
   connection). The
-  worker itself holds no ordered lock and never takes lock 3, so a drain
-  under lock 3 ends. Handing the binding to the worker instead was rejected:
+  worker never takes lock 1, 2 or 3: every submission is a
+  persistence-backend call (`_do_apply`, `_do_save_to_disk`,
+  `_persist_vectors`, `reserve_revisions`, `checkpoint`, a session
+  `merge`) or a no-op drain (`storage.py:913-4221`). So a drain under lock
+  3, with or without locks 1 and 2, ends. Handing the binding to the worker instead was rejected:
   a whole-graph save queued first-in-first-out ahead of a later batch of the
   unit would wait on lock 6 exclusive behind the shared lock 6 an earlier
   batch of the unit took, while the unit waited on the queue, a cycle half
