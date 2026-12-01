@@ -54,6 +54,9 @@ logger = logging.getLogger(__name__)
 ARD_MANIFEST_PATH = "/.well-known/ard.json"
 # A burst of source changes within this window costs one rebuild.
 REBUILD_DEBOUNCE_SECONDS = 1.0
+# A failed rebuild is retried, waiting twice as long after each further
+# failure up to this bound, so a lasting failure costs one build a minute.
+REBUILD_RETRY_MAX_SECONDS = 60.0
 # The inline server card's required ``version``: a fixed core string.
 SERVER_CARD_VERSION = "1.0.0"
 # Skill entry text: displayName as entry.display_name, description as the
@@ -386,8 +389,9 @@ class DiscoveryManifestCache:
     ``changed()`` only records that a source changed. One worker thread,
     started on demand and gone when idle, waits ``REBUILD_DEBOUNCE_SECONDS``
     before each rebuild, so a burst of changes costs one build and rebuilds
-    never run more often than that. A request reads ``manifest`` once, so body,
-    ETag and headers always come from the same build.
+    never run more often than that; a failed rebuild is retried with backoff.
+    A request reads ``manifest`` once, so body, ETag and headers always come
+    from the same build.
     """
 
     def __init__(
@@ -418,15 +422,23 @@ class DiscoveryManifestCache:
                 self._worker.start()
 
     def _run(self) -> None:
+        delay = self._debounce
         while True:
-            time.sleep(self._debounce)
+            time.sleep(delay)
             with self._lock:
                 changed_at, self._changed_at = self._changed_at, None
                 schema_revision = self._schema_revision
                 if changed_at is None:
                     self._worker = None
                     return
-            self.rebuild(changed_at, schema_revision)
+            if self.rebuild(changed_at, schema_revision):
+                delay = self._debounce
+                continue
+            # Keep the change pending: the build may have been dropping a
+            # revoked listing, which must not wait for an unrelated change.
+            with self._lock:
+                self._changed_at = max(self._changed_at or changed_at, changed_at)
+            delay = min(max(delay, self._debounce) * 2, REBUILD_RETRY_MAX_SECONDS)
 
     def rebuild(self, changed_at: datetime, schema_revision: int = 0) -> bool:
         """Build and swap in a new manifest; on failure keep serving the last."""

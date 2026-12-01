@@ -9,6 +9,7 @@ import json
 import os
 import secrets
 import itertools
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -609,7 +610,22 @@ def test_skill_node_schema_and_catalogue_changes_move_only_their_entries(
             ),
             InProcessSkillChangePublisher(app.state.mcp._subscriptions),
         )
-    assert f"{OWN}skill.second-skill" in _settled(app)
+        assert f"{OWN}skill.second-skill" in _settled(app)
+
+        # An owner-only swap serves the same files yet can end a listing.
+        updated = SkillsExtension(
+            extension.providers, extension.ttl_ms, extension.cache_scope
+        )
+        uri = "skill://second-skill/SKILL.md"
+        updated.owners = {**updated.owners, uri: (object(), updated.owners[uri][1])}
+        client.portal.call(
+            apply_catalog,
+            app.state.mcp,
+            extension,
+            updated,
+            InProcessSkillChangePublisher(app.state.mcp._subscriptions),
+        )
+    assert f"{OWN}skill.second-skill" not in _settled(app)
     response = TestClient(app).get(ARD_MANIFEST_PATH)
     assert response.headers["etag"] == (
         f'"{hashlib.sha256(response.content).hexdigest()}"'
@@ -659,29 +675,48 @@ def test_revoked_skill_leaves_the_manifest_at_the_next_rebuild(
     assert PUBLISHED not in TestClient(app).get(ARD_MANIFEST_PATH).text
 
 
-def test_failed_rebuild_keeps_serving_the_last_valid_manifest(tmp_path, monkeypatch):
+def test_failed_rebuild_keeps_serving_the_last_manifest_and_retries_unprompted(
+    tmp_path, monkeypatch
+):
     sentinel = f"sentinel{secrets.token_hex(8)}"
     app = _app(
         tmp_path, monkeypatch, nodes=[_skill_node("Published skill", discoverable=True)]
     )
     cache = app.state.discovery_manifest
     served = cache.manifest
+    validate = discovery_routes._validate_against_pinned_schemas
+    recovered, failures = threading.Event(), []
 
-    def invalid(manifest):
-        raise DiscoveryConfigError(sentinel, rule="manifest")
+    def flaky(manifest):
+        if not recovered.is_set():
+            failures.append(manifest)
+            raise DiscoveryConfigError(sentinel, rule="manifest")
+        validate(manifest)
 
-    monkeypatch.setattr(discovery_routes, "_validate_against_pinned_schemas", invalid)
+    monkeypatch.setattr(discovery_routes, "_validate_against_pinned_schemas", flaky)
     with patch.object(discovery_routes, "logger") as logger:
         app.state.graph_storage.update_node(
-            SKILL_ID, {"metadata": {"when_to_use": sentinel}}, metadata_merge=True
+            SKILL_ID,
+            {"metadata": {"discoverable": False, "when_to_use": sentinel}},
+            metadata_merge=True,
         )
-        _settled(app)
+        deadline = time.monotonic() + 10
+        while len(failures) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
 
-    response = TestClient(app).get(ARD_MANIFEST_PATH)
-    assert cache.manifest is served
-    assert (response.content, response.headers["etag"]) == (served.body, served.etag)
-    assert logger.warning.call_count == 1
-    assert sentinel not in repr(logger.warning.call_args)
+        response = TestClient(app).get(ARD_MANIFEST_PATH)
+        assert len(failures) >= 2
+        assert cache.manifest is served
+        assert (response.content, response.headers["etag"]) == (
+            served.body,
+            served.etag,
+        )
+        assert logger.warning.call_count >= 2
+        assert sentinel not in repr(logger.warning.call_args_list)
+
+        # No further change arrives: the pending retry alone drops the listing.
+        recovered.set()
+        assert PUBLISHED not in _settled(app)
 
 
 def test_a_burst_of_changes_costs_bounded_rebuilds_and_requests_see_whole_builds(

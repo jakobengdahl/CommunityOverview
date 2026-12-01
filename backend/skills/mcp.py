@@ -222,7 +222,7 @@ class SkillsExtension(Extension):
         self.providers = providers
         self.authorization_hook = None
         self.refresh_lock = anyio.Lock()
-        # Called with no arguments after a swap that changed served files.
+        # Called with no arguments after every swap of the served catalog.
         self.catalog_listeners = []
         self.ttl_ms = ttl_ms
         self.cache_scope = cache_scope
@@ -527,10 +527,23 @@ async def apply_catalog(mcp, extension, updated, publisher):
         provider is updated.owners[uri][0] and name == updated.owners[uri][1]
         for uri, (provider, name) in extension.owners.items()
     )
-    if old != new or not same_owners or extension.skill_hints != updated.skill_hints:
+    swapped = (
+        old != new or not same_owners or extension.skill_hints != updated.skill_hints
+    )
+    if swapped:
         extension.entries, extension.files = updated.entries, updated.files
         extension.owners, extension.skill_hints = updated.owners, updated.skill_hints
     extension.providers = updated.providers
+    if old != new:
+        await publisher.publish()
+    # Listeners hear every swap: an owner change alone can change who may read
+    # a skill, so it is not enough to hear only about changed files.
+    if swapped:
+        for listener in list(extension.catalog_listeners):
+            try:
+                listener()
+            except Exception:
+                logger.exception("Skill catalog listener failed")
     if old == new:
         return []
 
@@ -538,12 +551,6 @@ async def apply_catalog(mcp, extension, updated, publisher):
         return {f["uri"]: f["digest"] for files in manifests.values() for f in files}
 
     before, after = digests(old), digests(new)
-    await publisher.publish()
-    for listener in list(extension.catalog_listeners):
-        try:
-            listener()
-        except Exception:
-            logger.exception("Skill catalog listener failed")
     return sorted(
         uri for uri in before.keys() | after.keys() if before.get(uri) != after.get(uri)
     )

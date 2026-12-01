@@ -76,8 +76,9 @@ that skill at once and drops its listing at that rebuild, without a restart.
 Tightening narrowing raises no graph event, so its listing goes at the next
 rebuild for any of those causes, or at a restart. Rebuilds run on one worker
 thread, at most once per second however many changes arrive, never on a
-request; a request serves the last build whole, and a build that fails
-validation leaves the previous one served. With the mode
+request; a request serves the last build whole. A build that fails leaves the
+previous one served and is retried, backing off to once a minute, until one
+succeeds, so a revocation pending at a failure still takes effect. With the mode
 `off` (the default, also when the file is missing) the route does not exist.
 Design: [ARD discovery](../../design/ard-discovery.md).
 

@@ -616,7 +616,7 @@ second, after a Skill node is created, updated (the flag included), archived
 or deleted, after a schema change and after the skills catalogue changes, so
 listings appear and disappear without a restart (a new Skill node is listed
 once the catalogue serves it, after `refresh_skills` or a schema change); a rebuild that fails
-validation keeps the previous manifest served. Each entry's `updatedAt` is when
+validation keeps the previous manifest served and is retried. Each entry's `updatedAt` is when
 its content last changed: after a restart, the discovery file's modification
 time for the server entry, the core skill module's for `graph-working-method`,
 the schema file's for `graph-semantics` (a custom schema source supplies its own through `modified_at()`, or the entry has none) and the node's `updated_at` for a Skill
