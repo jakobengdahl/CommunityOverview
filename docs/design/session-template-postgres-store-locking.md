@@ -52,7 +52,7 @@ settled in the section named.
 | F1 | Joined calls must not issue `SET TRANSACTION` (PostgreSQL rejects it after any statement) | Only the connection's *opener* issues the isolation level and scope binding, as its first two statements; joined `_apply_batch_once` and `_run_layer` start at their first data statement ([Setup statements](#setup-statements-are-issued-once)). |
 | F2 | Isolation level of a backend method's own or joined transaction | `READ COMMITTED`, set by the opener; a joined call inherits it and never sets one ([Setup statements](#setup-statements-are-issued-once)). |
 | F3 | The "at most one pooled connection" claim, and the pool default (5) and minimum (2) derived from it | The claim is restated as an instrumented invariant of the store-lock holder. Deadlock freedom does not depend on pool size; 2 is a liveness floor and 5 keeps the graph's 4 ([Pool sizing](#connection-pool-sizing)). |
-| F4 | Lock order of the shape library's lock and `library.lock` | Not leaf locks: lock 9, taken only after locks 4 and 5 or with nothing held, as part 1 already says ([Lock order](#lock-order-and-deadlock-avoidance)). |
+| F4 | Lock order of the shape library's lock and `library.lock` | Not leaf locks: lock 9, taken only after every advisory key its path takes (4, and 5 when the path opens a template transaction) or with nothing held, as part 1 already says ([Lock order](#lock-order-and-deadlock-avoidance)). |
 | F5 | Session-creation paths that join a shared transaction lose their layer-write deadlock retry and their compensating `retire()` | No retry inside a joined call: a deadlock makes the transaction rollback-only and the create fails. The compensating `retire()` calls are skipped when the creation transaction joins the layer store, since the record and entries roll back with the document ([Session creation](#session-creation-layer-writes-and-retire)). |
 | F6 | When graph events, staged events (`before_broadcast`) and op publishes happen | After the owning transaction commits, in registration order; dropped on rollback; on an unknown outcome replaced by eviction. This covers every session transaction, not only the unit ([After commit only](#after-commit-only-broadcasts-and-notifications)). |
 | F7 | Part 1 says both that a joined `_run_layer` retries deadlocks per savepoint and that a deadlock aborts the whole unit | One rule for every joined call: a savepoint per call, no retry, rollback-only on deadlock or serialization failure ([Joined layer calls](#joined-layer-calls)). A retry inside a savepoint cannot release locks taken before the savepoint, so it can repeat the cycle. |
@@ -60,7 +60,7 @@ settled in the section named.
 | F9 | "Assert the template advisory lock is held on a session insert" | Replaced by: every `session_records` INSERT asserts that its connection holds the scope's **session** key. Template transactions take that key first (part 1), so it alone serializes every insert of either kind ([Lock order](#lock-order-and-deadlock-avoidance)). |
 | F10 | Test 8's "another instance created that id first" branch is unreachable | Under `READ COMMITTED` and lock 4, `create_with_capacity`'s `get()` sees the committed row before any INSERT. Part 1 already dropped that case from test 8. The branch stays as a backstop with no test of its own; test 14 covers the observable result ([Test plan](#test-plan)). |
 | F11 | Test for lock order and pool | Test 9 ([Test plan](#test-plan)). |
-| F12 | The binding is per thread, but entity writes and merges run on the I/O worker (`storage.py:1472-1477`, `:4221`), so a unit's graph batch would commit on its own connection and the unit's thread would wait on the worker holding a connection | Inside a unit, `_commit` drains the I/O queue before checkout and then runs its batch on the calling thread; the binding never crosses threads, and no thread waits on the worker while holding a connection. The outside-a-unit guard runs in `GraphStorage` on the calling thread ([Unit of work](#unit-of-work), [Why there is no cycle](#lock-order-and-deadlock-avoidance)). |
+| F12 | The binding is per thread, but entity writes and merges run on the I/O worker (`storage.py:1472-1477`, `:4221`), so a unit's graph batch would commit on its own connection and the unit's thread would wait on the worker holding a connection | The unit drains the I/O queue at entry, before it checks out; after checkout, `_commit` runs its batch on the calling thread and never submits to or waits on the worker; the binding never crosses threads, and no thread waits on the worker while holding a connection. The outside-a-unit guard runs in `GraphStorage` on the calling thread ([Unit of work](#unit-of-work), [Why there is no cycle](#lock-order-and-deadlock-avoidance)). |
 
 
 ## Current state the design relies on
@@ -278,8 +278,9 @@ Then, on the one connection, at the first statement:
 7. staged-session record row `FOR UPDATE`, then layer entry rows;
 8. entity rows.
 
-Then, only after 4 and 5, or by a thread holding no connection and no
-ordered lock:
+Then, only after every advisory key the path takes (4, and 5 when it opens a
+template transaction), or by a thread holding no connection and no ordered
+lock:
 
 9. the shape library's `RLock`, then `library.lock`
    (`shape_library.py:63-67`).
@@ -296,8 +297,20 @@ the instrumentation asserts.
 
 **Why there is no cycle.**
 
-- *In-process locks 1-3* are acquired in one order by every path, so they
-  form no cycle among themselves.
+- *In-process locks 1-3* form no cycle among themselves only if every path
+  takes them in the listed order, and two paths invert lock 3's halves today.
+  `mutations.delete_nodes` holds the write lock (`mutations.py:671`) and
+  calls `storage.delete_nodes`, which takes `node_lifecycle_lock`
+  (`storage.py:4677`); system-node creation holds the write lock
+  (`system_nodes.py:247`) and reaches `storage.add_nodes`, which takes it
+  too (`storage.py:3212`). Copy insertion takes the lifecycle lock first
+  (`templates.py:945-946`), so either path racing a copy insertion deadlocks
+  in-process, with no connection involved and nothing PostgreSQL can
+  detect. This exists on the file backend as well. Both paths take
+  `node_lifecycle_lock` before the write lock (build task 5); the lock is
+  re-entrant, so the inner acquisition then only counts depth. The
+  instrumentation reports a thread that acquires `node_lifecycle_lock`
+  while it holds the write lock and not already the lifecycle lock.
 - *In-process waits against connections.* A thread waiting on the pool holds
   no lock 1-3 that the connection holders need. The store-lock holder never
   waits on lock 1-3 again (it took them first). A graph writer holding lock 3
@@ -327,7 +340,11 @@ the instrumentation asserts.
   by instances that share `sessions_dir` on one filesystem. A thread holding
   it and waiting on lock 4 would deadlock with another instance's lock-4
   holder waiting on it, and PostgreSQL could not see half of that cycle. So
-  lock 9 is taken only after 4 and 5. `_mutate` and `usage_snapshot` check
+  lock 9 is taken only after key 4, and after key 5 when the path opens a
+  template transaction. With `ShapeLibrary.templates` unset, `_mutate` and
+  `usage_snapshot` open none (`shape_library.py:204-207`, `:370-373`), so
+  lazy checkout takes key 4 alone and lock 9 follows it; such a path never
+  takes key 5, so no wait on key 5 can close a cycle through lock 9. `_mutate` and `usage_snapshot` check
   out at entry, by an explicit `checkout()` on the session backend, before
   their first library read. `save_template` and `update_template` reach the
   library (`capture_template`'s `library.snapshot()`, `templates.py:413`)
@@ -344,20 +361,24 @@ the instrumentation asserts.
 
 **Path audit.** Each path takes every ordered lock before its first
 statement. Build task 5 checks the bodies for a later acquisition of locks
-1-3 and moves any it finds to the entry.
+1-3, including `node_lifecycle_lock` taken by `storage.add_nodes` or
+`delete_nodes` (`storage.py:3212`, `:4677`) under a held write lock, and
+moves any it finds to the entry.
 
 | Path | In-process, in order | First statement |
 |---|---|---|
-| `get()`, `create_with_capacity` (`session_store.py:1001`, `:1071-1077`) | 1, 2 | the load or `_new_id` |
+| `get()`, `create_with_capacity` (`session_store.py:1001`, `:1071-1077`) | 1, 2 | the load (`get()`, or a create with an id); for a create without an id, `_check_capacity`'s `list_ids` (`session_store.py:1009`, `:1035`), before `_new_id` |
 | `persist`, `persist_snapshot`, `rename`, `delete` | 1, 2 (own transaction) | the save or delete |
 | `writing()` (`session_store.py:1158`) | 2, leaf | none |
-| `_creating_session` callers (`session_manager.py:1010`, `:1148`, `:1249`, `:1311`) | 1, 2 | `create_with_capacity`'s first load |
+| `_creating_session` callers (`session_manager.py:1010`, `:1148`, `:1249`, `:1311`) | 1, 2 | `create_with_capacity`'s first statement (row above) |
 | `TemplateStore.get/list/save/delete` (`template_store.py:285-337`) | 2 | the load |
 | `save_template`, `update_template` (`templates.py:614-618`, `:788-792`) | 1, 2 | `holds` / `get`, before lock 9 |
 | `usage_snapshot`, `_mutate` (`shape_library.py:207`, `:373`) | (1 when a session is given, part 1), 2 | explicit checkout, then lock 9 |
 | staged write path (`service.py:165-169`) | 1, 2, write lock | inside `run` |
 | copy insertion (`templates.py:941-947`) | 1, 2, lifecycle, write lock; I/O queue drained | the unit's setup |
 | reference insertion (same block, no lock 3) | 1, 2 | explicit checkout, then lock 9 |
+| `mutations.delete_nodes` (`mutations.py:671`) | lifecycle, write lock (lifecycle moved ahead of the write lock) | none on this thread outside a unit; the I/O worker's batch |
+| system-node creation (`system_nodes.py:247`) | lifecycle, write lock (same move) | none on this thread outside a unit; the I/O worker's batch |
 | whole-graph save | snapshot under 3; the worker holds none | `save_graph_data`, lock 6 exclusive |
 
 The whole-graph save holds lock 6 exclusively on its own connection while
@@ -554,7 +575,7 @@ locks 1, 2, lifecycle, write lock                 # templates.py:942-946, no con
 template transaction()                            # :947, re-enters lock 2
 with unit_of_work():                              # drain I/O queue; owner: BEGIN, SET, scope, keys 4, 5
     get_template, get_session, checks             # :948-968
-    library read                                  # :1028, lock 9 after 4, 5
+    library read                                  # :1028, lock 9 after keys 4, 5
     add_nodes or stage                            # :1271, on this thread: lock 6 shared, rows
     _apply_op_sync                                # :1286, session UPDATE on the same connection
 COMMIT
@@ -574,9 +595,9 @@ The unit's commit and failure semantics (`_last_write`, a failed joined batch, r
 `_mutate` on PostgreSQL runs:
 
 1. `SessionStore._lock` when a session is given (part 1);
-2. the session `transaction()`, then the template `transaction()`
-   (`shape_library.py:369-373`);
-3. explicit checkout: setup, keys 4 and 5;
+2. the session `transaction()`, then the template `transaction()` when a
+   template store is set (`shape_library.py:369-373`);
+3. explicit checkout: setup, key 4, and key 5 with a template store;
 4. the `is_writing` check (`:376-381`);
 5. lock 9: `backend.update(change)` (`:382`), whose usage reads
    (`:344-346`, through `references()` and the template store) run on the
@@ -631,14 +652,18 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
    reference insertion of a profile template into a cached session, a staged
    write, a whole-graph save, `create_session` and `copy_session` of a
    staged session with entries, `save_template`, `TemplateStore.get`, a
-   shape library commit with a session, `usage_snapshot`,
+   shape library commit with a session, a shape library commit and
+   `usage_snapshot` on a library without a template store, a
+   `delete_nodes` mutation and a system-node creation, `usage_snapshot`,
    `SessionStore.writing`, `apply_ops` (the op-persist path outside
    `transaction()`) and `library_revision`. The instrumentation asserts
    that:
    - no thread waited on lock 1-3 while holding a connection;
    - the store-lock holder never checked out a second connection;
-   - lock 9 was taken only by a thread holding keys 4 and 5, or holding
-     nothing;
+   - lock 9 was taken only by a thread holding key 4 and, when its path
+     opened a template transaction, key 5, or holding nothing;
+   - no thread acquired `node_lifecycle_lock` while holding the write lock
+     without already holding the lifecycle lock;
    - every `session_records` INSERT ran holding the session key;
    - no thread waited on an I/O worker future while holding a connection,
      and every joined `apply_batch` ran on the thread that owns the
@@ -688,7 +713,10 @@ These replace part 1's part 2 items 5-9.
    rollback-only. The lock-order instrumentation and insert assertion. The
    pool default and minimum, and the path audit (`service.py:165-169`,
    `templates.py:941-947`, the four creation paths, `shape_library.py:207`,
-   `:373`).
+   `:373`), including taking `node_lifecycle_lock` before the write lock
+   at `mutations.py:671` and `system_nodes.py:247`. That reorder fixes an
+   in-process deadlock the file backend has today and can land ahead of
+   the rest.
 6. `unit_of_work()` and `cross_store_transactions`. The queue drain at
    unit entry, `_commit` running its batch on the calling thread inside a
    unit, and the outside-a-unit guard on the calling thread. Joined
@@ -727,7 +755,7 @@ These replace part 1's part 2 items 5-9.
      `evaluate_mutation` in the `_commit` that `add_nodes` reaches
      (`storage.py:1426`), inside the unit;
    - the shape library's `authorize` (`shape_library.py:340`), run inside
-     `_mutate`'s `backend.update` under lock 9 and keys 4 and 5, so it also
+     `_mutate`'s `backend.update` under lock 9 and key 4 (and 5 with a template store), so it also
      holds `library.lock` across instances sharing `sessions_dir`.
 
    A slow hook then stalls session work in the whole scope across
