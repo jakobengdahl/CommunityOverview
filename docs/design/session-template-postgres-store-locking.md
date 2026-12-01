@@ -6,7 +6,8 @@
 **Part of:** [Sessions and templates in the graph's PostgreSQL database](session-template-postgres-store.md)
 (part 1: overview, schema and write rules). This document specifies part 2,
 which part 1 summarizes in its "Part 2 design" section. Part 1's schema and
-write rules apply here unchanged. Where part 1's part 2 summary differs, this
+write rules apply here unchanged except where [Settled findings](#settled-findings)
+extends them (F14). Where part 1's part 2 summary differs, this
 document holds; [Settled findings](#settled-findings) lists every difference.
 **Builds on:** [PERSISTENCE_BACKENDS.md](../PERSISTENCE_BACKENDS.md),
 [SESSION_OVERLAY_CONTRACT.md](../SESSION_OVERLAY_CONTRACT.md),
@@ -53,7 +54,7 @@ settled in the section named.
 | F1 | Joined calls must not issue `SET TRANSACTION` (PostgreSQL rejects it after any statement) | Only the connection's *opener* issues the isolation level and scope binding, as its first two statements; joined `_apply_batch_once` and `_run_layer` start at their first data statement ([Setup statements](#setup-statements-are-issued-once)). |
 | F2 | Isolation level of a backend method's own or joined transaction | `READ COMMITTED`, set by the opener; a joined call inherits it and never sets one ([Setup statements](#setup-statements-are-issued-once)). |
 | F3 | The "at most one pooled connection" claim, and the pool default (5) and minimum (2) derived from it | The claim is restated as an instrumented invariant of the store-lock holder. Deadlock freedom does not depend on pool size; 2 is a liveness floor and 5 keeps the graph's 4 ([Pool sizing](#connection-pool-sizing)). |
-| F4 | Lock order of the shape library's lock and `library.lock` | Not leaf locks: lock 9, taken only after every advisory key its path takes (4, and 5 when the path opens a template transaction) or with nothing held, as part 1 already says ([Lock order](#lock-order-and-deadlock-avoidance)). |
+| F4 | Lock order of the shape library's lock and `library.lock` | Not leaf locks: lock 9, taken only after every advisory key its path takes (4, and 5 when the path opens a template transaction) or with nothing held. This relaxes part 1's "only after locks 4 and 5" (part 1, rule 9): a `_mutate` or `usage_snapshot` with no template store opens no template transaction, so it takes key 4 alone before lock 9 ([Lock order](#lock-order-and-deadlock-avoidance)). |
 | F5 | Session-creation paths that join a shared transaction lose their layer-write deadlock retry and their compensating `retire()` | No retry inside a joined call: a deadlock makes the transaction rollback-only and the create fails. The compensating `retire()` calls are skipped when the creation transaction joins the layer store, since the record and entries roll back with the document ([Session creation](#session-creation-layer-writes-and-retire)). |
 | F6 | When graph events, staged events (`before_broadcast`) and op publishes happen | After the owning transaction commits, in registration order; dropped on rollback; on an unknown outcome replaced by eviction. This covers every session transaction, not only the unit ([After commit only](#after-commit-only-broadcasts-and-notifications)). |
 | F7 | Part 1 says both that a joined `_run_layer` retries deadlocks per savepoint and that a deadlock aborts the whole unit | One rule for every joined call: a savepoint per call, no retry, rollback-only on deadlock or serialization failure ([Joined layer calls](#joined-layer-calls)). A retry inside a savepoint cannot release locks taken before the savepoint, so it can repeat the cycle. |
@@ -62,6 +63,8 @@ settled in the section named.
 | F10 | Test 8's "another instance created that id first" branch is unreachable | Under `READ COMMITTED` and lock 4, `create_with_capacity`'s `get()` sees the committed row before any INSERT. Part 1 already dropped that case from test 8. The branch stays as a backstop with no test of its own; test 14 covers the observable result ([Test plan](#test-plan)). |
 | F11 | Test for lock order and pool | Test 9 ([Test plan](#test-plan)). |
 | F12 | The binding is per thread, but entity writes and merges run on the I/O worker (`storage.py:1472-1477`, `:4221`), so a unit's graph batch would commit on its own connection and the unit's thread would wait on the worker holding a connection | The unit drains the I/O queue at entry, before it checks out; after checkout, `_commit` runs its batch on the calling thread and never submits to or waits on the worker; the binding never crosses threads, and no thread waits on the worker while holding a connection. The outside-a-unit guard runs in `GraphStorage` on the calling thread ([Unit of work](#unit-of-work), [Why there is no cycle](#lock-order-and-deadlock-avoidance)). |
+| F13 | Part 1 commits to auditing the bodies run under locks 1-3 (the staged `run`, the copy insertion) for a later lock-3 acquisition and moving it to the entry | Replaced: no hand audit in this spec. Test 9's lock-order checks enforce the order on every path it runs, and the one inversion known today is Follow-up B ([Lock order](#lock-order-and-deadlock-avoidance), [Follow-ups](#follow-ups)). |
+| F14 | `_apply_op_sync` restores `state`, `seq` and the ring only when `persist` raises (`session_manager.py:3261-3270`). A joined persist succeeds, so a later rollback of a plain session transaction (reference insertion, the staged write path) leaves the cached session holding the rolled-back op at the committed row's version, and its next conditional `UPDATE` commits that op. Part 1 evicts after a rollback only ids cached with no remembered version, and after a `COMMIT` failure only for `_mutate` | Extends part 1: when a session or template transaction rolls back, every session persisted in it is evicted, as on an unknown outcome ([After commit only](#after-commit-only-broadcasts-and-notifications)). |
 
 
 ## Current state the design relies on
@@ -447,7 +450,19 @@ or graph `pg_notify`.
   session it was registered for gets `{"type": "resync"}` on its bus
   (`session_hub.py:138-143`), so subscribers re-snapshot instead of missing
   an op. A raising callback never turns a committed write into an error.
-- **On rollback**, the callbacks are dropped.
+- **On rollback**, the callbacks are dropped and every session persisted in
+  the transaction is evicted (part 1's eviction, which publishes `resync`),
+  after the transaction ends and under `SessionStore._lock`. `_apply_op_sync`
+  restores the session's `state`, `seq` and ring only when `persist` raises
+  (`session_manager.py:3261-3270`). A joined persist succeeds, so when the
+  owner later rolls back (a reference insertion or staged write that raises
+  after its op persist), the cached object still holds the op while its
+  remembered version stays at the committed row's, and the next conditional
+  `UPDATE` would commit the rolled-back op. Eviction makes the next `get()`
+  reload the committed row. Part 1's rollback eviction of ids cached with no
+  remembered version still applies; this covers ids that have one. A copy
+  insertion's unit also runs its in-memory undo (part 2b); the eviction
+  applies there too.
 - **On an unknown `COMMIT` outcome**, the callbacks are dropped and every
   session the transaction wrote is evicted (part 1, eviction also publishes
   `resync`). Part 2b adds the unit's graph evidence read.
@@ -631,8 +646,7 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
    staged session with entries, `save_template`, `TemplateStore.get`, a
    shape library commit with a session, a shape library commit and
    `usage_snapshot` on a library without a template store, a
-   `delete_nodes` mutation, a direct system-node creation with a
-   direct-mode session bound, a staged system-node creation,
+   `delete_nodes` mutation, a staged system-node creation,
    `usage_snapshot`,
    `SessionStore.writing`, `apply_ops` (the op-persist path outside
    `transaction()`) and `library_revision`. The instrumentation asserts
@@ -643,8 +657,8 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
      opened a template transaction, key 5, or holding nothing;
    - no thread acquired `node_lifecycle_lock` while holding the write lock
      without already holding the lifecycle lock;
-   - no thread acquired lock 1 or 2 while holding lock 3, including with a
-     direct-mode session bound;
+   - no thread acquired lock 1 or 2 while holding lock 3 without already
+     holding it (the staged paths re-enter locks 1 and 2 under lock 3);
    - every `session_records` INSERT ran holding the session key;
    - no thread waited on an I/O worker future while holding a connection,
      and every joined `apply_batch` ran on the thread that owns the
@@ -665,7 +679,12 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
       no row changes.
     - Without injection, a copy insertion into a staged session commits.
     - A reference insertion and a staged write whose `COMMIT` fails publish
-      no op, and the staged write schedules no embedding job. On success,
+      no op, and the staged write schedules no embedding job.
+    - A reference insertion and a staged write whose transaction rolls back
+      after their op persist succeeded (an injected raise after
+      `_apply_op_sync`) evict the session: the next `get()` returns the
+      committed row's `state` and `seq`, and the next persisted op commits
+      without the rolled-back one. On success,
       each subscriber callback and the embedding job's layer read find the
       rows committed, read from a second connection at delivery.
     - A `copy_session` of a staged session whose document save fails leaves
@@ -711,7 +730,7 @@ These replace part 1's part 2 items 5-9.
 
 ## Follow-ups
 
-- **Code fix (B):** remove the inversion in direct system-node creation (`system_nodes.py:247`, `:262`) by resolving the session mode and `get_session` before the write lock when nothing is staged, with a regression test running it alongside copy insertion.
+- **Code fix (B):** remove the inversion in direct system-node creation (`system_nodes.py:247`, `:262`) by resolving the session mode and `get_session` before the write lock when nothing is staged. Test 9 leaves direct system-node creation out until this lands, since its lock-order checks would fail on today's code; the fix adds it to test 9's concurrent set, with a direct-mode session bound.
 - **Audit (C):** during the store build, audit the remaining paths with test 9's lock-order checks, not prose.
 
 ## Open questions for the owner
