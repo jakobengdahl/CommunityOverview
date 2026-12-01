@@ -11,6 +11,9 @@ transaction.
 [Build tasks](#build-tasks)). Part 1, schema and write rules, is specified
 down to its statements; parts 2 and 3 are specified to the decisions their
 PRs implement.
+**Later parts:**
+- [Part 2: locking, connections and joined transactions](session-template-postgres-store-locking.md)
+
 **Builds on:** [PERSISTENCE_BACKENDS.md](../PERSISTENCE_BACKENDS.md) (graph
 backends, the layer store, scopes),
 [SESSION_OVERLAY_CONTRACT.md](../SESSION_OVERLAY_CONTRACT.md) (staged sessions),
