@@ -99,9 +99,13 @@ Numbered after part 2a's F1-F17.
   `except Exception` (`:3505-3507`), which persists what landed through
   `persist_landed` (a second `_commit`, `:3290-3307`) and returns a failed
   result. `mutations.add_nodes` turns the three re-raised errors into a
-  result (`mutations.py:259-262`, `write_error_result`, `:95-111`). Copy
-  insertion reads only `success` and raises `_CopyRefused`
-  (`templates.py:1277-1285`).
+  result (`mutations.py:259-262`): an `EntityRevisionConflict` goes to
+  `_create_conflict_result` (`:114-129`), which drops the revision and
+  keeps the code `entity_revision_conflict`; the other two go to
+  `write_error_result` (`:95-111`). Both build the result through
+  `write_error_result`, so the `error` field is the exception's `code`.
+  Copy insertion reads only `success` and that code, and raises
+  `_CopyRefused` (`templates.py:1277-1285`).
 - **`ExternalChangeRefused`** is raised at a backend that reports a change
   from the thread a write runs on (`storage_backends.py:543-551`). The guard
   compares with the I/O worker's thread id (`storage.py:533`, `:639-640`,
@@ -271,17 +275,24 @@ was lost during it) is unknown. Then:
   1), so the version the unit's last save of a row returned is unique to
   the unit. Every saved row at that version proves the commit. Every saved
   row still at the base version its first save in the unit was conditioned
-  on (absent, for an insert) in both readings proves no commit, because a
-  landed commit moves a row off its base version for good. Anything else,
-  a third version or a missing row, proves nothing: the advisory keys were
-  released with the lost connection, so another instance may have updated
-  or deleted the row after a commit that landed. The outcome is *still
-  unknown*.
-- *The unit saved no session row.* `read_write_evidence` over the unit's
-  graph keys, judged per batch as `_resolve_failed_write` judges it
-  (`storage.py:1625-1670`): every upserted entity carrying its batch's
-  token proves the commit; every entity unchanged from before the unit in
-  both readings proves none; anything else is still unknown.
+  on in both readings proves no commit, because a landed commit moves a
+  row off its base version for good. An inserted row (base: absent) has no
+  such proof: a row missing in both readings looks the same whether the
+  insert never landed or landed and another instance then deleted it.
+  Anything else, a third version or a missing row, inserted or not, proves
+  nothing: the advisory keys were released with the lost connection, so
+  another instance may have updated or deleted the row after a commit that
+  landed. The outcome is *still unknown*. So a unit that only inserted
+  session rows can prove a commit but never its absence.
+- *The unit saved no session row.* `read_write_evidence` over the union of
+  the unit's graph keys, judged as `_resolve_failed_write` judges one batch
+  (`storage.py:1625-1670`), with each key judged against the last batch in
+  the unit that wrote it: the unit commits atomically, so an entity a later
+  batch overwrote carries that batch's token, never the earlier one's. Every
+  key whose last write is an upsert carrying that write's token proves the
+  commit; every key unchanged from before the unit (its value before the
+  unit's first write of it) in both readings proves none; anything else is
+  still unknown.
 
 **Outcome.**
 
@@ -388,9 +399,14 @@ falsifies.
     - not landed: memory equals the database, and no event or op is
       published;
     - evidence unreadable, or landed and a second backend updated the
-      session row before the read: the graph is re-read, the `_Undo`s do
-      not run, the session is evicted, `_resync_pending` is false (R3) and
-      the answer is `storage_error`.
+      session row before the read, or a unit whose only session save was
+      an insert and whose row is missing in both readings: the graph is
+      re-read, the `_Undo`s do not run, the session is evicted,
+      `_resync_pending` is false (R3) and the answer is `storage_error`;
+    - a unit driven directly, saving no session row, in which two
+      batches upsert the same entity, with the `COMMIT` landed: the evidence proves the commit
+      from the later batch's token on that entity and the outcome is
+      landed, not still unknown.
 
     In each case the evidence read and the re-read run with no connection
     bound before them, and the statement log shows no `BEGIN` or advisory
