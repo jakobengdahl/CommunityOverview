@@ -159,6 +159,10 @@ FOREIGN_URLS = [
         _with((("websiteUrl",), "\ufeffhttps://graph.example.org\t@evil.example/")),
         _with((("websiteUrl",), "https\t:/\t/evil.example/")),
         _with((("websiteUrl",), " ht\ntps\r:/\t/evil.example/")),
+        _with((("@id",), "did:web:evil.example")),
+        _with((("@id",), f"{OWN}:other")),
+        *[_with((("@context",), {"ex": uri})) for uri in NON_OWN_URIS],
+        _with((("@context",), [{"ex": {"@id": "javascript:alert(1)"}}])),
         _with((("description",), "Also Urn:Air:graph.example.org:other-slug:mcp")),
         _with((("description",), "Also URN:AIR:other.example:research-graph:mcp")),
         _with((("description",), "Also urn:air:graph.example.org:Research-Graph:mcp")),
@@ -215,6 +219,12 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     linked = apply_discovery_provider(
         _Provider(lambda core: [*core, own_links]), CORE, SETTINGS
     )
+    url_led_text = {
+        **EXTRA,
+        "@id": EXTRA["identifier"],
+        "description": "https://graph.example.org/docs has details",
+    }
+    text_kept = apply_discovery_provider(_Provider([url_led_text]), CORE, SETTINGS)
     trusted_server = {**CORE[0], "trustManifest": {"identity": "graph.example.org"}}
     untrusted = apply_discovery_provider(
         _Provider([trusted_server, EXTRA]), CORE, SETTINGS
@@ -240,6 +250,7 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     assert untrusted == [*CORE, EXTRA]
     assert skill_as_server == CORE
     assert linked == [*CORE, own_links]
+    assert text_kept == [*CORE, url_led_text]
     assert json.loads(built.body)["entries"] == [*CORE, card_by_url]
 
 

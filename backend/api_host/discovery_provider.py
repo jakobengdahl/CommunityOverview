@@ -215,6 +215,12 @@ class _EntryValidator:
             entry["identifier"], self.publisher_domain, self.slug
         ):
             raise _Invalid("identifier outside the namespace")
+        # The schema requires @id to denote the same resource as identifier;
+        # only the identifier itself provably does.
+        if "@id" in entry and not _air_urn_equivalent(
+            entry["@id"], entry["identifier"]
+        ):
+            raise _Invalid("@id is not the identifier")
         if entry["type"] not in ENTRY_MEDIA_TYPES:
             raise _Invalid("media type")
         if entry["type"] == MCP_SERVER_CARD_MEDIA_TYPE and "data" in entry:
@@ -246,7 +252,7 @@ class _EntryValidator:
         elif isinstance(value, list):
             for item in value:
                 self._walk(item, (*path, None))
-        elif isinstance(value, str) and _nearest_key(path) in self.uri_keys:
+        elif isinstance(value, str) and any(key in self.uri_keys for key in path):
             self._check_url(value)
             if names_foreign_air_urn(value, self.publisher_domain, self.slug):
                 raise _Invalid("foreign urn:air in url")
@@ -256,15 +262,19 @@ class _EntryValidator:
     def _check_text(self, text: str) -> None:
         if names_foreign_air_urn(text, self.publisher_domain, self.slug):
             raise _Invalid("foreign urn:air")
-        # A string a client would parse as one URL is one candidate as a
-        # whole: a WHATWG parser drops TAB and newlines and keeps a space in
-        # the user info, so a split could hide its real host. Clients trim
-        # more than WHATWG does (JS trim() takes U+00A0 and U+FEFF), so every
-        # leading space or non-printable character is skipped. TAB, LF and CR
-        # are dropped anywhere first, as WHATWG does, so "https\t:/\t/" is
-        # still seen as a URL.
-        unwrapped = text.translate(_WHATWG_STRIPPED)
-        if _URL_CANDIDATE_RE.match(_strip_leading_blank(unwrapped)):
+        # A client parsing the string as one URL drops TAB, LF and CR and
+        # keeps a space in the user info, so the first token's authority may
+        # not be the one it resolves. Clients trim more than WHATWG does (JS
+        # trim() takes U+00A0 and U+FEFF), so leading blanks are skipped. Only
+        # when that authority differs from the first token's is the string
+        # one candidate as a whole; otherwise the split below sees it.
+        unwrapped = _strip_leading_blank(text.translate(_WHATWG_STRIPPED))
+        authority = _scheme_and_authority(unwrapped)
+        if authority is not None and (
+            not authority.isprintable()
+            or any(char.isspace() for char in authority)
+            or not _strip_leading_blank(text).startswith(authority)
+        ):
             self._check_url(text)
         for token in text.split():
             if is_air_urn(token):
@@ -305,12 +315,16 @@ class _EntryValidator:
             raise _Invalid("foreign origin")
 
 
-def _nearest_key(path: tuple) -> Optional[str]:
-    """The mapping key a value sits under, through any list nesting."""
-    for key in reversed(path):
-        if key is not None:
-            return key
-    return None
+def _scheme_and_authority(text: str) -> Optional[str]:
+    """The leading URL candidate's scheme, slashes and authority, if any."""
+    match = _URL_CANDIDATE_RE.match(text)
+    if match is None:
+        return None
+    start = match.end()
+    while start < len(text) and text[start] in "/\\":
+        start += 1
+    end = re.search(r"[/\\?#]|$", text[start:]).start() + start
+    return text[:end]
 
 
 def _strip_leading_blank(text: str) -> str:
