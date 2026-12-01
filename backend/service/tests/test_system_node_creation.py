@@ -118,6 +118,16 @@ def test_skill_persists_runtime_fields(client):
     assert node.metadata["content"] == "# Review\nCheck consistency."
     assert node.metadata["when_to_use"] == "When reviewing"
     assert node.metadata["allowed_tools"] == ["search_graph"]
+    assert node.metadata["discoverable"] is False
+    flagged = tools["create_skill"](
+        config={
+            "name": "Listed",
+            "content": "x",
+            "when_to_use": "y",
+            "discoverable": True,
+        }
+    )
+    assert storage.get_node(flagged["created_node_id"]).metadata["discoverable"] is True
 
 
 def test_collection_resolves_and_response_is_linked_by_id(client):

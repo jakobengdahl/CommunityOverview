@@ -265,6 +265,7 @@ class RuntimeExtensions:
         federation_key_provider=None,
         schema_source=None,
         subscription_bus=None,
+        discovery_provider=None,
     ):
         self.mutation_policy = mutation_policy or DefaultMutationPolicyHook()
         self.execution_admission = (
@@ -284,6 +285,9 @@ class RuntimeExtensions:
         # MCP listen-stream fan-out (mcp.server.subscriptions.SubscriptionBus);
         # a shared backend lets several replicas notify their clients.
         self.subscription_bus = subscription_bus
+        # Adjusts the ARD manifest in discovery mode public only; see
+        # backend/api_host/discovery_provider.py DiscoveryProvider.
+        self.discovery_provider = discovery_provider
 
     def evaluate_mutation(self, context, changes):
         changes = tuple(changes)

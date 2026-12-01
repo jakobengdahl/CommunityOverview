@@ -97,7 +97,7 @@ SYSTEM_NODE_TYPES = {
         "description": (
             "Reusable AI skill definition (SKILL.md-compatible). "
             "metadata: {source_url, content, allowed_tools, when_to_use, version, effort, "
-            "skill_path}. "
+            "skill_path, discoverable}. "
             "Can be linked to Agent nodes via USES_SKILL edges."
         ),
         "color": "#8B5CF6",
