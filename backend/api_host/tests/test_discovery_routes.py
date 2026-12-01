@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +19,12 @@ from backend.api_host.server import create_app
 from backend.api_host.tests.test_auth_middleware import _make_config
 from backend.config.discovery_config import SERVER_CARD_SCHEMA_URI
 from backend.core.write_modes import WriteModes
+from backend.runtime.authorization import (
+    GraphAccessNarrowing,
+    GraphAuthorizationDecision,
+)
 from backend.runtime.session_context import SESSION_ID_HEADER
+from backend.skills.loader import MCPSkillsConfig, SkillsConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TOKEN = "instance-token"
@@ -187,6 +193,88 @@ def test_listed_manifest_leaks_nothing_from_graph_schema_or_request(
         EXPECTED_ENTRY["identifier"]
     }
     assert set(_strings(manifest, keys_only=True)) <= ALLOWED_KEYS
+
+
+class _LocalGraphOnly:
+    """Allows reads but hides nodes of other graphs, as a tenant-scoped hook."""
+
+    def evaluate(self, context):
+        return GraphAuthorizationDecision(
+            allowed=True, graph_access=GraphAccessNarrowing(enabled=True)
+        )
+
+
+@pytest.mark.parametrize("mode", ["listed", "public"])
+def test_public_lists_only_discoverable_anonymously_readable_valid_skills(
+    tmp_path, monkeypatch, mode
+):
+    sentinel = f"sentinel{secrets.token_hex(8)}"
+    _profile(tmp_path, monkeypatch, {**DISCOVERY, "mode": mode, "mcp_front": "direct"})
+    config, graph_path = _make_config()
+
+    def skill(name, when_to_use, **metadata):
+        return {
+            "id": f"{name.replace(' ', '-')}-id",
+            "type": "Skill",
+            "name": name,
+            "metadata": {"content": "# Body", "when_to_use": when_to_use, **metadata},
+        }
+
+    nodes = [
+        skill("Published skill", "Use when\n  publishing", discoverable=True),
+        skill(f"{sentinel} unflagged", sentinel),
+        skill(f"{sentinel} off", sentinel, discoverable=False),
+        skill(f"{sentinel} string", sentinel, discoverable="true"),
+        skill(
+            f"{sentinel} tenant",
+            sentinel,
+            discoverable=True,
+            origin_graph_id="tenant-b",
+        ),
+        skill(f"{sentinel} url", f"See https://{sentinel}.example/", discoverable=True),
+        skill(
+            f"{sentinel} urn", f"urn:air:{sentinel}.example:x:mcp", discoverable=True
+        ),
+        skill(f"{sentinel} html", f"Use <b>{sentinel}</b>", discoverable=True),
+    ]
+    Path(graph_path).write_text(json.dumps({"nodes": nodes, "edges": []}))
+    with patch(
+        "backend.config.config_loader.get_skills_config",
+        return_value=SkillsConfig(mcp=MCPSkillsConfig(enabled=True)),
+    ):
+        app = create_app(config, authorization_hook=_LocalGraphOnly())
+    catalogue = app.state.mcp._extensions[0]
+
+    manifest = TestClient(app).get(ARD_MANIFEST_PATH).json()
+
+    # Every rejected node is served over MCP, so only the filters keep it out.
+    assert len(catalogue.entries) == len(nodes) + 2
+    assert not [text for text in _strings(manifest) if sentinel in text]
+    assert manifest["entries"][0] == EXPECTED_ENTRY
+    if mode == "listed":
+        assert len(manifest["entries"]) == 1
+        return
+    own = "urn:air:graph.example.org:research-graph:skill."
+    assert [e["identifier"] for e in manifest["entries"][1:]] == [
+        f"{own}graph-working-method",
+        f"{own}graph-semantics",
+        f"{own}published-skill",
+    ]
+    uri = "skill://published-skill/SKILL.md"
+    digest = catalogue.entries[uri]["resources"][0]["digest"]
+    published = manifest["entries"][3]
+    assert published.pop("updatedAt") is not None
+    assert published == {
+        "identifier": f"{own}published-skill",
+        "displayName": "Published skill",
+        "type": "application/agent-skills+md",
+        "url": uri,
+        "description": "Use when publishing",
+        "metadata": {
+            "mcpServer": EXPECTED_ENTRY["identifier"],
+            "sha256": digest.removeprefix("sha256:"),
+        },
+    }
 
 
 def _asgi(app, method, path, raw_path=b"", headers=()):

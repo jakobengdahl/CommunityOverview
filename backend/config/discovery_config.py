@@ -332,6 +332,14 @@ class DiscoverySettings(BaseModel):
     def server_identifier(self) -> str:
         return f"{AIR_URN_PREFIX}{self.publisher_domain}:{self.entry.slug}:mcp"
 
+    def skill_identifier(self, skill_name: str) -> str:
+        # The pinned ARD schema's identifier pattern allows at most two
+        # segments after the publisher, so not the spec's ``:skill:<name>``.
+        return (
+            f"{AIR_URN_PREFIX}{self.publisher_domain}:{self.entry.slug}:skill."
+            f"{skill_name}"
+        )
+
 
 class DiscoveryFileConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")

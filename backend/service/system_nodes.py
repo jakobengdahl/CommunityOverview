@@ -80,6 +80,8 @@ class SkillInput(NamedInput):
     source_url: str = ""
     version: str = ""
     effort: str = ""
+    # Lists the skill in a public ARD manifest; never grants read access.
+    discoverable: bool = False
 
 
 class NodePermissions(CreateInput):

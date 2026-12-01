@@ -108,6 +108,7 @@ from .agent_routes import register_agent_routes
 from .federation_routes import register_federation_routes
 from .discovery_routes import (
     ARD_MANIFEST_PATH,
+    build_skill_entries,
     load_discovery_manifest,
     register_discovery_routes,
 )
@@ -367,12 +368,21 @@ def create_app(
         ),
     )
     extensions = _select_extensions(graph_storage, runtime_extensions)
-    discovery_manifest = load_discovery_manifest(
-        discovery, discovery_path, extensions.discovery_provider
-    )
+    # Validates the configured entry before anything starts; public is rebuilt
+    # with its skills and the provider once the catalogue exists.
+    discovery_manifest = load_discovery_manifest(discovery, discovery_path)
     configure_root_logging(config.log_format)
     for warning in discovery_warnings:
         logger.warning(warning)
+
+    def discovery_manifest_with_skills(skills_extension):
+        return load_discovery_manifest(
+            discovery,
+            discovery_path,
+            extensions.discovery_provider,
+            build_skill_entries(skills_extension, discovery),
+        )
+
     # Bind only for construction; do not change the process default. Background
     # work retains the explicit instance via storage or AppRuntime.run_function().
     with bind_runtime_extensions(extensions):
@@ -383,6 +393,7 @@ def create_app(
             extensions,
             discovery.mode,
             discovery_manifest,
+            discovery_manifest_with_skills,
         )
 
 
@@ -393,6 +404,7 @@ def _create_app(
     runtime_extensions,
     discovery_mode,
     discovery_manifest,
+    discovery_manifest_with_skills,
 ):
     # The hooks it runs are bound further down, once their services exist.
     # Startup failing before the try skips shutdown, as with on_startup hooks.
@@ -864,6 +876,10 @@ def _create_app(
     register_agent_routes(app, agent_registry, graph_service, federation_manager)
 
     # ARD manifest at the origin root; absent with discovery.mode off.
+    if discovery_mode == "public":
+        discovery_manifest = discovery_manifest_with_skills(
+            mcp_extensions[0] if mcp_extensions else None
+        )
     register_discovery_routes(app, discovery_manifest)
 
     # Federation read route for other instances; absent unless publishing is on.
