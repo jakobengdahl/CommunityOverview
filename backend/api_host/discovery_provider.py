@@ -69,6 +69,36 @@ _DEFAULT_PORTS = {"http": "80", "https": "443"}
 _OWN_RULE_PATHS = frozenset(
     {("identifier",), ("type",), ("updatedAt",), ("metadata", "mcpServer")}
 )
+_URI_FORMATS = frozenset({"uri", "uri-reference", "iri", "iri-reference"})
+
+
+def _declares_uri(node: Any) -> bool:
+    """Whether a property schema allows a URI string, directly or in a branch."""
+    if not isinstance(node, dict):
+        return False
+    if node.get("format") in _URI_FORMATS:
+        return True
+    branches = [
+        *node.get("oneOf", []),
+        *node.get("anyOf", []),
+        *node.get("allOf", []),
+    ]
+    return any(_declares_uri(branch) for branch in [*branches, node.get("items")])
+
+
+def _uri_keys(schema: Any) -> set:
+    """Every property name a pinned schema declares as a URI, at any depth."""
+    keys = set()
+    if isinstance(schema, dict):
+        for name, sub in (schema.get("properties") or {}).items():
+            if _declares_uri(sub):
+                keys.add(name)
+        for sub in schema.values():
+            keys |= _uri_keys(sub)
+    elif isinstance(schema, list):
+        for sub in schema:
+            keys |= _uri_keys(sub)
+    return keys
 
 
 @dataclass(frozen=True)
@@ -157,6 +187,10 @@ class _EntryValidator:
         card = json.loads((SCHEMAS_DIR / SERVER_CARD_SCHEMA_FILE).read_bytes())
         self.entry_schema = Draft202012Validator({**ard, "$ref": "#/$defs/ArdEntry"})
         self.card_schema = Draft202012Validator({**card, "$ref": "#/$defs/ServerCard"})
+        # Clients render these as links or images whatever key path they sit
+        # on, and the schemas' ``format`` is not enforced, so every string
+        # under such a key is held to the URL rule rather than the text rule.
+        self.uri_keys = frozenset({"url"} | _uri_keys(ard) | _uri_keys(card))
 
     def check(self, entry: Dict[str, Any]) -> None:
         if not self.entry_schema.is_valid(entry):
@@ -212,7 +246,7 @@ class _EntryValidator:
         elif isinstance(value, list):
             for item in value:
                 self._walk(item, (*path, None))
-        elif path and path[-1] == "url":
+        elif isinstance(value, str) and _nearest_key(path) in self.uri_keys:
             self._check_url(value)
             if names_foreign_air_urn(value, self.publisher_domain, self.slug):
                 raise _Invalid("foreign urn:air in url")
@@ -269,6 +303,14 @@ class _EntryValidator:
             own = {self.base_netloc}
         if netloc not in own:
             raise _Invalid("foreign origin")
+
+
+def _nearest_key(path: tuple) -> Optional[str]:
+    """The mapping key a value sits under, through any list nesting."""
+    for key in reversed(path):
+        if key is not None:
+            return key
+    return None
 
 
 def _strip_leading_blank(text: str) -> str:

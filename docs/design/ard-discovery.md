@@ -417,7 +417,7 @@ class DiscoveryProvider(Protocol):
     token in it that starts with `urn:air:` (any casing) must pass the
     namespace rule, and every other token goes through the URL-candidate
     rule below, so neither a foreign `urn:air` name nor a URL can hide in a
-    key such as one inside `metadata`. The key rules below (any-depth `url`,
+    key such as one inside `metadata`. The key rules below (any-depth URI keys such as `url`,
     and the exact paths top-level `identifier`, `type` and `updatedAt` and
     `metadata.mcpServer`) select how a key's *value* is checked; they never
     exempt the key itself.
@@ -425,8 +425,12 @@ class DiscoveryProvider(Protocol):
     string, key or value, at any depth, in every field (`url`, `data`,
     `description`, `metadata`, `trustManifest` and any other key), and picks
     the URL candidates in it:
-    - The value of any key named `url`, at any depth, is one candidate as a
-      whole.
+    - A string under any key the pinned ARD entry or server card schema
+      declares as `format: uri` (`url`, `websiteUrl`, `src`, `uri`,
+      `governanceUri`, `@context`), at any depth and through any list, is
+      one candidate as a whole, whatever its scheme: the schemas' `format`
+      is not enforced, and a client renders these as links or images, so a
+      `javascript:`, `data:` or `mailto:` value drops the entry.
     - Every other string is split on whitespace. A token is a candidate when it
       contains a scheme followed by `/` or `\` (`[A-Za-z][A-Za-z0-9+.-]*:[/\\]`),
       a WHATWG special scheme followed by `:` (`http`, `https`, `ws`, `wss`,

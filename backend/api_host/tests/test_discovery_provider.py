@@ -45,6 +45,20 @@ EXTRA = {
 }
 
 
+NON_OWN_URIS = [
+    "javascript:alert(document.cookie)",
+    "data:text/html,<script>alert(1)</script>",
+    "data:image/svg+xml,<svg onload=alert(1)>",
+    "mailto:x@evil.example",
+    "https://evil.example/home",
+]
+
+
+def _card(**fields):
+    data = {**CORE[0]["data"], **fields}
+    return {**CORE[0], "identifier": f"{OWN}:card", "data": data}
+
+
 class _LyingStr(str):
     """Hides its content from the checks while json.dumps writes it."""
 
@@ -166,6 +180,8 @@ FOREIGN_URLS = [
         _with((("identifier",), _RaisingStr("not-an-urn"))),
         _with((("metadata", "tags"), _RaisingList(["a"]))),
         "not a mapping",
+        *[_card(websiteUrl=uri) for uri in NON_OWN_URIS],
+        *[_card(icons=[{"src": uri}]) for uri in NON_OWN_URIS],
     ],
 )
 def test_public_drops_each_invalid_provider_entry_and_keeps_the_core_entries(entry):
@@ -192,6 +208,13 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     skill_as_server = apply_discovery_provider(
         _Provider([{**EXTRA, "identifier": SERVER_ID}]), CORE, SETTINGS
     )
+    own_links = _card(
+        websiteUrl="https://graph.example.org/",
+        icons=[{"src": "https://graph.example.org/icon.svg"}],
+    )
+    linked = apply_discovery_provider(
+        _Provider(lambda core: [*core, own_links]), CORE, SETTINGS
+    )
     trusted_server = {**CORE[0], "trustManifest": {"identity": "graph.example.org"}}
     untrusted = apply_discovery_provider(
         _Provider([trusted_server, EXTRA]), CORE, SETTINGS
@@ -216,6 +239,7 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     assert oversized == [*CORE, EXTRA]
     assert untrusted == [*CORE, EXTRA]
     assert skill_as_server == CORE
+    assert linked == [*CORE, own_links]
     assert json.loads(built.body)["entries"] == [*CORE, card_by_url]
 
 

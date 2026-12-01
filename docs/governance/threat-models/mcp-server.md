@@ -183,13 +183,18 @@ Skill nodes created by existing tools are not the planned protocol capability.
   instance's own `urn:air` namespace (prefix and publisher matched
   case-insensitively), every mapping key and string at any depth free of
   foreign `urn:air` names, and every URL in them spelled as an absolute URL
-  on the `public_base_url` origin or a `skill://` in the build; a string a
+  on the `public_base_url` origin or a `skill://` in the build. A string
+  under any key the pinned schemas declare as a URI (`url`, `websiteUrl`,
+  `src`, `uri`, `governanceUri`, `@context`), at any depth, must be such a
+  URL, so a `javascript:`, `data:` or `mailto:` value drops the entry; a string a
   client would parse as one URL, after dropping TAB, LF and CR anywhere and
   skipping any leading whitespace or non-printable character, is checked whole, so it may hold no whitespace or
   control character. Only an MCP server card may carry the server
   identifier, and the core server entry is restored when no valid provider
   card does. A provider that raises, or whose returned objects raise while
-  being read, leaves the core entries.
+  being read, leaves the core entries. Core does not bound the call: a
+  provider that hangs blocks startup, which fails closed, and the provider
+  is deployment-owned code.
 - Mutation context and attribution flow through graph operations; for example,
   `add_nodes` sets its event origin to MCP in
   [mcp_tools.py](../../../backend/service/mcp_tools.py). This records an origin,
