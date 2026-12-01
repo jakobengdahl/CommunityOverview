@@ -1,6 +1,7 @@
 # covers: backend/service/system_nodes.py, backend/service/mcp_tools.py, backend/ui/chat_service.py
 """System objects created over either assistant transport must work immediately."""
 
+import threading
 from unittest.mock import Mock, patch
 
 import pytest
@@ -18,7 +19,7 @@ from backend.runtime.authorization import (
     GraphAccessNarrowing,
     GraphAuthorizationDecision,
 )
-from backend.service import GraphService, register_mcp_tools
+from backend.service import GraphService, register_mcp_tools, system_nodes, templates
 from backend.service.system_nodes import SYSTEM_CREATE_MODELS
 from backend.ui import ChatService
 
@@ -365,6 +366,73 @@ def test_dedicated_tools_obey_staging_and_can_reference_staged_nodes(client):
     assert not duplicate["success"]
     assert not storage.nodes
     assert len(storage.layer_store.load_layer(session_id)) == 3
+
+
+def test_direct_creation_alongside_copy_insertion_does_not_deadlock(client):
+    """Direct creation never waits on the session store while holding the graph
+    locks copy insertion takes after it."""
+    tools, service, storage, _ = client
+    modes = WriteModes(storage.layer_store)
+    manager = SessionManager(
+        SessionStore(
+            InMemorySessionPersistenceBackend(), staged_status=modes.staged_status
+        ),
+        write_modes=modes,
+    )
+    service.attach_sessions(manager)
+    assert service.add_nodes([{"id": "a", "type": "Actor", "name": "A"}], [])["success"]
+    source = manager.create_session("source")
+    source.state["node_refs"] = ["a"]
+    doc = templates.save_template(service, manager, source.id, "T", source.seq)
+    target = manager.create_session("target")
+    assembling, copying, created = (threading.Event() for _ in range(3))
+    real_assemble = system_nodes._assemble
+    real_transaction = manager.store._backend.transaction
+
+    def assemble(*args):
+        assembling.set()
+        copying.wait(5)
+        return real_assemble(*args)
+
+    def transaction():
+        # Copy insertion holds SessionStore._lock here. Giving up after a bound
+        # turns a lock inversion into a failure instead of a hung run.
+        copying.set()
+        if not created.wait(5):
+            raise TimeoutError("creation waited on the session store")
+        return real_transaction()
+
+    results = {}
+
+    def create_skill():
+        results["skill"] = tools["create_skill"](
+            config={"name": "S", "content": "x", "when_to_use": "y"},
+            visualization_session_id=target.id,
+        )
+        created.set()
+
+    create = threading.Thread(target=create_skill, daemon=True)
+    insert = threading.Thread(
+        target=lambda: results.update(
+            copy=templates.insert_template(
+                service, manager, target.id, doc["template"]["template_id"]
+            )
+        ),
+        daemon=True,
+    )
+    with (
+        patch.object(system_nodes, "_assemble", assemble),
+        patch.object(manager.store._backend, "transaction", transaction),
+    ):
+        create.start()
+        assert assembling.wait(5)
+        insert.start()
+        create.join(10)
+        insert.join(10)
+    assert not create.is_alive() and not insert.is_alive()
+    assert results["skill"]["success"], results["skill"]
+    assert results.get("copy", {}).get("success"), results
+    assert storage.get_node(results["skill"]["created_node_id"]).type_str == "Skill"
 
 
 def test_system_creates_cannot_bypass_collection_mode_permissions(client):
