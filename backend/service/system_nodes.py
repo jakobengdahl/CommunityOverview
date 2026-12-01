@@ -1,5 +1,6 @@
 """Validated system-node creation shared by MCP and the built-in assistant."""
 
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from functools import partial
 from typing import Dict, List, Literal, Optional
@@ -8,6 +9,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from backend.core import layer_store
 from backend.core.events.delivery import is_safe_url
 from backend.runtime import session_context
 from backend.runtime.authorization import GRAPH_ACTION_MUTATE, GRAPH_OPERATION_STAGE
@@ -220,6 +222,20 @@ def _assemble(config, storage, graph_access):
     )
 
 
+class _StagedMeanwhile(Exception):
+    """The session became staged after its write resolved as direct."""
+
+
+def _staged_since_resolved(service) -> bool:
+    # Asks the graph store's staged-session records only: the session store's
+    # locks come before the graph write lock the caller holds.
+    session_id = session_context.current_session_id()
+    manager = service.session_gate.session_manager
+    if session_id is None or manager is None:
+        return False
+    return manager.write_modes.staged_status(session_id) != layer_store.STATUS_NONE
+
+
 def _create(
     service,
     model,
@@ -244,8 +260,16 @@ def _create(
             )
         try:
             parsed = model.model_validate(config)
-            with service._storage.write_lock:
-                storage = service._storage
+            storage = service._storage
+            # A direct write was resolved before any lock (``_write``); the
+            # lifecycle lock goes before the write lock, as copy insertion
+            # takes them, and nothing under them asks the session store.
+            lifecycle = (
+                storage.node_lifecycle_lock if staging is None else nullcontext()
+            )
+            with lifecycle, storage.write_lock:
+                if staging is None and _staged_since_resolved(service):
+                    raise _StagedMeanwhile()
                 if isinstance(parsed, ActiveKnowledgeCollectionInput) and any(
                     n.type_str == "ActiveKnowledgeCollection"
                     and n.metadata.get("short_name") == parsed.short_name
@@ -259,13 +283,22 @@ def _create(
                 nodes, edges, node_id = _assemble(
                     parsed, storage, decision.graph_access
                 )
-                result = service.add_nodes(
-                    nodes=nodes,
-                    edges=edges,
-                    expect_absent=True,
-                    expected_session_seq=expected_session_seq,
-                    event_origin=event_origin,
-                )
+                if staging is not None:
+                    result = service.add_nodes(
+                        nodes=nodes,
+                        edges=edges,
+                        expect_absent=True,
+                        expected_session_seq=expected_session_seq,
+                        event_origin=event_origin,
+                    )
+                else:
+                    result = service._add_nodes_resolved(
+                        None,
+                        nodes=nodes,
+                        edges=edges,
+                        expect_absent=True,
+                        event_origin=event_origin,
+                    )
                 if result.get("success"):
                     result["created_node_id"] = node_id
                 return result
@@ -279,7 +312,11 @@ def _create(
             session_context.current_session_id(), visualization_session_id
         )
         with session_context.bind_session(session):
-            return service._write("add_nodes", expected_session_seq, run)
+            try:
+                return service._write("add_nodes", expected_session_seq, run)
+            except _StagedMeanwhile:
+                # Staging is irreversible, so resolving again routes it there.
+                return service._write("add_nodes", expected_session_seq, run)
     except Exception as exc:
         refused = refusal_result(exc)
         if refused is None:
