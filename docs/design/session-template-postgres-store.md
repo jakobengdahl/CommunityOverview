@@ -233,7 +233,12 @@ while graph or session changes it made remain.
 
 Created in the graph's schema by the graph backend's boot migration, behind
 its catalog guard (`_create_missing`, `postgres_backend.py:445`) and migration
-advisory lock, and only when the session backend is selected:
+advisory lock, when the session backend is selected and by the migration
+script (part 3) before its preflight. A graph-only deployment gets neither
+table. Every reader outside those two paths (the `SESSION_BACKEND=file` boot
+guards, `--release-authority`, `--abort`) first asks the catalog whether the
+tables exist, never creates them, and treats an absent table as a scope with
+no rows and no state row:
 
 ```sql
 CREATE SEQUENCE session_record_version_seq;
@@ -828,7 +833,12 @@ insertion keeps the never-silent compensating path above.
 `scripts/migrate_sessions_to_postgres.py`, run with every instance of the
 scope stopped (the precondition of the offline backup), using the instance's
 DSN, schema and scope. It never modifies or deletes a file until a rollback
-asks it to.
+asks it to. Before step 1 it creates the two tables and the sequence through
+the same guarded, advisory-locked DDL as the backend's boot; a role without
+CREATE on the schema stops it there, naming the missing tables, before any
+row is written. `--release-authority` and `--abort` create nothing: with the
+tables absent there is no authority or migration row, and they report that
+and exit.
 
 1. **Preflight.** Under both file backends' `transaction()`, every session
    must pass `Session.from_dict` and every template `validate_template`, and
@@ -870,7 +880,11 @@ asks it to.
    `--release-authority`. Rows of an uncut migration were never served, so
    the files are current and nothing is exported.
 
-**Boot guards**, per scope, so neither store is lost silently:
+**Boot guards**, per scope, so neither store is lost silently. A
+`SESSION_BACKEND=file` boot reads `session_store_state` only after the
+catalog shows the table exists; absent tables (no migration ever ran) pass
+both file guards, so the default file-session boot on a PostgreSQL graph
+needs no session tables and no CREATE privilege:
 
 - `SESSION_BACKEND=postgres`, no `authority` row, and `sessions_dir` holds a
   session or template file, or the scope has rows or a `migration` row:
@@ -1065,7 +1079,11 @@ backend's tests do. Each names the guarantee it falsifies.
     empties the scope's rows and `migration` row, leaves every file
     byte-identical, and a file boot succeeds; `--abort` after cut-over is
     refused and changes no row.
-18. **Boot guards.** Each guard refuses or claims as listed.
+18. **Boot guards.** Each guard refuses or claims as listed. A
+    `SESSION_BACKEND=file` boot on a PostgreSQL graph whose schema lacks
+    both session tables succeeds and creates neither; the migration script
+    run against that schema creates them before its preflight, and
+    `--abort` there creates nothing and changes no row.
 19. **Backup round-trip.** A PostgreSQL snapshot backup taken while a writer
     runs restores into an empty scope with every session, template,
     tombstone and asset hash equal; a restore into a non-empty scope is
