@@ -298,19 +298,29 @@ the instrumentation asserts.
 **Why there is no cycle.**
 
 - *In-process locks 1-3* form no cycle among themselves only if every path
-  takes them in the listed order, and two paths invert lock 3's halves today.
-  `mutations.delete_nodes` holds the write lock (`mutations.py:671`) and
-  calls `storage.delete_nodes`, which takes `node_lifecycle_lock`
-  (`storage.py:4677`); system-node creation holds the write lock
-  (`system_nodes.py:247`) and reaches `storage.add_nodes`, which takes it
-  too (`storage.py:3212`). Copy insertion takes the lifecycle lock first
-  (`templates.py:945-946`), so either path racing a copy insertion deadlocks
+  takes them in the listed order, and one path inverts lock 3's halves
+  today. Direct system-node creation (`staging is None`) holds the write
+  lock (`system_nodes.py:247`) and calls `service.add_nodes`, whose direct
+  path takes `node_lifecycle_lock` (`service.py:910`) under it. A plain
+  `add_nodes` takes the lifecycle lock first (`service.py:910`) and the
+  write lock second (`storage.py:3212`), as does copy insertion
+  (`templates.py:945-946`), so system-node creation racing either deadlocks
   in-process, with no connection involved and nothing PostgreSQL can
-  detect. This exists on the file backend as well. Both paths take
-  `node_lifecycle_lock` before the write lock (build task 5); the lock is
-  re-entrant, so the inner acquisition then only counts depth. The
-  instrumentation reports a thread that acquires `node_lifecycle_lock`
-  while it holds the write lock and not already the lifecycle lock.
+  detect. This exists on the file backend as well. On the direct path,
+  system-node creation takes `node_lifecycle_lock` before the write lock
+  (build task 5); the lock is re-entrant, so the inner acquisition then
+  only counts depth. The staged path keeps its order: `_write` already
+  holds locks 1, 2 and the write lock when it calls the system-node run
+  (`service.py:165-170`, `system_nodes.py:282`), and the nested staged
+  `add_nodes` takes no lifecycle lock, so taking it there would itself be
+  the inversion. `mutations.delete_nodes` needs no change: it takes the
+  write lock (`mutations.py:671`) and `storage.delete_nodes` the lifecycle
+  lock (`storage.py:4677`), but its only caller, `GraphService.delete_nodes`,
+  takes `node_lifecycle_lock` first on the direct path
+  (`service.py:1081-1085`), and the staged path returns before the write
+  lock (`mutations.py:623-640`). The instrumentation reports a thread that
+  acquires `node_lifecycle_lock` while it holds the write lock and not
+  already the lifecycle lock.
 - *In-process waits against connections.* A thread waiting on the pool holds
   no lock 1-3 that the connection holders need. The store-lock holder never
   waits on lock 1-3 again (it took them first). A graph writer holding lock 3
@@ -361,9 +371,11 @@ the instrumentation asserts.
 
 **Path audit.** Each path takes every ordered lock before its first
 statement. Build task 5 checks the bodies for a later acquisition of locks
-1-3, including `node_lifecycle_lock` taken by `storage.add_nodes` or
-`delete_nodes` (`storage.py:3212`, `:4677`) under a held write lock, and
-moves any it finds to the entry.
+1-3, including `node_lifecycle_lock` taken under a held write lock (by
+`service.add_nodes` at `service.py:910`, or by `storage.add_nodes` or
+`delete_nodes` at `storage.py:3212`, `:4677`, when the caller has not
+taken it already), and moves any it finds to the entry of a path that does
+not already hold the write lock.
 
 | Path | In-process, in order | First statement |
 |---|---|---|
@@ -377,8 +389,9 @@ moves any it finds to the entry.
 | staged write path (`service.py:165-169`) | 1, 2, write lock | inside `run` |
 | copy insertion (`templates.py:941-947`) | 1, 2, lifecycle, write lock; I/O queue drained | the unit's setup |
 | reference insertion (same block, no lock 3) | 1, 2 | explicit checkout, then lock 9 |
-| `mutations.delete_nodes` (`mutations.py:671`) | lifecycle, write lock (lifecycle moved ahead of the write lock) | none on this thread outside a unit; the I/O worker's batch |
-| system-node creation (`system_nodes.py:247`) | lifecycle, write lock (same move) | none on this thread outside a unit; the I/O worker's batch |
+| `GraphService.delete_nodes`, direct (`service.py:1081-1085`, `mutations.py:671`) | lifecycle, write lock (unchanged) | none on this thread outside a unit; the I/O worker's batch |
+| system-node creation, direct (`system_nodes.py:247`) | lifecycle, write lock (lifecycle moved ahead of the write lock) | none on this thread outside a unit; the I/O worker's batch |
+| system-node creation, staged (`service.py:165-170`, `system_nodes.py:282`) | 1, 2, write lock; no lifecycle (unchanged) | inside `run`, as the staged write path |
 | whole-graph save | snapshot under 3; the worker holds none | `save_graph_data`, lock 6 exclusive |
 
 The whole-graph save holds lock 6 exclusively on its own connection while
@@ -654,7 +667,8 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
    staged session with entries, `save_template`, `TemplateStore.get`, a
    shape library commit with a session, a shape library commit and
    `usage_snapshot` on a library without a template store, a
-   `delete_nodes` mutation and a system-node creation, `usage_snapshot`,
+   `delete_nodes` mutation, a direct and a staged system-node creation,
+   `usage_snapshot`,
    `SessionStore.writing`, `apply_ops` (the op-persist path outside
    `transaction()`) and `library_revision`. The instrumentation asserts
    that:
@@ -714,7 +728,8 @@ These replace part 1's part 2 items 5-9.
    pool default and minimum, and the path audit (`service.py:165-169`,
    `templates.py:941-947`, the four creation paths, `shape_library.py:207`,
    `:373`), including taking `node_lifecycle_lock` before the write lock
-   at `mutations.py:671` and `system_nodes.py:247`. That reorder fixes an
+   at `system_nodes.py:247` when `staging is None` only (the staged run
+   already holds the write lock). That reorder fixes an
    in-process deadlock the file backend has today and can land ahead of
    the rest.
 6. `unit_of_work()` and `cross_store_transactions`. The queue drain at
