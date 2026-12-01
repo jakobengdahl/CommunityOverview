@@ -229,8 +229,11 @@ No boot and no script removes or overwrites either:
   graph: that PostgreSQL scope's settings, if any; otherwise boot on
   files). Removing it loses nothing: every state in which a marker is
   needed is decided without it (*A* and *M* `to_files` refuse a `file`
-  boot on their own; with *A*, a `postgres` boot or the migration writes
-  the marker again under the *F* = *R* or *F* = *B* check), and every other
+  boot on their own; with *A*, a `postgres` boot compares no fingerprints:
+  it writes the markers again only when the directory has no files
+  (`rows-restore-markers`) and refuses naming `migrate` when it has files
+  (`rows-unmarked-files`), and the migration's step 2 writes them again
+  only under the *F* = *R* or *F* = *B* check), and every other
   marked state means the files are served once the marker is gone (an
   interrupted claim, a migration killed before its commit in step 4, an
   export killed after its verify).
@@ -503,9 +506,13 @@ rows and file bytes, never message text.
     markers from another schema, exits 2 with `foreign_marker`, and that
     schema still has no session table (D7). A damaged marker is refused
     the same way with `damaged_marker`, the empty-schema check included;
-    once it is removed, a `postgres` boot of the scope that owns the
-    directory boots on rows with both markers written, from the cut-over
-    state and from an emptied directory.
+    once it is removed from the cut-over state of a scope with records, a
+    `postgres` boot of the scope that owns the directory refuses with
+    `rows-unmarked-files` naming `migrate`, the migration then writes the
+    missing markers (*F* = *R*) and exits 0 with both markers ours, and
+    the next `postgres` boot
+    serves the rows. From an emptied directory, or a scope with zero
+    records, the `postgres` boot writes both markers and boots on rows.
 25. **Interrupted states, end to end.** Each state of
     [What the table covers](#what-the-table-covers) is produced by killing
     a real run at that point (between the two marker writes and between
