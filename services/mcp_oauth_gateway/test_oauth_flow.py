@@ -1,3 +1,4 @@
+# covers: services/mcp_oauth_gateway/main.py, services/mcp_oauth_gateway/proxy.py, services/mcp_oauth_gateway/auth.py, services/mcp_oauth_gateway/config.py
 """
 Tests for the MCP OAuth Gateway – focus on redirect_uri handling.
 
@@ -652,7 +653,7 @@ _PUBLIC_PATHS = frozenset({
 })
 
 
-def _proxied_routes():
+def _proxied_routes(served_app=app, public_paths=_PUBLIC_PATHS):
     """Every (method, path) the app serves other than the public OAuth endpoints.
 
     Enumerating by exclusion means a newly added route is treated as proxied,
@@ -661,8 +662,8 @@ def _proxied_routes():
     from fastapi.routing import APIRoute
 
     found = []
-    for route in app.routes:
-        if not isinstance(route, APIRoute) or route.path in _PUBLIC_PATHS:
+    for route in served_app.routes:
+        if not isinstance(route, APIRoute) or route.path in public_paths:
             continue
         path = route.path.replace("{subpath:path}", "messages")
         for method in sorted(route.methods - {"HEAD"}):
@@ -672,6 +673,9 @@ def _proxied_routes():
 
 class TestEveryProxiedRouteRequiresAuth(unittest.TestCase):
     """No proxied route reaches the upstream without a valid gateway credential."""
+
+    served_app = app
+    public_paths = _PUBLIC_PATHS
 
     def test_route_enumeration_is_not_vacuous(self):
         routes = set(_proxied_routes())
@@ -694,12 +698,16 @@ class TestEveryProxiedRouteRequiresAuth(unittest.TestCase):
             "lower-case scheme with the static key": {"Authorization": "bearer static-test-api-key"},
             "garbage bearer": {"Authorization": "Bearer not-a-token"},
         }
-        proxies = ("proxy_sse", "proxy_post", "proxy_post_mcp", "proxy_streamable_http")
-        for method, path in _proxied_routes():
+        proxies = ("proxy_sse", "proxy_post", "proxy_post_mcp", "proxy_streamable_http",
+                   "proxy_ard_manifest")
+        served = TestClient(self.served_app)
+        routes = _proxied_routes(self.served_app, self.public_paths)
+        assert routes
+        for method, path in routes:
             for label, headers in credentials.items():
                 mocks = {name: AsyncMock() for name in proxies}
                 with patch.multiple("proxy", **mocks):
-                    resp = client.request(method, path, headers=headers)
+                    resp = served.request(method, path, headers=headers)
                 assert resp.status_code == 401, (method, path, label, resp.status_code)
                 for mock in mocks.values():
                     mock.assert_not_awaited()
@@ -777,6 +785,145 @@ class TestEveryProxiedRoutePassthrough(unittest.TestCase):
             params, headers = captured[0]
             assert params == self.PARAMS, (method, path, params)
             assert "accept-encoding" not in headers, (method, path)
+
+
+def _load_gateway_app(ard_passthrough):
+    """A fresh copy of the gateway app built with the ARD pass-through flag set."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "main_ard_copy", os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    with patch.object(config, "ARD_DISCOVERY_PASSTHROUGH", ard_passthrough):
+        spec.loader.exec_module(module)
+    return module.app
+
+
+_ARD_APP = _load_gateway_app(ard_passthrough=True)
+
+
+class TestArdManifestPassthroughOff(unittest.TestCase):
+    def test_disabled_gateway_answers_the_path_with_404_and_never_calls_upstream(self):
+        served = TestClient(_load_gateway_app(ard_passthrough=False))
+        for method in ("GET", "HEAD", "POST"):
+            with patch("proxy.proxy_ard_manifest", new=AsyncMock()) as relay:
+                resp = served.request(method, "/.well-known/ard.json")
+            assert resp.status_code == 404, method
+            relay.assert_not_awaited()
+
+
+class TestArdManifestPassthroughGuards(TestEveryProxiedRouteRequiresAuth):
+    """With the pass-through on, every other proxied route still needs a token."""
+
+    served_app = _ARD_APP
+    public_paths = _PUBLIC_PATHS | {"/.well-known/ard.json"}
+
+
+class TestArdManifestPassthrough(unittest.TestCase):
+    """The manifest route relays only the exact path, method, If-None-Match and
+    caching headers, and always answers with nosniff."""
+
+    def setUp(self):
+        self.client = TestClient(_ARD_APP)
+
+    def _upstream(self, status=200, content=b'{"entries": []}'):
+        import httpx2 as httpx
+
+        return httpx.Response(status, headers=[
+            ("content-type", "application/json"),
+            ("cache-control", "public, max-age=300"),
+            ("etag", '"abc"'),
+            ("last-modified", "Mon, 30 Nov 2026 00:00:00 GMT"),
+            ("set-cookie", "s=1"),
+            ("location", "http://localhost:9000/elsewhere"),
+            ("www-authenticate", "Basic"),
+            ("x-upstream", "1"),
+        ], content=content)
+
+    def test_forwards_only_method_path_and_validator_and_relays_only_caching_headers(self):
+        import proxy as proxy_module
+
+        cases = (("GET", 200, b'{"entries": []}'), ("HEAD", 200, b""), ("GET", 304, b""))
+        for method, status, body in cases:
+            upstream = AsyncMock(return_value=self._upstream(status, body))
+            with patch.object(proxy_module._client, "request", new=upstream), \
+                 patch("upstream_auth.id_token_header",
+                       new=AsyncMock(return_value={"authorization": "Bearer id-token"})):
+                resp = self.client.request(
+                    method, "/.well-known/ard.json?leak=1",
+                    headers={"Authorization": "Bearer static-test-api-key",
+                             "Cookie": "c=1", "If-None-Match": '"abc"', "X-Actor": "a"},
+                )
+            case = (method, status)
+            assert resp.status_code == status, case
+            assert resp.content == body, case
+            args = upstream.await_args
+            assert args.args == (method, "http://localhost:9000/.well-known/ard.json"), case
+            assert args.kwargs["headers"] == {
+                "if-none-match": '"abc"', "authorization": "Bearer id-token"}, case
+            sent = {k.lower() for k in resp.headers}
+            assert {"content-type", "cache-control", "etag", "last-modified"} <= sent, case
+            assert not sent & {"set-cookie", "location", "www-authenticate", "x-upstream"}, case
+            assert resp.headers["x-content-type-options"] == "nosniff", case
+            assert resp.headers["etag"] == '"abc"', case
+
+    def test_nosniff_is_set_even_when_upstream_fails_or_omits_it(self):
+        import httpx2 as httpx
+
+        import proxy as proxy_module
+
+        failing = AsyncMock(side_effect=httpx.ConnectError("down"))
+        bare = AsyncMock(return_value=httpx.Response(404, content=b"{}"))
+        for upstream, status in ((failing, 502), (bare, 404)):
+            with patch.object(proxy_module._client, "request", new=upstream):
+                resp = self.client.get("/.well-known/ard.json")
+            assert resp.status_code == status
+            assert resp.headers["x-content-type-options"] == "nosniff"
+
+    def test_head_relays_the_upstream_length_of_an_unencoded_body_and_never_a_zero(self):
+        import gzip
+
+        import httpx2 as httpx
+
+        import proxy as proxy_module
+
+        body = b'{"entries": []}'
+        cases = ((body, {}, str(len(body))),
+                 (gzip.compress(body), {"content-encoding": "gzip"}, None))
+        for raw, extra, length in cases:
+            upstream = AsyncMock(return_value=httpx.Response(200, headers={
+                "content-type": "application/json", "content-length": str(len(raw)), **extra,
+            }, content=raw))
+            with patch.object(proxy_module._client, "request", new=upstream):
+                resp = self.client.head("/.well-known/ard.json")
+            assert resp.status_code == 200, extra
+            assert resp.content == b"", extra
+            assert resp.headers.get("content-length") == length, extra
+
+    def test_only_get_and_head_of_the_exact_raw_path_reach_the_upstream_and_rejections_carry_nosniff(self):
+        # These decode onto the route, so its own 404 must carry nosniff.
+        routed_variants = ("/.well-known%2Fard.json", "/.well-known/ard%2Ejson",
+                           "/.well-known/ard.json/", "/.well-known/ard.json//")
+        with patch("proxy.proxy_ard_manifest", new=AsyncMock()) as relay:
+            for path in routed_variants:
+                resp = self.client.get(path, follow_redirects=False)
+                assert resp.status_code == 404, path
+                assert resp.headers["x-content-type-options"] == "nosniff", path
+            for path in ("/.well-known/ARD.json", "/.well-known//ard.json"):
+                assert self.client.get(path).status_code == 404, path
+            for method in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS", "PROPFIND"):
+                resp = self.client.request(method, "/.well-known/ard.json")
+                assert resp.status_code == 405, method
+                assert resp.headers["allow"] == "GET, HEAD", method
+                assert resp.headers["x-content-type-options"] == "nosniff", method
+            # A CORS preflight is answered by the CORS middleware, not the route.
+            preflight = self.client.options("/.well-known/ard.json", headers={
+                "Origin": "https://crawler.example", "Access-Control-Request-Method": "GET"})
+            assert preflight.status_code == 200
+            assert "access-control-allow-methods" in preflight.headers
+            assert "allow" not in preflight.headers
+        relay.assert_not_awaited()
 
 
 class TestStreamableHttpRepeatedCookies(unittest.TestCase):
