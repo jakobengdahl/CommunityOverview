@@ -299,29 +299,13 @@ the instrumentation asserts.
 **Why there is no cycle.**
 
 - *In-process locks 1-3* form no cycle among themselves only if every path
-  takes them in the listed order, and one path inverts lock 3's halves
-  today. Direct system-node creation (`staging is None`) holds the write
-  lock (`system_nodes.py:247`) and calls `service.add_nodes`, whose direct
-  path takes `node_lifecycle_lock` (`service.py:910`) under it. A plain
-  `add_nodes` takes the lifecycle lock first (`service.py:910`) and the
-  write lock second (`storage.py:3212`), as does copy insertion
-  (`templates.py:945-946`), so system-node creation racing either deadlocks
-  in-process, with no connection involved and nothing PostgreSQL can
-  detect. This exists on the file backend as well. On the direct path,
-  system-node creation takes `node_lifecycle_lock` before the write lock
-  (build task 5); the lock is re-entrant, so the inner acquisition then
-  only counts depth. The staged path keeps its order: `_write` already
-  holds locks 1, 2 and the write lock when it calls the system-node run
-  (`service.py:165-170`, `system_nodes.py:282`), and the nested staged
-  `add_nodes` takes no lifecycle lock, so taking it there would itself be
-  the inversion. `mutations.delete_nodes` needs no change: it takes the
-  write lock (`mutations.py:671`) and `storage.delete_nodes` the lifecycle
-  lock (`storage.py:4677`), but its only caller, `GraphService.delete_nodes`,
-  takes `node_lifecycle_lock` first on the direct path
-  (`service.py:1081-1085`), and the staged path returns before the write
-  lock (`mutations.py:623-640`). The instrumentation reports a thread that
-  acquires `node_lifecycle_lock` while it holds the write lock and not
-  already the lifecycle lock.
+  takes them in the listed order. Test 9's lock-order checks enforce that;
+  this spec does not audit paths by hand. One inversion exists in the code
+  today, on the file backend as well: direct system-node creation holds the
+  write lock (`system_nodes.py:247`) and then, through `service.add_nodes`
+  (`:262`), takes `node_lifecycle_lock` and locks 1 and 2 (`for_write`,
+  `_mode`, `get_session`). Removing it is a code fix outside this spec
+  ([Follow-ups](#follow-ups)).
 - *In-process waits against connections.* A thread waiting on the pool holds
   no lock 1-3 that the connection holders need. The store-lock holder never
   waits on lock 1-3 again (it took them first). A graph writer holding lock 3
@@ -371,29 +355,8 @@ the instrumentation asserts.
   lock 9 holding nothing else.
 
 **Path audit.** Each path takes every ordered lock before its first
-statement. Build task 5 checks the bodies for a later acquisition of locks
-1-3, including `node_lifecycle_lock` taken under a held write lock (by
-`service.add_nodes` at `service.py:910`, or by `storage.add_nodes` or
-`delete_nodes` at `storage.py:3212`, `:4677`, when the caller has not
-taken it already), and moves any it finds to the entry of a path that does
-not already hold the write lock.
-
-| Path | In-process, in order | First statement |
-|---|---|---|
-| `get()`, `create_with_capacity` (`session_store.py:1001`, `:1071-1077`) | 1, 2 | the load (`get()`, or a create with an id); for a create without an id, `_check_capacity`'s `list_ids` (`session_store.py:1009`, `:1035`), before `_new_id` |
-| `persist`, `persist_snapshot`, `rename`, `delete` | 1, 2 (own transaction) | the save or delete |
-| `writing()` (`session_store.py:1158`) | 2, leaf | none |
-| `_creating_session` callers (`session_manager.py:1010`, `:1148`, `:1249`, `:1311`) | 1, 2 | `create_with_capacity`'s first statement (row above) |
-| `TemplateStore.get/list/save/delete` (`template_store.py:285-337`) | 2 | the load |
-| `save_template`, `update_template` (`templates.py:614-618`, `:788-792`) | 1, 2 | `holds` / `get`, before lock 9 |
-| `usage_snapshot`, `_mutate` (`shape_library.py:207`, `:373`) | (1 when a session is given, part 1), 2 | explicit checkout, then lock 9 |
-| staged write path (`service.py:165-169`) | 1, 2, write lock | inside `run` |
-| copy insertion (`templates.py:941-947`) | 1, 2, lifecycle, write lock; I/O queue drained | the unit's setup |
-| reference insertion (same block, no lock 3) | 1, 2 | explicit checkout, then lock 9 |
-| `GraphService.delete_nodes`, direct (`service.py:1081-1085`, `mutations.py:671`) | lifecycle, write lock (unchanged) | none on this thread outside a unit; the I/O worker's batch |
-| system-node creation, direct (`system_nodes.py:247`) | lifecycle, write lock (lifecycle moved ahead of the write lock) | none on this thread outside a unit; the I/O worker's batch |
-| system-node creation, staged (`service.py:165-170`, `system_nodes.py:282`) | 1, 2, write lock; no lifecycle (unchanged) | inside `run`, as the staged write path |
-| whole-graph save | snapshot under 3; the worker holds none | `save_graph_data`, lock 6 exclusive |
+statement. This is enforced by test 9's lock-order checks, not by a
+per-path table here.
 
 The whole-graph save holds lock 6 exclusively on its own connection while
 holding no ordered in-process lock. Part 1's statement that it "holds lock
@@ -668,7 +631,8 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
    staged session with entries, `save_template`, `TemplateStore.get`, a
    shape library commit with a session, a shape library commit and
    `usage_snapshot` on a library without a template store, a
-   `delete_nodes` mutation, a direct and a staged system-node creation,
+   `delete_nodes` mutation, a direct system-node creation with a
+   direct-mode session bound, a staged system-node creation,
    `usage_snapshot`,
    `SessionStore.writing`, `apply_ops` (the op-persist path outside
    `transaction()`) and `library_revision`. The instrumentation asserts
@@ -679,6 +643,8 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
      opened a template transaction, key 5, or holding nothing;
    - no thread acquired `node_lifecycle_lock` while holding the write lock
      without already holding the lifecycle lock;
+   - no thread acquired lock 1 or 2 while holding lock 3, including with a
+     direct-mode session bound;
    - every `session_records` INSERT ran holding the session key;
    - no thread waited on an I/O worker future while holding a connection,
      and every joined `apply_batch` ran on the thread that owns the
@@ -726,13 +692,8 @@ These replace part 1's part 2 items 5-9.
    insertion), and `_ensure_schema` at
    construction. Joined `_run_layer` in a savepoint without retry, and
    rollback-only. The lock-order instrumentation and insert assertion. The
-   pool default and minimum, and the path audit (`service.py:165-169`,
-   `templates.py:941-947`, the four creation paths, `shape_library.py:207`,
-   `:373`), including taking `node_lifecycle_lock` before the write lock
-   at `system_nodes.py:247` when `staging is None` only (the staged run
-   already holds the write lock). That reorder fixes an
-   in-process deadlock the file backend has today and can land ahead of
-   the rest.
+   pool default and minimum. Lock order on each path is enforced by test
+   9's lock-order checks.
 6. `unit_of_work()` and `cross_store_transactions`. The queue drain at
    unit entry, `_commit` running its batch on the calling thread inside a
    unit, and the outside-a-unit guard on the calling thread. Joined
@@ -747,6 +708,11 @@ These replace part 1's part 2 items 5-9.
 8. Session notify channel, routing by channel, eviction, meta-cache
    invalidation and reconnect eviction (part 1).
 9. Tests 9-14.
+
+## Follow-ups
+
+- **Code fix (B):** remove the inversion in direct system-node creation (`system_nodes.py:247`, `:262`) by resolving the session mode and `get_session` before the write lock when nothing is staged, with a regression test running it alongside copy insertion.
+- **Audit (C):** during the store build, audit the remaining paths with test 9's lock-order checks, not prose.
 
 ## Open questions for the owner
 
