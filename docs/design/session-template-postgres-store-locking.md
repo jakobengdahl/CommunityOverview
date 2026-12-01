@@ -14,9 +14,8 @@ document holds; [Settled findings](#settled-findings) lists every difference.
 [MULTI_USER_SESSIONS_DESIGN.md](../MULTI_USER_SESSIONS_DESIGN.md).
 
 Line references are to `main` at the commit that added this document. Paths
-without a directory are under `backend/core/`, except `templates.py`
-(`backend/service/templates.py`) and `service.py`
-(`backend/service/service.py`).
+without a directory are under `backend/core/`, except `templates.py`,
+`service.py` and `staging.py`, which are under `backend/service/`.
 
 ## What part 2 decides
 
@@ -61,6 +60,7 @@ settled in the section named.
 | F10 | Test 8's "another instance created that id first" branch is unreachable | Under `READ COMMITTED` and lock 4, `create_with_capacity`'s `get()` sees the committed row before any INSERT. Part 1 already dropped that case from test 8. The branch stays as a backstop with no test of its own; test 14 covers the observable result ([Test plan](#test-plan)). |
 | F11 | Test for lock order and pool | Test 9 ([Test plan](#test-plan)). |
 | F12 | The binding is per thread, but entity writes and merges run on the I/O worker (`storage.py:1472-1477`, `:4221`), so a unit's graph batch would commit on its own connection and the unit's thread would wait on the worker holding a connection | Inside a unit, `_commit` drains the I/O queue before checkout and then runs its batch on the calling thread; the binding never crosses threads, and no thread waits on the worker while holding a connection. The outside-a-unit guard runs in `GraphStorage` on the calling thread ([Unit of work](#unit-of-work), [Why there is no cycle](#lock-order-and-deadlock-avoidance)). |
+| F13 | Part 1 resolves the unit's unknown `COMMIT` on the graph write's `read_write_evidence` | The session row is the primary evidence when the unit saved one: the `row_version` its `UPDATE` returned proves the commit, the base version it was conditioned on proves none, and any other reading is unknown. `read_write_evidence`, with the unit's write token, serves only when no session was saved ([Unit of work](#unit-of-work)). |
 
 ## Current state the design relies on
 
@@ -330,8 +330,14 @@ the instrumentation asserts.
   out at entry, by an explicit `checkout()` on the session backend, before
   their first library read. `save_template` and `update_template` reach the
   library (`capture_template`'s `library.snapshot()`, `templates.py:413`)
-  after their first statement. Copy insertion reads it
-  (`templates.py:1028`) after `get_template` (`:948`). Threads outside any
+  after their first statement. Insertion of either mode reads it
+  (`templates.py:1028`) only after its entry checkout: the unit's setup in
+  copy mode, an explicit `checkout()` in reference mode. `get_template`
+  (`:948`) is not enough, because a profile template issues no load
+  (`template_store.py:289-290`), a cached session none either
+  (`session_store.py:1071-1073`), and without a layer store neither does
+  `is_retired` (`write_modes.py:161-162`), so reference mode would reach
+  lock 9 holding locks 1 and 2 and no key. Threads outside any
   transaction (`library_revision`, `session_manager.py:3357-3369`) take
   lock 9 holding nothing else.
 
@@ -350,7 +356,7 @@ statement. Build task 5 checks the bodies for a later acquisition of locks
 | `usage_snapshot`, `_mutate` (`shape_library.py:207`, `:373`) | (1 when a session is given, part 1), 2 | explicit checkout, then lock 9 |
 | staged write path (`service.py:165-169`) | 1, 2, write lock | inside `run` |
 | copy insertion (`templates.py:941-947`) | 1, 2, lifecycle, write lock; I/O queue drained | the unit's setup |
-| reference insertion (same block, no lock 3) | 1, 2 | `get_template`'s load |
+| reference insertion (same block, no lock 3) | 1, 2 | explicit checkout, then lock 9 |
 | whole-graph save | snapshot under 3; the worker holds none | `save_graph_data`, lock 6 exclusive |
 
 The whole-graph save holds lock 6 exclusively on its own connection while
@@ -392,8 +398,8 @@ the unit would stall until the checkout timeout.
 **Liveness floor: 2.** At size 1 a graph writer holding lock 3 waits for the
 session holder's connection. That holder's transaction can be long: a
 library commit loads every session (`shape_library.py:231-240`), and
-`save_template`, `update_template`, `_copy_session` and the library's
-`_mutate` run authorization hooks inside it (listed in
+`save_template`, `update_template`, `_copy_session`, template insertion
+and the library's `_mutate` run authorization hooks inside it (listed in
 [open question 2](#open-questions-for-the-owner)). Every graph and staged write
 queues behind it and can hit the checkout timeout. With 2, the session
 holder and one graph writer never wait on the pool for each other. Boot
@@ -426,7 +432,13 @@ or graph `pg_notify`.
   `SessionManager` routes its publishes through it: `_apply_op_sync`'s
   `before_broadcast` and op publish (`session_manager.py:3275-3285`), in that
   order; `stage_graph_change`'s publish (`:1532-1535`); and `create_with_capacity`'s
-  `on_publish` (`session_store.py:1030-1031`). `GraphStorage` registers its
+  `on_publish` (`session_store.py:1030-1031`). The staged write path's
+  `on_staged` (`staging.py:435-436`), which schedules
+  `_embed_in_background` (`:1190`, `:1251-1256`), is registered the same
+  way. Its job reads the layer on another pooled connection (`:1234-1239`,
+  `layer_vectors.py:122-129`). Run before the joined `stage` commits, it
+  would miss the new entries under `READ COMMITTED` and is never
+  re-scheduled; today `stage` commits before scheduling. `GraphStorage` registers its
   held events the same way inside a unit ([Unit of work](#unit-of-work)).
 - **On commit**, the owner runs the callbacks in registration order after
   `COMMIT` returns, on the calling thread, before the owner's context
@@ -568,13 +580,22 @@ transaction holds its op publish until commit by the
 evidence is read on a fresh checkout once the binding is released:
 
 - If the unit saved a session row, the evidence is that row's `row_version`.
-  Versions come from a sequence and are never reused (part 1), so a row at
-  the version the unit's `UPDATE` returned proves the commit. A row at any
-  other version, or absent, proves it did not commit.
-- With no session save, `read_write_evidence` over the graph keys serves, as
-  `_resolve_failed_write` uses it.
+  Versions come from a sequence and are never reused (part 1), so the
+  version the unit's `UPDATE` returned is a token unique to the unit: a row
+  at that version proves the commit. A row still at the base version the
+  `UPDATE` was conditioned on, in both readings, proves it did not commit,
+  because a landed commit moved the row off that version for good. Any
+  other reading, a third version or no row, proves nothing: the advisory
+  keys were released with the dropped connection, so another instance may
+  have updated or deleted the row after a commit that landed. It is
+  *still unknown*.
+- With no session save, `read_write_evidence` over the unit's graph keys
+  serves, judged as `_resolve_failed_write` judges it
+  (`storage.py:1636-1670`): every upserted entity carrying its batch's write
+  token proves the commit, every entity unchanged from before the unit in
+  both readings proves none, and anything else is still unknown.
 
-Both are read twice, as `_resolve_failed_write` does (`storage.py:1636-1670`).
+Both are read twice, as `_resolve_failed_write` does.
 
 - *Landed:* the held graph events run, the session is evicted (part 1;
   subscribers get `resync` instead of the held op and staged events), and
@@ -649,7 +670,8 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
 
 9. **Lock order, pool and joined setup.** With order instrumentation on and
    `pool_size=2`, these run concurrently and all complete without deadlock
-   or pool timeout: eight copy insertions, two staged insertions, a staged
+   or pool timeout: eight copy insertions, two staged insertions, a
+   reference insertion of a profile template into a cached session, a staged
    write, a whole-graph save, `create_session` and `copy_session` of a
    staged session with entries, `save_template`, `TemplateStore.get`, a
    shape library commit with a session, `usage_snapshot`,
@@ -685,8 +707,9 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
       no row changes.
     - Without injection, a copy insertion into a staged session commits.
     - A reference insertion and a staged write whose `COMMIT` fails publish
-      no op. On success, each subscriber callback finds the row committed,
-      read from a second connection at delivery.
+      no op, and the staged write schedules no embedding job. On success,
+      each subscriber callback and the embedding job's layer read find the
+      rows committed, read from a second connection at delivery.
     - A `copy_session` of a staged session whose document save fails leaves
       no staged record, no entry and no retired record.
 11. **Unknown commit outcome.** Drop the connection at the insertion's
@@ -696,7 +719,9 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
       op saves without conflict;
     - not landed, memory equals the database, and no event and no op is
       published;
-    - evidence unreadable, the graph is re-read and the session evicted.
+    - evidence unreadable, or the commit landed and a second backend
+      updated the session row before the read, the graph is re-read, the
+      in-memory undo does not run, and the session is evicted.
 
     The same failure on `create_session` of a staged session leaves either
     a complete session with an active record or nothing, and never a
@@ -715,7 +740,8 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
 These replace part 1's part 2 items 5-9.
 
 5. The binding, the shared store lock and lazy checkout, owner-only setup
-   statements, the explicit `checkout()`, and `_ensure_schema` at
+   statements, the explicit `checkout()` (shape library, reference
+   insertion), and `_ensure_schema` at
    construction. Joined `_run_layer` in a savepoint without retry, and
    rollback-only. The lock-order instrumentation and insert assertion. The
    pool default and minimum, and the path audit (`service.py:165-169`,
@@ -752,6 +778,13 @@ These replace part 1's part 2 items 5-9.
      (`templates.py:342`, `:375`, `:399`), reached from `save_template` and
      `update_template` (`:633`, `:817`) under locks 1 and 2;
    - `_copy_session`'s access hook (`session_manager.py:1111`);
+   - template insertion's hooks under locks 1 and 2: in reference mode the
+     authorization hook through `resolve_session_node_semantics` and
+     `_read` (`templates.py:983-986`, `service.py:210`), after the explicit
+     checkout; in copy mode `get_template`'s `_authorize`
+     (`templates.py:739`), run after the unit's setup, and
+     `evaluate_mutation` in the `_commit` that `add_nodes` reaches
+     (`storage.py:1426`), inside the unit;
    - the shape library's `authorize` (`shape_library.py:340`), run inside
      `_mutate`'s `backend.update` under lock 9 and keys 4 and 5, so it also
      holds `library.lock` across instances sharing `sessions_dir`.
