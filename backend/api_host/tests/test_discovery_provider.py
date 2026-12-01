@@ -211,7 +211,7 @@ def test_public_keeps_core_and_valid_provider_entries_and_restores_the_server():
     assert raised == returned_mapping == CORE
     assert len(limited) == MAX_ENTRIES
     assert limited[0] == CORE[0]
-    assert oversized == CORE
+    assert oversized == [*CORE, EXTRA]
     assert untrusted == [*CORE, EXTRA]
     assert skill_as_server == CORE
     assert json.loads(built.body)["entries"] == [*CORE, card_by_url]

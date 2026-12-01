@@ -302,8 +302,9 @@ def apply_discovery_provider(
 
     ``listed`` never calls the provider. In ``public`` every returned entry is
     validated and dropped on failure; the core server entry is restored when
-    no valid entry carries its identifier, and the size limits drop entries
-    from the end, never the server entry.
+    no valid entry carries its identifier or the provider's one alone breaks
+    the size limits, which then drop entries from the end, never the server
+    entry.
     """
     if settings.mode != "public":
         return core_entries
@@ -359,10 +360,21 @@ def apply_discovery_provider(
 
     server_identifier = settings.server_identifier
     core_server = next(e for e in core_entries if e["identifier"] == server_identifier)
-    if not any(
-        _air_urn_equivalent(entry["identifier"], server_identifier) for entry in kept
-    ):
+    server_index = next(
+        (
+            index
+            for index, entry in enumerate(kept)
+            if _air_urn_equivalent(entry["identifier"], server_identifier)
+        ),
+        None,
+    )
+    if server_index is None:
         kept.insert(0, copy.deepcopy(core_server))
+    elif _serialised_size([kept[server_index]]) > MAX_MANIFEST_BYTES:
+        # Checked alone first, so the size loop never drops valid entries
+        # that would fit beside the core server entry.
+        logger.warning("Discovery provider server entry exceeds the size limits")
+        kept[server_index] = copy.deepcopy(core_server)
     while len(kept) > MAX_ENTRIES or _serialised_size(kept) > MAX_MANIFEST_BYTES:
         for index in range(len(kept) - 1, -1, -1):
             if not _air_urn_equivalent(kept[index]["identifier"], server_identifier):
@@ -373,10 +385,5 @@ def apply_discovery_provider(
                 del kept[index]
                 break
         else:
-            # Only server entries are left: a provider's server entry that
-            # alone breaks the limits falls back to the core one.
-            if kept == [core_server]:
-                break
-            logger.warning("Discovery provider server entry exceeds the size limits")
-            kept = [copy.deepcopy(core_server)]
+            break
     return kept
