@@ -67,7 +67,11 @@ It announces the MCP server: its `urn:air` identifier, the MCP URL and the
 operator's display name, description, example queries and tags. In `public`
 it also lists the built-in skills and the Skill nodes flagged `discoverable`
 that an anonymous MCP caller may read: their `skill://` URI, `SKILL.md`
-digest, and for Skill nodes the name, `when_to_use` and update time. With the mode
+digest, and for Skill nodes the name, `when_to_use` and update time. The
+manifest is built at startup: clearing `discoverable`, archiving or deleting a
+Skill node, or tightening narrowing stops MCP reads of that skill at once, but
+its listing stays in the manifest until the next restart (rebuilds are a later
+discovery item). With the mode
 `off` (the default, also when the file is missing) the route does not exist.
 Design: [ARD discovery](../../design/ard-discovery.md).
 
