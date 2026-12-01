@@ -64,7 +64,7 @@ settled in the section named.
 | F11 | Test for lock order and pool | Test 9 ([Test plan](#test-plan)). |
 | F12 | The binding is per thread, but entity writes and merges run on the I/O worker (`storage.py:1472-1477`, `:4221`), so a unit's graph batch would commit on its own connection and the unit's thread would wait on the worker holding a connection | The unit drains the I/O queue at entry, before it checks out; after checkout, `_commit` runs its batch on the calling thread and never submits to or waits on the worker; the binding never crosses threads, and no thread waits on the worker while holding a connection. The outside-a-unit guard runs in `GraphStorage` on the calling thread ([Unit of work](#unit-of-work), [Why there is no cycle](#lock-order-and-deadlock-avoidance)). |
 | F13 | Part 1 commits to auditing the bodies run under locks 1-3 (the staged `run`, the copy insertion) for a later lock-3 acquisition and moving it to the entry | Replaced: no hand audit in this spec. Test 9's lock-order checks enforce the order on every path it runs, and the one inversion known today is Follow-up B ([Lock order](#lock-order-and-deadlock-avoidance), [Follow-ups](#follow-ups)). |
-| F14 | `_apply_op_sync` restores `state`, `seq` and the ring only when `persist` raises (`session_manager.py:3261-3270`). A joined persist succeeds, so a later rollback of a plain session transaction (reference insertion, the staged write path) leaves the cached session holding the rolled-back op at the committed row's version, and its next conditional `UPDATE` commits that op. Part 1 evicts after a rollback only ids cached with no remembered version, and after a `COMMIT` failure only for `_mutate` | Extends part 1: when a session or template transaction rolls back, every session persisted in it is evicted, as on an unknown outcome ([After commit only](#after-commit-only-broadcasts-and-notifications)). |
+| F14 | `_apply_op_sync` restores `state`, `seq` and the ring only when `persist` raises (`session_manager.py:3261-3270`). A joined persist succeeds, so a later rollback of a plain session transaction (reference insertion, the staged write path) leaves the cached session holding the rolled-back op at the committed row's version, and its next conditional `UPDATE` commits that op. Part 1 evicts after a rollback only ids cached with no remembered version, and after a `COMMIT` failure only for `_mutate` | Extends part 1: when a session or template transaction rolls back, every session persisted in it is evicted, as on an unknown outcome, under `SessionStore._lock` taken only after the store lock is released unless the thread already holds it ([After commit only](#after-commit-only-broadcasts-and-notifications)). |
 | F15 | Not every layer-side read goes through `_run_layer`: `holds_staged_sessions` checks out its own connection and, with staging off, runs on every session request under the store lock, including inside a copy insertion's unit, so the store-lock holder would take a second connection and at size 1 stall until the checkout timeout | `holds_staged_sessions` joins the binding; every other checkout goes through one helper that raises, instead of waiting, when the thread's binding already holds a connection. Test 9 also runs with staging off ([Setup statements](#setup-statements-are-issued-once), [Test plan](#test-plan)). |
 | F16 | Follow-up B's direct system-node creation, entering the store's `transaction()` as the staged path does, would bind a connection at the nested `_mode` reads, so its direct graph write would reach `_commit` outside a unit with a bound connection | Direct creation holds the store lock itself, not a `transaction()`; its nested session reads then run as calls outside `transaction()` and return their connection, so `_commit` runs with none bound ([Store lock and lazy checkout](#store-lock-and-lazy-checkout), [Follow-ups](#follow-ups)). |
 | F17 | Copy insertion's unit sits inside the session and template `transaction()` contexts (`templates.py:941-947`, `ExitStack`), so after the unit commits, lazy checkout would let a callback's statement, or any statement before the `ExitStack` exits, bind a fresh connection owned by the outermost `transaction()`, take keys 4 and 5 again and defer nested `after_commit` registrations | Any owner's commit or rollback marks the binding spent until the owner's context exits, or for a unit inside `transaction()` contexts until the outermost one exits; while spent, no open context owns anything, statements run as calls outside `transaction()`, `after_commit` runs at once, and the contexts commit nothing on exit ([Store lock and lazy checkout](#store-lock-and-lazy-checkout), [After commit only](#after-commit-only-broadcasts-and-notifications)). |
@@ -243,7 +243,7 @@ first. So:
 - `holds_staged_sessions` (`postgres_backend.py:2124-2153`) checks out its
   own connection today, and it is reached under the store lock: with
   staging off it is `WriteModes`' `unreadable_records` check
-  (`server.py:535`, `storage.py:723-726`), asked on every request that
+  (`backend/api_host/server.py:535`, `storage.py:723-726`), asked on every request that
   names a session until a record is seen, since a negative answer is never
   cached (`write_modes.py:135-145`). `_mode` asks it first
   (`staging.py:1130`), and copy insertion reaches `_mode` inside its unit
@@ -515,7 +515,12 @@ or graph `pg_notify`.
   an op. A raising callback never turns a committed write into an error.
 - **On rollback**, the callbacks are dropped and every session persisted in
   the transaction is evicted (part 1's eviction, which publishes `resync`),
-  after the transaction ends and under `SessionStore._lock`. `_apply_op_sync`
+  after the transaction ends and under `SessionStore._lock`. Lock order
+  holds for it: if the thread already holds `SessionStore._lock` at the
+  owner's exit, the eviction runs there and only re-enters it; otherwise
+  it waits until the thread's last hold on the store lock is released,
+  so the eviction never first acquires lock 1 while lock 2 is held. The
+  same applies to the eviction on an unknown outcome. `_apply_op_sync`
   restores the session's `state`, `seq` and ring only when `persist` raises
   (`session_manager.py:3261-3270`). A joined persist succeeds, so when the
   owner later rolls back (a reference insertion or staged write that raises
@@ -723,6 +728,8 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
      without already holding the lifecycle lock;
    - no thread acquired lock 1 or 2 while holding lock 3 without already
      holding it (the staged paths re-enter locks 1 and 2 under lock 3);
+   - no thread acquired lock 1 while holding lock 2 without already
+     holding lock 1;
    - every `session_records` INSERT ran holding the session key;
    - no thread waited on an I/O worker future while holding a connection,
      and every joined `apply_batch` ran on the thread that owns the
@@ -764,7 +771,10 @@ convention and skip without a DSN. Each names the guarantee it falsifies.
       no op, and the staged write schedules no embedding job.
     - A reference insertion and a staged write whose transaction rolls back
       after their op persist succeeded (an injected raise after
-      `_apply_op_sync`) evict the session: the next `get()` returns the
+      `_apply_op_sync`) evict the session, with order instrumentation on
+      and in one run with the owner entered while the thread holds the
+      store lock but not lock 1, so test 9's 2-then-1 check covers the
+      eviction: the next `get()` returns the
       committed row's `state` and `seq`, and the next persisted op commits
       without the rolled-back one. On success,
       each subscriber callback and the embedding job's layer read find the
