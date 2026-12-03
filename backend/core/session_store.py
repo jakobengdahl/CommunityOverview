@@ -57,6 +57,7 @@ from .actor_attribution import (
     replace_attribution,
     validate_erasure,
 )
+from .lock_order import SESSION_STORE, OrderedRLock
 from .session_activity import (
     DEFAULT_ACTIVITY_MAX_AGE_DAYS,
     DEFAULT_MAX_ACTIVITY_RECORDS,
@@ -940,7 +941,8 @@ class SessionStore:
         self._activity_max_age_days = activity_max_age_days
         self._sessions: Dict[str, Session] = {}
         self._rings: Dict[str, Deque[Dict[str, Any]]] = {}
-        self._lock = threading.RLock()
+        # Lock 1 of the session store's lock order (lock_order.py).
+        self._lock = OrderedRLock(SESSION_STORE, "SessionStore._lock")
         # Session id -> number of open ``writing`` sections.
         self._writers: Dict[str, int] = {}
         # Session id -> callbacks run once its outermost section exits.
@@ -960,6 +962,9 @@ class SessionStore:
         # Called with a session id after its cached copy is evicted, so
         # subscribers can be told to resync.
         self.on_evict: Optional[Callable[[str], None]] = None
+        # Called with a session id whose after-commit publish raised, so its
+        # subscribers re-snapshot instead of missing an op.
+        self.on_resync: Optional[Callable[[str], None]] = None
         # A backend with conditional writes (PostgreSQL) remembers the row
         # version of each cached document and refuses a stale write; the
         # cache then evicts. The file backend has neither, and nothing below
@@ -967,6 +972,9 @@ class SessionStore:
         self._evicting = callable(getattr(backend, "remember", None))
         if self._evicting:
             backend.on_transaction_end = self._backend_transaction_ended
+            backend.report_lock = self._lock
+            backend.on_peer_change = self._peer_changed
+            backend.on_peers_unknown = self._peers_unknown
 
     # ---------------- lifecycle ----------------
 
@@ -1075,7 +1083,7 @@ class SessionStore:
             self._rings.setdefault(session.id, deque(maxlen=self._ring_size))
             self._meta_cache = None
             if on_publish is not None:
-                on_publish(session)
+                self.after_commit(lambda: on_publish(session), session.id)
             return session, True
 
     def _check_capacity(self, max_sessions: Optional[int]) -> None:
@@ -1224,6 +1232,52 @@ class SessionStore:
                     self.on_evict(session_id)
                 except Exception:
                     logger.exception("eviction hook failed for %s", session_id)
+
+    def after_commit(
+        self, callback: Callable[[], None], session_id: Optional[str] = None
+    ) -> None:
+        """Run ``callback`` once the thread's open database transaction has
+        committed, or now when none is open (always on the file backend).
+        A held callback that raises is logged and, for ``session_id``,
+        answered with a resync; it never turns the commit into an error."""
+        hold = getattr(self._backend, "after_commit", None)
+
+        def committed() -> None:
+            try:
+                callback()
+            except Exception:
+                logger.exception("after-commit publish failed for %s", session_id)
+                if session_id is not None and self.on_resync is not None:
+                    try:
+                        self.on_resync(session_id)
+                    except Exception:
+                        logger.exception("resync failed for %s", session_id)
+
+        if hold is None or not hold(committed):
+            callback()
+
+    def joins(self, layer_store: Any) -> bool:
+        """Whether ``layer_store``'s writes commit and roll back with this
+        store's transactions (the graph backend's cross_store_transactions)."""
+        joins = getattr(self._backend, "joins", None)
+        return bool(joins is not None and joins(layer_store))
+
+    def _peer_changed(self, session_id: str, version: int, deleted: bool) -> None:
+        """Another instance committed a write of ``session_id``: evict a
+        cached copy it left behind, and drop the meta list either way, since
+        a peer's create or delete changes it too."""
+        with self._lock:
+            self._meta_cache = None
+            if self._backend.is_stale(session_id, version, deleted):
+                self._evict(session_id)
+
+    def _peers_unknown(self) -> None:
+        """Peer notifications may have been lost: nothing cached is known to
+        be current."""
+        with self._lock:
+            for session_id in list(self._sessions):
+                self._evict(session_id)
+            self._meta_cache = None
 
     def _backend_transaction_ended(
         self, outcome: str, remembered: set, saved: set, written: set

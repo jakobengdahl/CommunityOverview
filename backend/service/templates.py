@@ -945,6 +945,11 @@ def insert_template(
                 locks.enter_context(service._storage.node_lifecycle_lock)
                 locks.enter_context(service._storage.write_lock)
             locks.enter_context(manager.template_store._backend.transaction())
+            # Keys before the shape library's lock (read below): a profile
+            # template and a cached session issue no statement first.
+            checkout = getattr(manager.store._backend, "checkout", None)
+            if checkout is not None:
+                checkout()
             result = get_template(service, manager, template_id)
             if not result["success"]:
                 return result
