@@ -1383,8 +1383,9 @@ refused, nothing changed; 1: failed after a write, re-run to resume.
 
 - **Migration** (no flag). Refuses a foreign or damaged marker before it
   creates any table, then creates the session tables, preflights every file
-  (strict UTF-8, JSON, id equal to the file name, a valid session or template
-  record or tombstone, no id both a session and a template) and syncs the
+  (strict UTF-8, JSON, id equal to the file name, a valid session with its
+  `created_at` and `updated_at` or a valid template record or tombstone, no id
+  both a session and a template) and syncs the
   rows to the files in batches of 100: rows whose `(kind, id)` has no file are
   deleted, changed or missing ones written, byte for byte. It then writes both
   markers, re-reads both replicas, and in one transaction records the sync

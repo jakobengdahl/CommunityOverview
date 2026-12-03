@@ -112,6 +112,11 @@ def preflight(files: Dict[Key, bytes]) -> List[str]:
             if kind == KIND_SESSION:
                 if not isinstance(record, dict) or record.get("id") != record_id:
                     raise ValueError("record id differs from the file name")
+                # from_dict fills a missing timestamp with the clock, so the
+                # meta written and the meta verified would differ.
+                for field in ("created_at", "updated_at"):
+                    if not record.get(field):
+                        raise ValueError(f"no {field}")
                 Session.from_dict(record).meta()
             else:
                 _check_template(record_id, record)

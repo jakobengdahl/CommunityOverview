@@ -21,7 +21,7 @@ from backend.core.session_store import FileSessionPersistenceBackend, Session
 from backend.core.tests.test_template_store import document
 from scripts import migrate_sessions_to_postgres as script
 
-S1, S2, S3 = "1111-0000-0000-0001", "1111-0000-0000-0002", "1111-0000-0000-0003"
+S1, S2, S3, S4, S5 = (f"1111-0000-0000-000{n}" for n in range(1, 6))
 T1 = "2222-0000-0000-0001"
 
 
@@ -50,8 +50,13 @@ def test_preflight_lists_every_file_a_migration_cannot_take(tmp_path):
     (tmp_path / f"{S2}.json").write_bytes(b'{"id": "\xff"}')
     (tmp_path / f"{S3}.json").write_text(json.dumps({"id": S1}))
     write_template(tmp_path, T1, {"id": T1, "deleted": True, "revision": 0})
+    no_created = Session(id=S4).to_dict()
+    del no_created["created_at"]
+    empty_updated = {**Session(id=S5).to_dict(), "updated_at": ""}
+    for session in (no_created, empty_updated):
+        (tmp_path / f"{session['id']}.json").write_text(json.dumps(session))
     problems = script.preflight(script.read_files(tmp_path))
-    assert len(problems) == 4
+    assert len(problems) == 6
 
 
 def test_a_valid_directory_passes_preflight_with_a_tombstone(tmp_path):
