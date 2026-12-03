@@ -64,7 +64,6 @@
           "variant_scope",
           "unit_record",
           "record_level",
-          "role",
           "tags",
           "subtypes"
         ],
@@ -80,7 +79,6 @@
           "summary",
           "structure_type",
           "variable_count",
-          "roles",
           "tags",
           "subtypes"
         ],
