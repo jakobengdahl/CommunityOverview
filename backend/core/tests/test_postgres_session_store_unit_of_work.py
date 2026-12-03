@@ -1,4 +1,4 @@
-# covers: backend/core/storage.py, backend/core/postgres_backend.py
+# covers: backend/core/storage.py, backend/core/postgres_backend.py, backend/service/templates.py
 """Sessions and templates in PostgreSQL, part 2b: unit-of-work commit and
 failure semantics. Tests 20-22 of
 docs/design/session-template-postgres-store-unit-of-work.md, on copy
@@ -21,6 +21,7 @@ from backend.core.tests.test_postgres_session_store_locking import (
     _seed,
     commit_lost,
     ops_published,
+    run_concurrently,
     statement_log,
 )
 
@@ -34,6 +35,7 @@ from backend.core.storage_backends import (
     GraphWriteOutcomeUnknown,
 )
 from backend.runtime.session_context import bind_session
+from backend.service import templates
 
 pytestmark = locking.pytestmark
 # The locking tests' fixtures: a per-test schema, and instances on it.
@@ -373,3 +375,94 @@ def test_only_an_error_with_a_known_rollback_sqlstate_skips_the_evidence(
     assert ("n1" in w.storage.nodes) is landed
     assert len([e for e in events if e.entity.id == "n1"]) == (1 if landed else 0)
     assert ops_published(w, target) == []
+
+
+# Copy insertion in one unit (part 2a task 7) -------------------------------------
+
+
+def copied_ids(w):
+    return {i for i in w.storage.nodes if i not in {"a", "b", "d"}}
+
+
+@pytest.mark.parametrize("target_kind", ["graph", "staged"])
+def test_insert_template_commits_its_copies_and_session_together(world, target_kind):
+    w = world()
+    _, template_id, staged = _seed(w, staging=True)
+    target = staged if target_kind == "staged" else w.manager.create_session("t").id
+    before = w.sessions.load(target)
+    events = watch(w)
+    result = templates.insert_template(w.service, w.manager, target, template_id)
+    assert result["success"], result
+    row = w.sessions.load(target)
+    assert row["seq"] == result["revision"] > before["seq"]
+    assert set(result["node_id_map"].values()) <= set(row["state"]["node_refs"])
+    assert ops_published(w, target)[-1]["seq"] == result["revision"]
+    if target_kind == "graph":
+        assert copied_ids(w) == set(result["node_id_map"].values())
+        assert copied_ids(w) <= stored_ids(w)
+        assert {e.entity.id for e in events} >= copied_ids(w)
+    else:
+        assert copied_ids(w) == set()
+        staged_ids = {e["entity_id"] for e in w.graph.load_layer(target)}
+        assert set(result["node_id_map"].values()) <= staged_ids
+
+
+@pytest.mark.parametrize("target_kind", ["graph", "staged"])
+def test_insert_template_failing_after_its_graph_write_leaves_both_stores_unchanged(
+    world, target_kind
+):
+    """No partial state: the unit rolls back and the except block issues no
+    compensating write."""
+    w = world()
+    _, template_id, staged = _seed(w, staging=True)
+    target = staged if target_kind == "staged" else w.manager.create_session("t").id
+    before = w.sessions.load(target)
+    layer_before = w.graph.load_layer(target)
+    events = watch(w)
+
+    def failing_save(document):
+        raise SessionStoreError("session save failed")
+
+    with (
+        patch.object(w.sessions, "save", failing_save),
+        patch.object(w.storage, "delete_nodes") as delete_nodes,
+        patch.object(w.graph, "discard") as discard,
+    ):
+        result = templates.insert_template(w.service, w.manager, target, template_id)
+    assert result == {"success": False, "error": "storage_error"}
+    delete_nodes.assert_not_called()
+    discard.assert_not_called()
+    assert copied_ids(w) == set() and stored_ids(w) == {"a", "b", "d"}
+    assert w.graph.load_layer(target) == layer_before
+    assert w.sessions.load(target) == before
+    assert w.manager.get_session(target).seq == before["seq"]
+    assert events == [] and ops_published(w, target) == []
+    assert w.graph.binding().conn is None
+    assert copied_ids(world()) == set()
+
+
+def test_concurrent_insert_template_calls_keep_graph_and_sessions_consistent(world):
+    w = world(pool_size=2)
+    _, template_id, _ = _seed(w, staging=False)
+    targets = [w.manager.create_session(f"t{i}").id for i in range(3)]
+    results = []
+
+    def insert(target):
+        return lambda: results.append(
+            templates.insert_template(w.service, w.manager, target, template_id)
+        )
+
+    stuck, errors = run_concurrently([insert(t) for t in targets * 2])
+    assert stuck == [] and errors == []
+    copied = set()
+    for result in results:
+        if result["success"]:
+            copied |= set(result["node_id_map"].values())
+        else:
+            assert result["error"] == "session_busy"
+    assert copied and copied_ids(w) == copied
+    assert stored_ids(w) == set(w.storage.nodes)
+    refs = set()
+    for target in targets:
+        refs |= set(w.sessions.load(target)["state"]["node_refs"])
+    assert refs - {"a", "b", "d"} == copied
