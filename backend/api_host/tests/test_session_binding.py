@@ -331,11 +331,26 @@ def test_mcp_switches_a_session_to_staged_and_never_back(client):
         {"graph_staged_sessions": "true", "session_layer_max_entries": "+5"},
         {"graph_staged_sessions": "true", "session_layer_max_entries": "1_000"},
         {"graph_staged_sessions": "true", "session_layer_max_entries": "9" * 19},
+        {"session_backend": "sqlite"},
+        {"session_backend": "postgres", "graph_backend": "file"},
     ],
 )
 def test_unusable_staged_session_settings_fail_at_boot(app_config, changes):
     with pytest.raises(PersistenceConfigurationError):
         build_session_settings(dataclasses.replace(app_config, **changes))
+
+
+@pytest.mark.parametrize(
+    "raw, backend",
+    [(None, "file"), ("", "file"), (" File ", "file"), (" POSTGRES ", "postgres")],
+)
+def test_session_backend_is_trimmed_case_folded_and_defaults_to_file(
+    app_config, raw, backend
+):
+    config = dataclasses.replace(
+        app_config, graph_backend="postgres", session_backend=raw
+    )
+    assert build_session_settings(config).session_backend == backend
 
 
 @pytest.mark.parametrize(

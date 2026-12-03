@@ -69,6 +69,7 @@ __all__ = [
     "SESSION_LOCK_KEY",
     "UNKNOWN",
     "PostgresSessionPersistenceBackend",
+    "record_meta",
 ]
 
 # A pending ``remembered`` change that drops the entry on commit.
@@ -96,6 +97,13 @@ class _TxState:
 def _encode(document: Dict[str, Any]) -> str:
     # The file backend's encoder, so the stored text equals the file's bytes.
     return json.dumps(document, indent=2, ensure_ascii=False)
+
+
+def record_meta(kind: str, document: Dict[str, Any]) -> Optional[str]:
+    """The ``meta`` column of a record: a session's listing entry, else None."""
+    if kind != KIND_SESSION:
+        return None
+    return json.dumps(Session.from_dict(document).meta(), ensure_ascii=False)
 
 
 class PostgresSessionPersistenceBackend:
@@ -337,11 +345,7 @@ class PostgresSessionPersistenceBackend:
     def save(self, session: Dict[str, Any]) -> None:
         record_id = self._check_id(session["id"])
         doc = _encode(session)
-        meta = (
-            json.dumps(Session.from_dict(session).meta(), ensure_ascii=False)
-            if self.kind == KIND_SESSION
-            else None
-        )
+        meta = record_meta(self.kind, session)
         with self.transaction():
             state = self._state()
             base = self._base_version(state, record_id)

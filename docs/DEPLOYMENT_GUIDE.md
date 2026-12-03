@@ -619,6 +619,43 @@ fly deploy
 **Railway:**
 Automatic on push to main (if configured).
 
+### Moving sessions to PostgreSQL (offline cut-over)
+
+With `GRAPH_BACKEND=postgres`, sessions and templates can move from
+`SESSIONS_DIR` into the graph's schema (`SESSION_BACKEND=postgres`; see
+[PERSISTENCE_BACKENDS.md](PERSISTENCE_BACKENDS.md#migration-export-and-rollback)).
+The move is per scope and offline. Every instance of the scope uses one
+shared `SESSIONS_DIR` that no other scope uses; merge per-instance
+directories into one before you start.
+
+Migration:
+
+1. Stop every instance of the scope.
+2. Back up both replicas: a filesystem copy of the whole `SESSIONS_DIR`
+   (permissions preserved), and a dump of the graph schema.
+3. With the instance's `GRAPH_POSTGRES_DSN`, `GRAPH_POSTGRES_SCHEMA` and
+   `GRAPH_POSTGRES_SCOPE` in the environment, run
+   `python scripts/migrate_sessions_to_postgres.py --sessions-dir <dir>`;
+   re-run until it exits 0.
+4. Dump the schema again, set `SESSION_BACKEND=postgres` on every instance,
+   and start them.
+
+Back to files (rollback), at any time later:
+
+1. Stop every instance of the scope.
+2. Back up both replicas: a dump of the schema and a copy of `SESSIONS_DIR`.
+3. Run the script with `--export`; re-run until it exits 0.
+4. Copy `SESSIONS_DIR` again, set `SESSION_BACKEND=file` (or unset it) on
+   every instance, and start them.
+
+A boot whose `SESSION_BACKEND` does not match the scope's state refuses to
+start and names its `remedy`: `migrate` or `export` (run the script that
+way), `backups` (restore the replica to drop from step 2's backup, then
+re-run), `foreign_marker`, `damaged_marker` or `postgres_settings`. An
+interrupted migration may be left as it is once a `file` boot succeeds; an
+interrupted export must be finished before any instance starts. Exit code 2
+means refused with nothing changed, 1 means re-run to resume.
+
 ---
 
 ## 7. Troubleshooting

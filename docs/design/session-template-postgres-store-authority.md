@@ -1,6 +1,7 @@
 # Sessions and templates in PostgreSQL, part 3b: authority marker and boot guard
 
-**Status:** Design (target state). Nothing here is implemented yet.
+**Status:** Implemented: `SESSION_BACKEND`, `backend/core/session_authority.py`
+and `scripts/migrate_sessions_to_postgres.py`.
 **Date:** 2026-12-01
 **Scope:** Open-source core only.
 **Part of:** [Sessions and templates in the graph's PostgreSQL database](session-template-postgres-store.md)

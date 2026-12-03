@@ -1,6 +1,7 @@
 # Sessions and templates in PostgreSQL, part 3a: migration, authority and cut-over
 
-**Status:** Design (target state). Nothing here is implemented yet.
+**Status:** Implemented: `SESSION_BACKEND`, `backend/core/session_authority.py`
+and `scripts/migrate_sessions_to_postgres.py`. Fence 1, Fence 2, `fenced()` and `fenced_ok` are not built (owner decision 2026-12-01: offline cut-over; part 3b, open question 1).
 **Date:** 2026-12-01
 **Scope:** Open-source core only.
 **Part of:** [Sessions and templates in the graph's PostgreSQL database](session-template-postgres-store.md)

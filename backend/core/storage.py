@@ -740,6 +740,11 @@ class GraphStorage:
         return self._embedding_sidecar.path
 
     @property
+    def persistence_backend(self) -> GraphPersistenceBackend:
+        """The graph persistence backend this storage runs on."""
+        return self._persistence_backend
+
+    @property
     def layer_store(self) -> Optional[GraphPersistenceBackend]:
         """The backend, as the layer store of staged sessions, when it declares
         `staged_sessions` (docs/SESSION_OVERLAY_CONTRACT.md §7); else None."""

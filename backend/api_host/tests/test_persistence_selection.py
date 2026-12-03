@@ -202,6 +202,36 @@ class TestBackendSelection:
         assert backend.kwargs["pool_size"] == config.graph_postgres_pool_size
 
     @requires_backend_module
+    @pytest.mark.parametrize(
+        "session_backend, expected", [("file", None), ("postgres", True)]
+    )
+    def test_session_tables_are_asked_for_only_with_postgres_sessions(
+        self, monkeypatch, session_backend, expected
+    ):
+        monkeypatch.setattr(
+            "backend.core.postgres_backend.PostgresGraphPersistenceBackend",
+            StubBackend,
+        )
+        config = AppConfig(
+            graph_file="graph.json",
+            graph_backend="postgres",
+            graph_postgres_dsn="postgresql:///example",
+            session_backend=session_backend,
+        )
+        assert build_persistence_backend(config).kwargs.get("session_store") is expected
+
+    def test_postgres_sessions_refuse_a_pool_of_one(self):
+        config = AppConfig(
+            graph_file="graph.json",
+            graph_backend="postgres",
+            graph_postgres_dsn="postgresql:///example",
+            graph_postgres_pool_size=1,
+            session_backend="postgres",
+        )
+        with pytest.raises(PersistenceConfigurationError):
+            build_persistence_backend(config)
+
+    @requires_backend_module
     def test_a_second_distinct_dsn_also_reaches_the_backend(self, monkeypatch):
         """One hardcoded constant cannot satisfy two different DSNs.
 
