@@ -1087,6 +1087,10 @@ class GraphStorage:
         instance's graph over it is the one thing a refresh must never do.
         """
         with self._lock:
+            if bootstrap_if_missing and self._may_wait_on_worker():
+                # This instance's queued writes land first: read before them,
+                # memory would drop a write the store gains moments later.
+                self._wait_on_worker(self._io_executor.submit(lambda: None))
             if not self._persistence_backend.exists():
                 if not bootstrap_if_missing:
                     logger.warning(
@@ -1525,6 +1529,10 @@ class GraphStorage:
     def _in_unit(self) -> bool:
         in_unit = getattr(self._persistence_backend, "in_unit", None)
         return bool(in_unit is not None and in_unit())
+
+    def _may_wait_on_worker(self) -> bool:
+        bound = getattr(self._persistence_backend, "holds_bound_connection", None)
+        return not self._in_unit() and not (bound is not None and bound())
 
     def _refuse_bound_write(self) -> None:
         """A graph write from a thread whose session-store transaction holds a
