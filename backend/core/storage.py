@@ -1517,6 +1517,11 @@ class GraphStorage:
         backend = self._persistence_backend
         if not backend.capabilities().cross_store_transactions:
             raise RuntimeError("the graph backend declares no cross_store_transactions")
+        # Refused before the drain: a thread holding a connection must not
+        # wait on the I/O worker.
+        refuse = getattr(backend, "refuse_late_unit", None)
+        if refuse is not None:
+            refuse()
         with self._lock:
             self._wait_on_worker(self._io_executor.submit(lambda: None))
             heal = self._heal_if_needed()

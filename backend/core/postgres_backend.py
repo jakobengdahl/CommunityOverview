@@ -1421,13 +1421,8 @@ class PostgresGraphPersistenceBackend:
         whatever transaction() contexts are open around it. Entered with no
         connection bound; it checks out and takes the keys of the open kinds
         at entry, and commits or rolls back at its exit."""
-        if not self.capabilities().cross_store_transactions:
-            raise RuntimeError("this backend does not declare cross_store_transactions")
+        self.refuse_late_unit()
         binding = self.binding()
-        if binding.conn is not None or binding.unit or binding.spent:
-            raise RuntimeError(
-                "unit_of_work() entered after a statement bound a connection"
-            )
         self._ensure_schema()
         binding.unit = True
         failed = False
@@ -1450,8 +1445,22 @@ class PostgresGraphPersistenceBackend:
                 if not self.store_lock.held_by_me():
                     self._flush_reports()
 
+    def refuse_late_unit(self) -> None:
+        """Raise when this thread may not enter ``unit_of_work()``: without the
+        capability, or once a statement bound a connection or a unit ran."""
+        if not self.capabilities().cross_store_transactions:
+            raise RuntimeError("this backend does not declare cross_store_transactions")
+        binding = self.binding()
+        if binding.conn is not None or binding.unit or binding.spent:
+            raise RuntimeError(
+                "unit_of_work() entered after a statement bound a connection"
+            )
+
     def in_unit(self) -> bool:
-        return self.binding().unit
+        """A unit owns the thread's open transaction. False once it commits
+        or rolls back, so after-commit callbacks write as calls outside it."""
+        binding = self.binding()
+        return binding.unit and not binding.spent
 
     def holds_bound_connection(self) -> bool:
         binding = self.binding()
@@ -2067,7 +2076,7 @@ class PostgresGraphPersistenceBackend:
         """
         self._ensure_schema()
         binding = self.binding()
-        if binding.unit:
+        if self.in_unit():
             return self._apply_batch_joined(
                 binding, operations, write_token, conditions
             )

@@ -420,6 +420,24 @@ def test_a_joined_layer_deadlock_fails_the_copy_and_leaves_nothing(world, monkey
 # 10. One transaction, after-commit only -----------------------------------------
 
 
+@pytest.mark.parametrize("mode", ["reference", "copy"])
+def test_an_insertion_takes_the_session_keys_before_the_library_lock(
+    world, monkeypatch, mode
+):
+    """A profile template into a cached session, with no layer call: nothing
+    issues a statement before the library read."""
+    w = world(staging=False)
+    _, template_id, _ = _seed(w, staging=False)
+    store = w.manager.template_store
+    monkeypatch.setitem(store._profile, template_id, store.get(template_id))
+    monkeypatch.setattr(w.write_modes, "is_retired", lambda _id: False)
+    monkeypatch.setattr(w.write_modes, "staged_status", lambda _id: "none")
+    target = w.manager.create_session("target").id
+    with lock_order.recording() as recorder:
+        templates.insert_template(w.service, w.manager, target, template_id, mode=mode)
+    assert recorder.violations == []
+
+
 def graph_rows(world):
     with psycopg.connect(DSN) as conn:
         return conn.execute(
@@ -444,6 +462,9 @@ def test_a_graph_write_beside_a_bound_session_transaction_is_refused_first(world
         w.sessions.list_ids()
         with pytest.raises(GraphWriteOutsideUnit):
             w.storage.save()
+        # A late unit is refused before it drains the I/O queue.
+        with pytest.raises(RuntimeError), w.storage.unit_of_work():
+            pass
         # add_nodes answers its write's failure as a failed result.
         result = w.storage.add_nodes([Node(id="x", type="Actor", name="X")], [])
     assert not result.success
@@ -454,7 +475,8 @@ def test_a_graph_write_beside_a_bound_session_transaction_is_refused_first(world
 def test_callbacks_run_after_the_owners_commit_with_nothing_bound(world):
     """For a unit inside transaction() contexts and for a plain outermost
     owner: a callback's read uses its own connection, a nested after_commit
-    runs at once, and no context checks out or commits again."""
+    runs at once, a graph write lands on its own, and no context checks out
+    or commits again."""
     w = world()
     _, template_id, staged = _seed(w, staging=True)
     target = w.manager.create_session("target").id
@@ -470,6 +492,8 @@ def test_callbacks_run_after_the_owners_commit_with_nothing_bound(world):
         w.store.after_commit(lambda: seen.append("nested"))
         seen.append(("after nested",))
         seen.append(("bound", w.graph.binding().conn is not None))
+        node = Node(id=f"cb-{uuid.uuid4().hex}", type="Actor", name="CB")
+        seen.append(("written", w.storage.add_nodes([node], []).success))
 
     def register(*_args, **_kwargs):
         w.store._sessions.pop(other, None)
@@ -482,16 +506,16 @@ def test_callbacks_run_after_the_owners_commit_with_nothing_bound(world):
             owner()
         assert ("read", True) in seen and "nested" in seen
         assert seen[seen.index("nested") + 1] == ("after nested",)
-        assert ("bound", False) in seen
+        assert ("bound", False) in seen and ("written", True) in seen
         assert w.graph.binding().conn is None
-        # After the owner's COMMIT, only the read's own transaction ran: one
-        # setup, one advisory lock, one record read.
+        # After the owner's COMMIT, besides the graph write's, only the read's
+        # own transaction ran: one setup, one advisory lock, one record read.
         marker = seen[0][1]
         after = [
             statements
             for conn, segments in log.items()
             for statements in segments[marker.get(conn, 0) :]
-            if statements
+            if statements and not any("graph_nodes" in s for s in statements)
         ]
         assert len(after) == 1
         assert sum("pg_advisory_xact_lock" in s for s in after[0]) == 1
