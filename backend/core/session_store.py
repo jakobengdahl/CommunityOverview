@@ -1253,7 +1253,7 @@ class SessionStore:
                     except Exception:
                         logger.exception("resync failed for %s", session_id)
 
-        if hold is None or not hold(committed):
+        if hold is None or not hold(committed, session_id):
             callback()
 
     def joins(self, layer_store: Any) -> bool:

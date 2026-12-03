@@ -37,6 +37,7 @@ from psycopg import sql
 from backend.core import lock_order
 from backend.core.postgres_backend import (
     COMMITTED,
+    EVIDENCE_CONNECT_TIMEOUT_SECONDS,
     ROLLED_BACK,
     SCOPE_COLUMN,
     SESSION_LOCK_KEY,
@@ -87,6 +88,9 @@ class _TxState:
     remembered: Set[str] = field(default_factory=set)
     saved: Set[str] = field(default_factory=set)
     written: Set[str] = field(default_factory=set)
+    # Record id -> the version its first save in the transaction was
+    # conditioned on (None: inserted), for an unknown outcome's evidence.
+    bases: Dict[str, Optional[int]] = field(default_factory=dict)
 
 
 def _encode(document: Dict[str, Any]) -> str:
@@ -168,8 +172,10 @@ class PostgresSessionPersistenceBackend:
             and self._graph.capabilities().cross_store_transactions
         )
 
-    def after_commit(self, callback: Callable[[], None]) -> bool:
-        return self._graph.after_commit(callback)
+    def after_commit(
+        self, callback: Callable[[], None], session_id: Optional[str] = None
+    ) -> bool:
+        return self._graph.after_commit(callback, session_id)
 
     def report_lock_held(self) -> bool:
         return self.report_lock is not None and self.report_lock.held_by_me()
@@ -374,6 +380,7 @@ class PostgresSessionPersistenceBackend:
                     raise SessionIdTaken(record_id, holder[0] if holder else None)
             version = row[0]
             self._notify(record_id, version, deleted=False)
+            state.bases.setdefault(record_id, base)
             state.loaded[record_id] = version
             # Only a cached session's entry follows its saves; any other save
             # leaves no version behind once the transaction ends.
@@ -414,6 +421,27 @@ class PostgresSessionPersistenceBackend:
             if self._entry(state, session_id) is not None:
                 state.pending[session_id] = _FORGET
             state.written.add(session_id)
+
+    def read_evidence(self, record_ids: List[str]) -> Dict[str, Optional[int]]:
+        """Each record's stored version, or None when absent, read by key
+        without the advisory key, in one snapshot on a connection of its own:
+        what a unit's unknown COMMIT is judged on."""
+        found: Dict[str, Optional[int]] = {record_id: None for record_id in record_ids}
+        graph = self._graph
+        with graph._connection(timeout=EVIDENCE_CONNECT_TIMEOUT_SECONDS) as conn:
+            with conn.transaction():
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                graph._bind_scope(conn)
+                rows = conn.execute(
+                    sql.SQL(
+                        "SELECT record_id, row_version FROM {}"
+                        " WHERE record_id = ANY(%s) AND {}"
+                    ).format(self._table, self._where()),
+                    (list(record_ids), self.kind, self._scope),
+                ).fetchall()
+        for record_id, version in rows:
+            found[record_id] = version
+        return found
 
     def list_ids(self) -> List[str]:
         with self.transaction():

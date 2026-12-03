@@ -90,6 +90,7 @@ from backend.core.storage_backends import (
     ExternalChangeRefused,
     GraphWriteOutsideUnit,
     NodeTypeChanged,
+    REFUSAL_SQLSTATE_CLASSES,
     WriteRefusedByStore,
 )
 
@@ -212,6 +213,11 @@ WRITE_TOKEN_KEY = "_write_token"
 # runs with the application's storage lock held, so a store that is down must
 # not hold it for the pool's whole default wait, twice.
 EVIDENCE_CONNECT_TIMEOUT_SECONDS = 5.0
+
+# A COMMIT answered with one of these, or with a refusal class (a deferred
+# constraint), at ERROR severity on a usable connection, rolled back. Not
+# class 40 as a whole: 40003 (statement completion unknown) may have landed.
+KNOWN_ROLLBACK_SQLSTATES = frozenset({"40001", "40P01"})
 
 # Connections are the resource that scales with instance count, and the
 # server's ceiling is shared by every instance at once: stock PostgreSQL
@@ -380,6 +386,23 @@ class StoreCommitUnknown(SessionStoreError):
     """The owner's COMMIT failed without an answer: it may have landed."""
 
 
+def commit_rolled_back(exc: BaseException, conn) -> bool:
+    """Whether a failed COMMIT provably rolled back: an ERROR-severity answer
+    with a known-rollback SQLSTATE, the connection still usable. Anything
+    else - no answer, FATAL or PANIC (which can follow a local commit), a
+    broken connection, no SQLSTATE - leaves the outcome unknown."""
+    if not isinstance(exc, psycopg.Error) or conn.closed or conn.broken:
+        return False
+    sqlstate = exc.sqlstate
+    if not isinstance(sqlstate, str):
+        return False
+    if (exc.diag.severity_nonlocalized or exc.diag.severity) != "ERROR":
+        return False
+    return (
+        sqlstate in KNOWN_ROLLBACK_SQLSTATES or sqlstate[:2] in REFUSAL_SQLSTATE_CLASSES
+    )
+
+
 # What a transaction's owner reports when it ends.
 COMMITTED = "committed"
 ROLLED_BACK = "rolled_back"
@@ -408,7 +431,8 @@ class StoreBinding:
         self.spent = False
         # Why every later statement must fail and the owner roll back.
         self.rollback_only: Optional[str] = None
-        self.callbacks: List[Callable[[], None]] = []
+        # (callback, session id of a bus publish, else None).
+        self.callbacks: List[Tuple[Callable[[], None], Optional[str]]] = []
         # Session backend -> its part of the transaction (its _TxState).
         self.states: Dict[Any, Any] = {}
 
@@ -1416,11 +1440,18 @@ class PostgresGraphPersistenceBackend:
                 self.store_lock.release()
 
     @contextmanager
-    def unit_of_work(self) -> Iterator[StoreBinding]:
+    def unit_of_work(self, resolve=None) -> Iterator[StoreBinding]:
         """A database transaction graph writes may join, owned by this unit
         whatever transaction() contexts are open around it. Entered with no
         connection bound; it checks out and takes the keys of the open kinds
-        at entry, and commits or rolls back at its exit."""
+        at entry, and commits or rolls back at its exit.
+
+        ``resolve(outcome, body_returned, commit_error, saved)`` decides the
+        unit's exit once the binding is spent and before any callback runs
+        (docs/design/session-template-postgres-store-unit-of-work.md): it
+        returns whether the unit landed and the error to raise, if any.
+        ``saved`` lists the session rows the unit saved, for an unknown
+        outcome's evidence."""
         self.refuse_late_unit()
         binding = self.binding()
         self._ensure_schema()
@@ -1435,7 +1466,7 @@ class PostgresGraphPersistenceBackend:
         finally:
             try:
                 if binding.open:
-                    self._end_transaction(binding, raising=not failed)
+                    self._end_transaction(binding, raising=not failed, resolve=resolve)
             finally:
                 binding.unit = False
                 if binding.depth:
@@ -1466,14 +1497,22 @@ class PostgresGraphPersistenceBackend:
         binding = self.binding()
         return binding.open
 
-    def after_commit(self, callback: Callable[[], None]) -> bool:
+    def after_commit(
+        self, callback: Callable[[], None], session_id: Optional[str] = None
+    ) -> bool:
         """Hold ``callback`` until the thread's open database transaction
-        commits; False, without holding it, when none is open."""
+        commits; False, without holding it, when none is open. ``session_id``
+        marks a publish on that session's bus, which a unit whose unknown
+        outcome landed replaces with the session's eviction."""
         binding = self.binding()
         if not binding.open:
             return False
-        binding.callbacks.append(callback)
+        binding.callbacks.append((callback, session_id))
         return True
+
+    def is_rollback_only(self) -> bool:
+        binding = self.binding()
+        return binding.open and binding.rollback_only is not None
 
     def mark_rollback_only(self, reason: str) -> None:
         binding = self.binding()
@@ -1492,10 +1531,13 @@ class PostgresGraphPersistenceBackend:
         binding.states = {}
         binding.keys = set()
 
-    def _end_transaction(self, binding: StoreBinding, raising: bool) -> None:
+    def _end_transaction(
+        self, binding: StoreBinding, raising: bool, resolve=None
+    ) -> None:
         """Commit, or roll back when the body raised (``raising`` False) or
-        the binding is rollback-only; then return the connection, mark the
-        binding spent and run or drop the after-commit callbacks."""
+        the binding is rollback-only; then return the connection (discarded
+        on an unknown outcome), mark the binding spent, let a unit's
+        ``resolve`` decide its exit, and run or drop the callbacks."""
         conn = binding.conn
         aborted = binding.rollback_only
         outcome = ROLLED_BACK
@@ -1505,15 +1547,33 @@ class PostgresGraphPersistenceBackend:
                 conn.commit()
                 outcome = COMMITTED
             except Exception as exc:
-                outcome = UNKNOWN
                 error = exc
-        if outcome != COMMITTED and not conn.closed:
+                outcome = ROLLED_BACK if commit_rolled_back(exc, conn) else UNKNOWN
+        if outcome == UNKNOWN:
+            # The pool discards a closed connection and opens another.
+            try:
+                conn.close()
+            except Exception:
+                logger.debug(
+                    "closing a connection of unknown state failed", exc_info=True
+                )
+        elif outcome != COMMITTED and not conn.closed:
             try:
                 conn.rollback()
             except Exception:
                 logger.debug("session store rollback failed", exc_info=True)
+        saved = []
         reports = []
         for backend, state in binding.states.items():
+            for record_id in sorted(state.saved):
+                saved.append(
+                    (
+                        backend,
+                        record_id,
+                        state.bases.get(record_id),
+                        state.loaded.get(record_id),
+                    )
+                )
             report = backend._finish(state, outcome)
             if report is not None:
                 reports.append((backend, outcome, report))
@@ -1530,9 +1590,18 @@ class PostgresGraphPersistenceBackend:
             recorder.checkin()
             recorder.keys_taken(set())
         self._bindings.reports.extend(reports)
+        landed, raised = outcome == COMMITTED, None
+        if resolve is not None:
+            landed, raised = resolve(outcome, raising, error, saved)
         if outcome == COMMITTED:
-            for callback in callbacks:
+            for callback, _ in callbacks:
                 callback()
+        elif landed:
+            # Each session the unit wrote is evicted; its subscribers get
+            # resync in place of the publishes.
+            for callback, session_id in callbacks:
+                if session_id is None:
+                    callback()
         # Eviction takes SessionStore._lock, which is ordered before the store
         # lock: it runs now only where the thread already holds the former or
         # no longer holds the latter, else once the store lock is released.
@@ -1540,8 +1609,12 @@ class PostgresGraphPersistenceBackend:
             backend.report_lock_held() for backend, _, _ in reports
         ):
             self._flush_reports()
-        if outcome == UNKNOWN:
+        if raised is not None:
+            raise raised
+        if outcome == UNKNOWN and not landed:
             raise StoreCommitUnknown(f"commit outcome unknown: {error}") from error
+        if raising and error is not None and outcome == ROLLED_BACK:
+            raise StoreTransactionAborted(f"commit refused: {error}") from error
         if raising and aborted is not None:
             raise StoreTransactionAborted(aborted)
 
