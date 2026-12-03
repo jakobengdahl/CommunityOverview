@@ -69,7 +69,16 @@ class World:
     """One instance: a PostgreSQL graph whose pool also serves its sessions,
     templates and layers, with the service, manager and shape libraries."""
 
-    def __init__(self, schema, tmp_path, *, pool_size=2, staging=True, scope=SCOPE):
+    def __init__(
+        self,
+        schema,
+        tmp_path,
+        *,
+        pool_size=2,
+        staging=True,
+        scope=SCOPE,
+        sessions_late=False,
+    ):
         self.graph = PostgresGraphPersistenceBackend(
             DSN,
             schema=schema,
@@ -78,9 +87,12 @@ class World:
             staged_sessions=staging,
             session_store=True,
         )
+        if sessions_late:  # registered after notification has started
+            self.storage = GraphStorage(persistence_backend=self.graph)
         self.sessions = PostgresSessionPersistenceBackend(self.graph, "session")
         self.templates = PostgresSessionPersistenceBackend(self.graph, "template")
-        self.storage = GraphStorage(persistence_backend=self.graph)
+        if not sessions_late:
+            self.storage = GraphStorage(persistence_backend=self.graph)
         self.storage.WRITE_RESOLVE_DELAY_SECONDS = 0.0
         # Staging off is wired as at boot: the store's staged-records check.
         self.write_modes = WriteModes(
@@ -697,8 +709,11 @@ def wait_for(condition, timeout=10.0):
     return False
 
 
-def test_peer_writes_evict_by_notification_and_never_reload_the_graph(world):
-    a, b = world(), world()
+@pytest.mark.parametrize("sessions_late", [False, True])
+def test_peer_writes_evict_by_notification_and_never_reload_the_graph(
+    world, sessions_late
+):
+    a, b = world(sessions_late=sessions_late), world(sessions_late=sessions_late)
     external = []
     deliver = a.graph._deliver
     a.graph._deliver = lambda change: (external.append(change), deliver(change))

@@ -536,6 +536,10 @@ class PostgresGraphPersistenceBackend:
         # The session and template backends on this instance, by kind; their
         # transactions share the store lock and the thread's binding.
         self._session_backends: Dict[str, Any] = {}
+        # A backend registered while listening asks the listener thread, the
+        # only user of the listening connection, to LISTEN on its channel.
+        self._sessions_requested = threading.Event()
+        self._sessions_subscribed = threading.Event()
         self.store_lock = lock_order.OrderedRLock(lock_order.STORE, "store lock")
         # Evictions after a rollback take SessionStore._lock, ordered before
         # the store lock: held back until the thread's last hold is released.
@@ -3509,6 +3513,9 @@ class PostgresGraphPersistenceBackend:
                     connect_timeout=_LISTEN_CONNECT_TIMEOUT,
                 )
                 conn.execute(sql.SQL("LISTEN {}").format(sql.Identifier(self._channel)))
+                # Cleared before the backends are read: one registered after
+                # this is picked up by _read_until_stopped.
+                self._sessions_requested.clear()
                 listens_sessions = self._session_listening()
                 if listens_sessions:
                     conn.execute(
@@ -3516,6 +3523,7 @@ class PostgresGraphPersistenceBackend:
                             sql.Identifier(self._session_channel)
                         )
                     )
+                    self._sessions_subscribed.set()
             except Exception as exc:
                 # Closed here rather than left to the interpreter: LISTEN
                 # can fail on a connection that opened, and a connection is
@@ -3587,6 +3595,15 @@ class PostgresGraphPersistenceBackend:
         reported to nobody.
         """
         while not self._listen_stop.is_set():
+            if self._sessions_requested.is_set():
+                self._sessions_requested.clear()
+                conn.execute(
+                    sql.SQL("LISTEN {}").format(sql.Identifier(self._session_channel))
+                )
+                # What was cached before the LISTEN took effect may have
+                # missed a peer's write.
+                self._sessions_unknown()
+                self._sessions_subscribed.set()
             for note in conn.notifies(timeout=NOTIFY_POLL_SECONDS):
                 # Routed by channel first: the graph's handler reloads the
                 # whole graph on a payload it cannot read.
@@ -3662,8 +3679,18 @@ class PostgresGraphPersistenceBackend:
     # -- session store notifications -----------------------------------------
 
     def register_session_backend(self, kind: str, backend: Any) -> None:
-        """Attach the session or template backend of this instance."""
+        """Attach the session or template backend of this instance; while
+        notification runs, returns once its channel is listened on."""
         self._session_backends[kind] = backend
+        self._sessions_subscribed.clear()
+        self._sessions_requested.set()
+        with self._listen_lock:
+            listening = self._listen_conn is not None
+            thread = self._listen_thread
+        if listening and thread is not threading.current_thread():
+            # Bounded: a connection lost meanwhile reconnects, listens on
+            # both channels and evicts every cached session.
+            self._sessions_subscribed.wait(_LISTEN_START_TIMEOUT)
 
     def _session_listening(self) -> bool:
         # An instance with the session store listens; one without never

@@ -77,6 +77,9 @@ class OrderedRLock:
     def held_by_me(self) -> bool:
         return self._owner == threading.get_ident()
 
+    # threading.RLock's name, which callers of the locks this replaces use.
+    _is_owned = held_by_me
+
 
 class _ThreadState:
     def __init__(self) -> None:
