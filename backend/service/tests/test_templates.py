@@ -1562,33 +1562,67 @@ def test_staged_copy_rolls_back_when_stage_session_persist_fails(capture, tmp_pa
     assert target.seq == 0 and subscriber.queue.empty()
 
 
-def test_copy_logs_failed_undo_and_returns_original_error(capture, caplog):
-    from backend.core.session_store import AnnotationLimitReached
+@pytest.mark.parametrize("target_kind", ["graph", "staged"])
+def test_copy_whose_undo_fails_answers_storage_error_with_its_residue(
+    capture, caplog, tmp_path, target_kind
+):
+    """A failed undo step replaces the original error: storage_error with
+    rollback_incomplete and the residue, in the answer and the ERROR record."""
+    from backend.core.session_store import SessionStoreError
+    from backend.core.storage_backends import FileGraphPersistenceBackend
+    from backend.core.write_modes import WriteModes
     from backend.service import templates
 
     _, service, manager, source = capture
     doc = templates.save_template(service, manager, source.id, "Example", source.seq)[
         "template"
     ]
-    target = manager.create_session("target")
+    if target_kind == "staged":
+        path = tmp_path / "stage.json"
+        backend = FileGraphPersistenceBackend(path, staged_sessions=True)
+        storage = GraphStorage(str(path), persistence_backend=backend)
+        modes = WriteModes(storage.layer_store)
+        store = SessionStore(
+            InMemorySessionPersistenceBackend(), staged_status=modes.staged_status
+        )
+        manager = SessionManager(store, write_modes=modes)
+        doc["revision"] = 0
+        doc = manager.template_store.save(doc, 0)
+        service = GraphService(storage)
+    target = manager.create_session(
+        "target", "staged" if target_kind == "staged" else "direct"
+    )
+    failing_undo = (
+        patch.object(modes.layer_store, "discard", side_effect=OSError)
+        if target_kind == "staged"
+        else patch.object(service._storage, "delete_nodes", side_effect=OSError)
+    )
     with (
-        patch.object(manager, "_apply_op_sync", side_effect=AnnotationLimitReached),
-        patch.object(
-            service._storage, "delete_nodes", side_effect=OSError("undo failed")
-        ),
+        patch.object(manager, "_apply_op_sync", side_effect=SessionStoreError),
+        failing_undo,
     ):
         result = templates.insert_template(
             service, manager, target.id, doc["template_id"], x=0, y=0
         )
-    assert result["error"] == "annotations_limit"
-    assert "Template insertion rollback failed: delete created nodes" in caplog.text
-    assert "undo failed" not in caplog.text
-    assert "Traceback" not in caplog.text
-    assert all(
-        node_id not in caplog.text
-        for node_id in service._storage.nodes
-        if node_id not in {"a", "b"}
+    assert result["error"] == "storage_error"
+    assert result["rollback_incomplete"] is True
+    residue = result["residue"]
+    copies = sorted(set(service._storage.nodes) - {"a", "b"})
+    assert sorted(residue["node_ids"]) == copies
+    assert residue["edge_ids"] == sorted(
+        e.id for e in service._storage.edges.values() if e.source in copies
     )
+    if target_kind == "staged":
+        staged = service._storage.layer_store.load_layer(target.id)
+        assert sorted(residue["staged_keys"]) == sorted(
+            [e["kind"], e["entity_id"]] for e in staged
+        )
+        assert staged
+    else:
+        assert len(copies) == 2 and residue["edge_ids"]
+    assert residue["session_restored"] is True and target.seq == 0
+    (record,) = [r for r in caplog.records if getattr(r, "rollback_incomplete", 0)]
+    assert record.levelname == "ERROR" and record.residue == residue
 
 
 def test_profile_templates_exposed_and_cannot_be_written(capture, tmp_path):

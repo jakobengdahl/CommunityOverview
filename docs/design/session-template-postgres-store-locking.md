@@ -1,12 +1,12 @@
 # Sessions and templates in PostgreSQL, part 2: locking, connections and joined transactions
 
-**Status:** Design (target state). Build items 5, 6 and 8 are implemented,
-and of item 9 tests 9-11, 13 and 14. Of item 7, creation paths skipping
-`retire()` under the capability is implemented; the rest (copy insertion in
-one unit, never-silent residue, the contract and docs updates) is not, so
-test 9 drives copy insertion's lock shape through `unit_of_work()` directly
-and stages through the staged write path, and test 12 waits for item 7; the
-unit's commit and failure semantics are part 2b's.
+**Status:** Design (target state). Build items 5-8 are implemented, and of
+item 9 tests 9-14. Copy insertion runs in one unit under the capability
+(`backend/service/templates.py`); test 9 still drives its lock shape through
+`unit_of_work()` directly and stages through the staged write path, and the
+insertion itself is tested in
+`backend/core/tests/test_postgres_session_store_unit_of_work.py`. The unit's
+commit and failure semantics are part 2b's.
 **Date:** 2026-12-01
 **Scope:** Open-source core only.
 **Part of:** [Sessions and templates in the graph's PostgreSQL database](session-template-postgres-store.md)
