@@ -389,6 +389,24 @@ class _Undo:
         self.regenerate = True
 
 
+class _UnitWrites:
+    """What a unit of work's joined graph batches leave for its exit
+    (docs/design/session-template-postgres-store-unit-of-work.md).
+
+    `future` is the pending `_last_write` every batch in the unit sets,
+    resolved once the unit's outcome is decided and memory matches it.
+    `batches` holds each successful batch's operations, token and undo, in
+    order; `failed` is set once a joined batch raised.
+    """
+
+    __slots__ = ("future", "batches", "failed")
+
+    def __init__(self) -> None:
+        self.future: "Future[None]" = Future()
+        self.batches: List[Tuple[Tuple[EntityOperation, ...], str, _Undo]] = []
+        self.failed = False
+
+
 class GraphStorage:
     """
     Manages graph storage with NetworkX + JSON persistence.
@@ -556,6 +574,9 @@ class GraphStorage:
         # disagreeing. This is what get_related_nodes checks before it uses
         # the store, and it has to cover every route a write can take.
         self._last_write: Optional["Future[None]"] = None
+        # The open unit of work's graph writes; set only under _lock, by the
+        # thread that owns the unit.
+        self._unit: Optional[_UnitWrites] = None
 
         # The VectorStore owns the vectors in memory; GraphStorage persists them
         # through the embedding sidecar (see _load_embeddings / _serialize_nodes).
@@ -966,20 +987,30 @@ class GraphStorage:
         after: Optional[Dict[str, Any]] = None,
         context: Optional[EventContext] = None,
     ) -> None:
-        """Emit a graph mutation event.  Delegates to storage_events."""
-        storage_events.emit_event(
-            self._history_store,
-            self._system_listeners,
-            self._events_enabled,
-            self._event_dispatcher,
-            event_type,
-            entity_kind,
-            entity_id,
-            entity_type,
-            before=before,
-            after=after,
-            context=context,
-        )
+        """Emit a graph mutation event.  Delegates to storage_events.
+
+        Inside a unit of work it is held until the unit commits, so history,
+        system listeners and dispatch see only committed writes."""
+
+        def emit() -> None:
+            storage_events.emit_event(
+                self._history_store,
+                self._system_listeners,
+                self._events_enabled,
+                self._event_dispatcher,
+                event_type,
+                entity_kind,
+                entity_id,
+                entity_type,
+                before=before,
+                after=after,
+                context=context,
+            )
+
+        if self._unit is not None and self._in_unit():
+            if self._persistence_backend.after_commit(emit):  # type: ignore[attr-defined]
+                return
+        emit()
 
     def dispatch_event(self, event: "Event") -> int:
         """Send a non-mutation event, such as a schema change, to subscriptions.
@@ -1513,7 +1544,9 @@ class GraphStorage:
         made on this thread until it exits, on a backend declaring
         cross_store_transactions. Drains the I/O queue first, holding the
         write lock and no connection; inside it, graph batches run on this
-        thread (docs/design/session-template-postgres-store-locking.md)."""
+        thread (docs/design/session-template-postgres-store-locking.md), and
+        its exit is decided as docs/design/
+        session-template-postgres-store-unit-of-work.md states."""
         backend = self._persistence_backend
         if not backend.capabilities().cross_store_transactions:
             raise RuntimeError("the graph backend declares no cross_store_transactions")
@@ -1527,8 +1560,174 @@ class GraphStorage:
             heal = self._heal_if_needed()
             if heal is not None:
                 self._wait_on_worker(heal)
-            with backend.unit_of_work():
-                yield
+            unit = self._unit = _UnitWrites()
+            try:
+                with backend.unit_of_work(
+                    resolve=lambda *outcome: self._end_unit(unit, *outcome)
+                ):
+                    yield
+            finally:
+                self._unit = None
+                if not unit.future.done():
+                    unit.future.set_result(None)
+
+    def _end_unit(self, unit, outcome, body_returned, commit_error, saved):
+        """Decide a unit's exit, with its binding spent and no connection
+        held, before any after-commit callback runs. Returns whether it
+        landed and what to raise. Callers hold _lock."""
+        try:
+            if outcome == "committed":
+                return True, None
+            if outcome == "rolled_back":
+                self._undo_unit(unit)
+                if body_returned and (
+                    unit.failed or (commit_error is not None and unit.batches)
+                ):
+                    return False, GraphWriteFailed("the unit of work rolled back")
+                return False, None
+            return self._resolve_unknown_unit(unit, commit_error, saved)
+        finally:
+            unit.future.set_result(None)
+
+    def _undo_unit(self, unit: _UnitWrites) -> None:
+        for _, _, undo in reversed(unit.batches):
+            self._undo(undo)
+
+    def _resolve_unknown_unit(self, unit, failure, saved):
+        """An unknown COMMIT, decided on the session rows the unit saved, else
+        on its graph writes' evidence, read twice on fresh checkouts."""
+        if not unit.batches and not saved:
+            return False, None
+        if saved:
+            judge = self._session_rows_judge(saved)
+        else:
+            judge = self._unit_graph_judge(unit)
+        verdict = None
+        for attempt in range(2):
+            if attempt:
+                time.sleep(self.WRITE_RESOLVE_DELAY_SECONDS)
+            try:
+                verdict = judge(attempt)
+            except Exception as exc:
+                logger.warning(f"could not read back a unit of unknown outcome: {exc}")
+                verdict = None
+                break
+            if verdict == "landed":
+                logger.warning(
+                    f"a unit of work reported a failure but landed ({failure}); "
+                    f"completing it"
+                )
+                return True, None
+        logger.warning(f"a unit of work's commit failed: {failure}")
+        if verdict == "not_landed":
+            self._undo_unit(unit)
+            error = GraphWriteFailed("the unit of work did not land")
+            error.__cause__ = failure
+            return False, error
+        if unit.batches:
+            # Neither proved: the store is the authority. No _resync_pending,
+            # which would re-issue this graph over a store another writer may
+            # be committing to.
+            try:
+                self.load(bootstrap_if_missing=False)
+            except Exception as exc:
+                logger.warning(
+                    f"could not re-read the graph after a unit of unknown "
+                    f"outcome ({exc}); memory may differ from the store until "
+                    f"the next reported change"
+                )
+        error = GraphWriteOutcomeUnknown(
+            "could not confirm whether the unit of work landed; re-read before retrying"
+        )
+        error.__cause__ = failure
+        return False, error
+
+    @staticmethod
+    def _session_rows_judge(saved):
+        """Session-row evidence: a row at the version the unit's last save of
+        it returned proves the commit (versions are never reused); an updated
+        row at its base in both readings proves none; nothing else proves
+        anything, an inserted row's absence included."""
+        at_base = []
+
+        def judge(attempt):
+            by_backend: Dict[Any, List[str]] = {}
+            for backend, record_id, _, _ in saved:
+                by_backend.setdefault(backend, []).append(record_id)
+            found = {}
+            for backend, ids in by_backend.items():
+                for record_id, version in backend.read_evidence(ids).items():
+                    found[(backend, record_id)] = version
+            stored = [
+                (found.get((backend, record_id)), base, version)
+                for backend, record_id, base, version in saved
+            ]
+            if any(now is not None and now == version for now, _, version in stored):
+                return "landed"
+            at_base.append(
+                {
+                    index
+                    for index, (now, base, _) in enumerate(stored)
+                    if base is not None and now == base
+                }
+            )
+            if attempt and at_base[0] & at_base[1]:
+                return "not_landed"
+            return None
+
+        return judge
+
+    def _unit_graph_judge(self, unit: _UnitWrites):
+        """Graph evidence over the union of the unit's keys, each judged
+        against the last batch that wrote it; a key absent before the unit
+        whose last write is a delete is left out of both proofs."""
+        before: Dict[Tuple[str, str], Optional[int]] = {}
+        last: Dict[Tuple[str, str], Tuple[str, str]] = {}
+        for operations, token, undo in unit.batches:
+            for op in operations:
+                key = (op.kind, op.entity_id)
+                if key not in before:
+                    prior = (undo.nodes if op.kind == "node" else undo.edges).get(
+                        op.entity_id
+                    )
+                    before[key] = (
+                        None if prior is None else int(prior.get("revision") or 0)
+                    )
+                last[key] = (op.action, token)
+        upserts = {
+            key: token for key, (action, token) in last.items() if action == "upsert"
+        }
+        remaining = [
+            key
+            for key, (action, _) in last.items()
+            if not (before[key] is None and action == "delete")
+        ]
+        unchanged_in = []
+
+        def judge(attempt):
+            evidence = self._persistence_backend.read_write_evidence(list(last))  # type: ignore[attr-defined]
+            if any(
+                evidence.get(key) is not None and evidence[key][1] == token
+                for key, token in upserts.items()
+            ):
+                return "landed"
+            unchanged_in.append(
+                bool(remaining)
+                and all(
+                    (evidence.get(key) is None)
+                    if before[key] is None
+                    else (
+                        evidence.get(key) is not None
+                        and evidence[key][0] == before[key]
+                    )
+                    for key in remaining
+                )
+            )
+            if attempt and all(unchanged_in):
+                return "not_landed"
+            return None
+
+        return judge
 
     def _wait_on_worker(self, future: "Future[Any]") -> Any:
         recorder = lock_order.recorder()
@@ -1538,16 +1737,34 @@ class GraphStorage:
 
     def _apply_in_unit(self, operations, undo, token, conditions):
         """The batch on the unit's connection, on this thread. Nothing commits
-        before the unit does, so a failure has certainly not landed: memory
-        is undone and no evidence is read."""
+        before the unit does, so a failure has certainly not landed: the unit
+        is marked rollback-only, memory is undone and no evidence is read.
+        `_last_write` is the unit's pending future until the unit ends."""
+        unit = self._unit
+        backend = self._persistence_backend
+        if unit is not None:
+            self._last_write = unit.future
+        if backend.is_rollback_only():  # type: ignore[attr-defined]
+            self._undo(undo)
+            raise GraphWriteFailed("the unit of work is rollback-only")
+        operations = tuple(operations)
         try:
-            return self._do_apply(tuple(operations), token=token, conditions=conditions)
-        except (EntityRevisionConflict, ExternalChangeRefused):
+            revisions = self._do_apply(operations, token=token, conditions=conditions)
+        except BaseException as exc:
+            backend.mark_rollback_only(  # type: ignore[attr-defined]
+                f"a graph batch failed: {type(exc).__name__}"
+            )
+            if unit is not None:
+                unit.failed = True
             self._undo(undo)
-            raise
-        except Exception as exc:
-            self._undo(undo)
+            if isinstance(exc, (EntityRevisionConflict, ExternalChangeRefused)):
+                raise
+            if not isinstance(exc, Exception):
+                raise
             raise GraphWriteFailed("the write failed inside its unit") from exc
+        if unit is not None:
+            unit.batches.append((operations, token, undo))
+        return revisions
 
     def _apply_on_worker(self, operations, undo, token, conditions):
         future = self._io_executor.submit(
@@ -2472,7 +2689,9 @@ class GraphStorage:
         wants subscribers to see individual changes has to report them as
         operations.
         """
-        if threading.get_ident() == self._writer_thread_id:
+        # Inside a unit the batch runs on the unit's thread, which holds _lock:
+        # a refresh there would change memory in the middle of the unit.
+        if threading.get_ident() == self._writer_thread_id or self._in_unit():
             # This thread is the write queue. A refresh may have to wait for
             # that queue, and waiting here would be waiting for ourselves;
             # not waiting would reload over the write we are inside. Handing

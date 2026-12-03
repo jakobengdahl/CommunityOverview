@@ -1313,6 +1313,18 @@ graph-only backend keeps its default of 4. Peer instances evict cached
 sessions on a notification channel of their own, `co_sess_` plus the schema
 digest, never the graph's.
 
+A unit of work commits or rolls back as one
+([unit-of-work design](design/session-template-postgres-store-unit-of-work.md)).
+Graph events from inside it are held until it commits. Any failed graph
+batch inside it makes it roll back, even when the caller caught the error,
+and the unit then raises `GraphWriteFailed`. A `COMMIT` counts as rolled back
+only on an `ERROR`-severity answer with SQLSTATE `40001`, `40P01` or a
+refusal class, on a usable connection. Any other failed `COMMIT` drops the
+connection and is decided on the session rows the unit saved (else on its
+graph writes' tokens): landed completes the unit, not landed undoes it
+(`GraphWriteFailed`), and anything unproven re-reads the graph
+(`GraphWriteOutcomeUnknown`).
+
 #### Keeping scopes apart
 
 Each entity row can carry an **opaque scope identifier**, and a store that
