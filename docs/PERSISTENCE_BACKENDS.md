@@ -1258,7 +1258,46 @@ CREATE TABLE <schema>.graph_merge_records (
   doc jsonb NOT NULL,
   scope_id text
 );
+
+-- Only for an instance whose sessions and templates live in this schema
+-- (see "Sessions and templates in PostgreSQL" below). The app role needs
+-- SELECT, INSERT, UPDATE, DELETE on both tables and USAGE on the sequence.
+CREATE SEQUENCE <schema>.session_record_version_seq;
+CREATE TABLE <schema>.session_records (
+  record_id text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('session', 'template')),
+  doc text NOT NULL,
+  meta text,
+  row_version bigint NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  scope_id text,
+  scope_key text GENERATED ALWAYS AS (COALESCE(scope_id, '')) STORED,
+  PRIMARY KEY (scope_key, record_id)
+);
+CREATE TABLE <schema>.session_store_state (
+  key text NOT NULL,
+  doc jsonb NOT NULL,
+  scope_id text,
+  scope_key text GENERATED ALWAYS AS (COALESCE(scope_id, '')) STORED,
+  PRIMARY KEY (scope_key, key)
+);
 ```
+
+#### Sessions and templates in PostgreSQL
+
+`backend/core/postgres_session_store.py` stores session documents and mutable
+templates in the graph's schema, behind the same `SessionPersistenceBackend`
+protocol as the file backend
+([design](design/session-template-postgres-store.md)). It exists and is tested,
+but **no setting selects it yet**: sessions and templates stay file-backed in
+every deployment, and the server never constructs it. Its tables are created
+only by a `PostgresGraphPersistenceBackend` constructed with
+`session_store=True`, inside the boot migration and behind the same catalog
+guard as the layer tables; a graph-only deployment gets neither table, and a
+role that may not create them is refused at boot with the statements above to
+provision. Rows are keyed by scope and id, so each scope sharing a schema holds
+its own session and template ids. With a scope configured, both tables get the
+same row-level policy as the graph tables.
 
 #### Keeping scopes apart
 
@@ -1389,7 +1428,8 @@ CREATE POLICY graph_layer_entries_scope_policy ON <schema>.graph_layer_entries
 ALTER TABLE <schema>.graph_layer_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE <schema>.graph_layer_entries FORCE ROW LEVEL SECURITY;
 -- ...and likewise graph_staged_sessions_scope_policy and
--- graph_merge_records_scope_policy on the other two.
+-- graph_merge_records_scope_policy on the other two, and, with the session
+-- store, session_records_scope_policy and session_store_state_scope_policy.
 ```
 
 **What the upgrade itself costs.** The first boot after this change runs

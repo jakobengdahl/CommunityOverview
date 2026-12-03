@@ -838,6 +838,9 @@ class SessionManager:
         # §5): nothing can be staged, nothing is ever retired.
         self.write_modes = write_modes or WriteModes()
         self.bus = event_bus or InProcessEventBus()
+        # An evicted session's subscribers take a full snapshot, as a slow
+        # consumer does: its op ring is gone with it.
+        store.on_evict = self._resync_evicted
         self.presence = presence or PresenceRegistry()
         self.claims = claims or ClaimMap()
         self.leases = leases or LeaseMap()
@@ -983,6 +986,9 @@ class SessionManager:
         return lock
 
     # ---------------- session CRUD ----------------
+
+    def _resync_evicted(self, session_id: str) -> None:
+        self.bus.publish(session_id, {"type": "resync"})
 
     def _template_holds(self, session_id: str) -> bool:
         return self.template_store.holds(session_id)
@@ -2064,7 +2070,7 @@ class SessionManager:
                             max_session_image_bytes=max_session_image_bytes,
                             max_session_document_bytes=max_session_document_bytes,
                         )
-                        cancelled = await self._persist_uncancellable(snapshot)
+                        cancelled = await self._persist_uncancellable(snapshot, session)
                 except Exception:
                     session.state = saved_state
                     session.seq = saved_seq
@@ -2073,7 +2079,7 @@ class SessionManager:
                     session.updated_at = saved_updated_at
                     session.activity_log = saved_activity_log
                     _restore_deleted_ids(session, saved_deleted_ids)
-                    self.store.restore_ring(session_id, saved_ring)
+                    self.store.restore_ring(session_id, saved_ring, source=session)
                     raise
 
             # Commit succeeded: apply ephemeral claim/lease effects and broadcast
@@ -2172,7 +2178,9 @@ class SessionManager:
             raise asyncio.CancelledError()
         return {"applied": applied, "seq": session.seq}
 
-    async def _persist_uncancellable(self, snapshot: Dict[str, Any]) -> bool:
+    async def _persist_uncancellable(
+        self, snapshot: Dict[str, Any], source: Session
+    ) -> bool:
         """Persist ``snapshot`` off-thread and wait for the save to finish even
         if the awaiting task is cancelled meanwhile; return whether it was.
 
@@ -2189,7 +2197,10 @@ class SessionManager:
         save = loop.run_in_executor(
             None,
             functools.partial(
-                contextvars.copy_context().run, self.store.persist_snapshot, snapshot
+                contextvars.copy_context().run,
+                self.store.persist_snapshot,
+                snapshot,
+                source,
             ),
         )
         cancelled = False
@@ -3266,7 +3277,7 @@ class SessionManager:
                 session.updated_at = saved_updated_at
                 session.activity_log = saved_activity_log
                 _restore_deleted_ids(session, saved_deleted_ids)
-                self.store.restore_ring(session_id, saved_ring)
+                self.store.restore_ring(session_id, saved_ring, source=session)
                 raise
 
         if applied is None:

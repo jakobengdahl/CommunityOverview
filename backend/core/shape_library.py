@@ -367,10 +367,17 @@ class ShapeLibrary:
             return copy.deepcopy(result)
 
         # Sessions, templates, then library: hold both stores through the check.
+        # The session store's own lock comes first, as everywhere it is taken
+        # with a backend transaction, since the session save goes through it.
+        writers_lock = (
+            self.writers._lock
+            if session is not None and self.writers is not None
+            else nullcontext()
+        )
         template_lock = (
             self.templates._backend.transaction() if self.templates else nullcontext()
         )
-        with self.sessions.transaction(), template_lock:
+        with writers_lock, self.sessions.transaction(), template_lock:
             # A live writer's rollback would erase the adopted state; the
             # marker is only taken under this transaction, so the check holds.
             if (
@@ -380,19 +387,32 @@ class ShapeLibrary:
             ):
                 raise LibraryConflict()
             result = self.backend.update(change)
-            if session is not None:
-                snapshot = staged["session"]
-                self.sessions.save(snapshot)
-                session.state.clear()
-                session.state.update(snapshot["state"])
-                session.updated_at = snapshot["updated_at"]
-            users = sorted(self.references().get(key, ())) if self.invalidate else []
+            # Everything fallible but the session save runs before it, so the
+            # save is the last step that can roll the session transaction
+            # back. The index is read without the snapshot and corrected for it.
+            users = []
+            if self.invalidate:
+                users = set(self.references().get(key, ()))
+                if session is not None:
+                    users.discard(session.id)
+                    if key in _saved_refs(staged["session"]["state"]):
+                        users.add(session.id)
+                users = sorted(users)
             if self.invalidate and self.writers is not None:
                 # A session mid-write may reference the key only in memory; it
                 # is judged on its state once that write persists or rolls back.
                 self.writers.after_writes(
                     lambda live: self._invalidate_late(live, key, result, users)
                 )
+            if session is not None:
+                snapshot = staged["session"]
+                if self.writers is not None:
+                    self.writers.persist_snapshot(snapshot, source=session)
+                else:
+                    self.sessions.save(snapshot)
+                session.state.clear()
+                session.state.update(snapshot["state"])
+                session.updated_at = snapshot["updated_at"]
         if users:
             # The commit stands either way; a client that misses the notice
             # still fetches the revision on its next connect.

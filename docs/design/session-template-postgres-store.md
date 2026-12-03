@@ -1,6 +1,8 @@
 # Sessions and templates in the graph's PostgreSQL database
 
-**Status:** Design (target state). Nothing here is implemented yet.
+**Status:** Design (target state). Part 1 build items 1-4 are implemented
+(`backend/core/postgres_session_store.py`); nothing selects that backend yet.
+The rest is not implemented.
 **Date:** 2026-11-30
 **Scope:** Open-source core only.
 **Decision:** Owner decision 2026-11-30, option 1: when the graph uses
