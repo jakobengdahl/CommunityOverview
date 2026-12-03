@@ -392,8 +392,11 @@ path, so after a restart all clashing nodes are withheld. A caller sees a
 node's skill under the node-read access rules; attachment files also need
 `read_node_attachment`'s grants and narrowing, and their reads and refusals are
 audited with the outcomes `read_node_attachment` records. Graph skills make
-every skill `cacheScope: private`. `refresh_skills` picks up node changes; an
-archived or deleted node is hidden at once. Agents and expert agents
+every skill `cacheScope: private`. Skill node changes (create, update, archive,
+delete, import, merge or a whole-graph reload) apply without a restart: the
+catalogue is rebuilt off the request path, at most once a second, with the same
+notifications as `refresh_skills`, and a rebuild that fails keeps the previous
+catalogue served and is retried. An archived or deleted node is hidden at once. Agents and expert agents
 (`skill_node_ids`, no `skills_urls` needed) read Skill nodes through the same
 provider, also with MCP skills disabled.
 
@@ -615,7 +618,7 @@ The manifest is served from memory. In `public` it is rebuilt, at most once a
 second, after a Skill node is created, updated (the flag included), archived
 or deleted, after a schema change and after the skills catalogue changes, so
 listings appear and disappear without a restart (a new Skill node is listed
-once the catalogue serves it, after `refresh_skills` or a schema change); a rebuild that fails
+once the catalogue serves it, which follows Skill node changes on its own); a rebuild that fails
 validation keeps the previous manifest served and is retried. Each entry's `updatedAt` is when
 its content last changed: after a restart, the discovery file's modification
 time for the server entry, the core skill module's for `graph-working-method`,

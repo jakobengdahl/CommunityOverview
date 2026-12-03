@@ -232,14 +232,17 @@ def mcp_schema_listener(mcp, build_instructions, extension=None):
         updated = None
         if extension is not None:
             schema, presentation = graph_semantics_inputs(config)
-            providers = [
-                GraphSemanticsProvider(
-                    schema, presentation, provider.ttl_ms, provider.cache_scope
-                )
-                if type(provider) is GraphSemanticsProvider
-                else provider
-                for provider in extension.providers
-            ]
+
+            def rebuilt(provider):
+                if type(provider) is GraphSemanticsProvider:
+                    return GraphSemanticsProvider(
+                        schema, presentation, provider.ttl_ms, provider.cache_scope
+                    )
+                # Built before taking refresh_lock: a copy keeps the served
+                # catalogue's access state until this one is swapped in.
+                return provider.fresh() if hasattr(provider, "fresh") else provider
+
+            providers = [rebuilt(provider) for provider in extension.providers]
             # Validates and sanitizes now, so a rejected schema is refused.
             updated = SkillsExtension(
                 providers, extension.ttl_ms, extension.cache_scope
