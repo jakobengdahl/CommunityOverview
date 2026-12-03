@@ -11,8 +11,10 @@ filtered by ``kind``. Both use the graph backend's pool, schema and scope, and
 the two backends of one graph backend share its store lock and its per-thread
 binding (docs/design/session-template-postgres-store-locking.md): a
 ``transaction()`` checks out nothing until its first statement, which binds
-one connection that every nested transaction, layer call and unit of work on
-the thread then joins, and only its owner commits.
+one connection that every nested transaction and layer call on the thread then
+joins, and only its owner commits. A ``unit_of_work()`` must be entered before
+any statement binds: it checks out the connection itself and refuses to start
+once one is bound.
 
 Writes are conditional on ``row_version``, a value drawn from a sequence on
 every insert and update, so a stale instance can neither overwrite a newer
