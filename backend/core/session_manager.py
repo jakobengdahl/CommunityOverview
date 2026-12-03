@@ -841,6 +841,7 @@ class SessionManager:
         # An evicted session's subscribers take a full snapshot, as a slow
         # consumer does: its op ring is gone with it.
         store.on_evict = self._resync_evicted
+        store.on_resync = self._resync_evicted
         self.presence = presence or PresenceRegistry()
         self.claims = claims or ClaimMap()
         self.leases = leases or LeaseMap()
@@ -990,6 +991,14 @@ class SessionManager:
     def _resync_evicted(self, session_id: str) -> None:
         self.bus.publish(session_id, {"type": "resync"})
 
+    def _creation_compensates(self) -> bool:
+        """Whether a failed create retires its staged record itself. Not when
+        the creation transaction joins the layer store: the record and entries
+        then roll back with the document, and a retire would insert a retired
+        record for an id that never existed, or retire a session whose commit
+        landed unseen."""
+        return not self.store.joins(self.write_modes.layer_store)
+
     def _template_holds(self, session_id: str) -> bool:
         return self.template_store.holds(session_id)
 
@@ -1116,7 +1125,7 @@ class SessionManager:
                 try:
                     assign_access(copy_id)
                 except BaseException:
-                    if mode == WRITE_MODE_STAGED:
+                    if mode == WRITE_MODE_STAGED and self._creation_compensates():
                         self.write_modes.retire(copy_id, require_empty=False)
                     raise
             if mode == WRITE_MODE_STAGED:
@@ -1147,7 +1156,8 @@ class SessionManager:
                     max_entries=self.write_modes.max_entries,
                 )
             except Exception:
-                self.write_modes.retire(copy_id, require_empty=False)
+                if self._creation_compensates():
+                    self.write_modes.retire(copy_id, require_empty=False)
                 raise
 
         try:
@@ -1164,8 +1174,9 @@ class SessionManager:
         except BaseException:
             # The document save failed after allocation: the staged record and
             # copied entries must not outlive the copy that was never published.
-            for copy_id in staged_copies:
-                self.write_modes.retire(copy_id, require_empty=False)
+            if self._creation_compensates():
+                for copy_id in staged_copies:
+                    self.write_modes.retire(copy_id, require_empty=False)
             raise
 
     def capture_source(
@@ -1263,8 +1274,9 @@ class SessionManager:
                     on_allocate=allocate if mode == WRITE_MODE_STAGED else None,
                 )[0]
         except BaseException:
-            for copy_id in staged:
-                self.write_modes.retire(copy_id, require_empty=False)
+            if self._creation_compensates():
+                for copy_id in staged:
+                    self.write_modes.retire(copy_id, require_empty=False)
             raise
         try:
             assign_access(session.id)
@@ -1538,7 +1550,9 @@ class SessionManager:
         if pending is not None and pending["session_id"] == session_id:
             pending["events"].append(event)
         else:
-            self.bus.publish(session_id, event)
+            self.store.after_commit(
+                lambda: self.bus.publish(session_id, event), session_id
+            )
         return {**applied, "entry_versions": versions}
 
     def check_layer_op(self, session_id: str) -> None:
@@ -3283,17 +3297,21 @@ class SessionManager:
         if applied is None:
             return None
 
-        if before_broadcast is not None:
-            before_broadcast()
-        self.bus.publish(
-            session_id,
-            {
-                "type": "op",
-                "client_id": client_id,
-                "op": applied,
-                "seq": applied["seq"],
-            },
-        )
+        def broadcast() -> None:
+            if before_broadcast is not None:
+                before_broadcast()
+            self.bus.publish(
+                session_id,
+                {
+                    "type": "op",
+                    "client_id": client_id,
+                    "op": applied,
+                    "seq": applied["seq"],
+                },
+            )
+
+        # Inside a caller's session transaction, only once it commits.
+        self.store.after_commit(broadcast, session_id)
         return applied
 
     @staticmethod

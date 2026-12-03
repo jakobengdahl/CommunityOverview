@@ -1,0 +1,1 @@
+feat(sessions): share one lazily bound connection across session, template, layer and unit-of-work statements, with lock-order instrumentation, after-commit publishes and notify-driven eviction (store part 2a)

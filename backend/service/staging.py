@@ -433,7 +433,9 @@ class StagedWrite:
             commit=commit,
         )
         if self._on_staged is not None:
-            self._on_staged()
+            # After the joined stage commits: the embedding job reads the
+            # layer on another connection.
+            self._manager.store.after_commit(self._on_staged)
         return {
             "entries": staged_entries,
             "removals": applied["removals"],

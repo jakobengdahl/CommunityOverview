@@ -1299,6 +1299,18 @@ provision. Rows are keyed by scope and id, so each scope sharing a schema holds
 its own session and template ids. With a scope configured, both tables get the
 same row-level policy as the graph tables.
 
+Session, template and layer statements share the graph's pool
+([locking design](design/session-template-postgres-store-locking.md)). A
+session or template transaction takes the store's in-process lock and checks
+out one connection at its first statement; every nested transaction, layer
+call and unit of work on that thread joins it, so session work holds at most
+one pooled connection per instance. With `session_store=True` the backend's
+default pool is **5** (the graph keeps its 4) and a pool below **2** is
+refused; the server-wide bound stays `instance_count × (pool_size + 1)`. A
+graph-only backend keeps its default of 4. Peer instances evict cached
+sessions on a notification channel of their own, `co_sess_` plus the schema
+digest, never the graph's.
+
 #### Keeping scopes apart
 
 Each entity row can carry an **opaque scope identifier**, and a store that

@@ -24,7 +24,6 @@ import json
 import logging
 import os
 import tempfile
-import threading
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +32,7 @@ from typing import Callable, Mapping, Protocol
 from pydantic import TypeAdapter
 
 from backend.config.node_shapes import ShapeDefinition, ShapeName
+from backend.core.lock_order import LIBRARY, OrderedRLock
 from backend.core.session_store import (
     Session,
     SessionPersistenceBackend,
@@ -58,7 +58,10 @@ class FileShapeLibraryPersistenceBackend:
 
     def __init__(self, directory: str | Path):
         self.directory = Path(directory)
-        self._lock = threading.RLock()
+        # Lock 9 of the session store's lock order (lock_order.py): with
+        # library.lock it is shared by instances on one filesystem, so it is
+        # taken only after the session keys its path takes, or holding nothing.
+        self._lock = OrderedRLock(LIBRARY, "shape library lock")
 
     def _transaction(self, change=None):
         with self._lock:
@@ -205,6 +208,7 @@ class ShapeLibrary:
             self.templates._backend.transaction() if self.templates else nullcontext()
         )
         with self.sessions.transaction(), template_lock:
+            self._checkout()
             entry = self.snapshot()["entries"].get(key)
             if entry is None:
                 return None
@@ -214,6 +218,14 @@ class ShapeLibrary:
                 "template_usage": self.template_usage(key),
                 "template_usage_token": self.template_usage_token(key),
             }
+
+    def _checkout(self) -> None:
+        """Take the session keys before the library lock: a database-backed
+        session store would otherwise take them at the first session read,
+        under the library lock."""
+        checkout = getattr(self.sessions, "checkout", None)
+        if checkout is not None:
+            checkout()
 
     def template_references(self):
         index = {}
@@ -378,6 +390,7 @@ class ShapeLibrary:
             self.templates._backend.transaction() if self.templates else nullcontext()
         )
         with writers_lock, self.sessions.transaction(), template_lock:
+            self._checkout()
             # A live writer's rollback would erase the adopted state; the
             # marker is only taken under this transaction, so the check holds.
             if (

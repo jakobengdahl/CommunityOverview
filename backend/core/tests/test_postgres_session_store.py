@@ -621,9 +621,15 @@ def test_copy_insertion_into_an_evicted_session_answers_its_own_error(
         _peer_write(instance()[0], target.id, "peer")
         before = sessions.load(target.id)
     else:
-        monkeypatch.setattr(
-            manager.bus, "publish", lambda *_: (_ for _ in ()).throw(OSError())
-        )
+        # The op persists, then the insertion fails inside its transaction.
+        # (A raising publish no longer can: it runs after commit, part 2a.)
+        apply_op = manager._apply_op_sync
+
+        def persisted_then_failed(*args, **kwargs):
+            apply_op(*args, **kwargs)
+            raise OSError("after persist")
+
+        monkeypatch.setattr(manager, "_apply_op_sync", persisted_then_failed)
     result = templates.insert_template(
         service, manager, target.id, doc["template"]["template_id"], x=0, y=0
     )
