@@ -350,7 +350,11 @@ def test_skill_node_changes_reach_the_catalog_without_restart(storage, monkeypat
         assert (await listing(ctx))["skills"] == []
         storage.set_nodes_archived(["a"], False)
         storage.load()
-        await settled(refresher)
+        # The reload's rebuild can start after settled() first sees no worker.
+        for _ in range(500):
+            await settled(refresher)
+            if [s["uri"] for s in (await listing(ctx))["skills"]] == [uri]:
+                break
         assert [s["uri"] for s in (await listing(ctx))["skills"]] == [uri]
         refresher.stop()
 
