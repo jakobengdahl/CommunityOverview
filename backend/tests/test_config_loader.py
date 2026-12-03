@@ -1571,6 +1571,30 @@ class TestAllowsAttachmentsSchemaField:
             )
 
 
+def test_stat_metadata_role_lives_only_in_subtypes(monkeypatch):
+    """No loaded type declares, and no seed node carries, a role/roles copy."""
+    from backend.config import config_loader
+
+    profile = Path(__file__).parent.parent.parent / "config" / "stat-metadata"
+    monkeypatch.setenv("SCHEMA_FILE", str(profile / "schema_config.json"))
+    config_loader.reset_loader()
+    try:
+        node_types = config_loader.get_schema()["node_types"]
+    finally:
+        config_loader.reset_loader()
+    graph = json.loads((profile / "graph.json").read_text(encoding="utf-8"))
+    role_keys = {"role", "roles"}
+
+    assert "Variable" in node_types, "profile fell back to defaults"
+    declared = [
+        (t, k) for t, c in node_types.items() for k in role_keys & {*c["fields"]}
+    ]
+    carried = [
+        (n["id"], k) for n in graph["nodes"] for k in role_keys & {*n["metadata"]}
+    ]
+    assert (declared, carried) == ([], [])
+
+
 class TestNodeTypesSanitizer:
     """One malformed node-type entry drops only that type, never the profile."""
 

@@ -698,11 +698,13 @@ carries the key.
 Metadata keys on `Variable` are snake_case, matching the convention every other
 profile follows. Metadata keys on `DataSet`, `DataStructure` and
 `StatisticalProgramme` are snake_case and declared in the profile fields. A `Variable` node's
-semantic role is carried by its subtypes (`Identifier`, `Measure`, `Attribute`)
-and nowhere else — some nodes still hold a leftover `role` metadata key from an
-earlier import, which is deliberately left undeclared: declaring it would give
-the UI a second, separately editable copy of the subtype that can drift out of
-agreement with it.
+semantic role is carried by its subtypes (`Identifier`, `Measure`, `Attribute`):
+no node carries a `role` metadata key, and a `DataStructure` lists its variables
+through `HAS_VARIABLE` edges rather than a `roles` metadata map. Neither key is
+declared as a node field, since that would give the UI a second, separately
+editable copy of the subtype that can drift out of agreement with it. Edge
+metadata is outside this rule; one seed `HAS_VARIABLE` edge still records a
+`role` value of its own.
 
 Two values are documented rather than schema-validated in this step:
 
