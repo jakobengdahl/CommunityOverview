@@ -397,12 +397,17 @@ def write_state_row(
 
     from backend.core.postgres_backend import SCOPE_COLUMN
 
-    conflict = "DO UPDATE SET doc = EXCLUDED.doc" if replace else "DO NOTHING"
+    statement = (
+        "INSERT INTO {} (key, doc, {}) VALUES (%s, %s, %s)"
+        " ON CONFLICT (scope_key, key) DO UPDATE SET doc = EXCLUDED.doc"
+        if replace
+        else "INSERT INTO {} (key, doc, {}) VALUES (%s, %s, %s)"
+        " ON CONFLICT (scope_key, key) DO NOTHING"
+    )
     conn.execute(
-        sql.SQL(
-            "INSERT INTO {} (key, doc, {}) VALUES (%s, %s, %s)"
-            " ON CONFLICT (scope_key, key) " + conflict
-        ).format(graph._table(STATE_TABLE), sql.Identifier(SCOPE_COLUMN)),
+        sql.SQL(statement).format(
+            graph._table(STATE_TABLE), sql.Identifier(SCOPE_COLUMN)
+        ),
         (key, Jsonb(doc), graph._scope),
     )
 
