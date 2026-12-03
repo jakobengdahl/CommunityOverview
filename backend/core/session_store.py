@@ -517,6 +517,22 @@ def _session_files(directory: Path) -> List[Path]:
     ]
 
 
+@contextmanager
+def directory_lock(directory: str | Path) -> Iterator[None]:
+    """The exclusive ``<directory>/.sessions.lock`` on a handle of its own,
+    creating the directory: what ``transaction()`` takes, and what the
+    session authority guard and the migration script take before it
+    (docs/design/session-template-postgres-store-authority.md)."""
+    directory = Path(directory)
+    _make_directory(directory)
+    with open(directory / ".sessions.lock", "a+") as lock:
+        _lock_file(lock, exclusive=True)
+        try:
+            yield
+        finally:
+            _unlock_file(lock)
+
+
 class FileSessionPersistenceBackend:
     """One JSON file per session under ``directory`` with atomic writes.
 
@@ -567,15 +583,12 @@ class FileSessionPersistenceBackend:
                 finally:
                     self._depth -= 1
                 return
-            _make_directory(self.directory)
-            with open(self.directory / ".sessions.lock", "a+") as lock:
-                _lock_file(lock, exclusive=True)
+            with directory_lock(self.directory):
                 self._depth = 1
                 try:
                     yield
                 finally:
                     self._depth = 0
-                    _unlock_file(lock)
 
     def _path(self, session_id: str) -> Path:
         # session_id is always validated before it reaches here, so it cannot
@@ -621,12 +634,42 @@ class FileSessionPersistenceBackend:
                 self._replace_locked(path, previous.decode("utf-8"))
             raise
 
-    def _replace_locked(self, path: Path, text: str) -> None:
+    def save_text(self, record_id: str, text: str) -> None:
+        """Write ``text`` as the record's file, byte for byte: UTF-8 in binary
+        mode, so no platform translates its newlines. The export from
+        PostgreSQL writes each row's ``doc`` through this."""
+        path = self._path(record_id)
+        with self.transaction():
+            previous = path.read_bytes() if path.exists() else None
+            self._replace_locked(path, text.encode("utf-8"))
+            try:
+                _fsync_directory(self.directory)
+            except Exception:
+                if previous is None:
+                    os.unlink(path)
+                else:
+                    self._replace_locked(path, previous)
+                raise
+
+    def remove(self, record_id: str) -> None:
+        """``delete``, then a directory fsync, so the removal is durable."""
+        path = self._path(record_id)
+        with self.transaction():
+            if path.exists():
+                os.unlink(path)
+                _fsync_directory(self.directory)
+
+    def _replace_locked(self, path: Path, text: str | bytes) -> None:
         temp_fd, temp_path = tempfile.mkstemp(
             suffix=".json", prefix="session_", dir=self.directory
         )
         try:
-            with os.fdopen(temp_fd, "w", encoding="utf-8") as f:
+            binary = isinstance(text, bytes)
+            with (
+                os.fdopen(temp_fd, "wb")
+                if binary
+                else os.fdopen(temp_fd, "w", encoding="utf-8")
+            ) as f:
                 _lock_file(f, exclusive=True)
                 try:
                     f.write(text)

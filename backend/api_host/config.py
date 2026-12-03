@@ -145,6 +145,12 @@ class AppConfig:
     session_merge_record_retention_days: Optional[str] = field(
         default_factory=lambda: os.getenv("SESSION_MERGE_RECORD_RETENTION_DAYS")
     )
+    # Where sessions and templates live: file (the default, under
+    # sessions_dir) or postgres (the graph's schema; needs GRAPH_BACKEND=
+    # postgres). Read raw and validated by build_session_settings.
+    session_backend: Optional[str] = field(
+        default_factory=lambda: os.getenv("SESSION_BACKEND")
+    )
 
     # Node attachments (docs/adr/0008-node-attachment-storage.md). Read raw and
     # validated by build_attachment_settings, which refuses a bad value at boot

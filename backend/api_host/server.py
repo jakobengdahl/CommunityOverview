@@ -332,6 +332,49 @@ def _build_runtime(config, graph_storage, authorization_hook, runtime_extensions
     )
 
 
+def _build_session_backends(
+    session_backend: str, sessions_dir: str, graph_storage, on_postgres: bool
+):
+    """The session and template persistence backends ``SESSION_BACKEND``
+    selects, once the session authority guard has allowed this boot
+    (docs/design/session-template-postgres-store-authority.md)."""
+    from backend.core.session_authority import check_session_authority
+
+    graph_backend = graph_storage.persistence_backend
+    result = check_session_authority(
+        session_backend=session_backend,
+        sessions_dir=sessions_dir,
+        graph_backend=graph_backend if on_postgres else None,
+    )
+    if session_backend == "postgres":
+        from backend.core.postgres_session_store import (
+            PostgresSessionPersistenceBackend,
+        )
+
+        backends = (
+            PostgresSessionPersistenceBackend(graph_backend, "session"),
+            PostgresSessionPersistenceBackend(graph_backend, "template"),
+        )
+    else:
+        # After the guard released the directory locks: the constructor takes
+        # them on a handle of its own.
+        backends = (
+            FileSessionPersistenceBackend(sessions_dir),
+            FileSessionPersistenceBackend(Path(sessions_dir) / "templates"),
+        )
+    logger.info(
+        "Session store: backend=%s rule=%s cross_store_transactions=%s "
+        "origin=%s claimed=%s restored_markers=%s",
+        session_backend,
+        result.rule,
+        bool(on_postgres and graph_backend.capabilities().cross_store_transactions),
+        result.origin,
+        result.claimed,
+        result.restored_markers,
+    )
+    return backends
+
+
 def create_app(
     config: Optional[AppConfig] = None,
     graph_storage: Optional[GraphStorage] = None,
@@ -551,7 +594,15 @@ def _create_app(
         )
         merge_record_retention.start()
     sessions_dir = str(config.resolve_sessions_dir())
-    session_backend = FileSessionPersistenceBackend(sessions_dir)
+    session_backend, template_backend = _build_session_backends(
+        session_settings.session_backend,
+        sessions_dir,
+        graph_storage,
+        # A graph backend with no database to ask (a test's in-memory stand-in)
+        # holds no authority row; the guard then reads only the markers.
+        on_postgres=config.graph_backend == "postgres"
+        and hasattr(graph_storage.persistence_backend, "_connection"),
+    )
     session_store = SessionStore(
         session_backend,
         staged_status=write_modes.staged_status,
@@ -560,7 +611,7 @@ def _create_app(
     from backend.core.template_store import TemplateStore
 
     session_manager.template_store = TemplateStore(
-        FileSessionPersistenceBackend(Path(sessions_dir) / "templates"),
+        template_backend,
         Path(resolve_schema_config_path_info(DEFAULT_CONFIG_PATH)["path"]).parent
         / "templates",
     )
