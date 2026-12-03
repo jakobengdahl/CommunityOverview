@@ -6,6 +6,7 @@ applies the same sanitisation to the same node content.
 """
 
 import asyncio
+import itertools
 import logging
 import re
 import threading
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 _RESERVED_ROOTS = ("graph-working-method", "graph-semantics")
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n.*?^---[ \t]*(?:\r?\n|\Z)", re.M | re.S)
 _PATH_CHARS = re.compile(r"[^A-Za-z0-9_.-]+")
+_GENERATIONS = itertools.count(1)
 
 
 def _is_skill(node) -> bool:
@@ -84,6 +86,21 @@ class GraphSkillProvider:
         # Node id -> root it was last served under; incumbents win clashes.
         self._roots: dict = {}
         self._sanitizer = SkillsLoader()
+        # Creation order, so a catalogue built from an older copy is detectable.
+        self.generation = next(_GENERATIONS)
+
+    def fresh(self) -> "GraphSkillProvider":
+        """A copy to build a catalogue with off the request path.
+
+        ``skills()`` replaces the state ``can_read`` checks the served
+        catalogue against, so a build that may yield or fail before its swap
+        uses a copy; the copy serves its catalogue once that is swapped in.
+        """
+        copy = GraphSkillProvider(
+            self.storage, self.authorization_hook, self.attachment_settings, self.ttl_ms
+        )
+        copy._roots = dict(self._roots)
+        return copy
 
     def _body(self, node) -> str:
         content = (node.metadata or {}).get("content")
@@ -332,6 +349,20 @@ class SkillCatalogRefresher:
         # Notifications a failed publish did not deliver; a retry would find
         # the catalogue already swapped and announce nothing.
         self._owed_list, self._owed_uris = False, set()
+        # Generation of the provider copy the last rebuild swapped in.
+        self._generation = 0
+        extension.catalog_listeners.append(self._swapped)
+
+    def _swapped(self) -> None:
+        # A schema change builds its catalogue before taking refresh_lock, so
+        # it can swap in one older than a rebuild that landed in between.
+        built = [
+            p.generation
+            for p in self.extension.providers
+            if isinstance(p, GraphSkillProvider)
+        ]
+        if built and min(built) < self._generation:
+            self.changed()
 
     def follow(self, storage) -> None:
         """Mark the catalogue stale on Skill node events and whole reloads."""
@@ -404,11 +435,20 @@ class SkillCatalogRefresher:
             # Built under the lock, so the providers a schema change swapped
             # in are the ones used; built off the loop, as it reads storage.
             async with extension.refresh_lock:
+                providers = [
+                    p.fresh() if isinstance(p, GraphSkillProvider) else p
+                    for p in extension.providers
+                ]
                 updated = await asyncio.to_thread(
-                    SkillsExtension,
-                    extension.providers,
-                    extension.ttl_ms,
-                    extension.cache_scope,
+                    SkillsExtension, providers, extension.ttl_ms, extension.cache_scope
+                )
+                self._generation = max(
+                    [self._generation]
+                    + [
+                        p.generation
+                        for p in providers
+                        if isinstance(p, GraphSkillProvider)
+                    ]
                 )
                 changed = await apply_catalog(
                     self.mcp, extension, updated, OwedResourceList()
