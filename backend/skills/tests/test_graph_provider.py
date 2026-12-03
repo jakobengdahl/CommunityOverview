@@ -1,6 +1,7 @@
 # covers: backend/skills/graph.py
 """Skill nodes served as skills through the shared graph provider."""
 
+import asyncio
 import hashlib
 import io
 from datetime import datetime, timedelta, timezone
@@ -290,3 +291,141 @@ def test_prompt_skill_text_fields_are_sanitized_or_rejected(storage):
     # Rejected here exactly when the MCP catalog rejects it.
     assert graph.skill_definition("d") is None
     assert "d" not in {graph.node_ids[s.name] for s in graph.skills()}
+
+
+def follow(storage, monkeypatch, debounce=0.01):
+    """A served catalogue following ``storage``, and the builds it ran."""
+    from mcp.server.mcpserver import MCPServer
+
+    from backend.skills.graph import SkillCatalogRefresher
+    from backend.skills.mcp import register_skill_tools
+
+    builds = []
+    served = GraphSkillProvider.skills
+    monkeypatch.setattr(
+        GraphSkillProvider, "skills", lambda self: builds.append(1) or served(self)
+    )
+    extension = SkillsExtension([GraphSkillProvider(storage, Hook())], 0, "private")
+    builds.clear()
+    server = MCPServer("test", extensions=[extension])
+    register_skill_tools(server, extension, None, True)
+    refresher = SkillCatalogRefresher(server, extension)
+    refresher.debounce = debounce
+    refresher.follow(storage)
+    return server, refresher, builds
+
+
+async def settled(refresher):
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if refresher._worker is None:
+            return
+    raise AssertionError("rebuild did not settle")
+
+
+def test_skill_node_changes_reach_the_catalog_without_restart(storage, monkeypatch):
+    from mcp.shared.subscriptions import ResourcesListChanged, ResourceUpdated
+
+    server, refresher, builds = follow(storage, monkeypatch)
+    events = []
+    server._subscriptions.subscribe(events.append)
+    listing = server._tool_manager.get_tool("list_skills").fn
+    ctx = SimpleNamespace(request_context=CTX)
+
+    async def check():
+        refresher.start(asyncio.get_running_loop())
+        storage.add_nodes([Node(id="o", type="Actor", name="Other")], [])
+        await settled(refresher)
+        assert builds == []
+        storage.add("a", "Body")
+        await settled(refresher)
+        uri = "skill://a-skill/SKILL.md"
+        assert [s["uri"] for s in (await listing(ctx))["skills"]] == [uri]
+        assert ResourcesListChanged() in events
+        storage.update_node("a", {"metadata": {"content": "New"}})
+        await settled(refresher)
+        assert ResourceUpdated(uri=uri) in events
+        storage.set_nodes_archived(["a"], True)
+        await settled(refresher)
+        assert (await listing(ctx))["skills"] == []
+        storage.set_nodes_archived(["a"], False)
+        storage.load()
+        await settled(refresher)
+        assert [s["uri"] for s in (await listing(ctx))["skills"]] == [uri]
+        refresher.stop()
+
+    asyncio.run(check())
+
+
+def test_a_burst_of_skill_changes_costs_one_rebuild(storage, monkeypatch):
+    _, refresher, builds = follow(storage, monkeypatch, debounce=0.3)
+
+    async def check():
+        refresher.start(asyncio.get_running_loop())
+        for name in "abcde":
+            storage.add(name, "Body")
+        await settled(refresher)
+        assert len(builds) == 1
+        refresher.stop()
+
+    asyncio.run(check())
+
+
+def test_a_failed_rebuild_keeps_the_catalog_and_its_access_checks(
+    storage, monkeypatch, caplog
+):
+    storage.add("a", "Body", name="Shared")
+    server, refresher, _ = follow(storage, monkeypatch)
+    extension = server._extensions[0]
+    entries, uri = extension.entries, "skill://shared/SKILL.md"
+    served = GraphSkillProvider.skills
+
+    def failing(self):
+        served(self)  # Fails after the provider built its new state.
+        raise ValueError("Body")
+
+    def failed():
+        return [r.args for r in caplog.records if r.name == "backend.skills.graph"]
+
+    async def check():
+        monkeypatch.setattr(GraphSkillProvider, "skills", failing)
+        refresher.start(asyncio.get_running_loop())
+        storage.set_nodes_archived(["a"], True)
+        storage.add("b", "Other body", name="Shared")
+        while not failed():
+            await asyncio.sleep(0.01)
+        assert extension.entries is entries
+        # The archived node's content is checked against that node, not b.
+        assert not await extension.allowed(None, uri)
+        # Retried unprompted, with nothing changed since.
+        monkeypatch.setattr(GraphSkillProvider, "skills", served)
+        await settled(refresher)
+        refresher.stop()
+
+    asyncio.run(check())
+    assert failed() == [("ValueError",)]
+    assert extension.files[uri].endswith("Other body")
+    assert anyio.run(extension.allowed, None, uri)
+
+
+def test_a_schema_change_prepared_before_a_rebuild_does_not_hide_new_skills(
+    storage, monkeypatch
+):
+    from backend.config import config_loader
+    from backend.service.schema_changes import mcp_schema_listener
+
+    server, refresher, _ = follow(storage, monkeypatch)
+    extension = server._extensions[0]
+    prepare = mcp_schema_listener(server, lambda: "", extension)
+
+    async def check():
+        refresher.start(asyncio.get_running_loop())
+        commit = prepare(config_loader._get_loader().config)
+        storage.add("a", "Body")
+        await settled(refresher)
+        await commit()  # Swaps in the catalogue built before "a" existed.
+        await settled(refresher)
+        refresher.stop()
+
+    asyncio.run(check())
+    assert list(extension.entries) == ["skill://a-skill/SKILL.md"]
