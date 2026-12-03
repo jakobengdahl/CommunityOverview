@@ -409,6 +409,9 @@ def export(ctx: Context) -> int:
         if f == sa.EMPTY_FINGERPRINT:
             sa.remove_markers(ctx.sessions_dir, ctx.digest)
             return 0
+        # Decided as for empty tables (part 3a), markers included.
+        if sa.ScopeState(markers=ctx.markers()).k:
+            raise Refused(sa.REMEDY_BACKUPS, "a marked directory copy was restored")
         raise Refused(sa.REMEDY_MIGRATE, "the files are served")
 
     with ctx.db.transaction() as tx:

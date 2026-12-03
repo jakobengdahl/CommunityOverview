@@ -388,10 +388,29 @@ def test_18_an_export_killed_after_its_verify_is_finished_by_a_rerun(
 
 
 @requires_postgres
-def test_18_export_without_session_tables_creates_nothing(graph, tmp_path, schema):
+@pytest.mark.parametrize(
+    "marked, remedy", [(False, sa.REMEDY_MIGRATE), (True, sa.REMEDY_BACKUPS)]
+)
+def test_18_export_without_session_tables_creates_nothing(
+    graph, tmp_path, schema, monkeypatch, marked, remedy
+):
     assert run(graph(), tmp_path, export=True) == 0
     write_session(tmp_path, S1)
+    if marked:
+        sa.write_marker(tmp_path, sa.scope_digest(schema, None))
+    refused = []
+    real_export = script.export
+
+    def export(ctx):
+        try:
+            return real_export(ctx)
+        except script.Refused as exc:
+            refused.append(exc.remedy)
+            raise
+
+    monkeypatch.setattr(script, "export", export)
     assert run(graph(), tmp_path, export=True) == 2
+    assert refused == [remedy]
     with psycopg.connect(DSN) as conn:
         assert conn.execute(
             "SELECT to_regclass(%s)", (f'"{schema}".session_records',)

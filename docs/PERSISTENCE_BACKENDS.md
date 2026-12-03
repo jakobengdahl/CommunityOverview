@@ -835,14 +835,17 @@ construction site to drift from that one.
 | `GRAPH_BACKEND` | `file` | `file` or `postgres` |
 | `GRAPH_POSTGRES_DSN` | *(unset)* | libpq connection string; required for `postgres` |
 | `GRAPH_POSTGRES_SCHEMA` | `public` | One database can hold several graphs, one per schema |
-| `GRAPH_POSTGRES_POOL_SIZE` | *(backend default)* | Connections this instance may hold; at least 1 |
+| `GRAPH_POSTGRES_POOL_SIZE` | *(backend default)* | Connections this instance may hold; at least 1, or at least 2 with `SESSION_BACKEND=postgres` |
 | `GRAPH_POSTGRES_SCOPE` | *(unset)* | An opaque identifier tagging this instance's rows; see *Keeping scopes apart*. Set-but-empty is refused, not read as unset |
-| `SESSION_BACKEND` | `file` | Where sessions and templates live: `file` (under `SESSIONS_DIR`) or `postgres` (the graph's schema; needs `GRAPH_BACKEND=postgres`). See *Sessions and templates in PostgreSQL* |
+| `SESSION_BACKEND` | `file` | Where sessions and templates live: `file` (under `SESSIONS_DIR`) or `postgres` (the graph's schema; needs `GRAPH_BACKEND=postgres` and, when set, a `GRAPH_POSTGRES_POOL_SIZE` of at least 2). See *Sessions and templates in PostgreSQL* |
 
-Six ways to get it wrong fail at boot rather than later, in
+Seven ways to get it wrong fail at boot rather than later, in
 `backend/api_host/persistence.py`: an unrecognised `GRAPH_BACKEND`, `postgres`
 with no DSN (unset, empty or whitespace), `postgres` without the psycopg extra
-installed, a `GRAPH_POSTGRES_POOL_SIZE` below 1, a `GRAPH_POSTGRES_SCOPE` set
+installed, a `GRAPH_POSTGRES_POOL_SIZE` below 1, a pool size below 2 with
+`SESSION_BACKEND=postgres` (sessions, templates and graph writes share the
+pool, so with one connection a graph writer queues behind a whole session
+transaction), a `GRAPH_POSTGRES_SCOPE` set
 to an empty value, and a `GRAPH_POSTGRES_SCOPE` set while `GRAPH_BACKEND` is
 not `postgres`. The last two are the ones where silence would be worst — a
 scope that is dropped leaves the instance with no isolation while the
