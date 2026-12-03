@@ -1,6 +1,7 @@
 # covers: backend/skills/graph.py
 """Skill nodes served as skills through the shared graph provider."""
 
+import asyncio
 import hashlib
 import io
 from datetime import datetime, timedelta, timezone
@@ -290,3 +291,111 @@ def test_prompt_skill_text_fields_are_sanitized_or_rejected(storage):
     # Rejected here exactly when the MCP catalog rejects it.
     assert graph.skill_definition("d") is None
     assert "d" not in {graph.node_ids[s.name] for s in graph.skills()}
+
+
+def follow(storage, debounce=0.01):
+    """A served catalogue following ``storage``, and the builds it ran."""
+    from mcp.server.mcpserver import MCPServer
+
+    from backend.skills.graph import SkillCatalogRefresher
+    from backend.skills.mcp import register_skill_tools
+
+    skills = GraphSkillProvider(storage)
+    builds = []
+    served = skills.skills
+    skills.skills = lambda: builds.append(1) or served()
+    extension = SkillsExtension([skills], 0, "private")
+    builds.clear()
+    server = MCPServer("test", extensions=[extension])
+    register_skill_tools(server, extension, None, True)
+    refresher = SkillCatalogRefresher(server, extension)
+    refresher.debounce = debounce
+    refresher.follow(storage)
+    return server, refresher, builds
+
+
+async def settled(refresher):
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if refresher._worker is None:
+            return
+    raise AssertionError("rebuild did not settle")
+
+
+def test_skill_node_changes_reach_the_catalog_without_restart(storage):
+    from mcp.shared.subscriptions import ResourcesListChanged, ResourceUpdated
+
+    server, refresher, builds = follow(storage)
+    events = []
+    server._subscriptions.subscribe(events.append)
+    listing = server._tool_manager.get_tool("list_skills").fn
+    ctx = SimpleNamespace(request_context=CTX)
+
+    async def check():
+        refresher.start(asyncio.get_running_loop())
+        storage.add_nodes([Node(id="o", type="Actor", name="Other")], [])
+        await settled(refresher)
+        assert builds == []
+        storage.add("a", "Body")
+        await settled(refresher)
+        uri = "skill://a-skill/SKILL.md"
+        assert [s["uri"] for s in (await listing(ctx))["skills"]] == [uri]
+        assert ResourcesListChanged() in events
+        storage.update_node("a", {"metadata": {"content": "New"}})
+        await settled(refresher)
+        assert ResourceUpdated(uri=uri) in events
+        storage.set_nodes_archived(["a"], True)
+        await settled(refresher)
+        assert (await listing(ctx))["skills"] == []
+        storage.set_nodes_archived(["a"], False)
+        storage.load()
+        await settled(refresher)
+        assert [s["uri"] for s in (await listing(ctx))["skills"]] == [uri]
+        refresher.stop()
+
+    asyncio.run(check())
+
+
+def test_a_burst_of_skill_changes_costs_one_rebuild(storage):
+    _, refresher, builds = follow(storage, debounce=0.3)
+
+    async def check():
+        refresher.start(asyncio.get_running_loop())
+        for name in "abcde":
+            storage.add(name, "Body")
+        await settled(refresher)
+        assert len(builds) == 1
+        refresher.stop()
+
+    asyncio.run(check())
+
+
+def test_a_failed_rebuild_keeps_the_catalog_and_retries(storage, caplog):
+    storage.add("a", "Body")
+    server, refresher, _ = follow(storage)
+    extension = server._extensions[0]
+    entries = extension.entries
+    skills = extension.providers[0]
+    served = skills.skills
+
+    def failing():
+        raise ValueError("Body")
+
+    def failed():
+        return [r.args for r in caplog.records if r.name == "backend.skills.graph"]
+
+    async def check():
+        skills.skills = failing
+        refresher.start(asyncio.get_running_loop())
+        storage.add("b", "Body")
+        while not failed():
+            await asyncio.sleep(0.01)
+        assert extension.entries is entries
+        # Retried unprompted, with nothing changed since.
+        skills.skills = served
+        await settled(refresher)
+        refresher.stop()
+
+    asyncio.run(check())
+    assert failed() == [("ValueError",)]
+    assert set(extension.entries) == set(entries) | {"skill://b-skill/SKILL.md"}

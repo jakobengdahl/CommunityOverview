@@ -74,7 +74,7 @@ from backend.ui import ChatService, DocumentService, create_ui_router
 from backend.agents import AgentRegistry, AgentsSettings
 from backend.agents.execution import SqliteExecutionStore
 from backend.agents.execution.import_worker import recover_import_jobs
-from backend.skills.graph import GraphSkillProvider
+from backend.skills.graph import GraphSkillProvider, SkillCatalogRefresher
 from backend.federation import (
     FederationFileConfig,
     FederationManager,
@@ -409,10 +409,12 @@ def _create_app(
     # Startup failing before the try skips shutdown, as with on_startup hooks.
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        if profile_publisher is not None:
-            import asyncio
+        import asyncio
 
+        if profile_publisher is not None:
             profile_publisher.loop = asyncio.get_running_loop()
+        if skill_catalog_refresher is not None:
+            skill_catalog_refresher.start(asyncio.get_running_loop())
         await start_session_registry()
         if function_scheduler is not None:
             function_scheduler.start()
@@ -832,6 +834,12 @@ def _create_app(
             graph_service.authorization_hook,
             skills_config.fallback,
         )
+        # Skill node changes reach the catalogue without a restart.
+        skill_catalog_refresher = SkillCatalogRefresher(mcp, mcp_extensions[0])
+        skill_catalog_refresher.follow(graph_storage)
+    else:
+        skill_catalog_refresher = None
+    app.state.skill_catalog_refresher = skill_catalog_refresher
 
     # Live schema changes: the runtime's coordinator validates and activates;
     # this listener recomputes instructions and schema-derived skills.
@@ -910,6 +918,8 @@ def _create_app(
             function_scheduler.stop()
         if profile_publisher is not None:
             profile_publisher.loop = None
+        if skill_catalog_refresher is not None:
+            skill_catalog_refresher.stop()
         runtime.stop()
 
     return app

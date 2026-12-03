@@ -42,6 +42,8 @@ from backend.config.discovery_config import (
     _check_plain_text,
 )
 
+from backend.skills.graph import is_skill_node_event
+
 from .discovery_provider import (
     DiscoveryProvider,
     apply_discovery_provider,
@@ -484,20 +486,6 @@ def public_manifest_cache(
     return DiscoveryManifestCache(build(), build)
 
 
-def _is_skill_node_event(event) -> bool:
-    from backend.core.events.models import EntityKind
-
-    entity = event.entity
-    if entity.kind is not EntityKind.NODE:
-        return False
-    # A type change away from Skill must revoke the listing too.
-    types = {
-        entity.type,
-        *((side or {}).get("type") for side in (entity.before, entity.after)),
-    }
-    return "Skill" in types
-
-
 def follow_discovery_sources(
     cache: DiscoveryManifestCache, storage, schema_changes, extension
 ) -> None:
@@ -509,7 +497,7 @@ def follow_discovery_sources(
     """
 
     def on_graph_event(event) -> None:
-        if _is_skill_node_event(event):
+        if is_skill_node_event(event):
             cache.changed(event.occurred_at)
 
     def on_schema_change(config):

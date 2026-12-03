@@ -5,8 +5,10 @@ all read Skill nodes through one ``GraphSkillProvider``, so every surface
 applies the same sanitisation to the same node content.
 """
 
+import asyncio
 import logging
 import re
+import threading
 from types import SimpleNamespace
 from typing import Optional, Sequence
 
@@ -14,7 +16,14 @@ import yaml
 
 from backend.skills.loader import SkillDefinition, SkillsLoader
 from backend.skills.lock import is_locked
-from backend.skills.mcp import MAX_BYTES, MAX_FILES, SkillFiles, SkillsExtension
+from backend.skills.mcp import (
+    MAX_BYTES,
+    MAX_FILES,
+    InProcessSkillChangePublisher,
+    SkillFiles,
+    SkillsExtension,
+    apply_catalog,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +34,21 @@ _PATH_CHARS = re.compile(r"[^A-Za-z0-9_.-]+")
 
 def _is_skill(node) -> bool:
     return getattr(node.type, "value", node.type) == "Skill"
+
+
+def is_skill_node_event(event) -> bool:
+    """Whether a graph event can change which Skill nodes are served."""
+    from backend.core.events.models import EntityKind
+
+    entity = event.entity
+    if entity.kind is not EntityKind.NODE:
+        return False
+    # A type change away from Skill must revoke the listing too.
+    types = {
+        entity.type,
+        *((side or {}).get("type") for side in (entity.before, entity.after)),
+    }
+    return "Skill" in types
 
 
 def _allowed_tools(meta) -> list:
@@ -282,3 +306,126 @@ class GraphSkillProvider:
             return None
         except Exception:
             return "failed"
+
+
+class SkillCatalogRefresher:
+    """Rebuild the MCP skills catalogue after Skill node changes.
+
+    ``changed()`` only records that the catalogue is stale; it is safe on any
+    thread, under the storage lock. As for the ARD manifest, one worker (a
+    task on the server's loop, started on demand and gone when idle) waits
+    ``debounce`` seconds before each rebuild, so a burst of changes costs one
+    rebuild and rebuilds never run more often than that; a failed rebuild
+    keeps the served catalogue and is retried with backoff.
+    """
+
+    debounce = 1.0
+    retry_max = 60.0
+
+    def __init__(self, mcp, extension):
+        self.mcp, self.extension = mcp, extension
+        self.publisher = InProcessSkillChangePublisher(mcp._subscriptions)
+        self.loop = None
+        self._lock = threading.Lock()
+        self._pending = False
+        self._worker = None
+        # Notifications a failed publish did not deliver; a retry would find
+        # the catalogue already swapped and announce nothing.
+        self._owed_list, self._owed_uris = False, set()
+
+    def follow(self, storage) -> None:
+        """Mark the catalogue stale on Skill node events and whole reloads."""
+
+        def on_graph_event(event) -> None:
+            if is_skill_node_event(event):
+                self.changed()
+
+        storage.add_system_listener(on_graph_event)
+        storage.add_reload_listener(self.changed)
+
+    def start(self, loop) -> None:
+        with self._lock:
+            self.loop = loop
+            self._schedule()
+
+    def stop(self) -> None:
+        with self._lock:
+            self.loop = None
+            if self._worker is not None:
+                self._worker.cancel()
+                self._worker = None
+
+    def changed(self) -> None:
+        with self._lock:
+            self._pending = True
+            self._schedule()
+
+    def _schedule(self) -> None:
+        loop = self.loop
+        if not self._pending or self._worker is not None:
+            return
+        if loop is None or loop.is_closed():
+            return
+        self._worker = asyncio.run_coroutine_threadsafe(self._run(), loop)
+
+    async def _run(self) -> None:
+        delay = self.debounce
+        try:
+            while True:
+                await asyncio.sleep(delay)
+                with self._lock:
+                    if not self._pending:
+                        self._worker = None
+                        return
+                    self._pending = False
+                if await self.rebuild():
+                    delay = self.debounce
+                    continue
+                with self._lock:
+                    self._pending = True
+                delay = min(max(delay, self.debounce) * 2, self.retry_max)
+        except BaseException:
+            with self._lock:
+                self._worker = None
+            raise
+
+    async def rebuild(self) -> bool:
+        """Swap in a fresh catalogue; on failure keep serving the last one."""
+        from mcp.shared.subscriptions import ResourceUpdated
+
+        extension = self.extension
+        refresher = self
+
+        class OwedResourceList:
+            async def publish(self):
+                refresher._owed_list = True
+
+        try:
+            # Built under the lock, so the providers a schema change swapped
+            # in are the ones used; built off the loop, as it reads storage.
+            async with extension.refresh_lock:
+                updated = await asyncio.to_thread(
+                    SkillsExtension,
+                    extension.providers,
+                    extension.ttl_ms,
+                    extension.cache_scope,
+                )
+                changed = await apply_catalog(
+                    self.mcp, extension, updated, OwedResourceList()
+                )
+            self._owed_uris.update(changed)
+            if self._owed_list:
+                await self.publisher.publish()
+                self._owed_list = False
+            bus = self.mcp._subscriptions
+            for uri in sorted(self._owed_uris):
+                await bus.publish(ResourceUpdated(uri=uri))
+                self._owed_uris.discard(uri)
+        except Exception as exc:
+            # The type only: a message could quote skill content.
+            logger.warning(
+                "Skill catalog rebuild failed (%s); serving the previous catalog",
+                type(exc).__name__,
+            )
+            return False
+        return True
