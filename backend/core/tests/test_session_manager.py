@@ -152,9 +152,9 @@ class TestApplyOps:
         s = mgr.create_session()
         calls = {"n": 0}
         original = store.persist_snapshot
-        store.persist_snapshot = lambda snapshot: (
+        store.persist_snapshot = lambda snapshot, source=None: (
             calls.__setitem__("n", calls["n"] + 1),
-            original(snapshot),
+            original(snapshot, source),
         )[1]
         await mgr.apply_ops(
             s.id,
@@ -320,7 +320,7 @@ class TestApplyOps:
         sub, _ = mgr.connect(s.id, "c1", "A")
         await _drain(sub)
 
-        def _boom(snapshot):
+        def _boom(snapshot, source=None):
             raise OSError("disk full")
 
         store.persist_snapshot = _boom
@@ -379,9 +379,9 @@ class TestApplyOps:
         store = SessionStore(InMemorySessionPersistenceBackend())
         original_persist = store.persist_snapshot
 
-        def _capturing_persist(snapshot):
+        def _capturing_persist(snapshot, source=None):
             persist_threads.append(threading.current_thread())
-            original_persist(snapshot)
+            original_persist(snapshot, source)
 
         store.persist_snapshot = _capturing_persist
         mgr = SessionManager(store)
@@ -399,7 +399,7 @@ class TestApplyOps:
         sub, _ = mgr.connect(s.id, "c1", "A")
         await _drain(sub)
 
-        def _boom(snapshot):
+        def _boom(snapshot, source=None):
             raise OSError("simulated fsync failure from worker thread")
 
         store.persist_snapshot = _boom
@@ -426,7 +426,7 @@ class TestApplyOps:
         store._rings.pop(s.id)
         real_persist = store.persist_snapshot
 
-        def _boom(snapshot):
+        def _boom(snapshot, source=None):
             raise OSError("disk full")
 
         store.persist_snapshot = _boom
@@ -450,7 +450,7 @@ class TestApplyOps:
         ring_before = list(store.ring(s.id))
         assert len(ring_before) == 1
 
-        def _boom(snapshot):
+        def _boom(snapshot, source=None):
             raise OSError("disk full")
 
         store.persist_snapshot = _boom
@@ -1481,10 +1481,10 @@ class TestSyncMcpWriteLeaseRaceSafety:
         proceed = threading.Event()
         original = store.persist_snapshot
 
-        def slow_persist(snapshot):
+        def slow_persist(snapshot, source=None):
             entered.set()
             proceed.wait(timeout=2)
-            original(snapshot)
+            original(snapshot, source)
 
         store.persist_snapshot = slow_persist
         apply_task = asyncio.create_task(
@@ -3370,10 +3370,10 @@ class TestDeleteRenameLocking:
         proceed = threading.Event()
         original_persist = store.persist_snapshot
 
-        def slow_persist(snapshot):
+        def slow_persist(snapshot, source=None):
             entered.set()
             proceed.wait(timeout=2)
-            original_persist(snapshot)
+            original_persist(snapshot, source)
 
         store.persist_snapshot = slow_persist
 
@@ -3644,10 +3644,10 @@ class TestApplyLayout:
         proceed = threading.Event()
         original = store.persist_snapshot
 
-        def slow_persist(snapshot):
+        def slow_persist(snapshot, source=None):
             entered.set()
             proceed.wait(timeout=2)
-            original(snapshot)
+            original(snapshot, source)
 
         store.persist_snapshot = slow_persist
         apply_task = asyncio.create_task(
@@ -5343,7 +5343,7 @@ class TestActivityLogRollbackIsExact:
         await self._fill(mgr, s.id, 3)
         log_before = copy.deepcopy(s.activity_log)
 
-        def _boom(snapshot):
+        def _boom(snapshot, source=None):
             raise OSError("disk full")
 
         store.persist_snapshot = _boom
@@ -5376,9 +5376,9 @@ class TestActivityLogRollbackIsExact:
         snapshots = []
         real_persist = store.persist_snapshot
 
-        def _capture(snapshot):
+        def _capture(snapshot, source=None):
             snapshots.append(snapshot)
-            real_persist(snapshot)
+            real_persist(snapshot, source)
 
         store.persist_snapshot = _capture
         await self._fill(mgr, s.id, 2)

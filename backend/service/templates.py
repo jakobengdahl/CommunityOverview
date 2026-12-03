@@ -1310,12 +1310,18 @@ def insert_template(
                     undo("restore session", restore_session)
                     undo(
                         "restore session ring",
-                        lambda: manager.store.restore_ring(session_id, saved_ring),
+                        lambda: manager.store.restore_ring(
+                            session_id, saved_ring, source=session
+                        ),
                     )
-                    undo(
-                        "persist restored session",
-                        lambda: manager.store.persist(session),
-                    )
+
+                    def persist_restored():
+                        # An evicted session is not saved: its record is the
+                        # one the rolled-back session transaction leaves.
+                        if manager.store._sessions.get(session_id) is session:
+                            manager.store.persist(session)
+
+                    undo("persist restored session", persist_restored)
                     ids = [
                         node_id
                         for node_id in copy_ids.values()

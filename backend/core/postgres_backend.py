@@ -153,6 +153,37 @@ _LAYER_TABLE_COLUMNS = {
     ),
 }
 
+# The session and template store's tables
+# (docs/design/session-template-postgres-store.md), created only by an
+# instance constructed with `session_store=True`. Keyed by the scope as well
+# as the id: two scopes in one schema each hold their own session and template
+# ids, as two file-backed instances each hold their own `sessions_dir`.
+# `doc` and `meta` are text, not jsonb, so a document the file backend stores
+# (a NUL, a non-finite number) is stored byte for byte here too.
+SESSION_TABLES = ("session_records", "session_store_state")
+SESSION_RECORD_SEQUENCE = "session_record_version_seq"
+
+_SESSION_TABLE_COLUMNS = {
+    "session_records": (
+        "record_id text NOT NULL,"
+        " kind text NOT NULL CHECK (kind IN ('session', 'template')),"
+        " doc text NOT NULL,"
+        " meta text,"
+        " row_version bigint NOT NULL,"
+        " updated_at timestamptz NOT NULL DEFAULT now(),"
+        " scope_id text,"
+        " scope_key text GENERATED ALWAYS AS (COALESCE(scope_id, '')) STORED,"
+        " PRIMARY KEY (scope_key, record_id)"
+    ),
+    "session_store_state": (
+        "key text NOT NULL,"
+        " doc jsonb NOT NULL,"
+        " scope_id text,"
+        " scope_key text GENERATED ALWAYS AS (COALESCE(scope_id, '')) STORED,"
+        " PRIMARY KEY (scope_key, key)"
+    ),
+}
+
 # Merges of one merge id are serialised on this advisory lock (two-argument
 # form, keyed per merge id), so two instances retrying one merge cannot both
 # apply it: the second finds the first's record.
@@ -367,6 +398,7 @@ class PostgresGraphPersistenceBackend:
         graph_name: str = "graph",
         scope: Optional[str] = None,
         staged_sessions: bool = False,
+        session_store: bool = False,
     ):
         if pool_size < 1:
             raise ValueError("pool_size must be at least 1")
@@ -387,6 +419,10 @@ class PostgresGraphPersistenceBackend:
         # table, and issues exactly the statements it did before the layer
         # store existed.
         self._staged_sessions = staged_sessions
+        # Opt-in the same way: only an instance whose sessions and templates
+        # live in this schema creates their tables; a graph-only deployment
+        # gets neither.
+        self._session_store = session_store
         self._graph_identity_checked = False
         # Settled by the migration, before any statement that would name the
         # column is built. False means the store has no scope column - an
@@ -561,6 +597,8 @@ class PostgresGraphPersistenceBackend:
                             ) from exc
                     if self._staged_sessions:
                         self._create_layer_tables(conn)
+                    if self._session_store:
+                        self._create_session_tables(conn)
             # Outside the migration transaction, on purpose, and one
             # connection each. Every level of the traversal filters on
             # doc->>'source' and doc->>'target', which no index covers by
@@ -713,6 +751,35 @@ class PostgresGraphPersistenceBackend:
                     f"column and this role may not add it; add it as "
                     f"docs/PERSISTENCE_BACKENDS.md shows"
                 ) from exc
+
+    def _create_session_tables(self, conn) -> None:
+        """The session store's tables and version sequence, as the layer
+        tables are created: behind the catalog guard, inside the migrating
+        transaction, and with an error naming what to provision for a role
+        that may not create them."""
+        try:
+            for table in SESSION_TABLES:
+                self._create_missing(conn, table, _SESSION_TABLE_COLUMNS[table])
+            if not conn.execute(
+                "SELECT 1 FROM pg_class c JOIN pg_namespace n"
+                " ON n.oid = c.relnamespace"
+                " WHERE n.nspname = %s AND c.relname = %s",
+                (self.schema, SESSION_RECORD_SEQUENCE),
+            ).fetchone():
+                conn.execute(
+                    sql.SQL("CREATE SEQUENCE IF NOT EXISTS {}").format(
+                        self._table(SESSION_RECORD_SEQUENCE)
+                    )
+                )
+        except psycopg.errors.InsufficientPrivilege as exc:
+            raise RuntimeError(
+                f"the PostgreSQL session store is enabled, and its tables "
+                f"{', '.join(f'{self.schema}.{t}' for t in SESSION_TABLES)} or "
+                f"its sequence {self.schema}.{SESSION_RECORD_SEQUENCE} do not "
+                f"exist and this role may not create them; provision them and "
+                f"grant SELECT, INSERT, UPDATE, DELETE on the tables and USAGE "
+                f"on the sequence - see docs/PERSISTENCE_BACKENDS.md"
+            ) from exc
 
     def _metadata_without_graph_identity(
         self, metadata: Dict[str, Any]
@@ -998,6 +1065,16 @@ class PostgresGraphPersistenceBackend:
                     f"Provision the layer tables as docs/PERSISTENCE_BACKENDS.md "
                     f"shows."
                 )
+        if self._session_store:
+            # The column is part of each table's key, so it is always there;
+            # what is provisioned here is the policy.
+            for table in SESSION_TABLES:
+                try:
+                    self._try_provision_scope_isolation(table)
+                except Exception:
+                    pass
+                if self._scope_isolation_state(table)[1]:
+                    unprotected.append(table)
         if self._scope is not None and missing_column:
             raise ScopeIsolationUnavailable(
                 f"a scope was configured, and {', '.join(missing_column)} in "
