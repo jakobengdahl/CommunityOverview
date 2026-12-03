@@ -477,13 +477,13 @@ async def test_cancelled_apply_ops_keeps_the_marker_until_the_save_finishes(
         marked.append(store.is_writing(session.id))
         return apply_state_op(*args, **kwargs)
 
-    def blocking_save(snapshot):
+    def blocking_save(snapshot, source=None):
         marked.append(store.is_writing(session.id))
         started.set()
         release.wait(5)
         if save_fails:
             raise OSError(errno.EIO, "disk")
-        save(snapshot)
+        save(snapshot, source)
 
     monkeypatch.setattr(store, "apply_state_op", observe_apply)
     monkeypatch.setattr(store, "persist_snapshot", blocking_save)

@@ -380,6 +380,9 @@ With MCP skills enabled, each non-archived Skill node with `metadata.content` is
 served as a skill: the content (frontmatter replaced) is the `SKILL.md` body;
 the frontmatter holds the hyphenated node name, description (or `when_to_use`),
 `allowed_tools` and `metadata` (`node-id`, `revision`, `version`).
+`metadata.discoverable: true` also lists the skill in a `public` ARD manifest
+when an anonymous caller may read it (see
+[ARD discovery](#ard-discovery-discovery_configjson)).
 `metadata.skill_path` sets the URI path (`team/review` serves
 `skill://team/review/SKILL.md`). With MCP attachment reading enabled, UTF-8
 text attachments are served as `references/<filename>`. Nodes are validated and
@@ -389,8 +392,11 @@ path, so after a restart all clashing nodes are withheld. A caller sees a
 node's skill under the node-read access rules; attachment files also need
 `read_node_attachment`'s grants and narrowing, and their reads and refusals are
 audited with the outcomes `read_node_attachment` records. Graph skills make
-every skill `cacheScope: private`. `refresh_skills` picks up node changes; an
-archived or deleted node is hidden at once. Agents and expert agents
+every skill `cacheScope: private`. Skill node changes (create, update, archive,
+delete, import, merge or a whole-graph reload) apply without a restart: the
+catalogue is rebuilt off the request path, at most once a second, with the same
+notifications as `refresh_skills`, and a rebuild that fails keeps the previous
+catalogue served and is retried. An archived or deleted node is hidden at once. Agents and expert agents
 (`skill_node_ids`, no `skills_urls` needed) read Skill nodes through the same
 provider, also with MCP skills disabled.
 
@@ -509,6 +515,121 @@ per replica and stay off the shared bus. A
 worker-only runtime (`create_worker_runtime`) follows the source too, so its
 loader and search use the new schema.
 
+### ARD discovery (`discovery_config.json`)
+
+An instance can publish an [Agentic Resource Discovery](design/ard-discovery.md)
+(ARD) manifest at `/.well-known/ard.json`, so crawlers and agent hosts can find
+its MCP server. It is opt-in and configured in its own file,
+`discovery_config.json`, read from the directory of the `schema_config.json`
+in use: the one `SCHEMA_FILE` (or `GRAPH_SCHEMA_CONFIG`) names, else
+`COMMUNITYOVERVIEW_TENANT_CONFIG_DIR`, else `config/default/`. There is no
+separate fallback chain: a profile with its own `schema_config.json` but no
+discovery file has discovery `off`. The file is kept apart from
+`schema_config.json` so no schema or presentation text can reach the manifest.
+
+```json
+{
+  "discovery": {
+    "mode": "listed",
+    "mcp_front": "oauth_gateway",
+    "public_base_url": "https://graph.example.org",
+    "publisher_domain": "graph.example.org",
+    "entry": {
+      "slug": "research-graph",
+      "display_name": "Research knowledge graph",
+      "description": "Knowledge graph of research actors, initiatives and resources.",
+      "representative_queries": [
+        "Which initiatives work on open research data?",
+        "Find guidelines about data sharing"
+      ],
+      "tags": ["knowledge-graph"]
+    },
+    "cache_max_age_seconds": 300
+  }
+}
+```
+
+| Key | Default | Rule |
+|---|---|---|
+| `mode` | `off` | `off`: no manifest and no route. `listed`: the manifest is served without authentication and lists one MCP server entry built from this file only. `public`: that entry followed by one entry per listed skill (see *Skill entries* below), allowed only when MCP is open (see below). |
+| `mcp_front` | none; required unless `off` | `direct` or `oauth_gateway`: what clients reach the MCP endpoint through. The backend cannot detect a gateway in front of it. |
+| `public_base_url` | none; required unless `off` | `https://<host>[:<port>]` exactly: lower-case scheme and host, no path (not even `/`), query, fragment or user info, port 1–65535 without leading zeros. `http` only for `localhost`. The host is a DNS name of at least two labels (IDNA 2008 A-labels) or `localhost`, never an IP address. The MCP URL published is `<public_base_url>/mcp`; nothing is taken from the request's `Host` header. |
+| `publisher_domain` | none; required unless `off` | Lower-case FQDN of at least two labels (IDNA 2008 A-labels, no port) or `localhost`, equal to the host of `public_base_url`; a parent domain is refused. |
+| `entry.slug` | none; required unless `off` | `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 63 characters. `<publisher_domain>/<slug>` is the server card `name` and must fit in 200 characters. The server identifier is `urn:air:<publisher_domain>:<slug>:mcp`. |
+| `entry.display_name` | none; required | 1–100 characters of plain text. |
+| `entry.description` | none; required | 1–100 characters of plain text (also the server card description). |
+| `entry.representative_queries` | none; required | 2–5 items, each 1–200 characters of plain text. |
+| `entry.tags` | `[]` | At most 10, each matching the slug pattern and at most 40 characters. |
+| `cache_max_age_seconds` | `300` | Integer 0–86400, the `max-age` of the response. |
+
+Unknown keys are refused at every level. Plain text means: no leading or
+trailing whitespace; only letters, numbers, punctuation, symbols, combining
+marks (Mn, Mc) and U+0020 SPACE; no Unicode default-ignorable characters, no
+`<` or `>`, nothing matching the skills loader's prompt-injection patterns
+(`backend/skills/loader.py`). No entry text, tags included, may name an
+`urn:air:` identifier (in any ASCII case, also after NFKC normalisation)
+outside `urn:air:<publisher_domain>:<slug>:`. Text that fails is refused, never
+cleaned.
+
+**Validation matrix.** Each flag is on only when set to `true` (any case);
+any other value counts as false. MCP is *open by configuration* when
+`MCP_AUTH_ENABLED` is set to anything but `true` (so `MCP_AUTH_ENABLED=1` opens
+it), or when `AUTH_ENABLED` and `MCP_BASIC_AUTH` are both false. The check reads
+these flags, not whether credentials are set, so `AUTH_ENABLED=true` without a
+password still counts as protected. In the table, *false* for
+`MCP_AUTH_ENABLED` means set to any value other than `true`.
+
+| `AUTH_ENABLED` | `MCP_BASIC_AUTH` | `MCP_AUTH_ENABLED` | `mcp_front` | MCP open | `public` | `listed` |
+|---|---|---|---|---|---|---|
+| false | false | unset / true / false | `direct` | yes | allowed | allowed, warning |
+| true | any | unset / true | `direct` | no | **refused** | allowed |
+| true | any | false | `direct` | yes | allowed | allowed, warning |
+| false | true | unset / true | `direct` | no | **refused** | allowed |
+| false | true | false | `direct` | yes | allowed | allowed, warning |
+| any | any | any | `oauth_gateway` | no (gateway) | **refused** | allowed |
+
+`TRUST_FRONT_LAYER_ACTOR=true` also refuses `public`, and suppresses the
+`listed` warning. *Refused* means the app does not start: `create_app` raises a
+configuration error naming the rule, and never falls back to another mode. The
+same happens for an unreadable or non-JSON file, any invalid key or value (the
+error names the fields, never their values) and a built manifest that does not
+validate against the pinned ARD entry and server card schemas in
+`backend/config/discovery_schemas/`. *Allowed, warning* logs a startup warning
+that `public` would describe the open server more fully.
+
+**Skill entries.** In `public` with MCP skills enabled, the manifest lists, in
+catalogue order, `graph-working-method` and `graph-semantics` (with fixed text,
+no schema names) and each Skill node with `metadata.discoverable: true` (the
+JSON boolean; `create_skill` takes `discoverable`, default `false`). A skill is
+listed only when the MCP skill read check allows a caller with no identity, so
+the flag never grants access: a node hidden by graph narrowing or a denying
+authorization hook stays out. The entry's `identifier` is
+`urn:air:<publisher_domain>:<slug>:skill.<skill-name>`, `url` its
+`skill://…/SKILL.md` resource, `metadata.mcpServer` the server identifier and
+`metadata.sha256` the hex digest of the served `SKILL.md`. A Skill node's
+`displayName` and `description` are its name and `when_to_use` after skill
+sanitisation, whitespace runs folded to one space; a node whose text then fails
+the plain-text rules above (or exceeds 100 and 1024 characters) is left out, and
+every entry must pass the checks applied to `DiscoveryProvider` output or it is
+dropped whole. `listed` never lists skills, whatever the flag.
+
+The discovery file is read once at startup; edit it and restart to change it.
+The manifest is served from memory. In `public` it is rebuilt, at most once a
+second, after a Skill node is created, updated (the flag included), archived
+or deleted, after a schema change and after the skills catalogue changes, so
+listings appear and disappear without a restart (a new Skill node is listed
+once the catalogue serves it, which follows Skill node changes on its own); a rebuild that fails
+validation keeps the previous manifest served and is retried. Each entry's `updatedAt` is when
+its content last changed: after a restart, the discovery file's modification
+time for the server entry, the core skill module's for `graph-working-method`,
+the schema file's for `graph-semantics` (a custom schema source supplies its own through `modified_at()`, or the entry has none) and the node's `updated_at` for a Skill
+node; a rebuild keeps an unchanged entry's value and gives a changed one the
+time of the change. `Last-Modified` is the latest of them, so a restart with
+unchanged sources keeps the same ETag. The endpoint is described in
+[backend/DEVELOPMENT.md](../backend/DEVELOPMENT.md#authentication-and-the-unauthenticated-read-surface);
+deployment, including behind the OAuth gateway, in the
+[deployment guide](DEPLOYMENT_GUIDE.md#ard-discovery-manifest).
+
 ## Example: SCB Profile
 
 The `config/scb/` profile demonstrates a domain-specific configuration for Statistics Sweden (SCB). It adds node types like:
@@ -580,11 +701,13 @@ carries the key.
 Metadata keys on `Variable` are snake_case, matching the convention every other
 profile follows. Metadata keys on `DataSet`, `DataStructure` and
 `StatisticalProgramme` are snake_case and declared in the profile fields. A `Variable` node's
-semantic role is carried by its subtypes (`Identifier`, `Measure`, `Attribute`)
-and nowhere else — some nodes still hold a leftover `role` metadata key from an
-earlier import, which is deliberately left undeclared: declaring it would give
-the UI a second, separately editable copy of the subtype that can drift out of
-agreement with it.
+semantic role is carried by its subtypes (`Identifier`, `Measure`, `Attribute`):
+no node carries a `role` metadata key, and a `DataStructure` lists its variables
+through `HAS_VARIABLE` edges rather than a `roles` metadata map. Neither key is
+declared as a node field, since that would give the UI a second, separately
+editable copy of the subtype that can drift out of agreement with it. Edge
+metadata is outside this rule; one seed `HAS_VARIABLE` edge still records a
+`role` value of its own.
 
 Two values are documented rather than schema-validated in this step:
 

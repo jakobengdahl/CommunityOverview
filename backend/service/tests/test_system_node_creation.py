@@ -1,6 +1,7 @@
 # covers: backend/service/system_nodes.py, backend/service/mcp_tools.py, backend/ui/chat_service.py
 """System objects created over either assistant transport must work immediately."""
 
+import threading
 from unittest.mock import Mock, patch
 
 import pytest
@@ -18,7 +19,7 @@ from backend.runtime.authorization import (
     GraphAccessNarrowing,
     GraphAuthorizationDecision,
 )
-from backend.service import GraphService, register_mcp_tools
+from backend.service import GraphService, register_mcp_tools, system_nodes, templates
 from backend.service.system_nodes import SYSTEM_CREATE_MODELS
 from backend.ui import ChatService
 
@@ -118,6 +119,16 @@ def test_skill_persists_runtime_fields(client):
     assert node.metadata["content"] == "# Review\nCheck consistency."
     assert node.metadata["when_to_use"] == "When reviewing"
     assert node.metadata["allowed_tools"] == ["search_graph"]
+    assert node.metadata["discoverable"] is False
+    flagged = tools["create_skill"](
+        config={
+            "name": "Listed",
+            "content": "x",
+            "when_to_use": "y",
+            "discoverable": True,
+        }
+    )
+    assert storage.get_node(flagged["created_node_id"]).metadata["discoverable"] is True
 
 
 def test_collection_resolves_and_response_is_linked_by_id(client):
@@ -355,6 +366,132 @@ def test_dedicated_tools_obey_staging_and_can_reference_staged_nodes(client):
     assert not duplicate["success"]
     assert not storage.nodes
     assert len(storage.layer_store.load_layer(session_id)) == 3
+
+
+def test_direct_creation_alongside_copy_insertion_does_not_deadlock(client):
+    """Direct creation never waits on the session store while holding the graph
+    locks copy insertion takes after it."""
+    tools, service, storage, _ = client
+    modes = WriteModes(storage.layer_store)
+    manager = SessionManager(
+        SessionStore(
+            InMemorySessionPersistenceBackend(), staged_status=modes.staged_status
+        ),
+        write_modes=modes,
+    )
+    service.attach_sessions(manager)
+    assert service.add_nodes([{"id": "a", "type": "Actor", "name": "A"}], [])["success"]
+    source = manager.create_session("source")
+    source.state["node_refs"] = ["a"]
+    doc = templates.save_template(service, manager, source.id, "T", source.seq)
+    target = manager.create_session("target")
+    assembling, copying, created = (threading.Event() for _ in range(3))
+    real_assemble = system_nodes._assemble
+    real_transaction = manager.store._backend.transaction
+
+    def assemble(*args):
+        assembling.set()
+        copying.wait(5)
+        return real_assemble(*args)
+
+    def transaction():
+        # Copy insertion holds SessionStore._lock here. Giving up after a bound
+        # turns a lock inversion into a failure instead of a hung run.
+        copying.set()
+        if not created.wait(5):
+            raise TimeoutError("creation waited on the session store")
+        return real_transaction()
+
+    results = {}
+
+    def create_skill():
+        results["skill"] = tools["create_skill"](
+            config={"name": "S", "content": "x", "when_to_use": "y"},
+            visualization_session_id=target.id,
+        )
+        created.set()
+
+    create = threading.Thread(target=create_skill, daemon=True)
+    insert = threading.Thread(
+        target=lambda: results.update(
+            copy=templates.insert_template(
+                service, manager, target.id, doc["template"]["template_id"]
+            )
+        ),
+        daemon=True,
+    )
+    with (
+        patch.object(system_nodes, "_assemble", assemble),
+        patch.object(manager.store._backend, "transaction", transaction),
+    ):
+        create.start()
+        assert assembling.wait(5)
+        insert.start()
+        create.join(10)
+        insert.join(10)
+    assert not create.is_alive() and not insert.is_alive()
+    assert results["skill"]["success"], results["skill"]
+    assert results.get("copy", {}).get("success"), results
+    assert storage.get_node(results["skill"]["created_node_id"]).type_str == "Skill"
+
+
+class _Recorded:
+    """A reentrant lock that records, per thread, which named locks a first
+    acquisition of it happened under."""
+
+    def __init__(self, name, inner, held, nested):
+        self._name, self._inner, self._held, self._nested = name, inner, held, nested
+
+    def acquire(self, *args, **kwargs):
+        got = self._inner.acquire(*args, **kwargs)
+        if got:
+            stack = self._held.__dict__.setdefault("stack", [])
+            if self._name not in stack:
+                self._nested.append((self._name, tuple(stack)))
+            stack.append(self._name)
+        return got
+
+    def release(self):
+        self._held.stack.remove(self._name)
+        self._inner.release()
+
+    __enter__ = acquire
+
+    def __exit__(self, *exc):
+        self.release()
+
+
+@pytest.mark.parametrize("in_session", [False, True])
+def test_direct_creation_takes_session_locks_before_graph_locks(client, in_session):
+    """Direct creation first takes the session store's locks (1, 2) before the
+    lifecycle or write lock (3), the order the staged path takes them in."""
+    tools, service, storage, _ = client
+    modes = WriteModes(storage.layer_store)
+    manager = SessionManager(
+        SessionStore(
+            InMemorySessionPersistenceBackend(), staged_status=modes.staged_status
+        ),
+        write_modes=modes,
+    )
+    service.attach_sessions(manager)
+    session = manager.create_session("s") if in_session else None
+    held, nested = threading.local(), []
+    store = manager.store
+    store._lock = _Recorded("1", store._lock, held, nested)
+    store._backend._lock = _Recorded("2", store._backend._lock, held, nested)
+    storage._lock = _Recorded("3", storage._lock, held, nested)
+    storage.node_lifecycle_lock = _Recorded(
+        "3", storage.node_lifecycle_lock, held, nested
+    )
+    result = tools["create_agent"](
+        config={"name": "Triage", "task_prompt": "Review"},
+        visualization_session_id=session.id if session else None,
+    )
+    assert result["success"], result
+    assert storage.get_node(result["created_node_id"]) is not None
+    late = [name for name, under in nested if name in "12" and "3" in under]
+    assert late == []
+    assert any(name == "1" for name, _ in nested) == in_session
 
 
 def test_system_creates_cannot_bypass_collection_mode_permissions(client):

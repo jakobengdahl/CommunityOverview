@@ -7,6 +7,7 @@ All files are UTF-8 text and are validated before any are published.
 import hashlib
 import anyio
 import json
+import logging
 from copy import deepcopy
 from datetime import date, timedelta
 import re
@@ -24,6 +25,8 @@ from mcp_types import INVALID_PARAMS, RequestParams
 from backend import __version__
 from backend.skills.loader import _DANGEROUS_TAG_RE, _INJECTION_RE, SkillsLoader
 from backend.runtime.authorization import DefaultGraphAuthorizationHook
+
+logger = logging.getLogger(__name__)
 
 MAX_FILES = 512
 MAX_BYTES = 16 * 1024 * 1024
@@ -219,6 +222,8 @@ class SkillsExtension(Extension):
         self.providers = providers
         self.authorization_hook = None
         self.refresh_lock = anyio.Lock()
+        # Called with no arguments after every swap of the served catalog.
+        self.catalog_listeners = []
         self.ttl_ms = ttl_ms
         self.cache_scope = cache_scope
         self.entries = {}
@@ -522,10 +527,24 @@ async def apply_catalog(mcp, extension, updated, publisher):
         provider is updated.owners[uri][0] and name == updated.owners[uri][1]
         for uri, (provider, name) in extension.owners.items()
     )
-    if old != new or not same_owners or extension.skill_hints != updated.skill_hints:
+    swapped = (
+        old != new or not same_owners or extension.skill_hints != updated.skill_hints
+    )
+    if swapped:
         extension.entries, extension.files = updated.entries, updated.files
         extension.owners, extension.skill_hints = updated.owners, updated.skill_hints
     extension.providers = updated.providers
+    # Listeners hear every swap: an owner change alone can change who may read
+    # a skill, so it is not enough to hear only about changed files. They run
+    # before publishing because a retry after a failed publish sees no swap.
+    if swapped:
+        for listener in list(extension.catalog_listeners):
+            try:
+                listener()
+            except Exception:
+                logger.exception("Skill catalog listener failed")
+    if old != new:
+        await publisher.publish()
     if old == new:
         return []
 
@@ -533,7 +552,6 @@ async def apply_catalog(mcp, extension, updated, publisher):
         return {f["uri"]: f["digest"] for files in manifests.values() for f in files}
 
     before, after = digests(old), digests(new)
-    await publisher.publish()
     return sorted(
         uri for uri in before.keys() | after.keys() if before.get(uri) != after.get(uri)
     )

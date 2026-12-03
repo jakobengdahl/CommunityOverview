@@ -16,6 +16,7 @@ import re
 import json
 import logging
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Any, Protocol
 from pydantic import (
     BaseModel,
@@ -97,7 +98,7 @@ SYSTEM_NODE_TYPES = {
         "description": (
             "Reusable AI skill definition (SKILL.md-compatible). "
             "metadata: {source_url, content, allowed_tools, when_to_use, version, effort, "
-            "skill_path}. "
+            "skill_path, discoverable}. "
             "Can be linked to Agent nodes via USES_SKILL edges."
         ),
         "color": "#8B5CF6",
@@ -489,6 +490,9 @@ class SchemaSource(Protocol):
     may also define ``subscribe(on_change)`` and await ``on_change()`` on the
     server's event loop after each change; the server then validates and
     activates the new schema (``backend/service/schema_changes.py``).
+    It may define ``modified_at()``, returning when its content last changed
+    as an aware datetime or None; the ARD manifest dates the schema skill
+    from it after a restart.
     """
 
     def load(self) -> Dict[str, Any]: ...
@@ -500,10 +504,20 @@ class FileSchemaSource:
     def __init__(self, path: Optional[str] = None):
         self.path = path
 
+    def _path(self) -> str:
+        return self.path or resolve_schema_config_path_info(DEFAULT_CONFIG_PATH)["path"]
+
     def load(self) -> Dict[str, Any]:
-        path = self.path or resolve_schema_config_path_info(DEFAULT_CONFIG_PATH)["path"]
-        with open(path, "r", encoding="utf-8") as f:
+        with open(self._path(), "r", encoding="utf-8") as f:
             return json.load(f)
+
+    def modified_at(self) -> Optional[datetime]:
+        """The file's modification time; schema and presentation share it."""
+        try:
+            mtime = os.stat(self._path()).st_mtime
+        except OSError:
+            return None
+        return datetime.fromtimestamp(int(mtime), tz=timezone.utc)
 
 
 _schema_source: Optional[SchemaSource] = None

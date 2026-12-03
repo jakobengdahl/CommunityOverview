@@ -95,8 +95,10 @@ class SessionBindingMiddleware:
         is_retired: Callable[[str], bool],
         sessions_unreadable: Callable[[], bool] = lambda: False,
         typed_paths: Callable[[], Collection[str]] = frozenset,
+        exempt_path: Optional[str] = None,
     ) -> None:
         self.app = app
+        self._exempt_path = exempt_path
         self._is_retired = is_retired
         self._sessions_unreadable = sessions_unreadable
         self._typed_paths = typed_paths
@@ -132,6 +134,11 @@ class SessionBindingMiddleware:
             return
         method = scope.get("method", "GET")
         path = scope.get("path", "")
+        if self._exempt_path is not None and path == self._exempt_path:
+            # A public, caller-independent route: no header may change its
+            # answer, and none may make it query the store.
+            await self.app(scope, receive, send)
+            return
         path_session = self._path_session(path)
         if (
             path_session is not None
@@ -211,6 +218,7 @@ def add_session_binding_middleware(
     api_prefix: str,
     is_retired: Callable[[str], bool],
     sessions_unreadable: Callable[[], bool] = lambda: False,
+    exempt_path: Optional[str] = None,
 ) -> None:
     app.add_middleware(
         SessionBindingMiddleware,
@@ -218,6 +226,7 @@ def add_session_binding_middleware(
         is_retired=is_retired,
         sessions_unreadable=sessions_unreadable,
         typed_paths=lambda: _typed_interface_paths(app),
+        exempt_path=exempt_path,
     )
 
 

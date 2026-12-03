@@ -41,6 +41,12 @@ from fastapi.staticfiles import StaticFiles
 # backend.api_host.server.MCPServer in tests that stub the MCP transport.
 from mcp.server.mcpserver import MCPServer
 
+from backend.config.discovery_config import (
+    McpAuthFlags,
+    check_discovery_mode,
+    load_discovery_config,
+    resolve_discovery_config_path,
+)
 from backend.core.session_auto_add import (
     SessionAutoAddRegistry,
     build_node_create_listener,
@@ -68,7 +74,7 @@ from backend.ui import ChatService, DocumentService, create_ui_router
 from backend.agents import AgentRegistry, AgentsSettings
 from backend.agents.execution import SqliteExecutionStore
 from backend.agents.execution.import_worker import recover_import_jobs
-from backend.skills.graph import GraphSkillProvider
+from backend.skills.graph import GraphSkillProvider, SkillCatalogRefresher
 from backend.federation import (
     FederationFileConfig,
     FederationManager,
@@ -100,6 +106,14 @@ from .tool_routes import register_tool_routes
 from .system_routes import register_system_routes
 from .agent_routes import register_agent_routes
 from .federation_routes import register_federation_routes
+from .discovery_routes import (
+    ARD_MANIFEST_PATH,
+    DiscoveryManifestCache,
+    follow_discovery_sources,
+    load_discovery_manifest,
+    public_manifest_cache,
+    register_discovery_routes,
+)
 
 if TYPE_CHECKING:
     from backend.service.schema_changes import SchemaChangeCoordinator
@@ -344,23 +358,63 @@ def create_app(
         not compute_auth_active(config) or config.mcp_auth_enabled is False
     ):
         raise ValueError("MCP_ATTACHMENT_TOOLS requires authenticated MCP paths")
+    discovery_path = resolve_discovery_config_path()
+    discovery = load_discovery_config(discovery_path)
+    discovery_warnings = check_discovery_mode(
+        discovery,
+        McpAuthFlags(
+            auth_enabled=config.auth_enabled,
+            mcp_basic_auth=config.mcp_basic_auth,
+            mcp_auth_enabled=config.mcp_auth_enabled,
+            trust_front_layer_actor=config.trust_front_layer_actor,
+        ),
+    )
     extensions = _select_extensions(graph_storage, runtime_extensions)
+    # Validates the configured entry before anything starts; public is rebuilt
+    # with its skills and the provider once the catalogue exists.
+    discovery_manifest = load_discovery_manifest(discovery, discovery_path)
     configure_root_logging(config.log_format)
+    for warning in discovery_warnings:
+        logger.warning(warning)
+
+    def discovery_manifest_with_skills(skills_extension):
+        return public_manifest_cache(
+            discovery, discovery_path, skills_extension, extensions.discovery_provider
+        )
+
     # Bind only for construction; do not change the process default. Background
     # work retains the explicit instance via storage or AppRuntime.run_function().
     with bind_runtime_extensions(extensions):
-        return _create_app(config, graph_storage, authorization_hook, extensions)
+        return _create_app(
+            config,
+            graph_storage,
+            authorization_hook,
+            extensions,
+            discovery.mode,
+            discovery_manifest,
+            discovery_manifest_with_skills,
+        )
 
 
-def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
+def _create_app(
+    config,
+    graph_storage,
+    authorization_hook,
+    runtime_extensions,
+    discovery_mode,
+    discovery_manifest,
+    discovery_manifest_with_skills,
+):
     # The hooks it runs are bound further down, once their services exist.
     # Startup failing before the try skips shutdown, as with on_startup hooks.
     @contextlib.asynccontextmanager
     async def lifespan(app):
-        if profile_publisher is not None:
-            import asyncio
+        import asyncio
 
+        if profile_publisher is not None:
             profile_publisher.loop = asyncio.get_running_loop()
+        if skill_catalog_refresher is not None:
+            skill_catalog_refresher.start(asyncio.get_running_loop())
         await start_session_registry()
         if function_scheduler is not None:
             function_scheduler.start()
@@ -395,6 +449,7 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
         sessions_unreadable=lambda: (
             app.state.write_modes.store_holds_unreadable_records()
         ),
+        exempt_path=ARD_MANIFEST_PATH if discovery_mode != "off" else None,
     )
     # Inside auth, which records the identity this rewrites the actor headers to.
     app.add_middleware(
@@ -402,8 +457,12 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
         trust_front_layer_actor=config.trust_front_layer_actor,
     )
     _auth_active = compute_auth_active(config)
-    add_auth_middleware(app, config)
-    add_cors_middleware(app, config)
+    add_auth_middleware(app, config, discovery_mode=discovery_mode)
+    add_cors_middleware(
+        app,
+        config,
+        exempt_path=ARD_MANIFEST_PATH if discovery_mode != "off" else None,
+    )
 
     runtime = _build_runtime(
         config, graph_storage, authorization_hook, runtime_extensions
@@ -775,6 +834,12 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
             graph_service.authorization_hook,
             skills_config.fallback,
         )
+        # Skill node changes reach the catalogue without a restart.
+        skill_catalog_refresher = SkillCatalogRefresher(mcp, mcp_extensions[0])
+        skill_catalog_refresher.follow(graph_storage)
+    else:
+        skill_catalog_refresher = None
+    app.state.skill_catalog_refresher = skill_catalog_refresher
 
     # Live schema changes: the runtime's coordinator validates and activates;
     # this listener recomputes instructions and schema-derived skills.
@@ -817,6 +882,20 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
     # Federation + agent-system status endpoints
     register_agent_routes(app, agent_registry, graph_service, federation_manager)
 
+    # ARD manifest at the origin root; absent with discovery.mode off. Only
+    # public lists skills, so only public follows their sources.
+    discovery_cache = (
+        DiscoveryManifestCache(discovery_manifest) if discovery_manifest else None
+    )
+    if discovery_mode == "public":
+        skills_extension = mcp_extensions[0] if mcp_extensions else None
+        discovery_cache = discovery_manifest_with_skills(skills_extension)
+        follow_discovery_sources(
+            discovery_cache, graph_storage, schema_changes, skills_extension
+        )
+    app.state.discovery_manifest = discovery_cache
+    register_discovery_routes(app, discovery_cache)
+
     # Federation read route for other instances; absent unless publishing is on.
     register_federation_routes(
         app,
@@ -839,6 +918,8 @@ def _create_app(config, graph_storage, authorization_hook, runtime_extensions):
             function_scheduler.stop()
         if profile_publisher is not None:
             profile_publisher.loop = None
+        if skill_catalog_refresher is not None:
+            skill_catalog_refresher.stop()
         runtime.stop()
 
     return app

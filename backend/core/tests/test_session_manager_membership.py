@@ -111,10 +111,10 @@ class TestServerMembership:
         proceed = threading.Event()
         original = mgr.store.persist_snapshot
 
-        def blocked_persist(snapshot):
+        def blocked_persist(snapshot, source=None):
             entered.set()
             assert proceed.wait(5)
-            return original(snapshot)
+            return original(snapshot, source)
 
         monkeypatch.setattr(mgr.store, "persist_snapshot", blocked_persist)
         batch = asyncio.create_task(

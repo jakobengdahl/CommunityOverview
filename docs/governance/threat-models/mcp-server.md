@@ -32,6 +32,9 @@ or an author of malicious content consumed by a model.
 4. A client model's proposed tool calls cross back into operations that can
    change graph or session state. A staged session separates proposed graph
    changes from their eventual merge.
+5. The optional ARD discovery manifest at `/.well-known/ard.json` crosses from
+   operator configuration to any unauthenticated requester, outside the host's
+   authentication and, when its pass-through is enabled, the gateway's.
 
 ## Entry points
 
@@ -57,6 +60,29 @@ families (availability can depend on configuration):
   Tool arguments, session identifiers and content returned by these operations
   are inputs across the boundaries above.
 
+When `discovery.mode` in the profile's `discovery_config.json` is `listed` or
+`public`, `GET`/`HEAD /.well-known/ard.json` is served without authentication
+by [register_discovery_routes](../../../backend/api_host/discovery_routes.py).
+It announces the MCP server: its `urn:air` identifier, the MCP URL and the
+operator's display name, description, example queries and tags. In `public`
+it also lists the built-in skills and the Skill nodes flagged `discoverable`
+that an anonymous MCP caller may read: their `skill://` URI, `SKILL.md`
+digest, and for Skill nodes the name, `when_to_use` and update time. The
+manifest is built at startup and, in `public`, rebuilt after every Skill node
+write, whole-graph reload, applied schema change and skills catalogue swap
+([follow_discovery_sources](../../../backend/api_host/discovery_routes.py)).
+Archiving or deleting a Skill node stops MCP reads of that skill at once;
+clearing `discoverable` (which governs the listing only, not MCP reads),
+archiving or deleting drops its listing at that rebuild, without a restart.
+Tightening narrowing raises no graph event, so its listing goes at the next
+rebuild for any of those causes, or at a restart. Rebuilds run on one worker
+thread, at most once per second however many changes arrive, never on a
+request; a request serves the last build whole. A build that fails leaves the
+previous one served and is retried, backing off to once a minute, until one
+succeeds, so a revocation pending at a failure still takes effect. With the mode
+`off` (the default, also when the file is missing) the route does not exist.
+Design: [ARD discovery](../../design/ard-discovery.md).
+
 The model-facing server instructions are built from schema type descriptions,
 presentation title and prompt prefix, and language policy at construction by
 [build_mcp_instructions](../../../backend/api_host/mcp_mount.py). They guide
@@ -75,14 +101,21 @@ Skill nodes created by existing tools are not the planned protocol capability.
 
 - **Spoofing:** a requester impersonates a user or forges actor headers or a
   session credential to invoke tools.
+  A discovery manifest claims `urn:air` identifiers in another publisher's
+  namespace, or points agents at an MCP URL other than the instance's own.
 - **Tampering:** a caller modifies graph or session data, or places instructions
   in graph content, attachments or configuration to influence a client model.
 - **Repudiation:** a caller disputes a mutation or uses misleading attribution.
 - **Information disclosure:** a caller reads graph content, attachment text or
   session data beyond its authority, or a client model exposes it after prompt
   injection.
+  An unauthenticated requester reads the discovery manifest hoping for schema,
+  graph or instance details, or for Skill nodes it could not read over MCP, or
+  reaches a guarded path through a variant of the manifest path.
 - **Denial of service:** large requests, expensive searches, attachment extraction
   or repeated session mutations exhaust resources.
+  Unauthenticated manifest requests through the gateway each cost an upstream
+  request.
 - **Elevation of privilege:** a model follows untrusted content and invokes a
   write tool, or a client bypasses the intended graph access policy.
 
@@ -125,6 +158,80 @@ Skill nodes created by existing tools are not the planned protocol capability.
   extraction and search work. `ReadLimits.from_env` caps the decoded attachment
   limit at 3,000,000 bytes (also its default), and `_store_attachment` enforces
   it for content carried in tool arguments.
+- The discovery manifest is built at startup, and in `public` rebuilt after
+  the changes listed above, by
+  [build_server_entry](../../../backend/api_host/discovery_routes.py) from an
+  allowlist: the validated discovery configuration and fixed core strings, and,
+  in `public` only, the skill entries below; nothing else from the schema,
+  presentation, MCP instructions, tools or graph. Its
+  text passes [the plain-text and namespace checks](../../../backend/config/discovery_config.py)
+  at startup, and the MCP URL and identifier come from `public_base_url` and
+  `publisher_domain`, never from the request. Requests serve the cached bytes
+  without touching storage: the session-binding middleware passes the path
+  through untouched, so a session header neither queries the store nor changes
+  the answer. `add_auth_middleware` exempts only `GET`/`HEAD`
+  whose undecoded ASGI `raw_path` and decoded path both equal
+  `/.well-known/ard.json`, so encoded, case, slash and dot-segment variants stay
+  guarded; with the mode `off` there is no exemption. The CORS middleware
+  passes that path through without CORS headers, so a preflight to it is not
+  answered and a cross-origin page gets no permission to read it.
+  Behind the optional gateway the manifest is reachable only when the gateway's
+  `ARD_DISCOVERY_PASSTHROUGH` flag is on: [ard_manifest](../../../services/mcp_oauth_gateway/main.py)
+  then forwards `GET`/`HEAD` of the exact undecoded path without a gateway
+  token, and [proxy_ard_manifest](../../../services/mcp_oauth_gateway/proxy.py)
+  sends upstream only the method, path and `If-None-Match` (plus the gateway's
+  own ID token when enabled) and relays only the status, body and caching
+  headers, always with `nosniff`. Every other gateway route still requires a
+  token.
+  [check_discovery_mode](../../../backend/config/discovery_config.py) refuses to
+  start in `public` unless MCP is open by configuration. The
+  [DiscoverySettings](../../../backend/config/discovery_config.py) validators
+  require `publisher_domain` to equal the `public_base_url` host, refuse
+  `urn:air` tokens outside `urn:air:<publisher_domain>:<slug>:` anywhere in the
+  entry text, and [load_discovery_manifest](../../../backend/api_host/discovery_routes.py)
+  validates the built manifest against the pinned ARD entry and server card
+  schemas; any failure stops startup rather than serving a reduced manifest.
+  The gateway bounds each upstream manifest request to 10 seconds.
+- Skill entries exist only in `public`, where MCP is already open, so they
+  name only what an anonymous MCP client can list itself.
+  [build_skill_entries](../../../backend/api_host/discovery_routes.py) takes
+  them from the validated skills catalogue, lists a Skill node only when its
+  `metadata.discoverable` is the boolean `true` (default `false`, so no
+  existing node is listed), and keeps a skill only when
+  `SkillsExtension.allowed`, the MCP skill read check ending in the
+  provider's `can_read`, allows it in a fresh thread with no request
+  identity bound; an error counts as a refusal. Skills of any provider other
+  than the two built-in ones and the Skill node provider are never listed.
+  Skill node text is the sanitised name and `when_to_use`, refused (never
+  cleaned) when it fails the discovery plain-text rules, and
+  [checked_core_entries](../../../backend/api_host/discovery_provider.py)
+  then applies every check below for provider output to each skill entry,
+  dropping a failing entry whole. No `SKILL.md` is served over HTTP: an entry
+  points at the `skill://` resource on the MCP endpoint, so the unauthenticated
+  surface stays the one manifest path.
+- A deployment's `DiscoveryProvider` (`RuntimeExtensions.discovery_provider`)
+  is never called in `listed`. In `public`
+  [apply_discovery_provider](../../../backend/api_host/discovery_provider.py)
+  checks every entry it returns and drops any that fails: the pinned ARD and
+  server card schemas, an identifier and `metadata.mcpServer` in the
+  instance's own `urn:air` namespace (prefix and publisher matched
+  case-insensitively), every mapping key and string at any depth free of
+  foreign `urn:air` names, and every URL in them spelled as an absolute URL
+  on the `public_base_url` origin or a `skill://` in the build. A string
+  under any key the pinned schemas declare as a URI (`url`, `websiteUrl`,
+  `src`, `uri`, `governanceUri`, `@context`, `$schema`), at any depth, must be
+  such a URL, so a `javascript:`, `data:` or `mailto:` value drops the entry.
+  The one exception is a server card's top-level `data.$schema`, which must
+  equal the pinned card schema URI and is then exempt; a `$schema` anywhere
+  else is held to the rule. Other strings are split on whitespace and each
+  token is checked; a string is checked whole only when the authority of its
+  leading URL reads differently once TAB, LF and CR are dropped, or holds
+  whitespace or a control character. Only an MCP server card may carry the server
+  identifier, and the core server entry is restored when no valid provider
+  card does. A provider that raises, or whose returned objects raise while
+  being read, leaves the core entries. Core does not bound the call: a
+  provider that hangs blocks startup, which fails closed, and the provider
+  is deployment-owned code.
 - Mutation context and attribution flow through graph operations; for example,
   `add_nodes` sets its event origin to MCP in
   [mcp_tools.py](../../../backend/service/mcp_tools.py). This records an origin,
@@ -147,6 +254,17 @@ Skill nodes created by existing tools are not the planned protocol capability.
   client can still be induced to disclose data or make unwanted writes. The
   server instructions are guidance, not enforcement, and the planned skill
   sanitization does not protect current tool results.
+- A `listed` manifest confirms that a protected MCP server exists at the
+  configured URL and publishes the operator's entry text; the operator chooses
+  that disclosure. The path has no rate limit of its own, though on the host
+  each request only returns bytes held in memory; through the gateway each
+  request is also an upstream request, and the gateway has no rate limit on
+  it either. The gateway cannot see the upstream's discovery mode, so with
+  `ARD_DISCOVERY_PASSTHROUGH` on in front of an upstream whose mode is `off` it
+  relays that upstream's unauthenticated answer on the path. `publisher_domain`
+  is bound only to the configured `public_base_url` host, not to the host that
+  actually serves the manifest: nothing checks that the instance runs at that
+  origin, owns the domain, or that the operator's entry text is true.
 - Tool-specific limits do not provide a general rate limit for every MCP read or
   write, and size limits do not prevent all expensive valid requests. Attribution
   depends on the authenticated context and does not prevent an authorized actor

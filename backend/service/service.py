@@ -12,6 +12,7 @@ public method signatures are preserved exactly.
 """
 
 from contextlib import contextmanager
+from functools import partial
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -892,60 +893,83 @@ class GraphService:
         expected_session_seq: Optional[int] = None,
         allow_federated_endpoints: bool = True,
     ) -> Dict[str, Any]:
-        def run(staging: Optional[StagedWrite]) -> Dict[str, Any]:
-            if staging is not None:
-                # Nothing lands in the graph, so no attachment changes hands.
-                return mutations.add_nodes(
-                    self._storage,
-                    self._authorization_hook,
-                    nodes,
-                    edges,
-                    event_origin=event_origin,
-                    event_session_id=event_session_id,
-                    event_correlation_id=event_correlation_id,
-                    expect_absent=expect_absent,
-                    staging=staging,
-                    allow_federated_endpoints=allow_federated_endpoints,
-                )
-            with self._storage.node_lifecycle_lock:
-                # Keep competing service creates/deletes out without holding the
-                # graph write lock during attachment file I/O.
-                # Files left under an id whose node was deleted must not become the
-                # new node's (ADR 0008 sec 8): note them now, quarantine them once
-                # the node is in the graph.
-                leftovers = attachments.leftover_attachments_of_absent_nodes(
-                    self._storage,
-                    self._attachment_settings,
-                    [
-                        n["id"]
-                        for n in nodes
-                        if isinstance(n, dict) and isinstance(n.get("id"), str)
-                    ],
-                )
-                return mutations.add_nodes(
-                    self._storage,
-                    self._authorization_hook,
-                    nodes,
-                    edges,
-                    event_origin=event_origin,
-                    event_session_id=event_session_id,
-                    event_correlation_id=event_correlation_id,
-                    expect_absent=expect_absent,
-                    allow_federated_endpoints=allow_federated_endpoints,
-                    on_nodes_landed=lambda landed: (
-                        attachments.quarantine_leftover_attachments(
-                            self._attachment_settings, leftovers, landed
-                        )
-                    ),
-                )
-
         return self._write(
             "add_nodes",
             expected_session_seq,
-            run,
+            partial(
+                self._add_nodes_resolved,
+                nodes=nodes,
+                edges=edges,
+                event_origin=event_origin,
+                event_session_id=event_session_id,
+                event_correlation_id=event_correlation_id,
+                expect_absent=expect_absent,
+                allow_federated_endpoints=allow_federated_endpoints,
+            ),
             added_node_ids=[],
             added_edge_ids=[],
         )
+
+    def _add_nodes_resolved(
+        self,
+        staging: Optional[StagedWrite],
+        *,
+        nodes: List[Dict[str, Any]],
+        edges: List[Dict[str, Any]],
+        event_origin: Optional[str] = None,
+        event_session_id: Optional[str] = None,
+        event_correlation_id: Optional[str] = None,
+        expect_absent: bool = False,
+        allow_federated_endpoints: bool = True,
+    ) -> Dict[str, Any]:
+        """``add_nodes`` with the session's write mode already resolved by the
+        caller, so a caller holding the graph write lock never asks the
+        session store again."""
+        if staging is not None:
+            # Nothing lands in the graph, so no attachment changes hands.
+            return mutations.add_nodes(
+                self._storage,
+                self._authorization_hook,
+                nodes,
+                edges,
+                event_origin=event_origin,
+                event_session_id=event_session_id,
+                event_correlation_id=event_correlation_id,
+                expect_absent=expect_absent,
+                staging=staging,
+                allow_federated_endpoints=allow_federated_endpoints,
+            )
+        with self._storage.node_lifecycle_lock:
+            # Keep competing service creates/deletes out without holding the
+            # graph write lock during attachment file I/O.
+            # Files left under an id whose node was deleted must not become the
+            # new node's (ADR 0008 sec 8): note them now, quarantine them once
+            # the node is in the graph.
+            leftovers = attachments.leftover_attachments_of_absent_nodes(
+                self._storage,
+                self._attachment_settings,
+                [
+                    n["id"]
+                    for n in nodes
+                    if isinstance(n, dict) and isinstance(n.get("id"), str)
+                ],
+            )
+            return mutations.add_nodes(
+                self._storage,
+                self._authorization_hook,
+                nodes,
+                edges,
+                event_origin=event_origin,
+                event_session_id=event_session_id,
+                event_correlation_id=event_correlation_id,
+                expect_absent=expect_absent,
+                allow_federated_endpoints=allow_federated_endpoints,
+                on_nodes_landed=lambda landed: (
+                    attachments.quarantine_leftover_attachments(
+                        self._attachment_settings, leftovers, landed
+                    )
+                ),
+            )
 
     def resolve_teleport(
         self,

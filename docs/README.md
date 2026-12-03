@@ -55,6 +55,7 @@ is a historical archive.
 | [CORE_ENABLEMENT_IMPLEMENTATION_PLAN.md](CORE_ENABLEMENT_IMPLEMENTATION_PLAN.md) | Concrete implementation slices for the runtime/extension enablement above |
 | [PLUGIN_RUNTIME_CORE_ENABLEMENT.md](PLUGIN_RUNTIME_CORE_ENABLEMENT.md) | Generic core work to load, discover, and manage plugins at runtime |
 | [design/ard-discovery.md](design/ard-discovery.md) | Publishing the MCP server and its skills in an ARD manifest at `/.well-known/ard.json`, per discovery mode |
+| [design/mcp-attachment-public-read.md](design/mcp-attachment-public-read.md) | Security spec for opt-in anonymous read of attachment text over MCP: settings, limits, fail-closed boot rules, threat model, test plan |
 
 ## Historical
 

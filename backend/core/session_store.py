@@ -481,6 +481,28 @@ def _make_directory(directory: Path) -> None:
         _fsync_directory(created.parent)
 
 
+class SessionStoreError(OSError):
+    """A session or template store statement failed.
+
+    An ``OSError``, so every caller that answers a failed file save answers a
+    database-backed store's failures the same way (``storage_error``).
+    """
+
+
+class SessionWriteConflict(SessionStoreError):
+    """The record changed or was deleted since this instance last saw it."""
+
+
+class SessionIdTaken(SessionStoreError):
+    """An insert found its key taken; ``kind`` is the holder's, or None when
+    the holding row was deleted before it could be read."""
+
+    def __init__(self, record_id: str, kind: Optional[str]) -> None:
+        super().__init__(f"record id {record_id} is taken (kind {kind})")
+        self.record_id = record_id
+        self.kind = kind
+
+
 class SessionLimitReached(Exception):
     pass
 
@@ -935,6 +957,16 @@ class SessionStore:
         # Ids another store holds (templates authorize as sessions by id), so
         # no session is ever created under one. Called under ``_lock``.
         self.id_reserved: Optional[Callable[[str], bool]] = None
+        # Called with a session id after its cached copy is evicted, so
+        # subscribers can be told to resync.
+        self.on_evict: Optional[Callable[[str], None]] = None
+        # A backend with conditional writes (PostgreSQL) remembers the row
+        # version of each cached document and refuses a stale write; the
+        # cache then evicts. The file backend has neither, and nothing below
+        # gated on this changes its behaviour.
+        self._evicting = callable(getattr(backend, "remember", None))
+        if self._evicting:
+            backend.on_transaction_end = self._backend_transaction_ended
 
     # ---------------- lifecycle ----------------
 
@@ -1021,9 +1053,24 @@ class SessionStore:
                 if prepare is not None:
                     prepare(session)
                 self._backend.save(session.to_dict())
+            except SessionIdTaken as exc:
+                self._rings.pop(session.id, None)
+                # A generated id is never redrawn: a create that reached
+                # on_allocate must not continue under a different id.
+                if session_id is None:
+                    raise RuntimeError("could not allocate a free session id") from exc
+                if exc.kind is None:
+                    raise SessionWriteConflict(str(exc)) from exc
+                if exc.kind != "session":
+                    raise SessionRetired(session_id) from exc
+                existing = self.get(session_id)
+                if existing is None:
+                    raise SessionWriteConflict(str(exc)) from exc
+                return existing, False
             except BaseException:
                 self._rings.pop(session.id, None)
                 raise
+            self._remember(session.id)
             self._sessions[session.id] = session
             self._rings.setdefault(session.id, deque(maxlen=self._ring_size))
             self._meta_cache = None
@@ -1074,13 +1121,16 @@ class SessionStore:
                 return session
             # Decode under the backend's lock too, so the session cached here
             # is the one persisted before or after a concurrent transaction.
+            # Cached inside it, so a fill the transaction's end discards is
+            # already there to evict.
             with self._backend.transaction():
                 raw = self._backend.load(session_id)
                 if raw is None:
                     return None
                 session = Session.from_dict(raw)
-            self._sessions[session_id] = session
-            self._rings.setdefault(session_id, deque(maxlen=self._ring_size))
+                self._remember(session_id)
+                self._sessions[session_id] = session
+                self._rings.setdefault(session_id, deque(maxlen=self._ring_size))
             return session
 
     def exists(self, session_id: str) -> bool:
@@ -1107,30 +1157,95 @@ class SessionStore:
         if session is None:
             return None
         with self._lock:
+            self._refuse_detached(session)
             session.name = name
             session.updated_at = _now_iso()
-            self._backend.save(session.to_dict())
-            self._meta_cache = None
+            self._save(session.id, session.to_dict())
             return session
 
     def delete(self, session_id: str) -> bool:
         with self._lock:
-            existed = (
-                session_id in self._sessions
-                or self._backend.load(session_id) is not None
-            )
+            try:
+                with self._backend.transaction():
+                    existed = (
+                        session_id in self._sessions
+                        or self._backend.load(session_id) is not None
+                    )
+                    self._backend.delete(session_id)
+            except SessionWriteConflict:
+                self._evict(session_id)
+                raise
+            # Only once the delete committed: a failed one keeps the cached
+            # session, matching the unchanged record.
             self._sessions.pop(session_id, None)
             self._rings.pop(session_id, None)
-            self._backend.delete(session_id)
             self._meta_cache = None
             return existed
 
     def persist(self, session: Session) -> None:
         with self._lock:
-            self._backend.save(session.to_dict())
-            self._meta_cache = None
+            self._refuse_detached(session)
+            self._save(session.id, session.to_dict())
 
-    def persist_snapshot(self, snapshot: Dict[str, Any]) -> None:
+    def _save(self, session_id: str, document: Dict[str, Any]) -> None:
+        try:
+            self._backend.save(document)
+        except SessionWriteConflict:
+            self._evict(session_id)
+            raise
+        self._meta_cache = None
+
+    def _remember(self, session_id: str) -> None:
+        if self._evicting:
+            self._backend.remember(session_id)
+
+    def _refuse_detached(self, session: Optional[Session]) -> None:
+        """A session object evicted from the cache is never saved: after a
+        reload the remembered version is the new row's, so its save would
+        pass the version check and overwrite what the reload read."""
+        if (
+            self._evicting
+            and session is not None
+            and self._sessions.get(session.id) is not session
+        ):
+            raise SessionWriteConflict(f"session {session.id} was evicted")
+
+    def _evict(self, session_id: str) -> None:
+        """Drop the cached session, its ring and its remembered version, so
+        the next ``get()`` reloads the record and starts an empty ring."""
+        with self._lock:
+            cached = self._sessions.pop(session_id, None) is not None
+            self._rings.pop(session_id, None)
+            if self._evicting:
+                self._backend.forget(session_id)
+            self._meta_cache = None
+            if cached and self.on_evict is not None:
+                try:
+                    self.on_evict(session_id)
+                except Exception:
+                    logger.exception("eviction hook failed for %s", session_id)
+
+    def _backend_transaction_ended(
+        self, outcome: str, remembered: set, saved: set, written: set
+    ) -> None:
+        """Evict what a transaction that did not commit left the cache ahead
+        of: a cache fill whose remembered version was discarded, a session
+        saved in it, and on an unknown outcome every record it wrote."""
+        with self._lock:
+            if outcome == "unknown":
+                stale = remembered | written
+            else:
+                stale = {
+                    sid
+                    for sid in remembered
+                    if sid in self._sessions and not self._backend.remembers(sid)
+                } | {sid for sid in saved if sid in self._sessions}
+            for session_id in stale:
+                self._evict(session_id)
+
+    def persist_snapshot(
+        self, snapshot: Dict[str, Any], source: Optional[Session] = None
+    ) -> None:
         """Persist a pre-serialised, fully-detached session dict.
 
         ``persist`` reads ``session.state`` lazily inside the call, so when the
@@ -1139,11 +1254,13 @@ class SessionStore:
         data race the moment a second, loop-thread writer (e.g. the synchronous
         MCP ``apply_layout`` path) touches the same session during the flush. A
         snapshot deep-copied on the loop thread hands the worker an immutable
-        object, so the two writers never share mutable state.
+        object, so the two writers never share mutable state. ``source`` is
+        the session the snapshot was taken from; it must still be the cached
+        one.
         """
         with self._lock:
-            self._backend.save(snapshot)
-            self._meta_cache = None
+            self._refuse_detached(source)
+            self._save(snapshot["id"], snapshot)
 
     @contextmanager
     def writing(self, session_id: str) -> Iterator[None]:
@@ -2122,15 +2239,22 @@ class SessionStore:
         return self._rings.get(session_id)
 
     def restore_ring(
-        self, session_id: str, saved: Optional[List[Dict[str, Any]]]
+        self,
+        session_id: str,
+        saved: Optional[List[Dict[str, Any]]],
+        source: Optional[Session] = None,
     ) -> None:
         """Roll the ring back to ``saved``, a ``list(ring)`` taken before an op.
 
         ``None`` means no ring existed then; ``apply_state_op`` creates one on
         demand, so the rollback drops it rather than leaving an entry for an op
-        that never committed.
+        that never committed. With ``source``, the session the op mutated,
+        nothing is restored once that session is no longer the cached one: an
+        eviction dropped its ring, and a reload may have started a fresh one.
         """
         with self._lock:
+            if source is not None and self._sessions.get(session_id) is not source:
+                return
             if saved is None:
                 self._rings.pop(session_id, None)
                 return
@@ -2171,39 +2295,56 @@ class SessionStore:
             ids = set(self._backend.list_ids())
             ids.update(self._sessions)
             for session_id in ids:
-                session = self._sessions.get(session_id)
-                raw = self._backend.load(session_id)
-                # Persisted and loaded copies can differ; scrub both without
-                # saving unrelated in-memory state or normalising old documents.
-                changed_ids = set()
-                if raw is not None:
-                    activity = raw.get("activity_log", [])
-                    cleaned = replace_attribution(
-                        activity, actor_id, replacement_token, envelope="activity"
+                with self._backend.transaction():
+                    count += self._erase_actor_in(
+                        session_id, actor_id, replacement_token
                     )
-                    changed_ids.update(
-                        a.get("id", i)
-                        for i, (a, b) in enumerate(zip(activity, cleaned))
-                        if a != b
-                    )
-                    if changed_ids:
-                        raw["activity_log"] = cleaned
-                        self._backend.save(raw)
-                if session is not None:
-                    cleaned = replace_attribution(
-                        session.activity_log,
-                        actor_id,
-                        replacement_token,
-                        envelope="activity",
-                    )
-                    changed_ids.update(
-                        a.get("id", i)
-                        for i, (a, b) in enumerate(zip(session.activity_log, cleaned))
-                        if a != b
-                    )
-                    session.activity_log[:] = cleaned
-                count += len(changed_ids)
         return count
+
+    def _erase_actor_in(
+        self, session_id: str, actor_id: str, replacement_token: str
+    ) -> int:
+        """Scrub one session's record and cached copy; one transaction."""
+        session = self._sessions.get(session_id)
+        raw = self._backend.load(session_id)
+        # Persisted and loaded copies can differ; scrub both without
+        # saving unrelated in-memory state or normalising old documents.
+        changed_ids = set()
+        if raw is not None:
+            activity = raw.get("activity_log", [])
+            cleaned = replace_attribution(
+                activity, actor_id, replacement_token, envelope="activity"
+            )
+            changed_ids.update(
+                a.get("id", i)
+                for i, (a, b) in enumerate(zip(activity, cleaned))
+                if a != b
+            )
+            if changed_ids:
+                raw["activity_log"] = cleaned
+                try:
+                    self._backend.save(raw)
+                except SessionWriteConflict:
+                    # Another instance wrote the record after this one cached
+                    # it: the cached copy is stale, and the record just read
+                    # is the one to scrub.
+                    self._evict(session_id)
+                    session = None
+                    self._backend.save(raw)
+        if session is not None:
+            cleaned = replace_attribution(
+                session.activity_log,
+                actor_id,
+                replacement_token,
+                envelope="activity",
+            )
+            changed_ids.update(
+                a.get("id", i)
+                for i, (a, b) in enumerate(zip(session.activity_log, cleaned))
+                if a != b
+            )
+            session.activity_log[:] = cleaned
+        return len(changed_ids)
 
     def list_activity(
         self, session: Session, actor: Optional[str] = None, limit: int = 50
