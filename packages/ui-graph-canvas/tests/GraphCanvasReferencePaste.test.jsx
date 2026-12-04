@@ -1,3 +1,4 @@
+// covers: packages/ui-graph-canvas/src/components/GraphCanvas.jsx
 // The human GUI creation path for a `url` reference: pasting a web address
 // onto the canvas (docs/ANNOTATION_CONTRACT.md's "Reference tiles"). Unlike
 // image paste (GraphCanvasImageIngest.test.jsx), this needs no host round
@@ -145,6 +146,7 @@ describe('GraphCanvas reference paste', () => {
     'file:///etc/passwd',
     'vbscript:msgbox(1)',
     'java\tscript:alert(1)',
+    'https://user:pw@example.org/x',
     '//evil.example/x',
     '/admin/delete-everything',
     'about:blank',

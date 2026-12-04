@@ -3456,25 +3456,10 @@ function App() {
         // point of use costs one function call; the alternative is trusting
         // every layer upstream of it to have stayed correct.
         //
-        // Trimmed with the gate's OWN set before both the check and the open,
-        // so the string validated is the string handed to the browser.
-        // `isSafeReferenceUrl` trims internally, so passing it a raw value
-        // made it approve one string while `window.open` received another —
-        // and U+0085 survives `String.prototype.trim()`, so a stored target
-        // the shared fixture lists as valid resolved against the app's own
-        // origin instead of the author's page.
-        //
-        // The trim also strips the C0 controls that are in the gate's
-        // whitespace class (U+0009-U+000D) from either end, so the gate's
-        // control check never sees those edge ones; every other C0 control
-        // (U+0000-U+0008, U+000E-U+001F) is not trimmed and is refused
-        // wherever it sits. That is accepted here: the trimmed string is what
-        // gets opened, so no scheme or destination is gained, and refusing a
-        // control-bearing target of any kind is the backend's rule
-        // (`_has_control_characters` in session_annotations.py), applied
-        // before a target is stored.
+        // Validate the original value so edge controls cannot be trimmed away;
+        // open the gate's trimmed form so accepted padding resolves correctly.
         const safeTarget = trimReferenceTarget(target);
-        if (!isSafeReferenceUrl(safeTarget)) {
+        if (!isSafeReferenceUrl(target)) {
           showNotification('error', t('context_menu.reference_unsafe_target'));
           return;
         }
