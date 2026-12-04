@@ -118,6 +118,13 @@ export function isSafeReferenceUrl(value) {
   // percent-encodes its spaces, and `%20` passes.
   if (REFERENCE_WHITESPACE_RE.test(candidate)) return false;
   if (!REFERENCE_EXPLICIT_AUTHORITY.test(candidate)) return false;
+  // Browsers skip leading slashes and backslashes, then treat either as a
+  // path separator. Inspect the raw authority too, since URL drops empty userinfo.
+  const authority = candidate
+    .slice(candidate.indexOf(':') + 1)
+    .replace(/^[/\\]+/, '')
+    .split(/[/\\?#]/, 1)[0];
+  if (/@|%40/i.test(authority)) return false;
   let parsed;
   try {
     parsed = new URL(candidate);
@@ -129,6 +136,7 @@ export function isSafeReferenceUrl(value) {
   }
   if (!REFERENCE_SAFE_URL_SCHEME_SET.has(parsed.protocol)) return false;
   if (!parsed.hostname) return false;
+  if (parsed.username || parsed.password) return false;
   // A port is optional, but a present one must be a real port. WHATWG accepts
   // `:0`; the backend does not, and a tile pointing at port 0 opens nothing.
   if (parsed.port !== '' && !(Number(parsed.port) >= 1 && Number(parsed.port) <= 65535)) {
@@ -155,7 +163,7 @@ export function referenceTargetProblem(data = {}) {
   const kind = normalizeReferenceTargetKind(data.target_kind);
   const target = trimReferenceTarget(data.target);
   if (!kind || !target) return 'missing';
-  if (kind === 'url' && !isSafeReferenceUrl(target)) return 'unsafe';
+  if (kind === 'url' && !isSafeReferenceUrl(data.target)) return 'unsafe';
   return null;
 }
 
