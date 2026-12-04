@@ -39,6 +39,7 @@ own inverse op — see the function's docstring and ``SessionStore.apply_state_o
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional
 from urllib.parse import urlsplit
 
@@ -305,9 +306,11 @@ def reference_url_error(url: Any) -> Optional[str]:
         )
     if not parts.hostname:
         return "content.target must include a host"
-    # Browsers treat a backslash as the end of an HTTP(S) authority, whereas
-    # urlsplit leaves it in netloc. An @ in the following path is not userinfo.
-    if "@" in parts.netloc.split("\\", 1)[0]:
+    # For HTTP(S), browsers skip leading slashes and backslashes before the
+    # authority, then treat either as a path separator. urlsplit differs.
+    after_scheme = candidate.split(":", 1)[1].lstrip("/\\")
+    authority = re.split(r"[/\\?#]", after_scheme, maxsplit=1)[0]
+    if "@" in authority or "%40" in authority.lower():
         return "content.target must not include userinfo"
     # The two checks below exist to keep this gate and the renderer's
     # (``isSafeReferenceUrl`` in

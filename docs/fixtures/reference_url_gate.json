@@ -140,6 +140,9 @@
     "\u3000https://example.org/ideographic-trimmed"
   ],
   "refuse": [
+    "https://\\a@b/",
+    "https:\\\\a@b",
+    "https://user%40example.org/",
     "https://trusted.example@evil.example/",
     "https://user:pw@example.org/x",
     "https://user%40trusted.example@evil.example/",
