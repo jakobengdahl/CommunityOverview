@@ -229,6 +229,60 @@ describe('useCommandSuggestions', () => {
     expect(ids(result.current.items)).toEqual([]);
   });
 
+  it.each([false, true])(
+    'reuses a pending template request when reopened (response while hidden: %s)',
+    async (resolveWhileHidden) => {
+      let resolveTemplates;
+      api.listTemplates.mockImplementation(
+        () => new Promise((resolve) => (resolveTemplates = resolve))
+      );
+      const { result, rerender } = renderHook(
+        ({ visible }) => useCommandSuggestions('/mall', context, [], true, visible),
+        { wrapper, initialProps: { visible: true } }
+      );
+      await settle(1);
+      rerender({ visible: false });
+      if (resolveWhileHidden) {
+        await act(async () =>
+          resolveTemplates({ templates: [{ template_id: 't1', name: 'Goal' }] })
+        );
+      }
+      rerender({ visible: true });
+      if (!resolveWhileHidden) {
+        await act(async () =>
+          resolveTemplates({ templates: [{ template_id: 't1', name: 'Goal' }] })
+        );
+      }
+      expect(ids(result.current.items)).toEqual(['command:template:insert:t1']);
+      await settle(1);
+      expect(api.listTemplates).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(['/template', '/mall'])(
+    'shows late insert commands alongside save for %s',
+    async (input) => {
+      let resolveTemplates;
+      api.listTemplates.mockImplementation(
+        () => new Promise((resolve) => (resolveTemplates = resolve))
+      );
+      registry.register({
+        id: 'template:save',
+        labelKey: 'Save template',
+        aliases: ['template', 'mall'],
+        isAvailable: () => true,
+        execute: async () => {},
+      });
+      const { result } = renderHook(() => useCommandSuggestions(input, context, []), { wrapper });
+      await settle(1);
+      expect(ids(result.current.items)).toEqual(['command:template:save']);
+      await act(async () => resolveTemplates({ templates: [{ template_id: 't1', name: 'Goal' }] }));
+      expect(ids(result.current.items)).toEqual(
+        expect.arrayContaining(['command:template:save', 'command:template:insert:t1'])
+      );
+    }
+  );
+
   it('keeps existing commands visible while templates load', async () => {
     api.listTemplates.mockImplementation(() => new Promise(() => {}));
     const { result } = renderHook(() => useCommandSuggestions('/goal', context, nodeTypes), {
