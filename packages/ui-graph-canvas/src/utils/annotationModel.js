@@ -118,6 +118,14 @@ export function isSafeReferenceUrl(value) {
   // percent-encodes its spaces, and `%20` passes.
   if (REFERENCE_WHITESPACE_RE.test(candidate)) return false;
   if (!REFERENCE_EXPLICIT_AUTHORITY.test(candidate)) return false;
+  // Inspect the raw authority: URL normalizes even empty userinfo away.
+  if (
+    candidate
+      .slice(candidate.indexOf('//') + 2)
+      .split(/[/?#]/, 1)[0]
+      .includes('@')
+  )
+    return false;
   let parsed;
   try {
     parsed = new URL(candidate);
@@ -155,7 +163,7 @@ export function referenceTargetProblem(data = {}) {
   const kind = normalizeReferenceTargetKind(data.target_kind);
   const target = trimReferenceTarget(data.target);
   if (!kind || !target) return 'missing';
-  if (kind === 'url' && !isSafeReferenceUrl(target)) return 'unsafe';
+  if (kind === 'url' && !isSafeReferenceUrl(data.target)) return 'unsafe';
   return null;
 }
 

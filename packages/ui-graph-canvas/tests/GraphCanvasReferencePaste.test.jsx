@@ -125,7 +125,7 @@ describe('GraphCanvas reference paste', () => {
 
   it('trims surrounding whitespace off the pasted address', () => {
     render(<GraphCanvas nodes={[]} edges={[]} />);
-    pasteText('  https://example.org/a\n');
+    pasteText('  https://example.org/a  ');
     expect(referenceNodes()[0].data.target).toBe('https://example.org/a');
   });
 
@@ -145,6 +145,9 @@ describe('GraphCanvas reference paste', () => {
     'file:///etc/passwd',
     'vbscript:msgbox(1)',
     'java\tscript:alert(1)',
+    '\thttps://example.org/x',
+    'https://example.org/x\n',
+    'https://user:pw@example.org/x',
     '//evil.example/x',
     '/admin/delete-everything',
     'about:blank',

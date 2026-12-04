@@ -886,7 +886,12 @@ describe('App handler wiring', () => {
       '//evil.example/x',
       '/admin',
       'http:///path',
-      // C0 controls outside the trim's whitespace class stay refused at an end.
+      'https://trusted.example@evil.example/',
+      'https://user:pw@example.org/x',
+      'https://user%40trusted.example@evil.example/',
+      '\thttps://example.org/x',
+      'https://example.org/x\n',
+      // C0 controls also stay refused at an end.
       '\u0001https://example.org/x',
       'https://example.org/x\u0008',
       'https://example.org/x\u000e',

@@ -2969,7 +2969,7 @@ function GraphCanvasInner({
       // one it validated is how the value validated and the value persisted
       // come apart.
       const candidate = trimReferenceTarget(text);
-      if (!isSafeReferenceUrl(candidate)) return;
+      if (!isSafeReferenceUrl(text)) return;
       event.preventDefault();
       createAnnotation('reference', viewportCenterPosition(), {
         targetKind: 'url',

@@ -305,6 +305,8 @@ def reference_url_error(url: Any) -> Optional[str]:
         )
     if not parts.hostname:
         return "content.target must include a host"
+    if "@" in parts.netloc:
+        return "content.target must not include userinfo"
     # The two checks below exist to keep this gate and the renderer's
     # (``isSafeReferenceUrl`` in
     # packages/ui-graph-canvas/src/utils/annotationModel.js) deciding the same
