@@ -855,10 +855,17 @@ def _create_app(
         graph_storage.add_system_listener(profile_publisher.on_event)
         graph_storage.add_reload_listener(profile_publisher.on_event)
 
+    # Keep rebuilt instructions aligned with the tools registered at startup.
+    from functools import partial
+
+    mcp_instructions = partial(
+        build_mcp_instructions,
+        skills_fallback=skills_config.enabled and skills_config.fallback,
+    )
     # Initialize MCPServer with dynamic instructions built from schema configuration
     mcp = MCPServer(
         config.mcp_name,
-        instructions=build_mcp_instructions(),
+        instructions=mcp_instructions(),
         subscriptions=profile_publisher if mcp_extensions else False,
         **({"extensions": mcp_extensions} if mcp_extensions else {}),
     )
@@ -900,7 +907,7 @@ def _create_app(
     schema_changes.add_listener(
         mcp_schema_listener(
             mcp,
-            build_mcp_instructions,
+            mcp_instructions,
             mcp_extensions[0] if mcp_extensions else None,
         )
     )

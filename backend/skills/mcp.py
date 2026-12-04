@@ -605,7 +605,7 @@ def register_skill_tools(mcp, extension, authorization_hook, fallback):
 
         @mcp.tool()
         async def get_skill(uri: str, ctx: Context, file: str = "") -> dict:
-            """Get a skill manifest and optionally one of its files."""
+            """Get a skill manifest and optionally one file; without file, only the manifest is returned."""
             request = ctx.request_context
             entries = extension.entries
             file_uri = uri.rsplit("/", 1)[0] + "/" + file
