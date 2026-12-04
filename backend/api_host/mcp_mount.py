@@ -22,8 +22,11 @@ from backend.runtime.session_context import current_session_id
 logger = logging.getLogger(__name__)
 
 
-def build_mcp_instructions() -> str:
+def build_mcp_instructions(skills_fallback: bool | None = None) -> str:
     """Build MCP instructions dynamically from the loaded schema configuration."""
+    if skills_fallback is None:
+        skills_config = config_loader.get_skills_config().mcp
+        skills_fallback = skills_config.enabled and skills_config.fallback
     schema = config_loader.get_schema()
     presentation = config_loader.get_presentation()
     node_types = schema.get("node_types", {})
@@ -88,6 +91,11 @@ VISUALIZATION:
 - If the user asks to see the graph visually or mentions "widget", "canvas", or "visualize",
   call 'show_graph_widget'; clients that support interactive MCP UI render it in the chat.
 """
+    if skills_fallback:
+        instructions += (
+            "\nSKILLS:\n- This server offers skills. Call list_skills first, then load "
+            'relevant skills with get_skill(uri, file="SKILL.md").\n'
+        )
     return instructions
 
 

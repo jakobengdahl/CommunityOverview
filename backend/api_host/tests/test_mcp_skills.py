@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import __version__
+from backend.api_host.mcp_mount import build_mcp_instructions
 from backend.api_host.server import create_app
 from backend.runtime.session_context import SESSION_ID_HEADER
 from backend.skills.loader import _DANGEROUS_TAG_RE, MCPSkillsConfig, SkillsConfig
@@ -33,6 +34,22 @@ class Provider:
 
     async def can_read(self, ctx, skill_name):
         return ctx.request.headers.get("x-skill-user") == "allowed"
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("fallback", [False, True])
+def test_instructions_match_fallback_tools(enabled, fallback):
+    settings = SkillsConfig(mcp=MCPSkillsConfig(enabled=enabled, fallback=fallback))
+    with patch("backend.config.config_loader.get_skills_config", return_value=settings):
+        instructions = build_mcp_instructions()
+    baseline = build_mcp_instructions(False)
+    if enabled and fallback:
+        assert instructions == baseline + (
+            "\nSKILLS:\n- This server offers skills. Call list_skills first, then load "
+            'relevant skills with get_skill(uri, file="SKILL.md").\n'
+        )
+    else:
+        assert instructions == baseline
 
 
 def skill(body="hello"):
@@ -343,7 +360,8 @@ def test_opt_in_keeps_existing_inventory_and_serves_standard_methods(
     assert [
         r for r in resources_on if not r["uri"].startswith("skill://")
     ] == resources_off
-    assert off.get("instructions") == on.get("instructions")
+    assert on["instructions"].startswith(off["instructions"])
+    assert 'get_skill(uri, file="SKILL.md")' in on["instructions"]
     assert listing_off["error"]["code"] == -32601
     assert len(listing_on["result"]["skills"]) == 2
     assert {entry["uri"] for entry in listing_on["result"]["skills"]} == {
@@ -673,6 +691,9 @@ def test_refresh_and_fallback_share_authorized_snapshot():
         assert without_fallback._tool_manager.get_tool("list_skills") is None
         assert without_fallback._tool_manager.get_tool("get_skill") is None
         register_skill_tools(server, ext, hook, True)
+        assert "without file, only the manifest is returned" in (
+            server._tool_manager.get_tool("get_skill").description
+        )
         events, other_events = [], []
         server._subscriptions.subscribe(events.append)
         server._subscriptions.subscribe(other_events.append)
