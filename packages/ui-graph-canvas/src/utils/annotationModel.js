@@ -118,11 +118,12 @@ export function isSafeReferenceUrl(value) {
   // percent-encodes its spaces, and `%20` passes.
   if (REFERENCE_WHITESPACE_RE.test(candidate)) return false;
   if (!REFERENCE_EXPLICIT_AUTHORITY.test(candidate)) return false;
-  // Inspect the raw authority: URL normalizes even empty userinfo away.
+  // Inspect the raw authority: URL normalizes even empty userinfo away, and
+  // treats backslashes as path separators for HTTP(S) URLs.
   if (
     candidate
       .slice(candidate.indexOf('//') + 2)
-      .split(/[/?#]/, 1)[0]
+      .split(/[\\/?#]/, 1)[0]
       .includes('@')
   )
     return false;

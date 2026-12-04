@@ -305,7 +305,9 @@ def reference_url_error(url: Any) -> Optional[str]:
         )
     if not parts.hostname:
         return "content.target must include a host"
-    if "@" in parts.netloc:
+    # Browsers treat a backslash as the end of an HTTP(S) authority, whereas
+    # urlsplit leaves it in netloc. An @ in the following path is not userinfo.
+    if "@" in parts.netloc.split("\\", 1)[0]:
         return "content.target must not include userinfo"
     # The two checks below exist to keep this gate and the renderer's
     # (``isSafeReferenceUrl`` in

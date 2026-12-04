@@ -1,3 +1,4 @@
+// covers: packages/ui-graph-canvas/src/utils/annotationModel.js, packages/ui-graph-canvas/src/utils/annotations.js, packages/ui-graph-canvas/src/components/GenericAnnotationNode.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import GenericAnnotationNode from '../src/components/GenericAnnotationNode';
@@ -151,6 +152,13 @@ describe('reference URL gate — the whitespace enumeration itself', () => {
       expect(referenceTargetProblem({ target_kind: 'url', target })).toBe('unsafe');
     }
   });
+
+  it.each(['https://example.org\\path@foo', 'https://example.org\\path/user@foo'])(
+    'accepts an @ after a backslash path separator: %s',
+    (target) => {
+      expect(referenceTargetProblem({ target_kind: 'url', target })).toBe(null);
+    }
+  );
 });
 
 // U+001C-U+001F are whitespace to Python's `str.isspace()` but are left out of
