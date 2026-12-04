@@ -131,7 +131,7 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
   if (templateState.request !== request || templateState.visible !== visible) {
     templateRequest = !request
       ? null
-      : templateState.request === request && !templateRequest.displayed
+      : templateState.request === request && (!visible || !templateRequest.displayed)
         ? templateRequest
         : { displayed: false };
     setTemplateState({ request, visible, current: templateRequest });
@@ -234,7 +234,13 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
 
   if (!request) return { mode, items: [], status: 'idle' };
   if (mode === 'command') {
-    if (visible && commandItems.length) templateRequest.displayed = true;
+    if (
+      visible &&
+      commandItems.length &&
+      (!['mall', 'template'].includes(query.toLowerCase()) ||
+        templateSearch.request === templateRequest)
+    )
+      templateRequest.displayed = true;
     return { mode, items: commandItems, status: 'ready' };
   }
 

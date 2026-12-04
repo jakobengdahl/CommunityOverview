@@ -221,6 +221,7 @@ describe('useCommandSuggestions', () => {
     await settle(1);
     expect(ids(result.current.items)).toEqual(['command:template:insert:t1']);
     rerender({ active: visibility, visible: false });
+    await settle(1); // A hidden refresh must not replace the next visible refresh.
     api.listTemplates.mockResolvedValueOnce({ templates: [] });
     rerender({ active: true, visible: true });
     expect(ids(result.current.items)).toEqual([]);
@@ -236,6 +237,13 @@ describe('useCommandSuggestions', () => {
       api.listTemplates.mockImplementation(
         () => new Promise((resolve) => (resolveTemplates = resolve))
       );
+      registry.register({
+        id: 'template:save',
+        labelKey: 'Save template',
+        aliases: ['mall'],
+        isAvailable: () => true,
+        execute: async () => {},
+      });
       const { result, rerender } = renderHook(
         ({ visible }) => useCommandSuggestions('/mall', context, [], true, visible),
         { wrapper, initialProps: { visible: true } }
@@ -253,7 +261,9 @@ describe('useCommandSuggestions', () => {
           resolveTemplates({ templates: [{ template_id: 't1', name: 'Goal' }] })
         );
       }
-      expect(ids(result.current.items)).toEqual(['command:template:insert:t1']);
+      expect(ids(result.current.items)).toEqual(
+        expect.arrayContaining(['command:template:save', 'command:template:insert:t1'])
+      );
       await settle(1);
       expect(api.listTemplates).toHaveBeenCalledTimes(1);
     }
