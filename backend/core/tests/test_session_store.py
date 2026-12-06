@@ -1300,3 +1300,31 @@ async def test_failed_implicit_creation_does_not_publish_or_delete(
     assert _store(tmp_path).get(sid) is None
     assert store.session_count() == 0
     assert manager.create_session()
+
+
+@pytest.mark.parametrize("backend_kind", ["file", "memory"])
+def test_implicit_creation_publish_failure_leaves_saved_session(
+    tmp_path, monkeypatch, backend_kind
+):
+    from backend.core.session_manager import SessionManager
+
+    backend = (
+        FileSessionPersistenceBackend(tmp_path / "sessions")
+        if backend_kind == "file"
+        else InMemorySessionPersistenceBackend()
+    )
+    store = SessionStore(backend)
+    manager = SessionManager(store)
+
+    def fail_publish(*args, **kwargs):
+        raise RuntimeError("publish failed")
+
+    monkeypatch.setattr(manager.bus, "publish", fail_publish)
+    with pytest.raises(RuntimeError, match="publish failed"):
+        manager.get_or_create(
+            "1234-5678",
+            initial_op={"op": "session_renamed", "name": "named", "client_id": "test"},
+        )
+    saved = SessionStore(backend).get("1234-5678")
+    assert saved is not None
+    assert saved.name == "named" and saved.seq == 1
