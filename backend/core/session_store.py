@@ -2091,8 +2091,9 @@ class SessionStore:
                 }
         elif op_type == "annotation_updated":
             incoming = _validate_annotation(op.get("annotation"), require_id=True)
-            incoming.pop("created_by", None)
-            incoming.pop("updated_by", None)
+            if not trusted_replay:
+                incoming.pop("created_by", None)
+                incoming.pop("updated_by", None)
             target = next(
                 (a for a in state["annotations"] if a.get("id") == incoming["id"]), None
             )
@@ -2162,7 +2163,11 @@ class SessionStore:
             for key in removed_fields:
                 del target[key]
             target.update(incoming)
-            if acting_identity is not None:
+            if trusted_replay:
+                # Undo/redo restores the snapshot's attribution exactly.
+                if "updated_by" not in incoming:
+                    target.pop("updated_by", None)
+            elif acting_identity is not None:
                 target["updated_by"] = acting_identity
             new_version = int(prior.get("version") or _INITIAL_ANNOTATION_VERSION) + 1
             target["version"] = new_version

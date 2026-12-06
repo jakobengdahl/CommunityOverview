@@ -499,6 +499,45 @@ class TestStateOps:
         assert restored["version"] == update_version + 1
         assert restored["field_versions"].get("text") == restored["version"]
 
+    @pytest.mark.parametrize("undo_actor", [None, "undoer"])
+    def test_undo_redo_restores_snapshot_attribution(self, tmp_path, undo_actor):
+        """Undo and redo of an attributed edit restore each snapshot's
+        created_by/updated_by, whatever identity performs the replay."""
+        store = _store(tmp_path)
+        s = store.create()
+        store.apply_state_op(
+            s,
+            {
+                "op": "annotation_created",
+                "annotation": {"id": "note-1", "kind": "note"},
+                "client_id": "author",
+            },
+        )
+        store.apply_state_op(
+            s,
+            {
+                "op": "annotation_updated",
+                "annotation": {"id": "note-1", "kind": "note", "text": "hi"},
+                "client_id": "author",
+            },
+            acting_identity="editor",
+        )
+        record = store.find_latest_undoable(s, "author")
+
+        for replay, created_by, updated_by in (
+            (record["inverse_op"], "author", None),
+            (record["forward_op"], "author", "editor"),
+        ):
+            restored = store.apply_state_op(
+                s,
+                copy.deepcopy(replay),
+                record_activity=False,
+                trusted_replay=True,
+                acting_identity=undo_actor,
+            )["annotation"]
+            assert restored["created_by"] == created_by
+            assert restored.get("updated_by") == updated_by
+
     def test_stale_patch_to_a_field_undo_removed_conflicts(self, tmp_path):
         """The consequence of the field-version bump above: a writer still on
         the update's version that touches 'text' after undo removed it must be
