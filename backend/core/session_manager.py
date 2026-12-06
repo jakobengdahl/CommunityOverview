@@ -3236,6 +3236,7 @@ class SessionManager:
         *,
         record_activity: bool = True,
         trusted_replay: bool = False,
+        server_created_by: bool = True,
         enforce_session_budgets: bool = False,
         before_broadcast: Optional[Callable[[], None]] = None,
     ) -> Optional[Dict[str, Any]]:
@@ -3276,6 +3277,7 @@ class SessionManager:
                     op,
                     record_activity=record_activity,
                     trusted_replay=trusted_replay,
+                    server_created_by=server_created_by,
                 )
                 if applied is not None:
                     if enforce_session_budgets:

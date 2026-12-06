@@ -1593,6 +1593,7 @@ class SessionStore:
         record_activity: bool = True,
         trusted_replay: bool = False,
         acting_identity: Optional[str] = None,
+        server_created_by: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """Apply one persisted state op to ``session``.
 
@@ -1986,7 +1987,10 @@ class SessionStore:
                 _validate_annotation(op.get("annotation"), require_id=False)
             )
             if not trusted_replay:
-                annotation.pop("created_by", None)
+                # A server-side caller (e.g. image ingest, whose broadcast
+                # client_id is a marker) may name the human creator itself.
+                if not server_created_by:
+                    annotation.pop("created_by", None)
                 annotation.pop("updated_by", None)
             incoming_id = (
                 annotation.get("id") if isinstance(annotation.get("id"), str) else None
