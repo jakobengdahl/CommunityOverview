@@ -3075,7 +3075,8 @@ function App() {
                 setAppearanceError((error) => (error?.dialog === pending.dialog ? null : error));
               }
               if (baselineResult === false && !meta.currentAppearance) {
-                release?.();
+                // Its attribution may still have been queued for the canvas.
+                if (release) releaseAfterDraw(release);
                 return;
               }
               let deferredRelease = false;
