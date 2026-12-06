@@ -28,10 +28,11 @@ def test_migration_sets_manual_only_where_absent_and_is_idempotent(tmp_path):
     path = tmp_path / "graph.json"
     path.write_text(json.dumps(graph))
 
-    main(["migrate", str(path)])
+    args = ["migrate", str(path), "--journal-path", str(tmp_path / "graph.journal.ndjson")]
+    main(args)
     assert json.loads(path.read_text()) == graph
 
-    main(["migrate", str(path), "--write"])
+    main(args + ["--write"])
     once = json.loads(path.read_text())
     modes = {
         n["id"]: n.get("metadata", {}).get("agent_mode")
@@ -51,33 +52,40 @@ def test_migration_sets_manual_only_where_absent_and_is_idempotent(tmp_path):
     assert once["nodes"][5]["metadata"] is None
     assert migrate(once) == ([], ["odd"], ["scalar", "null"])
 
-    main(["migrate", str(path), "--write"])
+    main(args + ["--write"])
     assert json.loads(path.read_text()) == once
 
 
 @pytest.mark.parametrize("write", [False, True])
-def test_file_mode_refuses_pending_store_journal(tmp_path, write):
+@pytest.mark.parametrize("kind", ["default", "symlink", "custom"])
+def test_file_mode_refuses_pending_store_journal(tmp_path, write, kind):
     from backend.core.storage_backends import FileGraphPersistenceBackend
 
     path = tmp_path / "custom.graph.json"
-    backend = FileGraphPersistenceBackend(path)
+    alias = tmp_path / "alias.json"
+    journal = tmp_path / ("elsewhere.ndjson" if kind == "custom" else "custom.graph.journal.ndjson")
+    backend = FileGraphPersistenceBackend(path, journal_path=journal)
     backend.save_graph_data(
         {"nodes": [{"id": "existing", "type": "Agent", "metadata": {}}], "edges": []}
     )
     backend.upsert_node({"id": "existing", "type": "Agent", "metadata": {}})
     backend.upsert_node({"id": "journal-only", "type": "Agent", "metadata": {}})
-    journal = tmp_path / "custom.graph.journal.ndjson"
+    if kind == "symlink":
+        alias.symlink_to(path)
+    target = alias if kind == "symlink" else path
+    actual = tmp_path / "alias.journal.ndjson" if kind == "symlink" else journal
+    args = ["migrate", str(target), "--journal-path", str(actual)]
     snapshot_before = path.read_bytes()
     journal_before = journal.read_bytes()
 
     with pytest.raises(SystemExit, match="stop the service and drain"):
-        main(["migrate", str(path)] + (["--write"] if write else []))
+        main(args + (["--write"] if write else []))
 
     assert path.read_bytes() == snapshot_before
     assert journal.read_bytes() == journal_before
     backend.checkpoint()
-    main(["migrate", str(path), "--write"])
-    nodes = FileGraphPersistenceBackend(path).load_graph_data()["nodes"]
+    main(args + ["--write"])
+    nodes = FileGraphPersistenceBackend(path, journal_path=journal).load_graph_data()["nodes"]
     assert {node["id"]: node["metadata"]["agent_mode"] for node in nodes} == {
         "existing": "manual",
         "journal-only": "manual",
@@ -90,8 +98,10 @@ def test_file_mode_refuses_incomplete_journal_without_repairing_it(tmp_path):
     journal = tmp_path / "graph.journal.ndjson"
     journal.write_bytes(b'{"partial":')
 
+    with pytest.raises(SystemExit, match="--journal-path.*stop the service and drain"):
+        main(["migrate", str(path), "--write"])
     with pytest.raises(SystemExit, match="journal.ndjson is not empty"):
-        main(["migrate", str(path)])
+        main(["migrate", str(path), "--journal-path", str(journal)])
     assert journal.read_bytes() == b'{"partial":'
 
 

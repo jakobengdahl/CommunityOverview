@@ -9,7 +9,7 @@ runs until a person sets a valid mode. A node whose metadata is present but
 not an object (``null`` included) is reported and left as is too: replacing it
 would lose or overrule what is stored, so the operator fixes it by hand.
 
-Usage: migrate_agent_modes.py <graph.json> [--write]
+Usage: migrate_agent_modes.py <graph.json> --journal-path <path> [--write]
        migrate_agent_modes.py --store [--write]
 
 ``--store`` migrates the graph store the deployment's environment selects
@@ -18,9 +18,9 @@ Only the migrated nodes are written, in one batch; where the store enforces
 revisions, a node changed since it was read fails the batch and nothing is
 written.
 
-For file mode, stop the service before running the script. A non-empty journal
-must first be drained by the file store; the script refuses to alter the file
-while journal entries might overwrite or be missed by the migration.
+For file mode, stop the service and specify the journal path used by its file
+store, including any custom path or path derived from a symlink. A non-empty
+journal must first be drained by the file store.
 """
 
 import json
@@ -108,16 +108,28 @@ def main(argv: List[str]) -> int:
     else:
         path = argv[1]
         graph_path = Path(path)
-        journal_path = graph_path.with_name(graph_path.stem + ".journal.ndjson")
-        try:
-            journal_size = journal_path.stat().st_size
-        except FileNotFoundError:
-            journal_size = 0
-        if journal_size:
-            sys.exit(
-                f"{journal_path} is not empty; stop the service and drain the "
-                "file-store journal before running this migration."
-            )
+        if argv.count("--journal-path") != 1:
+            sys.exit("Specify the service's actual file-store journal with --journal-path; stop the service and drain the journal before running this migration.")
+        index = argv.index("--journal-path")
+        if index + 1 >= len(argv) or argv[index + 1].startswith("--"):
+            sys.exit("--journal-path requires the service's actual journal path; stop the service and drain the journal before running this migration.")
+        # A backend may derive its journal from either spelling or use a custom
+        # path. The operator must supply the actual path; check both defaults too.
+        paths = {Path(argv[index + 1])}
+        for candidate in (graph_path, graph_path.resolve()):
+            paths.add(candidate.with_name(candidate.stem + ".journal.ndjson"))
+        for journal_path in paths:
+            try:
+                journal_size = journal_path.stat().st_size
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                sys.exit(f"Cannot inspect {journal_path}: {exc}; stop the service and drain the file-store journal before running this migration.")
+            if journal_size or not journal_path.is_file():
+                sys.exit(
+                    f"{journal_path} is not empty or is not a file; stop the service and drain the "
+                    "file-store journal before running this migration."
+                )
         with open(path, encoding="utf-8") as f:
             graph = json.load(f)
         migrated, invalid, unusable = migrate(graph)

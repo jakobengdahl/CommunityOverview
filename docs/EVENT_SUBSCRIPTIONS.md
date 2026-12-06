@@ -364,14 +364,18 @@ without the field — every Agent written before it existed — is treated as
 `manual` by validation and the agent worker, while generic graph reads (REST,
 MCP) show no `agent_mode` until the migration below stores it; a new Agent
 created without it is stored with `manual`;
-`scripts/migrate_agent_modes.py <graph.json> [--write]` stores the
+`scripts/migrate_agent_modes.py <graph.json> --journal-path <journal> [--write]` stores the
 value explicitly in a graph file, and `scripts/migrate_agent_modes.py --store
 [--write]` in the store the environment's `GRAPH_BACKEND` selects, PostgreSQL
 included. Both report an unrecognised value, or an Agent node whose metadata
 is not an object, and leave it unchanged. For file mode, stop the service
-before running the script; it refuses a non-empty `<graph stem>.journal.ndjson`
-beside the graph, including in a dry run. Drain the journal through the file
-store before retrying. `--store` writes only the nodes it
+before running the script and supply the actual journal path used by the service,
+including a custom path or the default derived from the graph path spelling the
+service uses. Symlink aliases can produce different default journal paths; check
+and drain every journal used for the graph. The script refuses non-empty journals
+at the supplied path and at the default paths derived from the supplied and
+resolved graph paths, including in a dry run. Drain them through the file store
+before retrying. `--store` writes only the nodes it
 migrates, in one batch; in PostgreSQL a node changed since the script read it
 fails the batch, nothing is written, and the script can be run again.
 
