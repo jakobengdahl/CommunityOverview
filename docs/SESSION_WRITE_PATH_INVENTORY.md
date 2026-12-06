@@ -163,7 +163,11 @@ No MCP tool calls undo or redo, `connect`, `disconnect` or `catch_up`.
 choosing the main graph or a composed staged view. With a bound session this
 normally reads the authoritative staged-session record via
 `write_modes.staged_status` and the layer store (with a process-local retired
-cache). If there is no record, it also consults the cached session's write
+cache). Where staging is off on this instance, `store_holds_unreadable_records`
+first asks whether the shared store holds staged-session records another
+instance wrote; a positive answer is cached process-locally (`_saw_unreadable`,
+never cleared) and a failed check refuses the session request, so bound reads
+can be refused before any staged status is read. If there is no record, it also consults the cached session's write
 mode and, when there is no session document, the legacy registry (§7). REST paths below are under `config.api_prefix` unless
 marked root. The session binding middleware rejects the header on unsupported
 routes; a session-named route can also explicitly bind its source session.
@@ -198,6 +202,7 @@ routes; a session-named route can also explicitly bind its source session.
 | `find_similar_nodes` | `find_similar_nodes` |
 | `find_similar_nodes_batch` | `find_similar_nodes_batch` |
 | `get_agent_modes` (with `agent_id`) | `get_agent_modes` → `get_node_details` |
+| `describe_graph` (and the graph profile resource built from it) | `service._read` |
 | `get_graph_stats` | `get_graph_stats` |
 | `get_subtypes` | `get_subtypes` |
 | `audit_relationship_applicability` | `audit_relationship_applicability` |
