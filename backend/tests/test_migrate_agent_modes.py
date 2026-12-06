@@ -28,7 +28,12 @@ def test_migration_sets_manual_only_where_absent_and_is_idempotent(tmp_path):
     path = tmp_path / "graph.json"
     path.write_text(json.dumps(graph))
 
-    args = ["migrate", str(path), "--journal-path", str(tmp_path / "graph.journal.ndjson")]
+    args = [
+        "migrate",
+        str(path),
+        "--journal-path",
+        str(tmp_path / "graph.journal.ndjson"),
+    ]
     main(args)
     assert json.loads(path.read_text()) == graph
 
@@ -63,7 +68,9 @@ def test_file_mode_refuses_pending_store_journal(tmp_path, write, kind):
 
     path = tmp_path / "custom.graph.json"
     alias = tmp_path / "alias.json"
-    journal = tmp_path / ("elsewhere.ndjson" if kind == "custom" else "custom.graph.journal.ndjson")
+    journal = tmp_path / (
+        "elsewhere.ndjson" if kind == "custom" else "custom.graph.journal.ndjson"
+    )
     backend = FileGraphPersistenceBackend(path, journal_path=journal)
     backend.save_graph_data(
         {"nodes": [{"id": "existing", "type": "Agent", "metadata": {}}], "edges": []}
@@ -85,7 +92,9 @@ def test_file_mode_refuses_pending_store_journal(tmp_path, write, kind):
     assert journal.read_bytes() == journal_before
     backend.checkpoint()
     main(args + ["--write"])
-    nodes = FileGraphPersistenceBackend(path, journal_path=journal).load_graph_data()["nodes"]
+    nodes = FileGraphPersistenceBackend(path, journal_path=journal).load_graph_data()[
+        "nodes"
+    ]
     assert {node["id"]: node["metadata"]["agent_mode"] for node in nodes} == {
         "existing": "manual",
         "journal-only": "manual",

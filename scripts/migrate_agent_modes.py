@@ -109,10 +109,14 @@ def main(argv: List[str]) -> int:
         path = argv[1]
         graph_path = Path(path)
         if argv.count("--journal-path") != 1:
-            sys.exit("Specify the service's actual file-store journal with --journal-path; stop the service and drain the journal before running this migration.")
+            sys.exit(
+                "Specify the service's actual file-store journal with --journal-path; stop the service and drain the journal before running this migration."
+            )
         index = argv.index("--journal-path")
         if index + 1 >= len(argv) or argv[index + 1].startswith("--"):
-            sys.exit("--journal-path requires the service's actual journal path; stop the service and drain the journal before running this migration.")
+            sys.exit(
+                "--journal-path requires the service's actual journal path; stop the service and drain the journal before running this migration."
+            )
         # A backend may derive its journal from either spelling or use a custom
         # path. The operator must supply the actual path; check both defaults too.
         paths = {Path(argv[index + 1])}
@@ -124,7 +128,9 @@ def main(argv: List[str]) -> int:
             except FileNotFoundError:
                 continue
             except OSError as exc:
-                sys.exit(f"Cannot inspect {journal_path}: {exc}; stop the service and drain the file-store journal before running this migration.")
+                sys.exit(
+                    f"Cannot inspect {journal_path}: {exc}; stop the service and drain the file-store journal before running this migration."
+                )
             if journal_size or not journal_path.is_file():
                 sys.exit(
                     f"{journal_path} is not empty or is not a file; stop the service and drain the "
