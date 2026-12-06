@@ -412,7 +412,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 | Undo and redo (§7) | `undo_last_action`, `redo_last_action` |
 | Image ingest | `upsert_image_annotation`; fetch and optimise touch no session state |
 | Imports (§3) | a merge import's `node.create` reaches the session only through the auto-add push above |
-| Graph writes, federation adoption and staging | `graph_write`: `GraphService._write` whenever the request is bound to a session, direct or staged, so `SessionGate.for_write`, `check_session_seq` and `stage_graph_change` run inside it |
+| Graph writes, federation adoption and staging | each public `GraphService` write (`add_nodes`, `adopt_federated_node`, `update_node`, `delete_edges`, …) under its own name with every argument it was given, whenever the request is bound to a session, direct or staged, so `SessionGate.for_write`, `check_session_seq` and `stage_graph_change` run inside it and a forwarding router can replay the call |
 | Merge and discard | `merge_staged_changes`, `discard_staged_changes`, routed whole: `check_layer_op`, the layer commit and `announce_layer_change` run inside |
 | Template insert | `insert_template`, routed whole (it calls `_apply_op_sync` directly) |
 | Graph reads in a bound session | the session-mode resolution reads `get_session`; the layer store is shared and read where the call runs |
@@ -426,7 +426,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 | `consume_mcp_rate_budget`, `check_lookup_rate`, the token buckets | rate limits are per instance and keyed by caller, not session (§8.1) |
 | `max_op_batch_bytes` and the other limit properties | configuration |
 | `write_mode_of`, `describe` | pure functions of a `Session` the caller already holds |
-| `defer_staged_events`, `publish_staged_events` | the deferral scope of a staged write; they run inside the routed `graph_write` that opened it |
+| `defer_staged_events`, `publish_staged_events` | the deferral scope of a staged write; they run inside the routed graph write that opened it |
 | `list_sessions` | lists the persistence backend for every session; not scoped to one |
 | `library_revision` | the instance-wide shape library's revision |
 | `publish_library_invalidation` | the method fans out over several sessions; each per-session publish inside it is routed |

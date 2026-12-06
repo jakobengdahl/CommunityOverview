@@ -11,6 +11,8 @@ Callers (rest_api.py, mcp_tools.py, …) continue to use this class unchanged;
 public method signatures are preserved exactly.
 """
 
+import functools
+import inspect
 from contextlib import contextmanager
 from functools import partial
 from typing import (
@@ -63,6 +65,26 @@ SESSION_NOT_STAGED = "session_not_staged"
 MERGE_ID_TAKEN = "merge_id_taken"
 # The origin of every graph event a session merge fires (§11.5).
 MERGE_EVENT_ORIGIN = "session-merge"
+
+
+def _session_write(method):
+    """Route a graph write bound to a session (``session_context``) where the
+    session runs, under the method's name with every argument it was given,
+    so a router that forwards it can replay the same call on the owner."""
+    signature = inspect.signature(method)
+
+    @functools.wraps(method)
+    def call(self, *args, **kwargs):
+        inputs = signature.bind(self, *args, **kwargs).arguments
+        inputs.pop("self")
+        return self._in_session(
+            method.__name__,
+            session_context.current_session_id(),
+            lambda: method(self, *args, **kwargs),
+            kwargs=inputs,
+        )
+
+    return call
 
 
 class GraphService:
@@ -142,14 +164,21 @@ class GraphService:
             yield
 
     def _in_session(
-        self, operation: str, session_id: Optional[str], local, *args: Any
+        self,
+        operation: str,
+        session_id: Optional[str],
+        local,
+        *args: Any,
+        kwargs: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Run a write acting in ``session_id`` where its session runs
         (backend/core/session_routing.py); without sessions, here."""
         manager = self._session_gate.session_manager
         if session_id is None or manager is None:
             return local()
-        return manager.route(operation, WRITE, session_id, local, args=args)
+        return manager.route(
+            operation, WRITE, session_id, local, args=args, kwargs=kwargs
+        )
 
     def _write(
         self,
@@ -164,21 +193,6 @@ class GraphService:
         participant staged first - comes back as a result carrying
         ``defaults``, the keys the direct write's refusals carry.
         """
-        return self._in_session(
-            "graph_write",
-            session_context.current_session_id(),
-            lambda: self._write_here(target, expected_session_seq, run, **defaults),
-            target,
-            expected_session_seq,
-        )
-
-    def _write_here(
-        self,
-        target: str,
-        expected_session_seq: Optional[int],
-        run: Callable[[Optional[StagedWrite]], Dict[str, Any]],
-        **defaults: Any,
-    ) -> Dict[str, Any]:
         try:
             staging = self._session_gate.for_write(target, expected_session_seq)
         except Exception as exc:
@@ -953,6 +967,7 @@ class GraphService:
 
     # ==================== CRUD Operations ====================
 
+    @_session_write
     def add_nodes(
         self,
         nodes: List[Dict[str, Any]],
@@ -1059,6 +1074,7 @@ class GraphService:
             local_gui_url=local_gui_url,
         )
 
+    @_session_write
     def adopt_federated_node(
         self,
         federated_node_id: str,
@@ -1090,6 +1106,7 @@ class GraphService:
             added_edge_ids=[],
         )
 
+    @_session_write
     def update_node(
         self,
         node_id: str,
@@ -1120,6 +1137,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def batch_update_nodes(
         self,
         updates: List[Dict[str, Any]],
@@ -1142,6 +1160,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def delete_nodes(
         self,
         node_ids: List[str],
@@ -1187,6 +1206,7 @@ class GraphService:
             affected_edge_ids=[],
         )
 
+    @_session_write
     def archive_nodes(
         self,
         node_ids: List[str],
@@ -1211,6 +1231,7 @@ class GraphService:
             node_ids=[],
         )
 
+    @_session_write
     def unarchive_nodes(
         self,
         node_ids: List[str],
@@ -1237,6 +1258,7 @@ class GraphService:
 
     # ==================== Edge CRUD Operations ====================
 
+    @_session_write
     def add_edge(
         self,
         source: str,
@@ -1265,6 +1287,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def update_edge(
         self,
         edge_id: str,
@@ -1291,6 +1314,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def delete_edge(
         self,
         edge_id: str,
@@ -1315,6 +1339,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def delete_edges(
         self,
         edge_ids: List[str],
@@ -1340,6 +1365,7 @@ class GraphService:
             deleted_edge_ids=[],
         )
 
+    @_session_write
     def archive_edges(
         self,
         edge_ids: List[str],
@@ -1364,6 +1390,7 @@ class GraphService:
             edge_ids=[],
         )
 
+    @_session_write
     def unarchive_edges(
         self,
         edge_ids: List[str],

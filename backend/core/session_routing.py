@@ -43,7 +43,7 @@ class SessionCall:
     """One routed operation.
 
     ``operation`` names it (a ``SessionManager`` method, or a service
-    operation such as ``graph_write``); ``session_id`` is the session it acts
+    operation such as ``add_nodes``); ``session_id`` is the session it acts
     in, None for one that creates a session. ``args`` and ``kwargs`` are the
     call's arguments as given; some hold callables, which only the local
     instance can run.

@@ -59,8 +59,8 @@ SESSION_CORE = {
     "backend/core/session_routing.py",
 }
 ALLOWED_INTERNAL_ACCESS = {
-    # inside the routed graph_write
-    ("backend/service/service.py", "_write_here"),
+    # inside a routed GraphService write
+    ("backend/service/service.py", "_write"),
     ("backend/service/staging.py", "_commit"),
     # inside the routed insert_template
     ("backend/service/templates.py", "_insert_template"),
@@ -153,8 +153,12 @@ ENTRY_POINTS = {
         {"template_id": "1234-5678"},
         "insert_template",
     ),
-    "staging": ("/api/nodes", ACTOR, "graph_write"),
-    "adoption": ("/api/federation/adopt", {"federated_node_id": "x:n"}, "graph_write"),
+    "staging": ("/api/nodes", ACTOR, "add_nodes"),
+    "adoption": (
+        "/api/federation/adopt",
+        {"federated_node_id": "x:n"},
+        "adopt_federated_node",
+    ),
     "staged_merge": (S + "/staged/merge", {"merge_id": "m"}, "merge_staged_changes"),
     # The auto-add reactor: a graph write's node.create pushes to the session.
     "timer": ("/api/nodes", ACTOR, "materialize_command"),
@@ -190,6 +194,11 @@ def test_every_entry_point_class_reaches_the_router_before_changing_the_session(
     assert operation in [c.operation for c in router.calls]
     assert {(c.session_id, c.caller) for c in router.calls} == {(sid, "caller-a")}
     assert manager.store.get(sid).seq == before
+    if entry in ("staging", "adoption"):
+        # The forwarded call carries the write's inputs, so the owner can replay it.
+        (call,) = [c for c in router.calls if c.operation == operation]
+        field = "nodes" if entry == "staging" else "federated_node_id"
+        assert call.kwargs[field] == body[field]
 
 
 def test_default_router_runs_locally_and_passes_the_caller_through():
@@ -200,9 +209,14 @@ def test_default_router_runs_locally_and_passes_the_caller_through():
             seen.append((call.operation, call.session_id, call.caller))
             return super().run(call, local)
 
-    manager = SessionManager(SessionStore(InMemorySessionPersistenceBackend()))
-    assert isinstance(manager.router, LocalSessionRouter)
-    manager.router = Recording()
+        def __len__(self):  # a falsy router is still the installed one
+            return 0
+
+    store = SessionStore(InMemorySessionPersistenceBackend())
+    assert type(SessionManager(store).router) is LocalSessionRouter
+    recording = Recording()
+    manager = SessionManager(store, router=recording)
+    assert manager.router is recording
     with caller_context({"opaque": 1}):
         session, created = manager.get_or_create("1234-5678")
         assert current_caller() == {"opaque": 1}

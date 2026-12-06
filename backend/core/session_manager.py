@@ -837,7 +837,7 @@ class SessionManager:
     ) -> None:
         self.store = store
         # Where each session's operations run (session_routing.py).
-        self.router = router or LocalSessionRouter()
+        self.router = router if router is not None else LocalSessionRouter()
         from backend.core.session_store import InMemorySessionPersistenceBackend
         from backend.core.template_store import TemplateStore
 
