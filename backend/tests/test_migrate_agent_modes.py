@@ -51,3 +51,63 @@ def test_migration_sets_manual_only_where_absent_and_is_idempotent(tmp_path):
 
     main(["migrate", str(path), "--write"])
     assert json.loads(path.read_text()) == once
+
+
+def test_store_migration_writes_only_migrated_nodes_at_their_read_revision(
+    tmp_path, monkeypatch
+):
+    from backend.core.storage_backends import (
+        BackendCapabilities,
+        FileGraphPersistenceBackend,
+    )
+    from scripts import migrate_agent_modes
+
+    class EnforcingStore(FileGraphPersistenceBackend):
+        """Stands in for PostgreSQL: a store that enforces revisions."""
+
+        batches = []
+
+        def capabilities(self):
+            return BackendCapabilities(
+                incremental_writes=True, transactions=True, revision_enforcement=True
+            )
+
+        def read_write_evidence(self, *args, **kwargs):
+            return None
+
+        def apply_batch(self, operations, *args, **kwargs):
+            self.batches.append(list(operations))
+            super().apply_batch(operations)
+
+    path = tmp_path / "graph.json"
+    path.write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"id": "legacy", "type": "Agent", "metadata": {}, "revision": 7},
+                    {
+                        "id": "done",
+                        "type": "Agent",
+                        "metadata": {"agent_mode": "manual"},
+                    },
+                    {"id": "actor", "type": "Actor", "metadata": {}},
+                ],
+                "edges": [],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        migrate_agent_modes,
+        "_configured_backend",
+        lambda: ("store", EnforcingStore(path)),
+    )
+
+    main(["migrate", "--store"])
+    assert EnforcingStore.batches == []
+
+    main(["migrate", "--store", "--write"])
+    [batch] = EnforcingStore.batches
+    assert [(op.entity_id, op.expected_revision) for op in batch] == [("legacy", 7)]
+    stored = {n["id"]: n for n in EnforcingStore(path).load_graph_data()["nodes"]}
+    assert stored["legacy"]["metadata"] == {"agent_mode": "manual"}
+    assert "agent_mode" not in stored["actor"]["metadata"]
