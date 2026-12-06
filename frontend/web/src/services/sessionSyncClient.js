@@ -901,6 +901,9 @@ export class SessionSyncClient {
     // -received op arriving after our own POST response would be silently
     // dropped forever instead of applied late.
     this._appliedSeq = 0;
+    // Last stream change applied to each annotation, including membership
+    // changes which do not advance the annotation version.
+    this._annotationStreamSeq = new Map();
     this._ready = false; // stream has delivered its first event (session exists)
     // Resolvers for whenReady() callers (image ingest — see that method):
     // posts directly rather than through the op queue, so it needs its own
@@ -1593,6 +1596,11 @@ export class SessionSyncClient {
    */
   setBaseline(state, { seq } = {}) {
     this._baseline = normalizeMirror(state);
+    this._annotationStreamSeq.clear();
+    const baselineSeq = typeof seq === 'number' ? seq : this._appliedSeq;
+    for (const ann of this._baseline.annotations) {
+      if (ann?.id) this._annotationStreamSeq.set(ann.id, baselineSeq);
+    }
     // Only a `{}` seeded at a seq is a placeholder awaiting its snapshot; an
     // empty state without one is a load that found no session server-side.
     this._baselineWritten = Object.keys(state || {}).length > 0 || typeof seq !== 'number';
@@ -2157,8 +2165,20 @@ export class SessionSyncClient {
             (entry?.op === 'annotation_created' || entry?.op === 'annotation_updated') &&
             entry.annotation?.id
           ) {
-            this._baseline = foldAckedAnnotationOp(this._baseline, entry);
-            appliedAnnotations.push(entry);
+            let result = entry;
+            const seq = typeof entry.seq === 'number' ? entry.seq : body.seq;
+            if ((this._annotationStreamSeq.get(entry.annotation.id) || 0) > seq) {
+              const current = this._baseline.annotations.find((a) => a.id === entry.annotation.id);
+              if (!current) continue;
+              const annotation = { ...entry.annotation };
+              for (const key of ['created_by', 'updated_by']) {
+                if (Object.hasOwn(current, key)) annotation[key] = current[key];
+                else delete annotation[key];
+              }
+              result = { ...entry, annotation };
+            }
+            this._baseline = foldAckedAnnotationOp(this._baseline, result);
+            appliedAnnotations.push(result);
           }
         }
         // Also hand these to the host so the *live canvas* node — not just
@@ -2174,6 +2194,8 @@ export class SessionSyncClient {
         for (const entry of body.applied || []) {
           if (entry?.op === 'group_membership_changed') {
             if (Object.hasOwn(entry, 'updated_by')) {
+              const seq = typeof entry.seq === 'number' ? entry.seq : body.seq;
+              if ((this._annotationStreamSeq.get(entry.group_id) || 0) > seq) continue;
               this._baseline.annotations = this._baseline.annotations.map((a) =>
                 a.id === entry.group_id ? { ...a, updated_by: entry.updated_by } : a
               );
@@ -2542,6 +2564,11 @@ export class SessionSyncClient {
           if (!(foldedId && this._locallyFoldedAnnotationIds.delete(foldedId))) {
             stale = isAnnotationOpStale(this._baseline, op);
             this._baseline = foldRemoteAnnotationOp(this._baseline, op);
+          }
+          const annotationId = foldedId || (op.op === 'group_membership_changed' ? op.group_id : null)
+            || (op.op === 'annotation_deleted' ? op.annotation_id : null);
+          if (!stale && annotationId && typeof data.seq === 'number') {
+            this._annotationStreamSeq.set(annotationId, data.seq);
           }
           return !stale;
         };

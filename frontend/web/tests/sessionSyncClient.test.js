@@ -3849,4 +3849,34 @@ describe('server attribution', () => {
     expect(client._baseline.annotations.find((a) => a.id === 'g').updated_by).toBe('editor');
     client.close();
   });
+
+  it.each(['annotation_updated', 'group_membership_changed'])(
+    'keeps newer peer attribution when a delayed %s acknowledgement arrives',
+    async (kind) => {
+      let respond;
+      const fetchImpl = vi.fn(() => new Promise((resolve) => { respond = resolve; }));
+      const onLocalAnnotationsApplied = vi.fn();
+      const onRemoteOps = vi.fn();
+      const { client } = makeClient({ fetchImpl, handlers: { onLocalAnnotationsApplied, onRemoteOps } });
+      client._ready = true;
+      client.setBaseline({ annotations: [{ id: 'g', kind: 'group', version: 1, created_by: 'author' }] });
+      const ack = kind === 'annotation_updated'
+        ? { op: kind, seq: 1, annotation: { id: 'g', kind: 'group', version: 2, created_by: 'author' } }
+        : { op: kind, seq: 1, group_id: 'g', member_node_ids: [], updated_by: 'local' };
+      client._queue = [ack];
+      const flushing = client._flushBatch();
+      const peer = { op: 'group_membership_changed', group_id: 'g', member_node_ids: [], updated_by: 'peer' };
+      client._handleEvent({ type: 'op', client_id: 'peer', seq: 2, op: peer });
+      respond({ ok: true, json: async () => ({ seq: 1, applied: [ack] }) });
+      await flushing;
+      expect(client._baseline.annotations[0].updated_by).toBe('peer');
+      expect(onRemoteOps).toHaveBeenCalledWith([peer], expect.anything());
+      if (kind === 'annotation_updated') {
+        expect(onLocalAnnotationsApplied.mock.calls[0][0][0].annotation.updated_by).toBe('peer');
+      } else {
+        expect(onLocalAnnotationsApplied).not.toHaveBeenCalled();
+      }
+      client.close();
+    }
+  );
 });
