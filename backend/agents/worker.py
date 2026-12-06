@@ -557,9 +557,15 @@ class AgentWorker:
                 self._llm_client = self._create_llm_client()
 
             # Get tools for this agent's integrations
-            tool_definitions = self.mcp_loader.get_tool_definitions(
-                integration_ids=run_setup["mcp_integration_ids"]
-            )
+            if (
+                run_setup.get("exact_integrations")
+                and not run_setup["mcp_integration_ids"]
+            ):
+                tool_definitions = []
+            else:
+                tool_definitions = self.mcp_loader.get_tool_definitions(
+                    integration_ids=run_setup["mcp_integration_ids"]
+                )
 
             from .governance import coerce_autonomy, filter_tool_definitions
             from backend.runtime.attachment_access import agent_attachment_access

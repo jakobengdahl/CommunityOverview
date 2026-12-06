@@ -360,8 +360,10 @@ storage.setup_events(enabled=True)
 ## Agent modes
 
 `metadata.agent_mode` on an Agent node is one of three stable values. A node
-without the field — every Agent written before it existed — reads as `manual`
-everywhere, and a new Agent created without it is stored with `manual`;
+without the field — every Agent written before it existed — is treated as
+`manual` by validation and the agent worker, while generic graph reads (REST,
+MCP) show no `agent_mode` until the migration below stores it; a new Agent
+created without it is stored with `manual`;
 `scripts/migrate_agent_modes.py <graph.json> [--write]` stores the
 value explicitly in a graph file, and `scripts/migrate_agent_modes.py --store
 [--write]` in the store the environment's `GRAPH_BACKEND` selects, PostgreSQL

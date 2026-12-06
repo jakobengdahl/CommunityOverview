@@ -867,6 +867,15 @@ def test_built_in_agent_runs_its_current_definition_or_not_at_all(
     assert build_prompt.call_args.kwargs["task_prompt"] == "Definition prompt"
     loader.get_tool_definitions.assert_called_once_with(integration_ids=["WEB"])
 
+    # An empty integration list in a definition means no tools, not all of them.
+    catalog.built_in[0] = catalog.built_in[0].model_copy(
+        update={"mcp_integration_ids": []}
+    )
+    loader.get_tool_definitions.reset_mock()
+    worker._process_event(EventItem("event-1b", {"event_type": "node.create"}))
+    loader.get_tool_definitions.assert_not_called()
+    assert worker._llm_client.execute_with_tools.call_args.kwargs["tools"] == []
+
     # The definition leaves the configuration while the worker is running.
     catalog.built_in.clear()
     worker._llm_client.execute_with_tools.reset_mock()
