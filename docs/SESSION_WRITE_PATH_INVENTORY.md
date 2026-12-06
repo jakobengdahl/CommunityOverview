@@ -161,8 +161,10 @@ No MCP tool calls undo or redo, `connect`, `disconnect` or `catch_up`.
 
 `GraphService._read` calls `SessionGate.read_session` and `_mode` before
 choosing the main graph or a composed staged view. With a bound session this
-reads process-local session mode and, for a session without stored state, the
-legacy registry (§7). REST paths below are under `config.api_prefix` unless
+normally reads the authoritative staged-session record via
+`write_modes.staged_status` and the layer store (with a process-local retired
+cache). If there is no record, it also consults the cached session's write
+mode and, when there is no session document, the legacy registry (§7). REST paths below are under `config.api_prefix` unless
 marked root. The session binding middleware rejects the header on unsupported
 routes; a session-named route can also explicitly bind its source session.
 
@@ -262,10 +264,10 @@ next consumer.
 | Backup (offline script) | `session_backup.py:create_backup` | read: persistence backend | read |
 | Capture and copy source reads | `SessionManager.capture_source`, `_copy_session` | read the cached state and seq | read (in-process) |
 | Chat session list | `ui/chat_service.py:_list_visualization_sessions` | read | read |
-| Session mode resolution for graph calls | `service/staging.py:SessionGate._mode` | reads the staged-session record (`write_modes.staged_status`), the cached `session.write_mode`, and, for a session with no stored state, the legacy registry (`push_target_known` = `SessionRegistry.session_exists`, wired in `server.py`) | read (in-process) |
-| Composed graph reads in a bound session | `GraphService._read` → `SessionGate.read_session` → `_mode`, then `compose` (layer store); `GraphService.reading_in` → `SessionGate.is_staged` (session tools resolving node ids on their canvas) | read: as `_mode`. Decides whether a read answers from the main graph or the session's composed view | read (in-process) |
+| Session mode resolution for graph calls | `service/staging.py:SessionGate._mode` | reads the staged-session record (`write_modes.staged_status`, backed by the layer store and a local retired cache); if absent, the cached `session.write_mode` and, without a session document, the legacy registry (`push_target_known` = `SessionRegistry.session_exists`, wired in `server.py`) | read (store and in-process) |
+| Composed graph reads in a bound session | `GraphService._read` → `SessionGate.read_session` → `_mode`, then `compose` (layer store); `GraphService.reading_in` → `SessionGate.is_staged` (session tools resolving node ids on their canvas) | read: as `_mode`, plus staged entries from the layer store for composed reads. `is_staged` checks the record and cached session mode | read (store and in-process) |
 | Direct graph write with `expected_session_seq` | `SessionGate.for_write` | read: cached `session.seq`; refuses with `SessionSeqConflict` on mismatch. Writes the graph only | read (in-process) |
-| Function invocation and broker in a session | `functions/invocation.py`, `functions/broker.py` → `SessionGate.named_mode` | read: as `_mode`; refuses a session that is not staged | read (in-process) |
+| Function invocation and broker in a session | `functions/invocation.py`, `functions/broker.py` → `SessionGate.named_mode` | read: as `_mode`; refuses a session that is not staged | read (store and in-process) |
 | MCP session facts | `mcp_tools._session_facts` | read: cached session, `connected_count`, `SessionRegistry.has_consumer` (legacy consumer count) | read (in-process) |
 
 ## 8. Where interception and fencing would be needed
@@ -294,8 +296,9 @@ seq, or reads or writes that data, needs one place to route it:
   `templates.insert_template`, which skip the public methods.
 - **`SessionGate`** (`_mode`, `for_write`, `read_session`, `is_staged`,
   `named_mode`): every graph read and write bound to a session resolves its
-  mode from the cached document and the legacy registry, and a direct write
-  with `expected_session_seq` compares it with the cached `session.seq`.
+  mode from the staged-session record and, when absent, the cached document
+  or legacy registry; a direct write with `expected_session_seq` compares it
+  with the cached `session.seq`.
 - **The three direct `apply_state_op` callers**, which skip both primitives:
   `stage_graph_change` (every staged graph write and federation adoption),
   `announce_layer_change` (merge and discard), and `get_or_create` with an

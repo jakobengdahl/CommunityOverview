@@ -394,14 +394,19 @@ def test_push_reads_refuse_a_staged_document_without_its_record(
     assert result["success"] is False and result["error"] == expected
 
 
-def test_reading_in_refuses_a_retired_record_without_a_session_document(world):
+@pytest.mark.parametrize("retired", [False, True])
+def test_reading_in_uses_staged_record_without_a_session_document(world, retired):
     sid = "1111-2222-3333-4444"
     world.write_modes.record_staged(sid)
-    world.write_modes.retire(sid, require_empty=True)
+    if retired:
+        world.write_modes.retire(sid, require_empty=True)
     assert world.manager.get_session(sid) is None
     with world.service.reading_in(sid):
         result = world.service.resolve_session_nodes(["a"])
-    assert result["success"] is False and result["error"] == "session_not_found"
+    if retired:
+        assert result["success"] is False and result["error"] == "session_not_found"
+    else:
+        assert result["success"] is True
 
 
 @pytest.mark.asyncio
