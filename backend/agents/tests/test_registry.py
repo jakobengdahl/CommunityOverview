@@ -495,6 +495,22 @@ class TestHandleAgentUpdated:
         assert "agent-001" not in registry._scheduler.registrations()
         assert registry.enqueue_for_subscription("sub-001", {"event_id": "e"}) is False
 
+    @pytest.mark.parametrize("mode", ["external", "unknown-mode"])
+    def test_agent_outside_core_modes_runs_no_worker(
+        self, registry, mock_storage, sample_agent_node, mode
+    ):
+        self._put_agent(mock_storage, sample_agent_node, enabled=True)
+        registry.handle_agent_updated("agent-001")
+        worker = registry._workers["agent-001"]
+
+        self._put_agent(mock_storage, sample_agent_node, agent_mode=mode)
+        registry.handle_agent_updated("agent-001")
+        worker.stop.assert_called_once_with(wait=True)
+        assert registry.is_agent_subscription("sub-001") is False
+
+        registry.handle_agent_created("agent-001")
+        assert registry._workers == {}
+
     def test_disabled_agent_without_worker_stays_stopped(
         self, registry, mock_storage, sample_agent_node
     ):

@@ -585,6 +585,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | GET | `/api/import/{job_id}` | Status of one import's background embedding job (`queued`/`running`/`succeeded`/`failed`/`cancelled`, plus `embeddings_status`), or of a merge's audit record (its `import_id`). Requires whole-graph read access: denied callers receive 403, narrowed callers 409 `import_requires_full_graph_access` |
 | GET | `/api/import` | List import jobs, newest first. Each row has a `mode` (`replace`/`merge`); a merge's audit record also carries `merge_status` (`committed`/`outcome_unknown`), `plan_digest`, `counts` and `embeddings_job_id`, and a merge's embeddings job its `import_id`. Requires the same whole-graph read access as the single-job endpoint |
 | GET | `/api/{custom-path}` | Config-driven dedicated interface for one node/edge type (see Custom REST Interfaces below). Registered only for configured types. |
+| GET | `/agents/modes` | Agent modes and the configured built-in definitions and external connectors; with `agent_id`, that Agent's availability, error code and capabilities (404 when not a visible Agent), read in the session the header names. See [Agent modes](../docs/EVENT_SUBSCRIPTIONS.md#agent-modes) |
 | GET | `/agents/schedules` | List all agent schedules (for external scheduler reconciliation) |
 | GET | `/agents/runs` | List durable AgentRun history (filter by `agent_id`, `kind`, `status`, `limit`), newest-first, limited to the retention read window |
 | GET | `/agents/runs/retention-policy` | Effective run-history retention policy and the last sweep's content-free record |
@@ -1390,7 +1391,8 @@ generic mutation tools remain available for editing and legacy configurations.
 | `get_related_nodes` | Get nodes connected through visible nodes only |
 | `find_similar_nodes` | Find nodes with similar names |
 | `add_nodes` | Add new nodes and edges |
-| `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship |
+| `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship; `agent_mode` `manual` (default, `task_prompt`), `built_in` (`built_in_id`) or `external` (`external.connector_id`, `external.secret_ref`) |
+| `get_agent_modes` | Agent modes and their configured choices; with `agent_id`, that Agent's availability (MCP only) |
 | `create_event_subscription` | Create a subscription with validated filters and a public HTTP(S) delivery URL |
 | `create_skill` | Create a Skill with nonempty content and when-to-use instructions; `discoverable` (default `false`) lists it in a `public` ARD manifest |
 | `create_active_knowledge_collection` | Create a collection with a validated, unique kiosk short name |

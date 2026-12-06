@@ -39,6 +39,7 @@ from backend.runtime.authorization import (
 from backend.federation import FederationManager
 from backend.runtime import session_context
 from backend.skills import lock as skill_lock
+from backend.config import agent_modes
 
 from . import access, attachments, queries, mutations, views, import_service
 from . import attachment_tools, staged_review
@@ -772,6 +773,20 @@ class GraphService:
                 storage, self._authorization_hook, node_id
             ),
         )
+
+    def get_agent_modes(self, agent_id: Optional[str] = None) -> Dict[str, Any]:
+        """The configured agent mode choices and, with ``agent_id``, that
+        Agent's availability, read as get_node_details reads the node."""
+        result = {"success": True, **agent_modes.current_config().public()}
+        if agent_id is None:
+            return result
+        details = self.get_node_details(agent_id)
+        if not details.get("success"):
+            return details
+        if details["node"].get("type") != agent_modes.AGENT_NODE_TYPE:
+            return {"success": False, "error": f"Node with ID {agent_id} not found"}
+        result["agent"] = agent_modes.availability(details["node"])
+        return result
 
     def get_related_nodes(
         self,

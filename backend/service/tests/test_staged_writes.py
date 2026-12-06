@@ -1,3 +1,4 @@
+# covers: backend/service/staging.py
 """Staged writes (docs/SESSION_OVERLAY_CONTRACT.md §5, §6, §9, §13, §14).
 
 Run over the file backend and, when a server is configured, PostgreSQL: the
@@ -1338,6 +1339,28 @@ def test_adopting_twice_in_a_staged_session_finds_the_layer_copy(world, tmp_path
         second = world.service.adopt_federated_node("federated::esam-main::remote-1")
     assert first["success"] is True
     assert "already adopted" in second["message"]
+
+
+def test_a_staged_adopt_refuses_an_agent_external_block_beyond_references(
+    world, tmp_path
+):
+    from backend.service.tests.test_federated_adoption import (
+        _REMOTE_AGENT_WITH_EXTRA_EXTERNAL_KEY,
+        _service_with_cached_federated_node,
+    )
+
+    (tmp_path / "fed").mkdir()
+    fed = _service_with_cached_federated_node(
+        tmp_path / "fed", source_node=_REMOTE_AGENT_WITH_EXTRA_EXTERNAL_KEY
+    )
+    world.service._federation_manager = fed._federation_manager
+    sid = world.staged_session()
+    with bind_session(sid):
+        result = world.service.adopt_federated_node(
+            "federated::esam-main::remote-agent-1"
+        )
+    assert result["agent_mode_error"] == "external_config_invalid"
+    assert world.layer(sid) == {}
 
 
 @pytest.mark.parametrize("staged", [False, True])

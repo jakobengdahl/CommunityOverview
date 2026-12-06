@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, TYPE_CHECKING
 from enum import Enum
 
+from backend.config import agent_modes
 from backend.config.model_profiles import (
     ModelProfile,
     ProfileResolution,
@@ -311,6 +312,25 @@ class AgentConfig:
     # None, the agent inherits the application default profile — or, when no
     # profiles are configured at all, the legacy AgentsSettings LLM fields.
     model_profile_id: Optional[str] = None
+    # manual | built_in | external (backend/config/agent_modes.py); kept as
+    # stored, so an invalid value fails closed in runs_in_core.
+    agent_mode: Any = agent_modes.DEFAULT_AGENT_MODE
+    built_in_id: Optional[str] = None
+    external: Optional[Dict[str, Any]] = None
+
+    @property
+    def runs_in_core(self) -> bool:
+        """Whether the core may start a worker for this agent's mode."""
+        return agent_modes.runs_in_core(self.mode_metadata())
+
+    def mode_metadata(self) -> Dict[str, Any]:
+        """The mode keys of the node metadata this config was read from."""
+        metadata: Dict[str, Any] = {"agent_mode": self.agent_mode}
+        if self.built_in_id is not None:
+            metadata["built_in_id"] = self.built_in_id
+        if self.external is not None:
+            metadata["external"] = self.external
+        return metadata
 
     @classmethod
     def from_node(cls, node: Any) -> "AgentConfig":
@@ -346,6 +366,9 @@ class AgentConfig:
             skill_node_ids=metadata.get("skill_node_ids", []),
             schedule=AgentSchedule.from_dict(metadata.get("schedule") or {}),
             model_profile_id=metadata.get("model_profile_id"),
+            agent_mode=agent_modes.mode_of(metadata),
+            built_in_id=metadata.get("built_in_id"),
+            external=metadata.get("external"),
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -364,6 +387,9 @@ class AgentConfig:
             "skill_node_ids": self.skill_node_ids,
             "schedule": self.schedule.to_dict() if self.schedule else None,
             "model_profile_id": self.model_profile_id,
+            "agent_mode": self.agent_mode,
+            "built_in_id": self.built_in_id,
+            "external": self.external,
         }
 
 

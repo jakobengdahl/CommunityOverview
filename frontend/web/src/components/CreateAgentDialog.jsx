@@ -1,11 +1,19 @@
-import { useState, useEffect, useId } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
+import { getAgentModes } from '../services/api';
+import AgentAvailability, { MODE_ERRORS } from './AgentAvailability';
 import './CreateSubscriptionDialog.css'; // Reuse the same styles
 
 // The backend caps an agent name at 185 so "<name> - Subscription" fits the
 // 200-character Node.name limit; a longer name fails the whole create.
 const AGENT_NAME_MAX_LENGTH = 185;
+// The server's rule (backend/config/agent_modes.py, _SECRET_REF_RE plus the
+// connector match), mirrored exactly: the field takes a reference, never the
+// secret, and the client accepts what the server accepts.
+const SECRET_REF =
+  /^secret:\/\/([a-z]{1,12}[0-9]{0,2}(?:-[a-z]{1,12}[0-9]{0,2}){0,5})\/((?!(?:sk|pk|rk|glpat|gldt|glrt|glptt|xox[a-z])-)[a-z]{1,12}[0-9]{0,2}(?:-[a-z]{1,12}[0-9]{0,2}){0,5})(?![\s\S])/;
+const validRef = (ref, connector) => Boolean(connector && SECRET_REF.exec(ref)?.[1] === connector);
 
 // The dialog names an agent `<prefix>-node` and its subscription
 // `<prefix>-subscription`. Agents saved before the loop guard used the node id
@@ -39,6 +47,13 @@ export default function CreateAgentDialog({
   onViewProposals,
 }) {
   const titleId = useId();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const { t } = useI18n();
   const schema = useGraphStore((state) => state.schema);
   const editingAgentId = initialData?.agent?.id || null;
@@ -49,6 +64,15 @@ export default function CreateAgentDialog({
   const [aliases, setAliases] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [taskPrompt, setTaskPrompt] = useState('');
+  const [mode, setMode] = useState('manual');
+  const [builtInId, setBuiltInId] = useState('');
+  const [connectorId, setConnectorId] = useState('');
+  const [secretRef, setSecretRef] = useState('');
+  const [catalog, setCatalog] = useState(null);
+  const [catalogError, setCatalogError] = useState(false);
+  const [modeError, setModeError] = useState('');
+  const [serverError, setServerError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // MCP Integrations
   const [availableIntegrations, setAvailableIntegrations] = useState([]);
@@ -70,6 +94,15 @@ export default function CreateAgentDialog({
     if (initialData) {
       const { agent, subscription } = initialData;
 
+      const metadata = agent.metadata || {};
+      setMode(metadata.agent_mode || 'manual');
+      setBuiltInId(metadata.built_in_id || '');
+      // Prefill only a stored pair the server accepts, so an invalid
+      // imported value is never shown back.
+      const external = metadata.external;
+      const storedValid = validRef(external?.secret_ref, external?.connector_id);
+      setConnectorId(storedValid ? external.connector_id : '');
+      setSecretRef(storedValid ? external.secret_ref : '');
       // Agent fields
       setName(agent.name || '');
       setDescription(agent.description || '');
@@ -119,6 +152,20 @@ export default function CreateAgentDialog({
       }
     }
   }, [initialData]);
+
+  useEffect(() => {
+    let active = true;
+    getAgentModes(editingAgentId)
+      .then((data) => {
+        if (active) setCatalog(data);
+      })
+      .catch(() => {
+        if (active) setCatalogError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [editingAgentId]);
 
   // Fetch available MCP integrations from server
   useEffect(() => {
@@ -173,7 +220,7 @@ export default function CreateAgentDialog({
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!name.trim()) {
@@ -186,54 +233,123 @@ export default function CreateAgentDialog({
       return;
     }
 
-    if (!taskPrompt.trim()) {
+    if (mode === 'manual' && !taskPrompt.trim()) {
       alert(t('agent_dialog.task_prompt_required'));
       return;
     }
 
-    const aliasList = aliases
-      .split(',')
-      .map((a) => a.trim())
-      .filter(Boolean);
+    if (mode === 'built_in' && !builtInId) {
+      setModeError('built_in_id_missing');
+      return;
+    }
+    if (mode === 'external' && !validRef(secretRef, connectorId)) {
+      setModeError('external_config_invalid');
+      return;
+    }
+    setModeError('');
+    const modeMetadata = { agent_mode: mode };
+    if (mode === 'built_in') modeMetadata.built_in_id = builtInId;
+    if (mode === 'external')
+      modeMetadata.external = { connector_id: connectorId, secret_ref: secretRef };
+    // Clear stale external data on mode changes, including invalid imported data.
+    if (initialData?.agent?.metadata?.external && mode !== 'external') modeMetadata.external = null;
+    setSaving(true);
+    try {
+      const aliasList = aliases
+        .split(',')
+        .map((a) => a.trim())
+        .filter(Boolean);
 
-    // Logic for Create vs Update
-    if (initialData) {
-      // UPDATE existing agent
-      const agentId = initialData.agent.id;
-      const subscriptionId = initialData.subscription?.id;
+      // Logic for Create vs Update
+      if (initialData) {
+        // UPDATE existing agent
+        const agentId = initialData.agent.id;
+        const subscriptionId = initialData.subscription?.id;
 
-      // Update Agent Node
-      const agentUpdates = {
-        name: name.trim(),
-        description: description.trim(),
-        summary: `MCP agent with ${selectedIntegrations.length} integration(s)`,
-        aliases: aliasList,
-        metadata: {
-          ...initialData.agent.metadata,
-          subscription_id: subscriptionId, // Preserve or set ID
-          // New structure
-          enabled: enabled,
-          prompts: {
-            task_prompt: taskPrompt.trim(),
+        // Update Agent Node
+        const agentUpdates = {
+          name: name.trim(),
+          description: description.trim(),
+          summary: `MCP agent with ${selectedIntegrations.length} integration(s)`,
+          aliases: aliasList,
+          metadata: {
+            ...initialData.agent.metadata,
+            ...modeMetadata,
+            subscription_id: subscriptionId, // Preserve or set ID
+            // New structure
+            enabled: enabled,
+            prompts: {
+              task_prompt: taskPrompt.trim(),
+            },
+            mcp_integration_ids: selectedIntegrations,
+            // Remove legacy key if it exists to avoid confusion
+            agent: undefined,
           },
-          mcp_integration_ids: selectedIntegrations,
-          // Remove legacy key if it exists to avoid confusion
-          agent: undefined,
-        },
-      };
+        };
 
-      // Update Subscription Node (if exists)
-      let subscriptionUpdates = null;
-      if (subscriptionId && initialData.subscription) {
-        subscriptionUpdates = {
+        // Update Subscription Node (if exists)
+        let subscriptionUpdates = null;
+        if (subscriptionId && initialData.subscription) {
+          subscriptionUpdates = {
+            name: `${name.trim()} - Subscription`,
+            description: `Event subscription for agent: ${name.trim()}`,
+            summary: `Listens to ${Object.entries(operations)
+              .filter(([_, v]) => v)
+              .map(([k]) => k)
+              .join(', ')} events`,
+            metadata: {
+              ...initialData.subscription.metadata,
+              filters: {
+                target: {
+                  entity_kind: 'node',
+                  node_types: selectedNodeTypes,
+                },
+                operations: Object.entries(operations)
+                  .filter(([_, v]) => v)
+                  .map(([k]) => k),
+                keywords: {
+                  any: keywords
+                    .split(',')
+                    .map((k) => k.trim())
+                    .filter((k) => k),
+                },
+              },
+              delivery: {
+                ...initialData.subscription.metadata.delivery,
+                webhook_url: webhookUrl.trim() || `internal://agent/${agentId}`,
+                ...healedIgnoreOrigins(
+                  agentId,
+                  subscriptionId,
+                  initialData.subscription.metadata.delivery?.ignore_origins
+                ),
+              },
+            },
+          };
+        }
+
+        await onSave({
+          agentId,
+          agentUpdates,
+          subscriptionId,
+          subscriptionUpdates,
+        });
+      } else {
+        // CREATE new agent
+        const idPrefix = 'agent-' + Date.now().toString(36);
+        const subscriptionId = idPrefix + '-subscription';
+        const agentId = idPrefix + '-node';
+
+        // Create the EventSubscription node
+        const subscriptionNode = {
+          id: subscriptionId,
           name: `${name.trim()} - Subscription`,
+          type: 'EventSubscription',
           description: `Event subscription for agent: ${name.trim()}`,
           summary: `Listens to ${Object.entries(operations)
             .filter(([_, v]) => v)
             .map(([k]) => k)
             .join(', ')} events`,
           metadata: {
-            ...initialData.subscription.metadata,
             filters: {
               target: {
                 entity_kind: 'node',
@@ -250,97 +366,55 @@ export default function CreateAgentDialog({
               },
             },
             delivery: {
-              ...initialData.subscription.metadata.delivery,
               webhook_url: webhookUrl.trim() || `internal://agent/${agentId}`,
-              ...healedIgnoreOrigins(
-                agentId,
-                subscriptionId,
-                initialData.subscription.metadata.delivery?.ignore_origins
-              ),
+              // Prevent loops: the runtime stamps the agent's own writes with
+              // `agent:<agent node id>`, and the dispatcher matches it exactly.
+              ignore_origins: [`agent:${agentId}`],
+              ignore_session_ids: [],
             },
           },
         };
+
+        // Create the Agent node
+        const agentNode = {
+          id: agentId,
+          name: name.trim(),
+          type: 'Agent',
+          description: description.trim() || `AI agent: ${name.trim()}`,
+          summary: `MCP agent with ${selectedIntegrations.length} integration(s)`,
+          aliases: aliasList,
+          metadata: {
+            subscription_id: subscriptionId,
+            ...modeMetadata,
+            enabled: enabled,
+            prompts: {
+              task_prompt: taskPrompt.trim(),
+            },
+            mcp_integration_ids: selectedIntegrations,
+          },
+        };
+
+        // Save both nodes (and optionally a relationship edge)
+        await onSave({
+          nodes: [subscriptionNode, agentNode],
+          edges: [
+            {
+              source: agentNode.id,
+              target: subscriptionNode.id,
+              type: 'RELATES_TO',
+            },
+          ],
+        });
       }
-
-      onSave({
-        agentId,
-        agentUpdates,
-        subscriptionId,
-        subscriptionUpdates,
-      });
-    } else {
-      // CREATE new agent
-      const idPrefix = 'agent-' + Date.now().toString(36);
-      const subscriptionId = idPrefix + '-subscription';
-      const agentId = idPrefix + '-node';
-
-      // Create the EventSubscription node
-      const subscriptionNode = {
-        id: subscriptionId,
-        name: `${name.trim()} - Subscription`,
-        type: 'EventSubscription',
-        description: `Event subscription for agent: ${name.trim()}`,
-        summary: `Listens to ${Object.entries(operations)
-          .filter(([_, v]) => v)
-          .map(([k]) => k)
-          .join(', ')} events`,
-        metadata: {
-          filters: {
-            target: {
-              entity_kind: 'node',
-              node_types: selectedNodeTypes,
-            },
-            operations: Object.entries(operations)
-              .filter(([_, v]) => v)
-              .map(([k]) => k),
-            keywords: {
-              any: keywords
-                .split(',')
-                .map((k) => k.trim())
-                .filter((k) => k),
-            },
-          },
-          delivery: {
-            webhook_url: webhookUrl.trim() || `internal://agent/${agentId}`,
-            // Prevent loops: the runtime stamps the agent's own writes with
-            // `agent:<agent node id>`, and the dispatcher matches it exactly.
-            ignore_origins: [`agent:${agentId}`],
-            ignore_session_ids: [],
-          },
-        },
-      };
-
-      // Create the Agent node
-      const agentNode = {
-        id: agentId,
-        name: name.trim(),
-        type: 'Agent',
-        description: description.trim() || `AI agent: ${name.trim()}`,
-        summary: `MCP agent with ${selectedIntegrations.length} integration(s)`,
-        aliases: aliasList,
-        metadata: {
-          subscription_id: subscriptionId,
-          enabled: enabled,
-          prompts: {
-            task_prompt: taskPrompt.trim(),
-          },
-          mcp_integration_ids: selectedIntegrations,
-        },
-      };
-
-      // Save both nodes (and optionally a relationship edge)
-      onSave({
-        nodes: [subscriptionNode, agentNode],
-        edges: [
-          {
-            source: agentNode.id,
-            target: subscriptionNode.id,
-            type: 'RELATES_TO',
-          },
-        ],
-      });
+      if (mounted.current) onClose();
+    } catch (error) {
+      const code = error?.data?.agent_mode_error;
+      setModeError(MODE_ERRORS.has(code) ? code : 'save_failed');
+      // A server refusal without a known mode code still says why, inline.
+      setServerError(error?.status && !error.statusOnly ? error.message : '');
+    } finally {
+      setSaving(false);
     }
-    onClose();
   };
 
   return (
@@ -409,56 +483,144 @@ export default function CreateAgentDialog({
             </div>
 
             <div className="form-group">
-              <label htmlFor="agent-task-prompt">{t('agent_dialog.task_prompt_label')}</label>
-              <textarea
-                id="agent-task-prompt"
-                value={taskPrompt}
-                onChange={(e) => setTaskPrompt(e.target.value)}
-                placeholder={t('agent_dialog.task_prompt_placeholder')}
-                rows={8}
-                required
-                style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}
-              />
-              <small>{t('agent_dialog.task_prompt_help')}</small>
+              <label htmlFor="agent-mode">{t('agent_dialog.mode_label')}</label>
+              <select
+                id="agent-mode"
+                value={mode}
+                onChange={(e) => {
+                  setMode(e.target.value);
+                  setModeError('');
+                }}
+              >
+                <option value="manual">{t('agent_dialog.mode_manual')}</option>
+                <option value="built_in">{t('agent_dialog.mode_built_in')}</option>
+                <option value="external">{t('agent_dialog.mode_external')}</option>
+              </select>
+              {catalogError ? (
+                <p role="alert">{t('agent_dialog.catalog_error')}</p>
+              ) : !catalog ? (
+                <p>{t('agent_dialog.catalog_loading')}</p>
+              ) : null}
+              <AgentAvailability status={catalog?.agent} />
             </div>
-          </div>
-
-          <div className="form-section">
-            <h3>{t('agent_dialog.section_integrations')}</h3>
-            <p style={{ margin: '0 0 0.75rem 0', color: '#888', fontSize: '0.85rem' }}>
-              {t('agent_dialog.integrations_help')}
-            </p>
-
-            {loadingIntegrations ? (
-              <p style={{ color: '#888' }}>{t('agent_dialog.integrations_loading')}</p>
-            ) : availableIntegrations.length === 0 ? (
-              <p style={{ color: '#888' }}>{t('agent_dialog.integrations_empty')}</p>
-            ) : (
-              <div className="checkbox-group">
-                {availableIntegrations.map((integration) => (
-                  <label
-                    key={integration.id}
-                    className="checkbox-label"
-                    style={{ marginBottom: '0.5rem' }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedIntegrations.includes(integration.id)}
-                      onChange={() => handleToggleIntegration(integration.id)}
-                    />
-                    <span>
-                      <strong>{integration.id}</strong>
-                      {integration.description && (
-                        <span style={{ color: '#888', marginLeft: '0.5rem' }}>
-                          - {integration.description}
-                        </span>
-                      )}
-                    </span>
-                  </label>
-                ))}
+            {mode === 'built_in' && (
+              <div className="form-group">
+                <label htmlFor="agent-built-in">{t('agent_dialog.built_in_label')}</label>
+                <select
+                  id="agent-built-in"
+                  value={builtInId}
+                  onChange={(e) => {
+                    setBuiltInId(e.target.value);
+                    setModeError('');
+                  }}
+                >
+                  <option value="">{t('agent_dialog.built_in_select')}</option>
+                  {builtInId && !catalog?.built_in?.some((item) => item.id === builtInId) && (
+                    <option value={builtInId}>
+                      {builtInId} ({t('agent_dialog.availability_unavailable')})
+                    </option>
+                  )}
+                  {(catalog?.built_in || []).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+                {catalog && !catalog.built_in?.length && (
+                  <small>{t('agent_dialog.built_in_empty')}</small>
+                )}
+              </div>
+            )}
+            {mode === 'external' && (
+              <>
+                <div className="form-group">
+                  <label htmlFor="agent-connector">{t('agent_dialog.connector_label')}</label>
+                  <input
+                    id="agent-connector"
+                    value={connectorId}
+                    onChange={(e) => {
+                      setConnectorId(e.target.value);
+                      setModeError('');
+                    }}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="agent-secret-ref">{t('agent_dialog.secret_ref_label')}</label>
+                  <input
+                    id="agent-secret-ref"
+                    value={secretRef}
+                    onChange={(e) => {
+                      setSecretRef(e.target.value);
+                      setModeError('');
+                    }}
+                    autoComplete="off"
+                  />
+                  <small>{t('agent_dialog.secret_ref_help')}</small>
+                </div>
+              </>
+            )}
+            {modeError && (
+              <p role="alert">
+                {modeError === 'save_failed' && serverError
+                  ? t('agent_dialog.error_save_rejected', { detail: serverError })
+                  : t(`agent_dialog.error_${modeError}`)}
+              </p>
+            )}
+            {mode === 'manual' && (
+              <div className="form-group">
+                <label htmlFor="agent-task-prompt">{t('agent_dialog.task_prompt_label')}</label>
+                <textarea
+                  id="agent-task-prompt"
+                  value={taskPrompt}
+                  onChange={(e) => setTaskPrompt(e.target.value)}
+                  placeholder={t('agent_dialog.task_prompt_placeholder')}
+                  rows={8}
+                  required
+                  style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}
+                />
+                <small>{t('agent_dialog.task_prompt_help')}</small>
               </div>
             )}
           </div>
+
+          {mode === 'manual' && (
+            <div className="form-section">
+              <h3>{t('agent_dialog.section_integrations')}</h3>
+              <p style={{ margin: '0 0 0.75rem 0', color: '#888', fontSize: '0.85rem' }}>
+                {t('agent_dialog.integrations_help')}
+              </p>
+
+              {loadingIntegrations ? (
+                <p style={{ color: '#888' }}>{t('agent_dialog.integrations_loading')}</p>
+              ) : availableIntegrations.length === 0 ? (
+                <p style={{ color: '#888' }}>{t('agent_dialog.integrations_empty')}</p>
+              ) : (
+                <div className="checkbox-group">
+                  {availableIntegrations.map((integration) => (
+                    <label
+                      key={integration.id}
+                      className="checkbox-label"
+                      style={{ marginBottom: '0.5rem' }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedIntegrations.includes(integration.id)}
+                        onChange={() => handleToggleIntegration(integration.id)}
+                      />
+                      <span>
+                        <strong>{integration.id}</strong>
+                        {integration.description && (
+                          <span style={{ color: '#888', marginLeft: '0.5rem' }}>
+                            - {integration.description}
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="form-section">
             <h3>{t('agent_dialog.section_trigger')}</h3>
@@ -544,7 +706,7 @@ export default function CreateAgentDialog({
             <button type="button" className="btn-secondary" onClick={onClose}>
               {t('agent_dialog.cancel')}
             </button>
-            <button type="submit" className="btn-primary">
+            <button type="submit" className="btn-primary" disabled={saving}>
               {initialData ? t('agent_dialog.submit_edit') : t('agent_dialog.submit')}
             </button>
           </div>

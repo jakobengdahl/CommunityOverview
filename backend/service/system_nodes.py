@@ -7,8 +7,17 @@ from typing import Dict, List, Literal, Optional
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
+from backend.config import agent_modes
 from backend.core import layer_store
 from backend.core.events.delivery import is_safe_url
 from backend.runtime import session_context
@@ -57,8 +66,28 @@ class FiltersInput(CreateInput):
     federation: FederationInput = Field(default_factory=FederationInput)
 
 
+class ExternalAgentInput(CreateInput):
+    """References only: a managed connector id and the credential's
+    ``secret://<connector-id>/<name>`` identifier, never the credential
+    itself."""
+
+    connector_id: str = Field(min_length=1, max_length=100)
+    secret_ref: str
+
+    @field_validator("secret_ref")
+    @classmethod
+    def _secret_reference(cls, v: str) -> str:
+        if not agent_modes.is_secret_ref(v):
+            raise ValueError("must be secret://<connector-id>/<name>")
+        return v
+
+
 class AgentInput(NamedInput):
-    task_prompt: str = Field(min_length=1)
+    agent_mode: Literal["manual", "built_in", "external"] = "manual"
+    # manual: required. built_in and external agents take theirs elsewhere.
+    task_prompt: str = ""
+    built_in_id: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    external: Optional[ExternalAgentInput] = None
     enabled: bool = True
     filters: FiltersInput = Field(default_factory=FiltersInput)
     mcp_integration_ids: List[str] = Field(default_factory=lambda: ["GRAPH"])
@@ -66,6 +95,17 @@ class AgentInput(NamedInput):
     autonomy_level: Literal["observe", "assist", "propose", "act_after_approval"] = (
         "act_after_approval"
     )
+
+    @model_validator(mode="after")
+    def _mode_fields(self):
+        required = {
+            "manual": ("task_prompt", self.task_prompt),
+            "built_in": ("built_in_id", self.built_in_id),
+            "external": ("external", self.external),
+        }[self.agent_mode]
+        if not required[1]:
+            raise ValueError(f"agent_mode {self.agent_mode} requires {required[0]}")
+        return self
 
 
 class EventSubscriptionInput(NamedInput):
@@ -156,6 +196,7 @@ def _assemble(config, storage, graph_access):
             },
         }
         metadata = {
+            "agent_mode": config.agent_mode,
             "enabled": config.enabled,
             "subscription_id": subscription_id,
             "prompts": {"task_prompt": config.task_prompt},
@@ -163,6 +204,10 @@ def _assemble(config, storage, graph_access):
             "tool_allowlist": config.tool_allowlist,
             "autonomy_level": config.autonomy_level,
         }
+        if config.agent_mode == agent_modes.MODE_BUILT_IN:
+            metadata["built_in_id"] = config.built_in_id
+        elif config.agent_mode == agent_modes.MODE_EXTERNAL:
+            metadata["external"] = config.external.model_dump()
         agent = {"id": node_id, "type": "Agent", **common, "metadata": metadata}
         # The subscription must already exist when the Agent create event starts it.
         return (
@@ -332,7 +377,12 @@ def make_system_create_tools(service, *, event_origin=None):
         visualization_session_id: Optional[str] = None,
         expected_session_seq: Optional[int] = None,
     ):
-        """Create an Agent (enabled by default) and its linked internal event subscription."""
+        """Create an Agent (enabled by default) and its linked internal event subscription.
+
+        agent_mode: manual (task_prompt), built_in (built_in_id from
+        get_agent_modes) or external (external.connector_id from
+        get_agent_modes and external.secret_ref as
+        secret://<connector-id>/<name>; never a credential)."""
         return create(
             AgentInput, config, visualization_session_id, expected_session_seq
         )

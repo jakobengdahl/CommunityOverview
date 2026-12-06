@@ -825,3 +825,60 @@ def test_clean_worker_exception_diagnostics(agent_config, agent_settings, caplog
         and "raising_frame=" in line
         for line in lines
     )
+
+
+def test_built_in_agent_runs_its_current_definition_or_not_at_all(
+    agent_config, agent_settings, monkeypatch
+):
+    from backend.agents.worker import EventItem
+    from backend.config import agent_modes
+
+    catalog = agent_modes.AgentModesConfig(
+        built_in=[
+            {
+                "id": "reviewer",
+                "name": "Reviewer",
+                "task_prompt": "Definition prompt",
+                "mcp_integration_ids": ["WEB"],
+            }
+        ]
+    )
+    monkeypatch.setattr(agent_modes, "current_config", lambda: catalog)
+    build_prompt = MagicMock(return_value="system")
+    monkeypatch.setattr("backend.agents.worker.build_agent_system_prompt", build_prompt)
+    loader = MagicMock()
+    loader.get_tool_definitions.return_value = []
+    results = []
+    worker = AgentWorker(
+        config=replace(agent_config, agent_mode="built_in", built_in_id="reviewer"),
+        settings=agent_settings,
+        mcp_loader=loader,
+        graph_service=MagicMock(),
+        on_result=results.append,
+    )
+    worker._llm_client = MagicMock()
+    worker._llm_client.execute_with_tools.return_value = {
+        "success": True,
+        "trace": [],
+        "final_response": "ok",
+    }
+
+    worker._process_event(EventItem("event-1", {"event_type": "node.create"}))
+    assert build_prompt.call_args.kwargs["task_prompt"] == "Definition prompt"
+    loader.get_tool_definitions.assert_called_once_with(integration_ids=["WEB"])
+
+    # An empty integration list in a definition means no tools, not all of them.
+    catalog.built_in[0] = catalog.built_in[0].model_copy(
+        update={"mcp_integration_ids": []}
+    )
+    loader.get_tool_definitions.reset_mock()
+    worker._process_event(EventItem("event-1b", {"event_type": "node.create"}))
+    loader.get_tool_definitions.assert_not_called()
+    assert worker._llm_client.execute_with_tools.call_args.kwargs["tools"] == []
+
+    # The definition leaves the configuration while the worker is running.
+    catalog.built_in.clear()
+    worker._llm_client.execute_with_tools.reset_mock()
+    worker._process_event(EventItem("event-2", {"event_type": "node.create"}))
+    worker._llm_client.execute_with_tools.assert_not_called()
+    assert results[-1].success is False

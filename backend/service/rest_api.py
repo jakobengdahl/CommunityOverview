@@ -822,7 +822,15 @@ def _raise_for_invalid_update(result: Dict[str, Any]) -> None:
         VALIDATION_ERROR_CODE
     ):
         raise HTTPException(
-            status_code=422, detail=result.get("error") or result.get("message")
+            status_code=422,
+            detail=(
+                {
+                    "message": result.get("error") or result.get("message"),
+                    "agent_mode_error": result["agent_mode_error"],
+                }
+                if result.get("agent_mode_error")
+                else result.get("error") or result.get("message")
+            ),
         )
 
 
@@ -1035,7 +1043,17 @@ def _register_node_crud_endpoints(router: APIRouter, service: GraphService) -> N
             )
         _raise_for_access_denied(result)
         if not result.get("success", True):
-            raise HTTPException(status_code=400, detail=result.get("message"))
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    {
+                        "message": result.get("message"),
+                        "agent_mode_error": result["agent_mode_error"],
+                    }
+                    if result.get("agent_mode_error")
+                    else result.get("message")
+                ),
+            )
         return result
 
     @router.patch("/nodes/{node_id}")

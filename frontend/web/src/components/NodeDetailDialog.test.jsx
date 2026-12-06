@@ -71,4 +71,18 @@ describe('NodeDetailDialog', () => {
     render(<NodeDetailDialog node={node} onClose={vi.fn()} initialView="history" />);
     expect(screen.queryByTestId('attachments-panel')).toBeNull();
   });
+
+  it('shows an Agent node its availability and error from the API', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        agent: { availability: 'unavailable', error: { code: 'connector_not_found' } },
+      }),
+    });
+    render(<NodeDetailDialog node={{ id: 'ag 1', data: { type: 'Agent' } }} onClose={vi.fn()} />);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'agent_dialog.availability_unavailable: agent_dialog.error_connector_not_found'
+    );
+    expect(global.fetch).toHaveBeenCalledWith('/agents/modes?agent_id=ag%201', expect.anything());
+  });
 });

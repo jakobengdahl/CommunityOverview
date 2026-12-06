@@ -73,6 +73,7 @@ _HOST_SESSION_AWARE: Sequence[Tuple[str, str]] = (
     ("POST", r"/ui/chat/stream"),
     ("POST", r"/ui/chat/simple"),
     ("POST", r"/agents/proposals/[^/]+/approve"),
+    ("GET", r"/agents/modes"),
     ("*", r"/mcp(/.*)?"),
 )
 
