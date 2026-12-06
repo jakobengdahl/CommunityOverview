@@ -977,7 +977,12 @@ function App() {
           if (!op.group_id) return false;
           setRemoteAnnotationOps((prev) => [
             ...(prev || []),
-            { action: 'membership', groupId: op.group_id, members: op.member_node_ids || [] },
+            {
+              action: 'membership',
+              groupId: op.group_id,
+              members: op.member_node_ids || [],
+              ...(Object.hasOwn(op, 'updated_by') ? { updated_by: op.updated_by } : {}),
+            },
           ]);
           return true;
         default:
@@ -3070,7 +3075,8 @@ function App() {
                 setAppearanceError((error) => (error?.dialog === pending.dialog ? null : error));
               }
               if (baselineResult === false && !meta.currentAppearance) {
-                release?.();
+                // Its attribution may still have been queued for the canvas.
+                if (release) releaseAfterDraw(release);
                 return;
               }
               let deferredRelease = false;
@@ -3112,6 +3118,11 @@ function App() {
       onLocalAnnotationsApplied: (ops) => {
         (ops || []).forEach((op) => applyAnnotationUpsertToCanvas(op?.annotation));
       },
+      onAnnotationAttribution: (attribution) =>
+        setRemoteAnnotationOps((prev) => [
+          ...(prev || []),
+          { ...attribution, action: 'attribution' },
+        ]),
       onPresence: (r) => setRoster(r),
       onSelections: (s) => setRemoteSelections(s),
       onLeases: (l) => setRemoteLeases(l),

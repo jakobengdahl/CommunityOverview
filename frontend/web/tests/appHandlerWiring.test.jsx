@@ -372,6 +372,33 @@ describe('App handler wiring', () => {
     }
   );
 
+  it('holds autosave until an attribution-only broadcast is drawn on the canvas', async () => {
+    await renderApp();
+    act(() => canvas().onSaveView({ nodes: [] }));
+    const drawnAtRelease = [];
+    vi.spyOn(SessionSyncClient.prototype, 'holdLayoutSave').mockImplementationOnce(
+      () => () =>
+        drawnAtRelease.push(
+          (canvas().remoteAnnotationOps || []).some((op) => op.action === 'attribution')
+        )
+    );
+    const attribution = { id: 'g1', updated_by: 'Ada' };
+    const meta = {
+      sessionId: canvas().sessionKey,
+      applyBaseline: () => {
+        captured.syncHandlersRef.current.onAnnotationAttribution(attribution);
+        return false;
+      },
+    };
+    await act(async () =>
+      captured.syncHandlersRef.current.onRemoteOps(
+        [{ op: 'annotation_updated', annotation: attribution }],
+        meta
+      )
+    );
+    await waitFor(() => expect(drawnAtRelease).toEqual([true]));
+  });
+
   it('refuses a node gone from the store inside the dialog and guards double Escape', async () => {
     const send = vi.spyOn(SessionSyncClient.prototype, 'sendOps');
     await renderApp();

@@ -531,6 +531,8 @@ export function overlayToFlowNode(overlay) {
         rotation,
         version,
         field_versions: fieldVersions,
+        created_by: overlay.created_by,
+        updated_by: overlay.updated_by,
       },
       style: overlay.size
         ? { width: overlay.size.w, height: overlay.size.h }
@@ -550,6 +552,8 @@ export function overlayToFlowNode(overlay) {
       rotation,
       version,
       field_versions: fieldVersions,
+      created_by: overlay.created_by,
+      updated_by: overlay.updated_by,
     };
     // geometry.w/h passthrough only — same `data.size` slot and same reason
     // as the unsized GENERIC_OVERLAY_TYPES kinds below
@@ -563,7 +567,14 @@ export function overlayToFlowNode(overlay) {
     return { ...base, data, draggable: !locked, zIndex };
   }
   if (GENERIC_OVERLAY_TYPES.has(overlay.kind)) {
-    const data = { locked, rotation, version, field_versions: fieldVersions };
+    const data = {
+      locked,
+      rotation,
+      version,
+      field_versions: fieldVersions,
+      created_by: overlay.created_by,
+      updated_by: overlay.updated_by,
+    };
     for (const field of GENERIC_OVERLAY_FIELDS[overlay.kind]) data[field] = overlay[field];
     const node = { ...base, data, draggable: !locked, zIndex };
     if (SIZED_GENERIC_KINDS.has(overlay.kind)) {
@@ -604,6 +615,8 @@ export function overlayToFlowNode(overlay) {
     rotation,
     version,
     field_versions: fieldVersions,
+    created_by: overlay.created_by,
+    updated_by: overlay.updated_by,
   };
   if (overlay.startAnchor) data.startAnchor = overlay.startAnchor;
   if (overlay.endAnchor) data.endAnchor = overlay.endAnchor;
@@ -656,6 +669,8 @@ export function flowNodeToOverlay(node) {
       rotation,
       version,
       field_versions: fieldVersions,
+      created_by: node.data?.created_by,
+      updated_by: node.data?.updated_by,
     };
   }
   if (node.type === 'label') {
@@ -671,6 +686,8 @@ export function flowNodeToOverlay(node) {
       rotation,
       version,
       field_versions: fieldVersions,
+      created_by: node.data?.created_by,
+      updated_by: node.data?.updated_by,
     };
     // Mirrors overlayToFlowNode's `data.size` slot for label above.
     if (node.data?.size) out.size = node.data.size;
@@ -678,7 +695,16 @@ export function flowNodeToOverlay(node) {
     return out;
   }
   if (GENERIC_OVERLAY_TYPES.has(node.type)) {
-    const out = { ...base, z, locked, rotation, version, field_versions: fieldVersions };
+    const out = {
+      ...base,
+      z,
+      locked,
+      rotation,
+      version,
+      field_versions: fieldVersions,
+      created_by: node.data?.created_by,
+      updated_by: node.data?.updated_by,
+    };
     for (const field of GENERIC_OVERLAY_FIELDS[node.type]) out[field] = node.data?.[field];
     if (SIZED_GENERIC_KINDS.has(node.type) && node.style) {
       out.size = { w: node.style.width, h: node.style.height };
@@ -703,6 +729,8 @@ export function flowNodeToOverlay(node) {
     rotation,
     version,
     field_versions: fieldVersions,
+    created_by: node.data?.created_by,
+    updated_by: node.data?.updated_by,
   };
   if (node.data?.startAnchor) out.startAnchor = node.data.startAnchor;
   if (node.data?.endAnchor) out.endAnchor = node.data.endAnchor;

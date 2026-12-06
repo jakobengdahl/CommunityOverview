@@ -3569,6 +3569,8 @@ function GraphCanvasInner({
           // next autosave.
           version: g.data.version,
           field_versions: g.data.field_versions,
+          created_by: g.data.created_by,
+          updated_by: g.data.updated_by,
         })),
       annotations: viewNodes
         .filter((n) => OVERLAY_TYPES.has(n.type))
@@ -4975,6 +4977,8 @@ function GraphCanvasInner({
             rotation: g.rotation ?? 0,
             version: g.version,
             field_versions: g.field_versions,
+            created_by: g.created_by,
+            updated_by: g.updated_by,
           },
           style: g.style || { width: 300, height: 200 },
           // A locked group box stays selectable but cannot be dragged; its
@@ -5268,6 +5272,8 @@ function GraphCanvasInner({
             rotation: g.rotation ?? 0,
             version: g.version,
             field_versions: g.field_versions,
+            created_by: g.created_by,
+            updated_by: g.updated_by,
           },
           style: g.style || { width: 300, height: 200 },
           draggable: g.locked ? false : undefined,
@@ -5339,6 +5345,13 @@ function GraphCanvasInner({
             .map((n) => (n.parentId === op.id ? { ...n, parentId: undefined } : n))
             .filter((n) => n.id !== op.id)
         );
+      } else if (op.action === 'attribution' && op.id) {
+        const attribution = {};
+        if (Object.hasOwn(op, 'created_by')) attribution.created_by = op.created_by;
+        if (Object.hasOwn(op, 'updated_by')) attribution.updated_by = op.updated_by;
+        setNodes((nds) =>
+          nds.map((n) => (n.id === op.id ? { ...n, data: { ...n.data, ...attribution } } : n))
+        );
       } else if (op.action === 'membership' && op.groupId) {
         // The store requires a group annotation to exist before it will accept a
         // membership change for it (session_manager.set_group_members), so a
@@ -5365,7 +5378,11 @@ function GraphCanvasInner({
           const priorById = new Map(nds.map((n) => [n.id, n]));
           return reorderNodesForParentChild(
             nds.map((n) => {
-              if (n.type === 'group') return n;
+              if (n.type === 'group') {
+                if (n.id === op.groupId && Object.hasOwn(op, 'updated_by'))
+                  return { ...n, data: { ...n.data, updated_by: op.updated_by } };
+                return n;
+              }
               if (members.has(n.id)) {
                 if (n.parentId === op.groupId) return n;
                 const priorParent = n.parentId ? priorById.get(n.parentId) : null;
