@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
-import { getPathRoot } from '../services/api';
+import { getAgentModes } from '../services/api';
 import AgentAvailability from './AgentAvailability';
 import EntityHistoryView from './EntityHistoryView';
 import NodeAttachmentsPanel from './NodeAttachmentsPanel';
@@ -87,8 +87,7 @@ function NodeDetailDialog({ node, onClose, onEdit, initialView = 'details' }) {
     setAgentStatus(null);
     if (nodeType !== 'Agent' || !node?.id) return undefined;
     let active = true;
-    fetch(`${getPathRoot()}/agents/modes?agent_id=${encodeURIComponent(node.id)}`)
-      .then((response) => (response.ok ? response.json() : null))
+    getAgentModes(node.id)
       .then((result) => {
         if (active) setAgentStatus(result?.agent || null);
       })

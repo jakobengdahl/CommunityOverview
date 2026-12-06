@@ -457,7 +457,8 @@ reads as unavailable and never runs.
 built-in definitions and connectors — id, name, description and capabilities;
 never a task prompt. With `agent_id` it also reports that Agent, read as
 `get_node_details` reads it (a node the caller cannot see, or a node that is
-not an Agent, is not found):
+not an Agent, is not found). The route takes the session header, so in a
+staged session it reports the Agent as staged there:
 
 ```json
 {

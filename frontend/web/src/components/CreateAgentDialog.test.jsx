@@ -4,7 +4,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import CreateAgentDialog from './CreateAgentDialog';
-import { addNodes, updateNode } from '../services/api';
+import {
+  addNodes,
+  setActiveSessionForRequests,
+  setSessionStaged,
+  updateNode,
+} from '../services/api';
+import { SESSION_ID_HEADER } from '../services/stagedSessionHeader';
 import en from '../i18n/en.json';
 import { expectAllKeysResolved, missingKeys } from '../test/strictI18n';
 
@@ -120,7 +126,7 @@ describe('CreateAgentDialog', () => {
     typeInto(d.name_label, 'Helper');
     typeInto(d.mode_label, 'built_in');
     await screen.findByRole('option', { name: 'Helper' });
-    expect(global.fetch).toHaveBeenCalledWith('/prefix/agents/modes');
+    expect(global.fetch).toHaveBeenCalledWith('/prefix/agents/modes', expect.anything());
     window.history.replaceState({}, '', '/');
     typeInto(d.built_in_label, 'helper');
     fireEvent.click(screen.getByRole('button', { name: d.submit }));
@@ -167,6 +173,16 @@ describe('CreateAgentDialog', () => {
         screen.getByRole('button', { name: action === 'edit' ? d.submit_edit : d.submit })
       );
       expect(await screen.findByText(d.error_connector_not_found)).toBeInTheDocument();
+      // A refusal without a mode code still shows the server's reason inline.
+      global.fetch.mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({ detail: 'Server reason' }),
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: action === 'edit' ? d.submit_edit : d.submit })
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('Server reason');
       expect(
         (action === 'edit'
           ? onSave.mock.calls[0][0].agentUpdates
@@ -180,7 +196,9 @@ describe('CreateAgentDialog', () => {
     }
   );
 
-  it('shows availability for an unavailable existing agent', async () => {
+  it('shows availability for an unavailable existing agent, read in the staged session', async () => {
+    setActiveSessionForRequests('staged-1');
+    setSessionStaged('staged-1', true);
     global.fetch.mockImplementation(async (url) => ({
       ok: true,
       json: async () =>
@@ -206,6 +224,10 @@ describe('CreateAgentDialog', () => {
     );
     expect(await screen.findByRole('status')).toHaveTextContent(d.error_built_in_not_found);
     expect(screen.getByLabelText(d.built_in_label)).toHaveValue('removed');
+    const [, options] = global.fetch.mock.calls.find(([url]) => url.includes('/agents/modes'));
+    expect(options.headers[SESSION_ID_HEADER]).toBe('staged-1');
+    setSessionStaged('staged-1', false);
+    setActiveSessionForRequests(null);
   });
 
   it.each([

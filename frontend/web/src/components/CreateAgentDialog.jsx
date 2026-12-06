@@ -1,7 +1,7 @@
 import { useState, useEffect, useId, useRef } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
-import { getPathRoot } from '../services/api';
+import { getAgentModes } from '../services/api';
 import AgentAvailability, { MODE_ERRORS } from './AgentAvailability';
 import './CreateSubscriptionDialog.css'; // Reuse the same styles
 
@@ -71,6 +71,7 @@ export default function CreateAgentDialog({
   const [catalog, setCatalog] = useState(null);
   const [catalogError, setCatalogError] = useState(false);
   const [modeError, setModeError] = useState('');
+  const [serverError, setServerError] = useState('');
   const [saving, setSaving] = useState(false);
 
   // MCP Integrations
@@ -154,12 +155,7 @@ export default function CreateAgentDialog({
 
   useEffect(() => {
     let active = true;
-    const query = editingAgentId ? `?agent_id=${encodeURIComponent(editingAgentId)}` : '';
-    fetch(`${getPathRoot()}/agents/modes${query}`)
-      .then((response) => {
-        if (!response.ok) throw new Error('catalog');
-        return response.json();
-      })
+    getAgentModes(editingAgentId)
       .then((data) => {
         if (active) setCatalog(data);
       })
@@ -414,6 +410,8 @@ export default function CreateAgentDialog({
     } catch (error) {
       const code = error?.data?.agent_mode_error;
       setModeError(MODE_ERRORS.has(code) ? code : 'save_failed');
+      // A server refusal without a known mode code still says why, inline.
+      setServerError(error?.status && !error.statusOnly ? error.message : '');
     } finally {
       setSaving(false);
     }
@@ -561,7 +559,12 @@ export default function CreateAgentDialog({
                 </div>
               </>
             )}
-            {modeError && <p role="alert">{t(`agent_dialog.error_${modeError}`)}</p>}
+            {modeError && (
+              <p role="alert">
+                {(modeError === 'save_failed' && serverError) ||
+                  t(`agent_dialog.error_${modeError}`)}
+              </p>
+            )}
             {mode === 'manual' && (
               <div className="form-group">
                 <label htmlFor="agent-task-prompt">{t('agent_dialog.task_prompt_label')}</label>

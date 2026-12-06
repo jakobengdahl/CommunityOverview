@@ -83,6 +83,6 @@ describe('NodeDetailDialog', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'agent_dialog.availability_unavailable: agent_dialog.error_connector_not_found'
     );
-    expect(global.fetch).toHaveBeenCalledWith('/agents/modes?agent_id=ag%201');
+    expect(global.fetch).toHaveBeenCalledWith('/agents/modes?agent_id=ag%201', expect.anything());
   });
 });

@@ -56,6 +56,7 @@ export const SESSION_AWARE = [
   ['POST', /^\/ui\/chat\/stream$/],
   ['POST', /^\/ui\/chat\/simple$/],
   ['POST', /^\/agents\/proposals\/[^/]+\/approve$/],
+  ['GET', /^\/agents\/modes$/],
 ];
 
 // POSTs that change nothing in the graph, so they stay usable in a staged

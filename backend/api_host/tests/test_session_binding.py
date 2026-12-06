@@ -156,11 +156,16 @@ def test_a_composing_read_in_a_staged_session_answers_from_the_composed_view(
                     "type": "Actor",
                     "name": "staged-only",
                     "tags": ["staged-only"],
-                }
+                },
+                {"id": "staged-agent", "type": "Agent", "name": "staged-agent"},
             ],
             "edges": [],
         },
     )
+    modes = "/agents/modes?agent_id=staged-agent"
+    staged_agent = client.get(modes, headers={SESSION_ID_HEADER: sid})
+    assert staged_agent.json()["agent"]["agent_mode"] == "manual"
+    assert client.get(modes).status_code == 404
     # Keep semantic fallback from returning unrelated fixture nodes.
     query = {"query": "staged-only", "tags_all": ["staged-only"]}
     composed = client.post("/api/search", headers={SESSION_ID_HEADER: sid}, json=query)
