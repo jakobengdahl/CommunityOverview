@@ -94,14 +94,18 @@ All routes are under `config.api_prefix` (default `/api`), in
 | `POST /sessions/{id}/staged/merge` | `service.merge_staged_changes` → `check_layer_op`, `storage.apply_session_merge`, attachment quarantine and delete, `announce_layer_change` | graph, layer, files; then seq, state, ring, persist, bus | direct (after a bypassing commit) |
 | `POST /sessions/{id}/staged/discard` | `service.discard_staged_changes` → `check_layer_op`, `_discard_in_view` (`layer_store.discard`), `announce_layer_change` | layer; then seq, state, ring, persist, bus | direct (after a bypassing commit) |
 | `GET /sessions/{id}/stream` | `stream_session` → see §5 | roster, bus, claims, leases, ring | stream |
-| `POST /nodes`, `PATCH /nodes/{id}`, `DELETE /nodes`, `POST /nodes/archive`, `POST /edges`, `PATCH /edges/{id}`, `DELETE /edges/{id}`, `POST /edges/archive` | `GraphService._write` → `SessionGate.for_write`. When the bound session is staged: `StagedWrite._commit` → `stage_graph_change` | staged session: layer, then seq, state, ring, persist, bus. Direct session: graph only, no session write | direct (staged) / none (direct) |
+| `POST /nodes`, `PATCH /nodes/{id}`, `DELETE /nodes`, `POST /nodes/archive`, `POST /edges`, `PATCH /edges/{id}`, `DELETE /edges/{id}`, `POST /edges/archive` | `GraphService._write` → `SessionGate.for_write`. When the bound session is staged: `StagedWrite._commit` → `stage_graph_change` | `for_write` first resolves the mode (§7, `SessionGate._mode`) and, for a direct session, compares `expected_session_seq` with the cached `session.seq`. Staged session: layer, then seq, state, ring, persist, bus. Direct session: graph, plus the `node.create` event that can feed the auto-add reactor (§6) | direct (staged) / none, or sync via auto-add (direct) |
 | `POST /federation/adopt` | `adopt_federated_node` → `GraphService._write` → `mutations.adopt_federated_node` | as the graph-write row above. The node is **not** added to the canvas; the client does that | direct (staged) / none |
 | `POST /shape-library`, `PUT` / `DELETE /shape-library/{key}` | `_library_write` → `ShapeLibrary.put` / `delete` → `_mutate` | library file; `publish_library_invalidation` publishes `library_invalidated` to each session that references the key (not sequenced) | bypass (ephemeral bus) |
 
-Imports (`GraphService.import_graph`, `import_graph_archive`,
-`preview_merge_import`, `commit_merge_import`) have no session effect. They
-do not reconcile `node_refs` or staged layers; `event_session_id` only tags
-the embedding job.
+Imports do not reconcile `node_refs` or staged layers, and
+`event_session_id` only tags the embedding job. The replace imports
+(`GraphService.import_graph`, `import_graph_archive` →
+`storage.replace_all_nodes_and_edges`) emit no graph events, and
+`preview_merge_import` writes nothing. `commit_merge_import` →
+`storage.apply_import_merge` emits `node.create` for every node it creates,
+so a matching auto-add rule pushes that node into its session through the
+auto-add reactor (§6): seq, state, ring, persist, bus, via `_push_to_session`.
 
 `backend/api_host/session_stream.py` holds the legacy MCP-push routes, at
 the root rather than under `/api`:
@@ -110,7 +114,7 @@ the root rather than under `/api`:
 |---|---|---|---|
 | `GET /sessions/{id}/stream` | `session_stream` → `SessionRegistry.stream` | mem: registry queue, consumers, `last_seen`; lookup bucket | n/a (no session write) |
 | `POST /sessions/{id}/trigger-token` | `mint_pulse_trigger_token` | mem: registry token | n/a |
-| `POST /sessions/{id}/pulse` | `pulse_node` → `session_registry.push_command`, then `SessionManager.push_command` | mem: registry queue; bus (`command`); membership via `_apply_command_membership` if the command carries a result | sync |
+| `POST /sessions/{id}/pulse` | `pulse_node` → `session_registry.verify_trigger_token` (in-process token), `session_registry.push_command`, then `SessionManager.push_command` | mem: registry queue; bus (`command`); membership via `_apply_command_membership` if the command carries a result | sync |
 | `POST`, `GET`, `DELETE /sessions/{id}/auto-add-agents…` | `create_auto_add_agent`, `list_auto_add_agents`, `delete_auto_add_agent` | mem: auto-add rules, registry entry | n/a |
 
 ## 4. MCP tools
@@ -194,6 +198,11 @@ next consumer.
 | Backup (offline script) | `session_backup.py:create_backup` | read: persistence backend | read |
 | Capture and copy source reads | `SessionManager.capture_source`, `_copy_session` | read the cached state and seq | read (in-process) |
 | Chat session list | `ui/chat_service.py:_list_visualization_sessions` | read | read |
+| Session mode resolution for graph calls | `service/staging.py:SessionGate._mode` | reads the staged-session record (`write_modes.staged_status`), the cached `session.write_mode`, and, for a session with no stored state, the legacy registry (`push_target_known` = `SessionRegistry.session_exists`, wired in `server.py`) | read (in-process) |
+| Composed graph reads in a bound session | `GraphService._read` → `SessionGate.read_session` → `_mode`, then `compose` (layer store); `GraphService.reading_in` → `SessionGate.is_staged` (session tools resolving node ids on their canvas) | read: as `_mode`. Decides whether a read answers from the main graph or the session's composed view | read (in-process) |
+| Direct graph write with `expected_session_seq` | `SessionGate.for_write` | read: cached `session.seq`; refuses with `SessionSeqConflict` on mismatch. Writes the graph only | read (in-process) |
+| Function invocation and broker in a session | `functions/invocation.py`, `functions/broker.py` → `SessionGate.named_mode` | read: as `_mode`; refuses a session that is not staged | read (in-process) |
+| MCP session facts | `mcp_tools._session_facts` | read: cached session, `connected_count`, `SessionRegistry.has_consumer` (legacy consumer count) | read (in-process) |
 
 ## 8. Where interception and fencing would be needed
 
@@ -207,10 +216,22 @@ Ordering depends on in-process data: the seq comes from the cached
 `_deleted_annotation_ids` exist in one place. So every path that assigns a
 seq, or reads or writes that data, needs one place to route it:
 
-- **`SessionManager.apply_ops` and `SessionManager._apply_op_sync`.** These
-  cover every **apply_ops** and **sync** row above, including the private
-  `_apply_op_sync` calls in `templates.insert_template`, which skip the
-  public methods.
+- **The public manager entry points, not only the primitives.** Routing
+  `apply_ops` and `_apply_op_sync` alone is too late: the sync callers decide
+  on cached data before they reach `_apply_op_sync`. `apply_layout` refuses on
+  `_lock(...).locked()`, compares `expected_revision` with the cached
+  `session.seq`, and resolves `deltas` against the cached
+  `state["positions"]` into absolute targets. `add_node_refs`,
+  `remove_node_refs`, `upsert_annotation`, `upsert_image_annotation`,
+  `update_annotation`, `delete_annotation` and `set_group_members` make the
+  same revision check, and the annotation writes call `_reject_if_leased`
+  first. So each such method (every **apply_ops** and **sync** row above)
+  has to run whole on the owner, as do the private `_apply_op_sync` calls in
+  `templates.insert_template`, which skip the public methods.
+- **`SessionGate`** (`_mode`, `for_write`, `read_session`, `is_staged`,
+  `named_mode`): every graph read and write bound to a session resolves its
+  mode from the cached document and the legacy registry, and a direct write
+  with `expected_session_seq` compares it with the cached `session.seq`.
 - **The three direct `apply_state_op` callers**, which skip both primitives:
   `stage_graph_change` (every staged graph write and federation adoption),
   `announce_layer_change` (merge and discard), and `get_or_create` with an
@@ -229,6 +250,16 @@ seq, or reads or writes that data, needs one place to route it:
   need the owner's data, or that data moved into a shared store.
 - **Undo and redo** (`_replay_action`), because they edit activity records
   around the op.
+- **Legacy push registry** (`SessionRegistry`): `stream` and its consumer
+  count (`has_consumer`, read by `_session_facts`), `session_exists` (the
+  gate's `push_target_known`), `mint_trigger_token` / `verify_trigger_token`
+  (a token minted on one instance does not verify on another), `push_command`
+  and `push_command_sync`, `get_or_create` and `cleanup_stale`.
+- **Auto-add rules** (`SessionAutoAddRegistry`): `add_rule`, `remove_rule`,
+  `list_rules` (REST and MCP), `prune_to_sessions` in the sweep, and
+  `matching_agents` in the `node.create` listener. The listener runs on the
+  instance that committed the graph write, so the rules must be visible
+  there, and the push it makes must reach the session's owner.
 - **Rate limits:** the four token buckets are per instance, so with N
   instances a caller can get up to N times the budget.
 
