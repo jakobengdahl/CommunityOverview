@@ -113,7 +113,16 @@ MAX_SESSION_DESCRIPTION_CHARS = 4000
 # in an incoming payload is ignored and overwritten, never trusted as input.
 _INITIAL_ANNOTATION_VERSION = 1
 _ANNOTATION_META_FIELDS = frozenset(
-    {"id", "type", "kind", "version", "field_versions", "created_by", "updated_at"}
+    {
+        "id",
+        "type",
+        "kind",
+        "version",
+        "field_versions",
+        "created_by",
+        "updated_by",
+        "updated_at",
+    }
 )
 
 # State-mutating ops that are persisted, sequenced and mirrored to catch-up.
@@ -1422,7 +1431,11 @@ class SessionStore:
     # ---------------- op application ----------------
 
     def _replaced_state(
-        self, session: Session, op: Dict[str, Any]
+        self,
+        session: Session,
+        op: Dict[str, Any],
+        *,
+        acting_identity: Optional[str] = None,
     ) -> Optional[tuple[Dict[str, Any], List[str], List[str]]]:
         """The state a ``nodes_replaced`` op leaves, built on a copy.
 
@@ -1452,6 +1465,10 @@ class SessionStore:
         if members != set(before["node_refs"]):
             _drop_node_refs(state, [n for n in state["node_refs"] if n not in members])
             state["node_refs"] = kept
+            if acting_identity is not None:
+                for old, current in zip(before["annotations"], state["annotations"]):
+                    if old.get("member_node_ids") != current.get("member_node_ids"):
+                        current["updated_by"] = acting_identity
         state["positions"].update(given)
         _place_unplaced(state, state["node_refs"])
         if "inserted_shape_overrides" in op:
@@ -1490,6 +1507,8 @@ class SessionStore:
                 if isinstance(raw, dict) and last.get(raw.get("id"), i) != i:
                     continue
                 annotation = _validate_annotation(raw, require_id=False)
+                annotation.pop("created_by", None)
+                annotation.pop("updated_by", None)
                 if not isinstance(annotation.get("id"), str):
                     annotation["id"] = secrets.token_hex(8)
                 if isinstance(annotation.get("member_node_ids"), list):
@@ -1524,6 +1543,10 @@ class SessionStore:
                     field_versions = dict(existing.get("field_versions") or {})
                     field_versions.update({k: version for k in changed + removed})
                     annotation["created_by"] = existing.get("created_by")
+                    if acting_identity is not None:
+                        annotation["updated_by"] = acting_identity
+                    elif "updated_by" in existing:
+                        annotation["updated_by"] = existing["updated_by"]
                     annotation["version"] = version
                     annotation["field_versions"] = field_versions
                 annotation["updated_at"] = _now_iso()
@@ -1569,6 +1592,8 @@ class SessionStore:
         *,
         record_activity: bool = True,
         trusted_replay: bool = False,
+        acting_identity: Optional[str] = None,
+        server_created_by: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """Apply one persisted state op to ``session``.
 
@@ -1760,7 +1785,9 @@ class SessionStore:
             # One op for a whole-view swap (a saved-view load, a clear), so it
             # is one sequenced change and one activity record. A loaded view's
             # layout rides along and is applied all-or-nothing with it.
-            replaced = self._replaced_state(session, op)
+            replaced = self._replaced_state(
+                session, op, acting_identity=acting_identity
+            )
             if replaced is None:
                 return None
             state, tombstoned, restored = replaced
@@ -1786,17 +1813,19 @@ class SessionStore:
                     "node:" + key: state["shape_revisions"]["node:" + key]
                     for key in op["inserted_shape_overrides"]
                 }
-            if op.get("annotations") is not None:
+            if op.get("annotations") is not None or acting_identity is not None:
                 # Only what this op changes: the op is kept in the ring and
                 # sent to every subscriber and catch-up, so repeating unchanged
                 # annotations (image data URLs included) on every load would
                 # multiply payloads with nothing to show for it.
-                applied["annotations"] = [
+                changed_annotations = [
                     copy.deepcopy(a)
                     for a in state["annotations"]
                     if held_before.get(a.get("id")) != a
                 ]
-                applied["removed_annotation_ids"] = tombstoned
+                if op.get("annotations") is not None or changed_annotations:
+                    applied["annotations"] = changed_annotations
+                    applied["removed_annotation_ids"] = tombstoned
         elif op_type == "node_moved":
             node_id = op.get("node_id")
             if not isinstance(node_id, str):
@@ -1957,6 +1986,12 @@ class SessionStore:
             annotation = dict(
                 _validate_annotation(op.get("annotation"), require_id=False)
             )
+            if not trusted_replay:
+                # A server-side caller (e.g. image ingest, whose broadcast
+                # client_id is a marker) may name the human creator itself.
+                if not server_created_by:
+                    annotation.pop("created_by", None)
+                annotation.pop("updated_by", None)
             incoming_id = (
                 annotation.get("id") if isinstance(annotation.get("id"), str) else None
             )
@@ -2006,7 +2041,12 @@ class SessionStore:
                     if k not in _ANNOTATION_META_FIELDS
                     and annotation[k] != existing.get(k)
                 ]
+                # Attribution on an upsert belongs to the server too.
+                annotation.pop("created_by", None)
+                annotation.pop("updated_by", None)
                 existing.update(annotation)
+                if acting_identity is not None:
+                    existing["updated_by"] = acting_identity
                 new_version = (
                     int(prior.get("version") or _INITIAL_ANNOTATION_VERSION) + 1
                 )
@@ -2055,6 +2095,9 @@ class SessionStore:
                 }
         elif op_type == "annotation_updated":
             incoming = _validate_annotation(op.get("annotation"), require_id=True)
+            if not trusted_replay:
+                incoming.pop("created_by", None)
+                incoming.pop("updated_by", None)
             target = next(
                 (a for a in state["annotations"] if a.get("id") == incoming["id"]), None
             )
@@ -2124,6 +2167,12 @@ class SessionStore:
             for key in removed_fields:
                 del target[key]
             target.update(incoming)
+            if trusted_replay:
+                # Undo/redo restores the snapshot's attribution exactly.
+                if "updated_by" not in incoming:
+                    target.pop("updated_by", None)
+            elif acting_identity is not None:
+                target["updated_by"] = acting_identity
             new_version = int(prior.get("version") or _INITIAL_ANNOTATION_VERSION) + 1
             target["version"] = new_version
             for field in changed_fields:
@@ -2176,6 +2225,11 @@ class SessionStore:
             if group is None:
                 raise OpError(f"group annotation not found: {group_id}")
             group["member_node_ids"] = list(members)
+            applied.pop("created_by", None)
+            applied.pop("updated_by", None)
+            if acting_identity is not None:
+                group["updated_by"] = acting_identity
+                applied["updated_by"] = acting_identity
             group["updated_at"] = _now_iso()
         elif op_type == "session_renamed":
             name = op.get("name")
