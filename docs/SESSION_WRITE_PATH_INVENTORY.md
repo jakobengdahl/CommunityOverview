@@ -33,7 +33,7 @@ publish without a seq (§2, §5).
 | `SessionManager.apply_ops` (async) | Holds the per-session `asyncio.Lock` (`_lock`), plus the `store.writing` marker | `_persist_uncancellable` → `store.persist_snapshot` in an executor thread | `bus.publish` per op, after persist, in arrival order | state, seq, name, description, updated_at, activity log, deleted-id memory, ring |
 | `SessionManager._apply_op_sync` (sync) | Never awaits. Callers refuse with `LayoutBusy` while `_lock` is held. Runs inside `store.writing` | `store.persist` on the calling thread | `store.after_commit(broadcast)` | same set as `apply_ops` |
 | `stage_graph_change`, `announce_layer_change` (direct `apply_state_op`) | Refuse while `_lock` is held; inside `store.writing` | `store.persist` | `bus.publish` or `after_commit`; `announce_layer_change` publishes even when persist fails | none |
-| `get_or_create(initial_op=…)` (direct `apply_state_op`) | Does not check the per-session `_lock`; the initial op runs in the store creation transaction for a newly created session | create's `backend.save` | `bus.publish` via `after_commit` | creation transaction rolls back on failure |
+| `get_or_create(initial_op=…)` (direct `apply_state_op`) | Does not check the per-session `_lock`; the initial op runs in the store creation transaction for a newly created session | create's `backend.save` | `bus.publish` via `after_commit` | Backend-dependent; file and in-memory transactions do not roll back a save if an immediate publish fails, so the session can remain present |
 
 **Legend for "State touched":** **seq**: `session.seq`. **state**: the
 persisted document (`state`, `name`, `description`, `activity_log`).
@@ -178,6 +178,10 @@ routes; a session-named route can also explicitly bind its source session.
 | `GET /meta/relationship-applicability/audit` | `audit_relationship_applicability` |
 | `GET /export` | `export_graph` |
 | `GET /export_graph` (root) | `export_graph` |
+| `POST /execute_tool` (root) | dispatches MCP tools, including the graph-read tools listed below |
+| `POST /ui/chat` (root) | `chat` → `chat_service.process_message` → dispatched graph tools |
+| `POST /ui/chat/stream` (root) | `chat_stream` → `chat` → dispatched graph tools |
+| `POST /ui/chat/simple` (root) | `chat_simple` → `chat_service.process_chat_request` → dispatched graph tools |
 | `GET /agents/modes` (root, with `agent_id`) | `get_agent_modes` → `get_node_details` |
 | `GET /{configured interface path}` | `list_typed_nodes` or `list_typed_edges` for a configured typed interface |
 | `GET /sessions/{id}?resolve=true` | `resolve_session_nodes` in `reading_in(id)` |
