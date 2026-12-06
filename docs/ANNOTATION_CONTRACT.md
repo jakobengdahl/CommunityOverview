@@ -110,6 +110,14 @@ Each annotation has:
 - type-specific payload fields (`content`), including `attachment` and, for
   `line`, `start`/`end` endpoint descriptors
 
+The session operation API owns `created_by` and `updated_by`: client-supplied
+values are ignored. Inserts retain the existing `client_id` attribution for
+`created_by`. An embedding caller may supply `acting_identity` to
+`SessionManager.apply_ops` to record `updated_by` when an existing annotation
+is updated. Without it, existing attribution is preserved and new annotations
+have no `updated_by`. This metadata is excluded from field-level conflict
+checks and field version tracking.
+
 ## Human authoring surfaces
 
 Every v1 type must be creatable and editable from the GUI, not only from

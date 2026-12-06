@@ -1883,6 +1883,7 @@ class SessionManager:
         appearance_version: Optional[int] = None,
         authorize_appearance: Optional[Callable[[], None]] = None,
         precharged: bool = False,
+        acting_identity: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not is_valid_session_id(session_id):
             raise SessionNotFound()
@@ -2052,7 +2053,9 @@ class SessionManager:
                                 if holder is not None and holder != client_id:
                                     raise LeaseConflict(target, holder)
                             result = self.store.apply_state_op(
-                                session, {**op, "client_id": client_id}
+                                session,
+                                {**op, "client_id": client_id},
+                                acting_identity=acting_identity,
                             )
                             if result is None:
                                 continue  # legitimate no-op (e.g. update on deleted annotation)
