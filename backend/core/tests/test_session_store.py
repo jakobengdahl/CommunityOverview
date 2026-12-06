@@ -228,7 +228,9 @@ class TestStateOps:
 
     @pytest.mark.parametrize("include_annotations", [False, True])
     @pytest.mark.parametrize("actor", [None, "editor"])
-    def test_replace_node_removal_attributes_group(self, tmp_path, include_annotations, actor):
+    def test_replace_node_removal_attributes_group(
+        self, tmp_path, include_annotations, actor
+    ):
         from backend.core.session_manager import SessionManager
         import asyncio
 
@@ -238,11 +240,16 @@ class TestStateOps:
             sid = mgr.create_session(name="group").id
             group = {"id": "group", "type": "group", "member_node_ids": ["a", "b"]}
             untouched = {"id": "other", "type": "group", "member_node_ids": ["b"]}
-            await mgr.apply_ops(sid, "client", 0, [
-                {"op": "nodes_added", "node_ids": ["a", "b"]},
-                {"op": "annotation_created", "annotation": group},
-                {"op": "annotation_created", "annotation": untouched},
-            ])
+            await mgr.apply_ops(
+                sid,
+                "client",
+                0,
+                [
+                    {"op": "nodes_added", "node_ids": ["a", "b"]},
+                    {"op": "annotation_created", "annotation": group},
+                    {"op": "annotation_created", "annotation": untouched},
+                ],
+            )
             op = {"op": "nodes_replaced", "node_ids": ["b"]}
             if include_annotations:
                 op["annotations"] = [group, untouched]
