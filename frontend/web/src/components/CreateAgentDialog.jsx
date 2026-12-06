@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, useRef } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
+import { getPathRoot } from '../services/api';
 import './CreateSubscriptionDialog.css'; // Reuse the same styles
 
 // The backend caps an agent name at 185 so "<name> - Subscription" fits the
@@ -9,6 +10,7 @@ const AGENT_NAME_MAX_LENGTH = 185;
 // Keep in sync with backend/config/agent_modes.py. Only references are accepted.
 const SECRET_REF =
   /^secret:\/\/([a-z]{1,12}[0-9]{0,2}(?:-[a-z]{1,12}[0-9]{0,2}){0,5})\/((?!(?:sk|pk|rk|glpat|gldt|glrt|glptt|xox[a-z])-)[a-z]{1,12}[0-9]{0,2}(?:-[a-z]{1,12}[0-9]{0,2}){0,5})(?![\s\S])/;
+const tokenPrefix = /^(?:sk|pk|rk|glpat|gldt|glrt|glptt|xox[a-z])-/;
 const validRef = (ref, connector) => Boolean(connector && SECRET_REF.exec(ref)?.[1] === connector);
 // Allow only incomplete prefixes of the reference grammar while editing.
 const partialSegment = /^(?:[a-z]{1,12}[0-9]{0,2})(?:-[a-z]{1,12}[0-9]{0,2}){0,5}-?(?![\s\S])/;
@@ -20,7 +22,7 @@ function referenceInputAllowed(value) {
   if (parts.length > 2 || (parts[0] && !partialSegment.test(parts[0]))) return false;
   if (parts.length === 2 && (!parts[0] || (parts[1] && !partialSegment.test(parts[1]))))
     return false;
-  return !/^(?:sk|pk|rk|glpat|gldt|glrt|glptt|xox[a-z])-/.test(parts[1] || '');
+  return !tokenPrefix.test(parts[0]) && !tokenPrefix.test(parts[1] || '');
 }
 const modeErrors = new Set([
   'invalid_agent_mode',
@@ -114,12 +116,14 @@ export default function CreateAgentDialog({
       setMode(metadata.agent_mode || 'manual');
       setBuiltInId(metadata.built_in_id || '');
       setConnectorId(
-        partialSegment.test(metadata.external?.connector_id || '')
+        partialSegment.test(metadata.external?.connector_id || '') &&
+          !tokenPrefix.test(metadata.external.connector_id)
           ? metadata.external.connector_id
           : ''
       );
       setSecretRef(
-        validRef(metadata.external?.secret_ref || '', metadata.external?.connector_id)
+        !tokenPrefix.test(metadata.external?.connector_id || '') &&
+          validRef(metadata.external?.secret_ref || '', metadata.external?.connector_id)
           ? metadata.external.secret_ref
           : ''
       );
@@ -176,7 +180,7 @@ export default function CreateAgentDialog({
   useEffect(() => {
     let active = true;
     const query = editingAgentId ? `?agent_id=${encodeURIComponent(editingAgentId)}` : '';
-    fetch(`/agents/modes${query}`)
+    fetch(`${getPathRoot()}/agents/modes${query}`)
       .then((response) => {
         if (!response.ok) throw new Error('catalog');
         return response.json();
@@ -568,7 +572,10 @@ export default function CreateAgentDialog({
                     id="agent-connector"
                     value={connectorId}
                     onChange={(e) => {
-                      if (!e.target.value || partialSegment.test(e.target.value)) {
+                      if (
+                        !e.target.value ||
+                        (partialSegment.test(e.target.value) && !tokenPrefix.test(e.target.value))
+                      ) {
                         setConnectorId(e.target.value);
                         setModeError('');
                       } else setModeError('external_config_invalid');

@@ -1,3 +1,4 @@
+# covers: backend/service/rest_api.py
 """PATCH /api/nodes/{id} and /api/edges/{id}: validation is 422, absence is 404,
 and neither is decided before authorization."""
 
@@ -244,3 +245,34 @@ class TestAuthorizationComesFirst:
 
         assert {r.status_code for r in seen} == {403}
         assert len({r.text for r in seen}) == 1
+
+
+def test_agent_mode_errors_survive_node_create_and_update(open_client):
+    invalid = {"agent_mode": "built_in", "built_in_id": "missing"}
+    create = open_client.post(
+        "/api/nodes",
+        json={
+            "nodes": [
+                {
+                    "id": "agent-bad",
+                    "type": "Agent",
+                    "name": "Agent",
+                    "metadata": invalid,
+                }
+            ],
+            "edges": [],
+        },
+    )
+    assert create.status_code == 400
+    assert create.json()["detail"]["agent_mode_error"] == "built_in_not_found"
+    created = open_client.post(
+        "/api/nodes",
+        json={
+            "nodes": [{"id": "agent-good", "type": "Agent", "name": "Agent"}],
+            "edges": [],
+        },
+    )
+    assert created.status_code == 200
+    update = _patch(open_client, "nodes", "agent-good", {"metadata": invalid})
+    assert update.status_code == 422
+    assert update.json()["detail"]["agent_mode_error"] == "built_in_not_found"

@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import CreateAgentDialog from './CreateAgentDialog';
+import { addNodes, updateNode } from '../services/api';
 import en from '../i18n/en.json';
 import { expectAllKeysResolved, missingKeys } from '../test/strictI18n';
 
@@ -26,7 +27,7 @@ beforeEach(() => {
   global.fetch = vi.fn().mockImplementation(async (url) => ({
     ok: true,
     json: async () =>
-      url.startsWith('/agents/modes')
+      url.includes('/agents/modes')
         ? { built_in: [{ id: 'helper', name: 'Helper' }], external_connectors: [] }
         : [
             { id: 'GRAPH', description: 'Graph tools' },
@@ -113,11 +114,14 @@ describe('CreateAgentDialog', () => {
   });
 
   it('saves a configured built-in without a manual prompt', async () => {
+    window.history.replaceState({}, '', '/prefix/web/');
     const onSave = vi.fn();
     render(<CreateAgentDialog onClose={vi.fn()} onSave={onSave} />);
     typeInto(d.name_label, 'Helper');
     typeInto(d.mode_label, 'built_in');
     await screen.findByRole('option', { name: 'Helper' });
+    expect(global.fetch).toHaveBeenCalledWith('/prefix/agents/modes');
+    window.history.replaceState({}, '', '/');
     typeInto(d.built_in_label, 'helper');
     fireEvent.click(screen.getByRole('button', { name: d.submit }));
     expect(onSave.mock.calls[0][0].nodes[1].metadata).toMatchObject({
@@ -126,32 +130,61 @@ describe('CreateAgentDialog', () => {
     });
   });
 
-  it('validates external references and shows server errors without closing', async () => {
-    const onClose = vi.fn();
-    const onSave = vi.fn().mockRejectedValue({ data: { agent_mode_error: 'connector_not_found' } });
-    render(<CreateAgentDialog onClose={onClose} onSave={onSave} />);
-    typeInto(d.name_label, 'Remote');
-    typeInto(d.mode_label, 'external');
-    typeInto(d.connector_label, 'bridge');
-    typeInto(d.secret_ref_label, 'secret://other/name');
-    fireEvent.click(screen.getByRole('button', { name: d.submit }));
-    expect(screen.getByText(d.error_external_config_invalid)).toBeInTheDocument();
-    expect(onSave).not.toHaveBeenCalled();
-    typeInto(d.secret_ref_label, 'secret://bridge/name');
-    fireEvent.click(screen.getByRole('button', { name: d.submit }));
-    expect(await screen.findByText(d.error_connector_not_found)).toBeInTheDocument();
-    expect(onSave.mock.calls[0][0].nodes[1].metadata.external).toEqual({
-      connector_id: 'bridge',
-      secret_ref: 'secret://bridge/name',
-    });
-    expect(onClose).not.toHaveBeenCalled();
-  });
+  it.each(['create', 'edit'])(
+    'validates external references and shows REST errors on %s',
+    async (action) => {
+      const onClose = vi.fn();
+      global.fetch.mockImplementation(async (url, options) =>
+        options?.method
+          ? {
+              ok: false,
+              status: 422,
+              json: async () => ({
+                detail: { message: 'Invalid connector', agent_mode_error: 'connector_not_found' },
+              }),
+            }
+          : { ok: true, json: async () => (url.includes('/agents/modes') ? { built_in: [] } : []) }
+      );
+      const onSave = vi.fn((data) =>
+        action === 'create'
+          ? addNodes(data.nodes, data.edges)
+          : updateNode(data.agentId, data.agentUpdates)
+      );
+      const initialData =
+        action === 'edit' ? { agent: { id: 'existing', name: 'Remote', metadata: {} } } : undefined;
+      render(<CreateAgentDialog onClose={onClose} onSave={onSave} initialData={initialData} />);
+      typeInto(d.name_label, 'Remote');
+      typeInto(d.mode_label, 'external');
+      typeInto(d.connector_label, 'bridge');
+      typeInto(d.secret_ref_label, 'secret://other/name');
+      fireEvent.click(
+        screen.getByRole('button', { name: action === 'edit' ? d.submit_edit : d.submit })
+      );
+      expect(screen.getByText(d.error_external_config_invalid)).toBeInTheDocument();
+      expect(onSave).not.toHaveBeenCalled();
+      typeInto(d.secret_ref_label, 'secret://bridge/name');
+      fireEvent.click(
+        screen.getByRole('button', { name: action === 'edit' ? d.submit_edit : d.submit })
+      );
+      expect(await screen.findByText(d.error_connector_not_found)).toBeInTheDocument();
+      expect(
+        (action === 'edit'
+          ? onSave.mock.calls[0][0].agentUpdates
+          : onSave.mock.calls[0][0].nodes[1]
+        ).metadata.external
+      ).toEqual({
+        connector_id: 'bridge',
+        secret_ref: 'secret://bridge/name',
+      });
+      expect(onClose).not.toHaveBeenCalled();
+    }
+  );
 
   it('shows availability for an unavailable existing agent', async () => {
     global.fetch.mockImplementation(async (url) => ({
       ok: true,
       json: async () =>
-        url.startsWith('/agents/modes')
+        url.includes('/agents/modes')
           ? {
               built_in: [],
               agent: { availability: 'unavailable', error: { code: 'built_in_not_found' } },
@@ -175,12 +208,35 @@ describe('CreateAgentDialog', () => {
     expect(screen.getByLabelText(d.built_in_label)).toHaveValue('removed');
   });
 
-  it('does not put a credential-shaped value into the reference field', () => {
-    render(<CreateAgentDialog onClose={vi.fn()} onSave={vi.fn()} />);
+  it('does not put credential-shaped values into connector or reference fields', async () => {
+    const { unmount } = render(<CreateAgentDialog onClose={vi.fn()} onSave={vi.fn()} />);
     typeInto(d.mode_label, 'external');
+    typeInto(d.connector_label, 'sk-abc');
+    expect(screen.getByLabelText(d.connector_label)).toHaveValue('');
+    typeInto(d.secret_ref_label, 'secret://sk-abc/name');
+    expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue('');
     typeInto(d.secret_ref_label, 'MixedCaseCredentialValue123456');
     expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue('');
     expect(screen.getByText(d.error_external_config_invalid)).toBeInTheDocument();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+    unmount();
+    render(
+      <CreateAgentDialog
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        initialData={{
+          agent: {
+            id: 'a',
+            metadata: {
+              agent_mode: 'external',
+              external: { connector_id: 'sk-abc', secret_ref: 'secret://sk-abc/name' },
+            },
+          },
+        }}
+      />
+    );
+    expect(screen.getByLabelText(d.connector_label)).toHaveValue('');
+    expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue('');
   });
 
   it('titles the dialog for creating, and for editing when given an agent', async () => {
