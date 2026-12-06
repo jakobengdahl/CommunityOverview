@@ -185,6 +185,7 @@ const ANNOTATION_META_FIELDS = new Set([
   'field_versions',
   'updated_at',
   'created_by',
+  'updated_by',
 ]);
 
 function annotationsEqual(a, b, { ignoreMembers = false } = {}) {
@@ -192,6 +193,7 @@ function annotationsEqual(a, b, { ignoreMembers = false } = {}) {
     const copy = { ...ann };
     delete copy.updated_at;
     delete copy.created_by;
+    delete copy.updated_by;
     delete copy.version;
     delete copy.field_versions;
     if (ignoreMembers) delete copy.member_node_ids;
@@ -560,6 +562,8 @@ export function applyOpToMirror(mirrorState, op) {
         const idx = m.annotations.findIndex((a) => a.id === ann.id);
         const next = m.annotations.slice();
         const merged = withGroupTextColor(idx === -1 ? ann : { ...next[idx], ...ann });
+        // Server results are full snapshots; an absent updated_by clears it on undo.
+        if (ann.version != null && !Object.hasOwn(ann, 'updated_by')) delete merged.updated_by;
         if (idx === -1) next.push(merged);
         else next[idx] = merged;
         m.annotations = next;
@@ -572,7 +576,11 @@ export function applyOpToMirror(mirrorState, op) {
     case 'group_membership_changed':
       m.annotations = m.annotations.map((a) =>
         a.id === op.group_id && a.kind === 'group'
-          ? { ...a, member_node_ids: [...(op.member_node_ids || [])] }
+          ? {
+              ...a,
+              member_node_ids: [...(op.member_node_ids || [])],
+              ...(Object.hasOwn(op, 'updated_by') ? { updated_by: op.updated_by } : {}),
+            }
           : a
       );
       break;
@@ -1976,7 +1984,20 @@ export class SessionSyncClient {
         client_id: this.clientId,
         base_seq: this._seq,
         appearance_version: 1,
-        ops: batch,
+        ops: batch.map((op) => {
+          const clean = { ...op };
+          delete clean.created_by;
+          delete clean.updated_by;
+          const strip = (ann) => {
+            const copy = { ...ann };
+            delete copy.created_by;
+            delete copy.updated_by;
+            return copy;
+          };
+          if (clean.annotation) clean.annotation = strip(clean.annotation);
+          if (Array.isArray(clean.annotations)) clean.annotations = clean.annotations.map(strip);
+          return clean;
+        }),
       }),
     };
     if (controller) options.signal = controller.signal;
@@ -2150,6 +2171,16 @@ export class SessionSyncClient {
         // (App.jsx's applyRemoteOp) — this reuses that exact path rather
         // than adding a second one, the same way handleImageIngest already
         // reuses it for its own direct-apply case.
+        for (const entry of body.applied || []) {
+          if (entry?.op === 'group_membership_changed') {
+            if (Object.hasOwn(entry, 'updated_by')) {
+              this._baseline.annotations = this._baseline.annotations.map((a) =>
+                a.id === entry.group_id ? { ...a, updated_by: entry.updated_by } : a
+              );
+              appliedAnnotations.push(entry);
+            }
+          }
+        }
         this._settleSentMembership(batch, body.applied || []);
         if (appliedAnnotations.length && this.handlers.onLocalAnnotationsApplied) {
           this.handlers.onLocalAnnotationsApplied(appliedAnnotations);

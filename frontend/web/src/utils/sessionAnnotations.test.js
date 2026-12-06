@@ -37,11 +37,16 @@ describe('version/field_versions survive the server <-> overlay round trip', () 
         geometry: { x: 0, y: 0, w: 10, h: 10, rotation: 0 },
         version: 7,
         field_versions: { text: 7 },
+        created_by: 'author',
+        updated_by: 'editor',
         ...extra,
       };
       const [overlay] = annotationsToOverlays([serverAnnotation]);
       expect(overlay).toBeTruthy();
       expect(overlay.kind).toBe(kind);
+      expect(overlay.created_by).toBe('author');
+      expect(overlay.updated_by).toBe('editor');
+      expect(overlaysToAnnotations([overlay])[0].updated_by).toBe('editor');
       expect(overlay.version).toBe(7);
       expect(overlay.field_versions).toEqual({ text: 7 });
     }
