@@ -5345,13 +5345,12 @@ function GraphCanvasInner({
             .map((n) => (n.parentId === op.id ? { ...n, parentId: undefined } : n))
             .filter((n) => n.id !== op.id)
         );
-      } else if (op.action === 'attribution' && op.groupId) {
+      } else if (op.action === 'attribution' && op.id) {
+        const attribution = {};
+        if (Object.hasOwn(op, 'created_by')) attribution.created_by = op.created_by;
+        if (Object.hasOwn(op, 'updated_by')) attribution.updated_by = op.updated_by;
         setNodes((nds) =>
-          nds.map((n) =>
-            n.id === op.groupId && n.type === 'group'
-              ? { ...n, data: { ...n.data, updated_by: op.updated_by } }
-              : n
-          )
+          nds.map((n) => (n.id === op.id ? { ...n, data: { ...n.data, ...attribution } } : n))
         );
       } else if (op.action === 'membership' && op.groupId) {
         // The store requires a group annotation to exist before it will accept a

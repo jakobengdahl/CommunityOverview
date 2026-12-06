@@ -3115,15 +3115,13 @@ function App() {
       // rather than applyRemoteOp/its claim() gate — see that helper's own
       // comment for why this ack must not touch the image-ingest dedup.
       onLocalAnnotationsApplied: (ops) => {
-        (ops || []).forEach((op) => {
-          if (op?.op === 'group_membership_changed') {
-            setRemoteAnnotationOps((prev) => [
-              ...(prev || []),
-              { action: 'attribution', groupId: op.group_id, updated_by: op.updated_by },
-            ]);
-          } else applyAnnotationUpsertToCanvas(op?.annotation);
-        });
+        (ops || []).forEach((op) => applyAnnotationUpsertToCanvas(op?.annotation));
       },
+      onAnnotationAttribution: (attribution) =>
+        setRemoteAnnotationOps((prev) => [
+          ...(prev || []),
+          { ...attribution, action: 'attribution' },
+        ]),
       onPresence: (r) => setRoster(r),
       onSelections: (s) => setRemoteSelections(s),
       onLeases: (l) => setRemoteLeases(l),

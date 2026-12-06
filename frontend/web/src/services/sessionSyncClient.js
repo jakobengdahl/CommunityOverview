@@ -814,6 +814,33 @@ export function foldRemoteAnnotationOp(mirrorState, op) {
   return applyOpToMirror(mirror, op);
 }
 
+const ATTRIBUTION_FIELDS = ['created_by', 'updated_by'];
+
+/**
+ * The attribution a broadcast op carries for one annotation, or null.
+ * Annotation ops carry full snapshots, so an absent field is a removal.
+ */
+function attributionOf(op) {
+  if ((op?.op === 'annotation_created' || op?.op === 'annotation_updated') && op.annotation?.id) {
+    const { id, created_by, updated_by } = op.annotation;
+    return { id, created_by, updated_by };
+  }
+  if (op?.op === 'group_membership_changed' && op.group_id && Object.hasOwn(op, 'updated_by')) {
+    return { id: op.group_id, updated_by: op.updated_by };
+  }
+  return null;
+}
+
+function withAttribution(target, attribution) {
+  const next = { ...target };
+  for (const key of ATTRIBUTION_FIELDS) {
+    if (!Object.hasOwn(attribution, key)) continue;
+    if (attribution[key] === undefined) delete next[key];
+    else next[key] = attribution[key];
+  }
+  return next;
+}
+
 export class SessionSyncClient {
   /**
    * @param {Object} opts
@@ -831,6 +858,8 @@ export class SessionSyncClient {
    *   check — see `_handleEvent`'s `'op'` case), onPresence, onSelections,
    *   onLeases, onPresenceJoined, onPresenceLeft, onSessionRenamed,
    *   onSessionDeleted, onDropped, onCommand, onViewportSummoned,
+   *   onAnnotationAttribution ({id, created_by?, updated_by?} from the
+   *   broadcast stream, the only source of annotation attribution),
    *   onStreamRefused (the stream answered 404 before it ever opened: the
    *   session id is retired), onHeldSaveReleased (a snapshot arrived while a
    *   broadcast held autosave; the host takes a fresh one now),
@@ -901,9 +930,6 @@ export class SessionSyncClient {
     // -received op arriving after our own POST response would be silently
     // dropped forever instead of applied late.
     this._appliedSeq = 0;
-    // Last stream change applied to each annotation, including membership
-    // changes which do not advance the annotation version.
-    this._annotationStreamSeq = new Map();
     this._ready = false; // stream has delivered its first event (session exists)
     // Resolvers for whenReady() callers (image ingest — see that method):
     // posts directly rather than through the op queue, so it needs its own
@@ -1596,11 +1622,6 @@ export class SessionSyncClient {
    */
   setBaseline(state, { seq } = {}) {
     this._baseline = normalizeMirror(state);
-    this._annotationStreamSeq.clear();
-    const baselineSeq = typeof seq === 'number' ? seq : this._appliedSeq;
-    for (const ann of this._baseline.annotations) {
-      if (ann?.id) this._annotationStreamSeq.set(ann.id, baselineSeq);
-    }
     // Only a `{}` seeded at a seq is a placeholder awaiting its snapshot; an
     // empty state without one is a load that found no session server-side.
     this._baselineWritten = Object.keys(state || {}).length > 0 || typeof seq !== 'number';
@@ -1773,6 +1794,23 @@ export class SessionSyncClient {
    * session already holds those nodes, so the host is handed a replace naming
    * the membership now held, and a dropped op's sent nodes are let go.
    */
+  /**
+   * Fold the attribution of a broadcast op the stream delivered in seq order
+   * but whose content is not applied (own echo, version-stale op), and hand
+   * it to the host's canvas via `onAnnotationAttribution`.
+   */
+  _applyStreamAttribution(op) {
+    const attribution = attributionOf(op);
+    if (!attribution) return;
+    this._baseline = {
+      ...this._baseline,
+      annotations: this._baseline.annotations.map((a) =>
+        a.id === attribution.id ? withAttribution(a, attribution) : a
+      ),
+    };
+    this.handlers.onAnnotationAttribution?.(attribution);
+  }
+
   _settleSentMembership(batch, applied) {
     const replaced = (applied || [])
       .filter((entry) => entry?.op === 'nodes_replaced')
@@ -2165,18 +2203,16 @@ export class SessionSyncClient {
             (entry?.op === 'annotation_created' || entry?.op === 'annotation_updated') &&
             entry.annotation?.id
           ) {
-            let result = entry;
-            const seq = typeof entry.seq === 'number' ? entry.seq : body.seq;
-            if ((this._annotationStreamSeq.get(entry.annotation.id) || 0) > seq) {
-              const current = this._baseline.annotations.find((a) => a.id === entry.annotation.id);
-              if (!current) continue;
-              const annotation = { ...entry.annotation };
-              for (const key of ['created_by', 'updated_by']) {
-                if (Object.hasOwn(current, key)) annotation[key] = current[key];
-                else delete annotation[key];
-              }
-              result = { ...entry, annotation };
-            }
+            // Attribution follows the broadcast stream only: an ack can land
+            // after a newer broadcast, so it keeps what the baseline holds.
+            const current = this._baseline.annotations.find((a) => a.id === entry.annotation.id);
+            const result = {
+              ...entry,
+              annotation: withAttribution(entry.annotation, {
+                created_by: current?.created_by,
+                updated_by: current?.updated_by,
+              }),
+            };
             this._baseline = foldAckedAnnotationOp(this._baseline, result);
             appliedAnnotations.push(result);
           }
@@ -2191,18 +2227,6 @@ export class SessionSyncClient {
         // (App.jsx's applyRemoteOp) — this reuses that exact path rather
         // than adding a second one, the same way handleImageIngest already
         // reuses it for its own direct-apply case.
-        for (const entry of body.applied || []) {
-          if (entry?.op === 'group_membership_changed') {
-            if (Object.hasOwn(entry, 'updated_by')) {
-              const seq = typeof entry.seq === 'number' ? entry.seq : body.seq;
-              if ((this._annotationStreamSeq.get(entry.group_id) || 0) > seq) continue;
-              this._baseline.annotations = this._baseline.annotations.map((a) =>
-                a.id === entry.group_id ? { ...a, updated_by: entry.updated_by } : a
-              );
-              appliedAnnotations.push(entry);
-            }
-          }
-        }
         this._settleSentMembership(batch, body.applied || []);
         if (appliedAnnotations.length && this.handlers.onLocalAnnotationsApplied) {
           this.handlers.onLocalAnnotationsApplied(appliedAnnotations);
@@ -2506,6 +2530,7 @@ export class SessionSyncClient {
             if (original) this._appearanceEchoes.add(original);
             this._foldOwnAppearance(op);
           }
+          this._applyStreamAttribution(op);
           return;
         }
         // Fold the remote change into the baseline before the host applies it,
@@ -2565,11 +2590,8 @@ export class SessionSyncClient {
             stale = isAnnotationOpStale(this._baseline, op);
             this._baseline = foldRemoteAnnotationOp(this._baseline, op);
           }
-          const annotationId = foldedId || (op.op === 'group_membership_changed' ? op.group_id : null)
-            || (op.op === 'annotation_deleted' ? op.annotation_id : null);
-          if (!stale && annotationId && typeof data.seq === 'number') {
-            this._annotationStreamSeq.set(annotationId, data.seq);
-          }
+          // A version-stale broadcast is still the newest by seq for attribution.
+          if (stale) this._applyStreamAttribution(op);
           return !stale;
         };
         const changesMembers = MEMBERSHIP_OPS.has(op.op) || op.dropped_node_ids?.length > 0;

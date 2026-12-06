@@ -53,7 +53,7 @@ function findResult(seed, predicate) {
 describe('GraphCanvas remote apply (design step 6)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('updates group attribution on membership broadcasts and acknowledgements', () => {
+  it('updates group attribution on membership and attribution broadcasts', () => {
     const { rerender } = render(
       <GraphCanvas
         nodes={[]}
@@ -78,11 +78,12 @@ describe('GraphCanvas remote apply (design step 6)', () => {
       <GraphCanvas
         nodes={[]}
         edges={[]}
-        remoteAnnotationOps={[{ action: 'attribution', groupId: 'grp', updated_by: 'next' }]}
+        remoteAnnotationOps={[{ action: 'attribution', id: 'grp', updated_by: 'next' }]}
       />
     );
-    const ack = findResult(seed, (r) => r.find((n) => n.id === 'grp')?.data.updated_by === 'next');
-    expect(ack.find((n) => n.id === 'a').parentId).toBeUndefined();
+    const next = findResult(seed, (r) => r.find((n) => n.id === 'grp')?.data.updated_by === 'next');
+    expect(next.find((n) => n.id === 'grp').data.created_by).toBe('author');
+    expect(next.find((n) => n.id === 'a').parentId).toBeUndefined();
   });
 
   it('applies a remote absolute position to a matching node', () => {

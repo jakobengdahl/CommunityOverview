@@ -115,7 +115,9 @@ values are ignored. Inserts retain the existing `client_id` attribution for
 `created_by`. An embedding caller may supply `acting_identity` to
 `SessionManager.apply_ops` to record `updated_by` when an existing annotation
 is updated. A `group_membership_changed` op carries it as a top-level
-`updated_by` on the broadcast op. Without an
+`updated_by` on the broadcast op. The bundled web client takes attribution
+only from the broadcast stream, in seq order (its own echoes included), never
+from a POST acknowledgement or local state. Without an
 acting identity, existing attribution is preserved and new annotations have no
 `updated_by`. This metadata is excluded from field-level conflict
 checks and field version tracking.
