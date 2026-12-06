@@ -138,6 +138,40 @@ class TestImportValidationFailure:
         assert [n.id for n in empty_storage.get_all_nodes()] == ["old-1"]
         assert store.list_jobs() == []
 
+    def test_an_agent_external_block_beyond_references_fails_per_node(
+        self, empty_storage: GraphStorage
+    ):
+        empty_storage.add_nodes(
+            [Node(id="old-1", type=NodeType.ACTOR, name="Pre-existing")], []
+        )
+        document = _valid_document()
+        document["nodes"].append(
+            {
+                "id": "ag1",
+                "type": "Agent",
+                "name": "Agent",
+                "metadata": {
+                    "external": {
+                        "connector_id": "hosted",
+                        "secret_ref": "secret://hosted/agent-ref",
+                        "token": "placeholder-credential",
+                    }
+                },
+            }
+        )
+
+        result = import_service.import_graph(
+            empty_storage,
+            DefaultGraphAuthorizationHook(),
+            InMemoryExecutionStore(),
+            document,
+        )
+
+        assert result["error_code"] == "validation_failed"
+        assert [e["location"] for e in result["errors"]] == ["nodes[2]"]
+        assert result["graph_replaced"] is False
+        assert [n.id for n in empty_storage.get_all_nodes()] == ["old-1"]
+
 
 class TestValidationFailureIsCapped:
     def test_the_message_counts_every_problem_while_the_list_is_capped(
