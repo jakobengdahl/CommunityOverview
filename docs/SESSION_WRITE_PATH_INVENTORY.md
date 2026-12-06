@@ -32,7 +32,8 @@ publish without a seq (§2, §5).
 |---|---|---|---|---|
 | `SessionManager.apply_ops` (async) | Holds the per-session `asyncio.Lock` (`_lock`), plus the `store.writing` marker | `_persist_uncancellable` → `store.persist_snapshot` in an executor thread | `bus.publish` per op, after persist, in arrival order | state, seq, name, description, updated_at, activity log, deleted-id memory, ring |
 | `SessionManager._apply_op_sync` (sync) | Never awaits. Callers refuse with `LayoutBusy` while `_lock` is held. Runs inside `store.writing` | `store.persist` on the calling thread | `store.after_commit(broadcast)` | same set as `apply_ops` |
-| Direct `apply_state_op` callers (`stage_graph_change`, `announce_layer_change`, `get_or_create(initial_op=…)`) | Refuse while `_lock` is held, inside `store.writing` or the creation transaction | `store.persist`, or the create's `backend.save` | `bus.publish`, or `after_commit`. `announce_layer_change` publishes even when its `store.persist` fails | none, or the transaction is rolled back |
+| `stage_graph_change`, `announce_layer_change` (direct `apply_state_op`) | Refuse while `_lock` is held; inside `store.writing` | `store.persist` | `bus.publish` or `after_commit`; `announce_layer_change` publishes even when persist fails | none |
+| `get_or_create(initial_op=…)` (direct `apply_state_op`) | Does not check the per-session `_lock`; the initial op runs in the store creation transaction for a newly created session | create's `backend.save` | `bus.publish` via `after_commit` | creation transaction rolls back on failure |
 
 **Legend for "State touched":** **seq**: `session.seq`. **state**: the
 persisted document (`state`, `name`, `description`, `activity_log`).
@@ -106,14 +107,16 @@ All routes are under `config.api_prefix` (default `/api`), in
 | `POST /federation/adopt` | `adopt_federated_node` → `GraphService._write` → `mutations.adopt_federated_node` | as the graph-write row above. The node is **not** added to the canvas; the client does that | direct (staged) / none |
 | `POST /shape-library`, `PUT` / `DELETE /shape-library/{key}` | `_library_write` → `ShapeLibrary.put` / `delete` → `_mutate` | library file; `publish_library_invalidation` publishes `library_invalidated` to each session that references the key (not sequenced) | bypass (ephemeral bus) |
 
-Imports do not reconcile `node_refs` or staged layers, and
-`event_session_id` only tags the embedding job. The replace imports
-(`GraphService.import_graph`, `import_graph_archive` →
-`storage.replace_all_nodes_and_edges`) emit no graph events, and
-`preview_merge_import` writes nothing. `commit_merge_import` →
-`storage.apply_import_merge` emits `node.create` for every node it creates,
-so a matching auto-add rule pushes that node into its session through the
-auto-add reactor (§6): seq, state, ring, persist, bus, via `_push_to_session`.
+Import routes are registered in `rest_api.py:_register_import_endpoints` under
+`config.api_prefix`. They do not reconcile `node_refs` or staged layers;
+`event_session_id` only tags the embedding job.
+
+| Route | Handler → service call | State touched | Route |
+|---|---|---|---|
+| `POST /import` | `import_graph` → `GraphService.import_graph` → `storage.replace_all_nodes_and_edges` | graph replacement and embedding job; no graph events | bypass (no session write) |
+| `POST /import/archive` | `import_graph_archive` → `GraphService.import_graph_archive` → `storage.replace_all_nodes_and_edges` | graph replacement and embeddings; no graph events | bypass (no session write) |
+| `POST /import/merge/preview` | `preview_merge_import` → `GraphService.preview_merge_import` | graph read only; no write | read |
+| `POST /import/merge` | `commit_merge_import` → `GraphService.commit_merge_import` → `storage.apply_import_merge` | graph and embedding job; each created node emits `node.create`, which can match an auto-add rule and trigger `_push_to_session` (§6): seq, state, ring, persist, bus | bypass (graph), then sync / direct (auto-add) |
 
 `backend/api_host/session_stream.py` holds the legacy MCP-push routes, at
 the root rather than under `/api`:
@@ -122,7 +125,7 @@ the root rather than under `/api`:
 |---|---|---|---|
 | `GET /sessions/{id}/stream` | `session_stream` → `SessionRegistry.stream` | mem: registry queue, consumers, `last_seen`; lookup bucket | n/a (no session write) |
 | `POST /sessions/{id}/trigger-token` | `mint_pulse_trigger_token` | mem: registry token | n/a |
-| `POST /sessions/{id}/pulse` | `pulse_node` → `session_registry.verify_trigger_token` (in-process token), `session_registry.push_command`, then `SessionManager.push_command` | mem: registry queue; bus (`command`); membership via `_apply_command_membership` if the command carries a result | sync |
+| `POST /sessions/{id}/pulse` | `pulse_node` → `session_registry.verify_trigger_token` (in-process token), `session_registry.push_command`, then `SessionManager.push_command` | mem: registry queue; bus (`command`) when the session exists. The `node_pulse` command has no `result`, so `_apply_command_membership` returns without a session mutation | bypass (ephemeral) |
 | `POST`, `GET`, `DELETE /sessions/{id}/auto-add-agents…` | `create_auto_add_agent`, `list_auto_add_agents`, `delete_auto_add_agent` | mem: auto-add rules, registry entry | n/a |
 
 ## 4. MCP tools
@@ -153,6 +156,55 @@ function names.
 | `connect_to_visualization_session`, `get_visualization_session_state`, `get_visualization_layout`, `get_visualization_session`, `list_visualization_sessions`, `list_sticky_notes`, `list_annotations`, `get_session_activity`, `search_reference_target_sessions` | `get_session`, `list_sessions`, `connected_count`, `claimed_elements` (`_claimed_node_ids`), `list_activity`, `session_registry.has_consumer` | read: cached session, roster count, claims, legacy consumers | read (in-process) |
 
 No MCP tool calls undo or redo, `connect`, `disconnect` or `catch_up`.
+
+### Graph reads that resolve session mode
+
+`GraphService._read` calls `SessionGate.read_session` and `_mode` before
+choosing the main graph or a composed staged view. With a bound session this
+reads process-local session mode and, for a session without stored state, the
+legacy registry (§7). REST paths below are under `config.api_prefix` unless
+marked root. The session binding middleware rejects the header on unsupported
+routes; a session-named route can also explicitly bind its source session.
+
+| REST entry point | Read path |
+|---|---|
+| `POST /search` | `search_graph` |
+| `GET /nodes/{id}` | `get_node_details` |
+| `POST /nodes/{id}/related` | `get_related_nodes` |
+| `POST /similar` | `find_similar_nodes` |
+| `POST /similar/batch` | `find_similar_nodes_batch` |
+| `GET /stats` | `get_graph_stats` |
+| `GET /meta/subtypes` | `get_subtypes` |
+| `GET /meta/relationship-applicability/audit` | `audit_relationship_applicability` |
+| `GET /export` | `export_graph` |
+| `GET /export_graph` (root) | `export_graph` |
+| `GET /agents/modes` (root, with `agent_id`) | `get_agent_modes` → `get_node_details` |
+| `GET /{configured interface path}` | `list_typed_nodes` or `list_typed_edges` for a configured typed interface |
+| `GET /sessions/{id}?resolve=true` | `resolve_session_nodes` in `reading_in(id)` |
+| `POST /sessions/{id}/insert-template` | `templates.insert_template` → `resolve_session_node_semantics` where needed |
+
+| MCP tool | Read path |
+|---|---|
+| `search_graph` | `search_graph` |
+| `show_graph_widget` | `search_graph` |
+| `get_node_details` | `get_node_details` |
+| `get_related_nodes` | `get_related_nodes` |
+| `find_similar_nodes` | `find_similar_nodes` |
+| `find_similar_nodes_batch` | `find_similar_nodes_batch` |
+| `get_agent_modes` (with `agent_id`) | `get_agent_modes` → `get_node_details` |
+| `get_graph_stats` | `get_graph_stats` |
+| `get_subtypes` | `get_subtypes` |
+| `audit_relationship_applicability` | `audit_relationship_applicability` |
+| `get_visualization_layout` | `resolve_session_node_semantics` in `reading_in(session_id)` |
+| `summon_session_viewport` | `resolve_session_node_semantics` in `reading_in(session_id)` when resolving nodes |
+| `add_nodes_to_session` | `resolve_session_node_semantics` in `reading_in(session_id)` |
+| `insert_template` | `templates.insert_template` → `resolve_session_node_semantics` where needed |
+
+Some tools also push results or write session state, as recorded above.
+Session view and template capture call `authorize_capture_refs` through `_read`,
+but explicitly clear the session binding for those graph reads.
+`get_saved_view` and `list_saved_views` also use `_read`, but have no REST or
+MCP callers in this code. Archive export uses a separate path, not `_read`.
 
 ## 5. Stream handlers
 
