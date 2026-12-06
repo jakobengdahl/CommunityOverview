@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import CreateAgentDialog from './CreateAgentDialog';
 import en from '../i18n/en.json';
 import { expectAllKeysResolved, missingKeys } from '../test/strictI18n';
@@ -23,13 +23,16 @@ const d = en.agent_dialog;
 beforeEach(() => {
   missingKeys.length = 0;
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
-  global.fetch = vi.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockImplementation(async (url) => ({
     ok: true,
-    json: async () => [
-      { id: 'GRAPH', description: 'Graph tools' },
-      { id: 'WEB', description: 'Web search' },
-    ],
-  });
+    json: async () =>
+      url.startsWith('/agents/modes')
+        ? { built_in: [{ id: 'helper', name: 'Helper' }], external_connectors: [] }
+        : [
+            { id: 'GRAPH', description: 'Graph tools' },
+            { id: 'WEB', description: 'Web search' },
+          ],
+  }));
   vi.spyOn(window, 'alert').mockImplementation(() => {});
 });
 
@@ -97,6 +100,7 @@ describe('CreateAgentDialog', () => {
           aliases: ['enr', 'bot'],
           metadata: {
             subscription_id: subscriptionId,
+            agent_mode: 'manual',
             enabled: true,
             prompts: { task_prompt: 'Enrich new initiatives' },
             mcp_integration_ids: ['GRAPH', 'WEB'],
@@ -105,7 +109,78 @@ describe('CreateAgentDialog', () => {
       ],
       edges: [{ source: agentId, target: subscriptionId, type: 'RELATES_TO' }],
     });
-    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('saves a configured built-in without a manual prompt', async () => {
+    const onSave = vi.fn();
+    render(<CreateAgentDialog onClose={vi.fn()} onSave={onSave} />);
+    typeInto(d.name_label, 'Helper');
+    typeInto(d.mode_label, 'built_in');
+    await screen.findByRole('option', { name: 'Helper' });
+    typeInto(d.built_in_label, 'helper');
+    fireEvent.click(screen.getByRole('button', { name: d.submit }));
+    expect(onSave.mock.calls[0][0].nodes[1].metadata).toMatchObject({
+      agent_mode: 'built_in',
+      built_in_id: 'helper',
+    });
+  });
+
+  it('validates external references and shows server errors without closing', async () => {
+    const onClose = vi.fn();
+    const onSave = vi.fn().mockRejectedValue({ data: { agent_mode_error: 'connector_not_found' } });
+    render(<CreateAgentDialog onClose={onClose} onSave={onSave} />);
+    typeInto(d.name_label, 'Remote');
+    typeInto(d.mode_label, 'external');
+    typeInto(d.connector_label, 'bridge');
+    typeInto(d.secret_ref_label, 'secret://other/name');
+    fireEvent.click(screen.getByRole('button', { name: d.submit }));
+    expect(screen.getByText(d.error_external_config_invalid)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+    typeInto(d.secret_ref_label, 'secret://bridge/name');
+    fireEvent.click(screen.getByRole('button', { name: d.submit }));
+    expect(await screen.findByText(d.error_connector_not_found)).toBeInTheDocument();
+    expect(onSave.mock.calls[0][0].nodes[1].metadata.external).toEqual({
+      connector_id: 'bridge',
+      secret_ref: 'secret://bridge/name',
+    });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('shows availability for an unavailable existing agent', async () => {
+    global.fetch.mockImplementation(async (url) => ({
+      ok: true,
+      json: async () =>
+        url.startsWith('/agents/modes')
+          ? {
+              built_in: [],
+              agent: { availability: 'unavailable', error: { code: 'built_in_not_found' } },
+            }
+          : [],
+    }));
+    render(
+      <CreateAgentDialog
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        initialData={{
+          agent: {
+            id: 'a',
+            name: 'Old',
+            metadata: { agent_mode: 'built_in', built_in_id: 'removed' },
+          },
+        }}
+      />
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(d.error_built_in_not_found);
+    expect(screen.getByLabelText(d.built_in_label)).toHaveValue('removed');
+  });
+
+  it('does not put a credential-shaped value into the reference field', () => {
+    render(<CreateAgentDialog onClose={vi.fn()} onSave={vi.fn()} />);
+    typeInto(d.mode_label, 'external');
+    typeInto(d.secret_ref_label, 'MixedCaseCredentialValue123456');
+    expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue('');
+    expect(screen.getByText(d.error_external_config_invalid)).toBeInTheDocument();
   });
 
   it('titles the dialog for creating, and for editing when given an agent', async () => {
@@ -304,6 +379,7 @@ describe('CreateAgentDialog', () => {
     expect(saved.subscriptionUpdates.description).toBe('Event subscription for agent: Old');
     expect(saved.agentUpdates.metadata).toEqual({
       subscription_id: 's1',
+      agent_mode: 'manual',
       enabled: false,
       prompts: { task_prompt: 'legacy prompt' },
       mcp_integration_ids: ['WEB'],

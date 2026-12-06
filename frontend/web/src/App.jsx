@@ -2546,35 +2546,30 @@ function App() {
   // Save agent nodes (create or update)
   const handleSaveAgent = useCallback(
     async (data) => {
-      try {
-        if (data.agentId) {
-          // UPDATE
-          await persistNodeUpdates({
-            entries: agentUpdateEntries(data),
-            updateNode: api.updateNode,
-            updateVisualization,
-          });
+      if (data.agentId) {
+        // UPDATE
+        await persistNodeUpdates({
+          entries: agentUpdateEntries(data),
+          updateNode: api.updateNode,
+          updateVisualization,
+        });
 
-          showNotification('success', 'Agent updated');
-        } else {
-          // CREATE
-          const { nodes: agentNodes, edges: agentEdges } = data;
-          await createAtDropPosition((position) =>
-            persistNewNodes({
-              nodes: agentNodes,
-              edges: agentEdges,
-              addNodes: api.addNodes,
-              addNodesToVisualization,
-              toCanvas: (result) => agentCreateToCanvas(agentNodes, agentEdges, result, position),
-            })
-          );
+        showNotification('success', 'Agent updated');
+      } else {
+        // CREATE
+        const { nodes: agentNodes, edges: agentEdges } = data;
+        await createAtDropPosition((position) =>
+          persistNewNodes({
+            nodes: agentNodes,
+            edges: agentEdges,
+            addNodes: api.addNodes,
+            addNodesToVisualization,
+            toCanvas: (result) => agentCreateToCanvas(agentNodes, agentEdges, result, position),
+          })
+        );
 
-          const agentNode = agentNodes.find((n) => n.type === 'Agent');
-          showNotification('success', `Agent "${agentNode?.name || 'Agent'}" created`);
-        }
-      } catch (error) {
-        console.error('Error saving agent:', error);
-        showNotification('error', 'Could not save agent');
+        const agentNode = agentNodes.find((n) => n.type === 'Agent');
+        showNotification('success', `Agent "${agentNode?.name || 'Agent'}" created`);
       }
     },
     [addNodesToVisualization, updateVisualization, showNotification, createAtDropPosition]
