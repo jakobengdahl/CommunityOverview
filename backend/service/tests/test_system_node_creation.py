@@ -8,6 +8,8 @@ import pytest
 from mcp.server.mcpserver import MCPServer
 
 from backend.agents.config import AgentConfig
+from backend.config import agent_modes
+from backend.runtime import session_context
 from backend.core import GraphStorage, Node
 from backend.core.events import EventDispatcher
 from backend.core.session_manager import SessionManager
@@ -528,3 +530,128 @@ def test_real_mcp_and_assistant_advertise_matching_creation_models(empty_service
                 "properties"
             ]
         )
+
+
+CATALOG = agent_modes.AgentModesConfig(
+    built_in=[{"id": "reviewer", "name": "Reviewer", "task_prompt": "Review"}],
+    external_connectors=[{"id": "hosted", "name": "Hosted"}],
+)
+EXTERNAL = {"connector_id": "hosted", "secret_ref": "secret://hosted/agent-token"}
+
+
+@pytest.mark.parametrize(
+    "config, stored",
+    [
+        ({"task_prompt": "Review"}, {"agent_mode": "manual"}),
+        (
+            {"agent_mode": "built_in", "built_in_id": "reviewer"},
+            {"agent_mode": "built_in", "built_in_id": "reviewer"},
+        ),
+        (
+            {"agent_mode": "external", "external": EXTERNAL},
+            {"agent_mode": "external", "external": EXTERNAL},
+        ),
+    ],
+)
+def test_create_agent_stores_each_mode_with_its_references(client, config, stored):
+    tools, service, storage, _ = client
+    with patch.object(agent_modes, "current_config", lambda: CATALOG):
+        result = tools["create_agent"](config={"name": "A", **config})
+        assert result["success"], result
+        metadata = storage.get_node(result["created_node_id"]).metadata
+        assert {k: metadata.get(k) for k in stored} == stored
+        status = service.get_agent_modes(result["created_node_id"])["agent"]
+    assert status["availability"] == "available"
+
+
+@pytest.mark.parametrize(
+    "config, agent_mode_error",
+    [
+        ({"agent_mode": "built_in"}, None),
+        ({"agent_mode": "external", "external": {**EXTERNAL, "token": "x"}}, None),
+        ({"agent_mode": "external", "external": {**EXTERNAL, "secret_ref": "x"}}, None),
+        ({"agent_mode": "built_in", "built_in_id": "gone"}, "built_in_not_found"),
+        (
+            {
+                "agent_mode": "external",
+                "external": {
+                    "connector_id": "x",
+                    "secret_ref": "secret://x/agent-token",
+                },
+            },
+            "connector_not_found",
+        ),
+    ],
+)
+def test_create_agent_refuses_incomplete_or_unknown_mode_references(
+    client, config, agent_mode_error
+):
+    tools, _, storage, _ = client
+    with patch.object(agent_modes, "current_config", lambda: CATALOG):
+        result = tools["create_agent"](config={"name": "A", **config})
+    assert result["success"] is False, result
+    assert result.get("agent_mode_error") == agent_mode_error
+    assert not storage.nodes
+
+
+def test_generic_agent_writes_are_validated_direct_and_staged(client):
+    _, service, storage, _ = client
+    with patch.object(agent_modes, "current_config", lambda: CATALOG):
+        added = service.add_nodes(
+            nodes=[{"id": "a1", "type": "Agent", "name": "A", "agent_mode": "x"}],
+            edges=[],
+        )
+        assert added["agent_mode_error"] == "invalid_agent_mode"
+        plain = service.add_nodes(
+            nodes=[{"id": "a0", "type": "Agent", "name": "P"}], edges=[]
+        )
+        assert plain["success"], plain
+        assert storage.get_node("a0").metadata["agent_mode"] == "manual"
+        storage.add_nodes(
+            [Node(id="a1", type="Agent", name="A", metadata={"agent_mode": "manual"})],
+            [],
+        )
+        leak = {"agent_mode": "external", "external": {**EXTERNAL, "token": "x"}}
+        refused = service.update_node("a1", {"metadata": leak}, metadata_merge=True)
+        assert refused["agent_mode_error"] == "external_config_invalid"
+        assert storage.get_node("a1").metadata == {"agent_mode": "manual"}
+
+        modes = WriteModes(storage.layer_store)
+        manager = SessionManager(
+            SessionStore(
+                InMemorySessionPersistenceBackend(), staged_status=modes.staged_status
+            ),
+            write_modes=modes,
+        )
+        service.attach_sessions(manager)
+        session_id = manager.create_session("Draft", "staged").id
+        session = session_context.reconcile(None, session_id)
+        with session_context.bind_session(session):
+            staged = service.update_node("a1", {"metadata": leak})
+        assert staged["agent_mode_error"] == "external_config_invalid"
+        assert not storage.layer_store.load_layer(session_id)
+
+
+def test_agent_modes_read_lists_choices_and_hides_other_node_types(client):
+    tools, service, storage, _ = client
+    storage.add_nodes(
+        [
+            Node(id="actor", type="Actor", name="Org"),
+            Node(
+                id="a1",
+                type="Agent",
+                name="A",
+                metadata={"agent_mode": "built_in", "built_in_id": "removed"},
+            ),
+        ],
+        [],
+    )
+    read = tools.get("get_agent_modes", service.get_agent_modes)
+    with patch.object(agent_modes, "current_config", lambda: CATALOG):
+        listed = read()
+        status = read(agent_id="a1")["agent"]
+        assert read(agent_id="actor")["success"] is False
+    assert [c["id"] for c in listed["built_in"]] == ["reviewer"]
+    assert listed["modes"] == list(agent_modes.AGENT_MODES)
+    assert status["availability"] == "unavailable"
+    assert status["error"]["code"] == "built_in_not_found"

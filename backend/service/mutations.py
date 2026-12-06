@@ -17,6 +17,7 @@ from backend.core import (
     NodeType,
     StaleUpdateError,
 )
+from backend.config import agent_modes
 from backend.core.models import metadata_depth_error
 from backend.core.session_annotations import (
     saved_view_annotation_error,
@@ -109,6 +110,13 @@ def write_error_result(exc: Exception, **extra: Any) -> Dict[str, Any]:
             current_revision=exc.current_revision,
         )
     return result
+
+
+def _agent_mode_detail(exc: Exception) -> Dict[str, Any]:
+    """The stable code of an Agent mode refusal, for clients to branch on."""
+    if isinstance(exc, agent_modes.AgentModeError):
+        return {"agent_mode_error": exc.code}
+    return {}
 
 
 def _create_conflict_result(
@@ -204,6 +212,8 @@ def add_nodes(
             node_objects.append(node)
         for node in node_objects:
             skill_lock.check(None, node)
+            agent_modes.set_default_mode(node)
+            agent_modes.check_write(None, node)
         edge_objects = []
         for e in edges:
             edge = Edge(
@@ -221,6 +231,7 @@ def add_nodes(
             "message": f"Error validating input: {str(e)}",
             "added_node_ids": [],
             "added_edge_ids": [],
+            **_agent_mode_detail(e),
         }
 
     event_context = access.build_event_context(
@@ -333,6 +344,7 @@ def update_node(
                 "success": False,
                 "error": f"Error validating input: {e}",
                 "error_code": VALIDATION_ERROR_CODE,
+                **_agent_mode_detail(e),
             }
     # Visibility and the write must use the same locked node.
     with storage.write_lock:
@@ -365,6 +377,7 @@ def update_node(
                 # Under the storage lock, on the node the update replaces.
                 validate=lambda before, after: (
                     skill_lock.check(before, after)
+                    or agent_modes.check_write(before, after)
                     or saved_view_write_error(
                         before, after, sent_metadata_keys(updates)
                     )
@@ -384,6 +397,7 @@ def update_node(
                 "success": False,
                 "error": f"Error validating input: {e}",
                 "error_code": VALIDATION_ERROR_CODE,
+                **_agent_mode_detail(e),
             }
         if not updated_node:
             return {"success": False, "error": f"Node with ID {node_id} not found"}

@@ -44,6 +44,7 @@ from backend.core.storage import (
 from backend.core.write_modes import STAGED_UNSUPPORTED, WRITE_MODE_STAGED
 from backend.runtime import session_context
 from backend.runtime.authorization import GraphAccessNarrowing
+from backend.config import agent_modes
 from backend.skills import lock as skill_lock
 
 from . import access
@@ -803,6 +804,7 @@ class StagedWrite:
             build_node_update(current, updates, metadata_merge=metadata_merge)
         )
         skill_lock.check(current, updated)
+        agent_modes.check_write(current, updated)
         # On the metadata the update changes, however it arrived: a key
         # outside `metadata` is folded into it too.
         annotation_error = saved_view_write_error(

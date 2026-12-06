@@ -30,6 +30,7 @@ from backend.runtime.extensions import (
 )
 
 from .config import AgentConfig, AgentsSettings
+from backend.config import agent_modes
 from .prompts import build_agent_system_prompt, build_event_user_message
 from .llm_client import LLMClient, create_llm_client_from_settings
 from .mcp_loader import MCPLoader
@@ -542,13 +543,22 @@ class AgentWorker:
                         raise AdmissionRefused(
                             AdmissionDecision("deny", "execution_stopped")
                         )
+            # Per run, so a built-in definition removed from the configuration
+            # since the worker started fails the run instead of running stale.
+            run_setup = agent_modes.resolve_core_run(
+                self.agent_id,
+                self.config.mode_metadata(),
+                self.config.prompts.task_prompt,
+                self.config.mcp_integration_ids,
+            )
+
             # Ensure LLM client is ready
             if not self._llm_client:
                 self._llm_client = self._create_llm_client()
 
             # Get tools for this agent's integrations
             tool_definitions = self.mcp_loader.get_tool_definitions(
-                integration_ids=self.config.mcp_integration_ids
+                integration_ids=run_setup["mcp_integration_ids"]
             )
 
             from .governance import coerce_autonomy, filter_tool_definitions
@@ -597,7 +607,7 @@ class AgentWorker:
 
             # Build system prompt
             system_prompt = build_agent_system_prompt(
-                task_prompt=self.config.prompts.task_prompt,
+                task_prompt=run_setup["task_prompt"],
                 available_tools=tool_names,
                 schema=schema,
                 skills=self._cached_skills or None,

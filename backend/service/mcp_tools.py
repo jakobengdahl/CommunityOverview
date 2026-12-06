@@ -1152,6 +1152,29 @@ def register_mcp_tools(
         register_tool(create_tool)
 
     @register_tool
+    def get_agent_modes(agent_id: Optional[str] = None) -> Dict[str, Any]:
+        """
+        List the agent modes and the configured choices for them, and with
+        agent_id report that Agent's availability.
+
+        Modes: manual (task prompt in the node), built_in (built_in_id names
+        one of `built_in`), external (external.connector_id names one of
+        `external_connectors`; external.secret_ref is a
+        secret://<connector-id>/<name> identifier, never a credential). Set
+        agent_mode and those fields with create_agent or update_node on the
+        Agent node's metadata.
+
+        Args:
+            agent_id: Optional Agent node id to report on
+
+        Returns:
+            Dict with modes, built_in, external_connectors and, with agent_id,
+            agent: {agent_mode, runtime, availability (available | disabled |
+            unavailable), error: {code, message} or null, capabilities}
+        """
+        return service.get_agent_modes(agent_id)
+
+    @register_tool
     def add_nodes(
         nodes: List[Dict[str, Any]],
         edges: List[Dict[str, Any]],
