@@ -173,7 +173,8 @@ describe('CreateAgentDialog', () => {
         screen.getByRole('button', { name: action === 'edit' ? d.submit_edit : d.submit })
       );
       expect(await screen.findByText(d.error_connector_not_found)).toBeInTheDocument();
-      // A refusal without a mode code still shows the server's reason inline.
+      // A refusal without a mode code still shows the server's reason inline,
+      // inside a translated message.
       global.fetch.mockResolvedValue({
         ok: false,
         status: 400,
@@ -182,7 +183,9 @@ describe('CreateAgentDialog', () => {
       fireEvent.click(
         screen.getByRole('button', { name: action === 'edit' ? d.submit_edit : d.submit })
       );
-      expect(await screen.findByRole('alert')).toHaveTextContent('Server reason');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        d.error_save_rejected.replace('{detail}', 'Server reason')
+      );
       expect(
         (action === 'edit'
           ? onSave.mock.calls[0][0].agentUpdates

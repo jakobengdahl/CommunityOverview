@@ -561,8 +561,9 @@ export default function CreateAgentDialog({
             )}
             {modeError && (
               <p role="alert">
-                {(modeError === 'save_failed' && serverError) ||
-                  t(`agent_dialog.error_${modeError}`)}
+                {modeError === 'save_failed' && serverError
+                  ? t('agent_dialog.error_save_rejected', { detail: serverError })
+                  : t(`agent_dialog.error_${modeError}`)}
               </p>
             )}
             {mode === 'manual' && (

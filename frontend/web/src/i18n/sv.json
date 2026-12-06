@@ -350,7 +350,8 @@
     "error_connector_not_found": "Anslutningen är inte konfigurerad.",
     "error_connector_disabled": "Anslutningen är inaktiverad.",
     "error_unknown": "Agentens konfiguration är inte tillgänglig.",
-    "error_save_failed": "Det gick inte att spara agenten. Försök igen."
+    "error_save_failed": "Det gick inte att spara agenten. Försök igen.",
+    "error_save_rejected": "Servern vägrade spara agenten: {detail}"
   },
   "skill_dialog": {
     "title": "Skapa {type}",

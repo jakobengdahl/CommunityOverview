@@ -350,7 +350,8 @@
     "error_connector_not_found": "The connector is not configured.",
     "error_connector_disabled": "The connector is disabled.",
     "error_unknown": "The agent configuration is unavailable.",
-    "error_save_failed": "Could not save the agent. Please try again."
+    "error_save_failed": "Could not save the agent. Please try again.",
+    "error_save_rejected": "The server refused to save the agent: {detail}"
   },
   "skill_dialog": {
     "title": "Create {type}",
