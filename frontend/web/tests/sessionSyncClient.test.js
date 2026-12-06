@@ -324,14 +324,8 @@ describe('applyOpToMirror', () => {
       op: 'group_membership_changed',
       group_id: 'g',
       member_node_ids: ['a'],
-      updated_by: 'alice',
     });
-    const group = m.annotations.find((a) => a.id === 'g');
-    expect(group.member_node_ids).toEqual(['a']);
-    expect(group.updated_by).toBe('alice');
-    // A canvas copy without the server-stamped attribution is not a local edit.
-    const { updated_by: _attribution, ...canvasGroup } = group;
-    expect(computeOps(m, { ...m, annotations: [canvasGroup, m.annotations[0]] })).toEqual([]);
+    expect(m.annotations.find((a) => a.id === 'g').member_node_ids).toEqual(['a']);
     m = applyOpToMirror(m, { op: 'annotation_deleted', annotation_id: 'n1' });
     expect(m.annotations.map((a) => a.id)).toEqual(['g']);
   });

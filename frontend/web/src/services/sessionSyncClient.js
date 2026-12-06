@@ -174,8 +174,8 @@ function canonical(value) {
 // Server-owned bookkeeping (dec-annotation-field-patches-and-conflicts,
 // session_store.py's _ANNOTATION_META_FIELDS): never diffed as "content" —
 // `version`/`field_versions` change on every remote op regardless of what
-// this client edited, and `updated_at`/`created_by`/`updated_by` are
-// server-stamped attribution the client never sets. Diffing them would make every incoming remote update
+// this client edited, and `updated_at`/`created_by` were already excluded
+// for the same reason. Diffing them would make every incoming remote update
 // look like a further local change and re-publish a no-op patch forever.
 const ANNOTATION_META_FIELDS = new Set([
   'id',
@@ -185,7 +185,6 @@ const ANNOTATION_META_FIELDS = new Set([
   'field_versions',
   'updated_at',
   'created_by',
-  'updated_by',
 ]);
 
 function annotationsEqual(a, b, { ignoreMembers = false } = {}) {
@@ -193,7 +192,6 @@ function annotationsEqual(a, b, { ignoreMembers = false } = {}) {
     const copy = { ...ann };
     delete copy.updated_at;
     delete copy.created_by;
-    delete copy.updated_by;
     delete copy.version;
     delete copy.field_versions;
     if (ignoreMembers) delete copy.member_node_ids;
@@ -574,12 +572,7 @@ export function applyOpToMirror(mirrorState, op) {
     case 'group_membership_changed':
       m.annotations = m.annotations.map((a) =>
         a.id === op.group_id && a.kind === 'group'
-          ? {
-              ...a,
-              member_node_ids: [...(op.member_node_ids || [])],
-              // The server stamps the acting identity at the op's top level.
-              ...(op.updated_by != null ? { updated_by: op.updated_by } : {}),
-            }
+          ? { ...a, member_node_ids: [...(op.member_node_ids || [])] }
           : a
       );
       break;
