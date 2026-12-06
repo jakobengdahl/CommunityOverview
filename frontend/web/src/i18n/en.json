@@ -133,7 +133,8 @@
     "edit": "Edit",
     "close": "Close",
     "unknown_node": "Unknown node",
-    "tab_details": "Details"
+    "tab_details": "Details",
+    "agent_availability": "Availability"
   },
   "history": {
     "panel_title": "Recent activity",

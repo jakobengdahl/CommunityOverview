@@ -2,37 +2,18 @@ import { useState, useEffect, useId, useRef } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import { getPathRoot } from '../services/api';
+import AgentAvailability, { MODE_ERRORS } from './AgentAvailability';
 import './CreateSubscriptionDialog.css'; // Reuse the same styles
 
 // The backend caps an agent name at 185 so "<name> - Subscription" fits the
 // 200-character Node.name limit; a longer name fails the whole create.
 const AGENT_NAME_MAX_LENGTH = 185;
-// Keep in sync with backend/config/agent_modes.py. Only references are accepted.
+// The server's rule (backend/config/agent_modes.py, _SECRET_REF_RE plus the
+// connector match), mirrored exactly: the field takes a reference, never the
+// secret, and the client accepts what the server accepts.
 const SECRET_REF =
   /^secret:\/\/([a-z]{1,12}[0-9]{0,2}(?:-[a-z]{1,12}[0-9]{0,2}){0,5})\/((?!(?:sk|pk|rk|glpat|gldt|glrt|glptt|xox[a-z])-)[a-z]{1,12}[0-9]{0,2}(?:-[a-z]{1,12}[0-9]{0,2}){0,5})(?![\s\S])/;
-const tokenPrefix = /^(?:sk|pk|rk|glpat|gldt|glrt|glptt|xox[a-z])-/;
 const validRef = (ref, connector) => Boolean(connector && SECRET_REF.exec(ref)?.[1] === connector);
-// Allow only incomplete prefixes of the reference grammar while editing.
-const partialSegment = /^(?:[a-z]{1,12}[0-9]{0,2})(?:-[a-z]{1,12}[0-9]{0,2}){0,5}-?(?![\s\S])/;
-function referenceInputAllowed(value) {
-  const prefix = 'secret://';
-  if (prefix.startsWith(value)) return true;
-  if (!value.startsWith(prefix)) return false;
-  const parts = value.slice(prefix.length).split('/');
-  if (parts.length > 2 || (parts[0] && !partialSegment.test(parts[0]))) return false;
-  if (parts.length === 2 && (!parts[0] || (parts[1] && !partialSegment.test(parts[1]))))
-    return false;
-  return !tokenPrefix.test(parts[0]) && !tokenPrefix.test(parts[1] || '');
-}
-const modeErrors = new Set([
-  'invalid_agent_mode',
-  'built_in_id_missing',
-  'built_in_not_found',
-  'built_in_disabled',
-  'external_config_invalid',
-  'connector_not_found',
-  'connector_disabled',
-]);
 
 // The dialog names an agent `<prefix>-node` and its subscription
 // `<prefix>-subscription`. Agents saved before the loop guard used the node id
@@ -115,18 +96,12 @@ export default function CreateAgentDialog({
       const metadata = agent.metadata || {};
       setMode(metadata.agent_mode || 'manual');
       setBuiltInId(metadata.built_in_id || '');
-      setConnectorId(
-        partialSegment.test(metadata.external?.connector_id || '') &&
-          !tokenPrefix.test(metadata.external.connector_id)
-          ? metadata.external.connector_id
-          : ''
-      );
-      setSecretRef(
-        !tokenPrefix.test(metadata.external?.connector_id || '') &&
-          validRef(metadata.external?.secret_ref || '', metadata.external?.connector_id)
-          ? metadata.external.secret_ref
-          : ''
-      );
+      // Prefill only a stored pair the server accepts, so an invalid
+      // imported value is never shown back.
+      const external = metadata.external;
+      const storedValid = validRef(external?.secret_ref, external?.connector_id);
+      setConnectorId(storedValid ? external.connector_id : '');
+      setSecretRef(storedValid ? external.secret_ref : '');
       // Agent fields
       setName(agent.name || '');
       setDescription(agent.description || '');
@@ -438,7 +413,7 @@ export default function CreateAgentDialog({
       if (mounted.current) onClose();
     } catch (error) {
       const code = error?.data?.agent_mode_error;
-      setModeError(modeErrors.has(code) ? code : 'save_failed');
+      setModeError(MODE_ERRORS.has(code) ? code : 'save_failed');
     } finally {
       setSaving(false);
     }
@@ -528,13 +503,7 @@ export default function CreateAgentDialog({
               ) : !catalog ? (
                 <p>{t('agent_dialog.catalog_loading')}</p>
               ) : null}
-              {catalog?.agent && (
-                <p role="status">
-                  {t(`agent_dialog.availability_${catalog.agent.availability}`)}
-                  {catalog.agent.error &&
-                    `: ${t(`agent_dialog.error_${modeErrors.has(catalog.agent.error.code) ? catalog.agent.error.code : 'unknown'}`)}`}
-                </p>
-              )}
+              <AgentAvailability status={catalog?.agent} />
             </div>
             {mode === 'built_in' && (
               <div className="form-group">
@@ -572,13 +541,8 @@ export default function CreateAgentDialog({
                     id="agent-connector"
                     value={connectorId}
                     onChange={(e) => {
-                      if (
-                        !e.target.value ||
-                        (partialSegment.test(e.target.value) && !tokenPrefix.test(e.target.value))
-                      ) {
-                        setConnectorId(e.target.value);
-                        setModeError('');
-                      } else setModeError('external_config_invalid');
+                      setConnectorId(e.target.value);
+                      setModeError('');
                     }}
                   />
                 </div>
@@ -588,10 +552,8 @@ export default function CreateAgentDialog({
                     id="agent-secret-ref"
                     value={secretRef}
                     onChange={(e) => {
-                      if (referenceInputAllowed(e.target.value)) {
-                        setSecretRef(e.target.value);
-                        setModeError('');
-                      } else setModeError('external_config_invalid');
+                      setSecretRef(e.target.value);
+                      setModeError('');
                     }}
                     autoComplete="off"
                   />

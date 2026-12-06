@@ -208,35 +208,52 @@ describe('CreateAgentDialog', () => {
     expect(screen.getByLabelText(d.built_in_label)).toHaveValue('removed');
   });
 
-  it('does not put credential-shaped values into connector or reference fields', async () => {
-    const { unmount } = render(<CreateAgentDialog onClose={vi.fn()} onSave={vi.fn()} />);
+  it.each([
+    ['bridge', 'secret://bridge/name', true],
+    ['bridge-two', 'secret://bridge-two/key12-alt', true],
+    ['Bridge_1', 'secret://Bridge_1/name', false],
+    ['bridge', 'secret://bridge/MixedCase', false],
+    ['bridge', 'secret://bridge/name_x', false],
+    ['bridge', 'secret://bridge/name123', false],
+    ['bridge', 'secret://bridge/name ', false],
+  ])('submits %s + %j only when the server grammar accepts it', (connector, ref, accepted) => {
+    const onSave = vi.fn();
+    render(<CreateAgentDialog onClose={vi.fn()} onSave={onSave} />);
+    typeInto(d.name_label, 'Remote');
     typeInto(d.mode_label, 'external');
-    typeInto(d.connector_label, 'sk-abc');
-    expect(screen.getByLabelText(d.connector_label)).toHaveValue('');
-    typeInto(d.secret_ref_label, 'secret://sk-abc/name');
-    expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue('');
-    typeInto(d.secret_ref_label, 'MixedCaseCredentialValue123456');
-    expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue('');
-    expect(screen.getByText(d.error_external_config_invalid)).toBeInTheDocument();
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
-    unmount();
-    render(
+    typeInto(d.connector_label, connector);
+    typeInto(d.secret_ref_label, ref);
+    // No input filter beyond the grammar: what is typed stays in the fields.
+    expect(screen.getByLabelText(d.connector_label)).toHaveValue(connector);
+    expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue(ref);
+    fireEvent.click(screen.getByRole('button', { name: d.submit }));
+    expect(onSave).toHaveBeenCalledTimes(accepted ? 1 : 0);
+  });
+
+  it('prefills a stored external pair only when the server grammar accepts it', () => {
+    const external = (secret_ref) => ({
+      agent: {
+        id: 'a',
+        metadata: { agent_mode: 'external', external: { connector_id: 'bridge', secret_ref } },
+      },
+    });
+    const { rerender } = render(
       <CreateAgentDialog
         onClose={vi.fn()}
         onSave={vi.fn()}
-        initialData={{
-          agent: {
-            id: 'a',
-            metadata: {
-              agent_mode: 'external',
-              external: { connector_id: 'sk-abc', secret_ref: 'secret://sk-abc/name' },
-            },
-          },
-        }}
+        initialData={external('RawValueNotAReference')}
       />
     );
     expect(screen.getByLabelText(d.connector_label)).toHaveValue('');
     expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue('');
+    rerender(
+      <CreateAgentDialog
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        initialData={external('secret://bridge/name')}
+      />
+    );
+    expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue('secret://bridge/name');
   });
 
   it('titles the dialog for creating, and for editing when given an agent', async () => {

@@ -133,7 +133,8 @@
     "edit": "Redigera",
     "close": "Stäng",
     "unknown_node": "Okänd nod",
-    "tab_details": "Detaljer"
+    "tab_details": "Detaljer",
+    "agent_availability": "Tillgänglighet"
   },
   "history": {
     "panel_title": "Senaste aktivitet",

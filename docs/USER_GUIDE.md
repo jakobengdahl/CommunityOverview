@@ -642,9 +642,11 @@ agent definition configured by the operator. **External** runs outside the core
 and requires a configured connector ID and a secret reference, not a credential.
 Use `secret://<connector-id>/<name>`: each segment has one to six hyphen-separated
 words, each word containing 1–12 lowercase letters followed by up to two digits.
-The connector segment must match the connector ID; reserved credential-format
-prefixes are rejected. The dialog shows availability and validation errors. An
-existing agent can become unavailable if its definition or connector is removed
+The connector segment must match the connector ID, and the name may not start
+with a reserved credential-format prefix. The dialog accepts exactly the
+references the server accepts and shows its validation errors. An agent's
+availability, and the reason when it is unavailable, appears in the agent's
+node details and in the edit dialog. An existing agent can become unavailable if its definition or connector is removed
 or disabled; choose an available configuration or ask the operator to restore it.
 
 **MCP Integrations** — which tool sets the agent may use:

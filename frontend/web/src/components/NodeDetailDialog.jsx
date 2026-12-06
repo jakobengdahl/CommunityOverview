@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
+import { getPathRoot } from '../services/api';
+import AgentAvailability from './AgentAvailability';
 import EntityHistoryView from './EntityHistoryView';
 import NodeAttachmentsPanel from './NodeAttachmentsPanel';
 import './NodeDetailDialog.css';
@@ -79,6 +81,22 @@ function NodeDetailDialog({ node, onClose, onEdit, initialView = 'details' }) {
   const data = node?.data || {};
   const nodeType = data.type || data.nodeType || '';
   const color = getNodeColor(nodeType);
+  const [agentStatus, setAgentStatus] = useState(null);
+
+  useEffect(() => {
+    setAgentStatus(null);
+    if (nodeType !== 'Agent' || !node?.id) return undefined;
+    let active = true;
+    fetch(`${getPathRoot()}/agents/modes?agent_id=${encodeURIComponent(node.id)}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result) => {
+        if (active) setAgentStatus(result?.agent || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [nodeType, node?.id]);
 
   // Schema-defined extra fields for this node type (stored in metadata by backend)
   const schemaFields = schema?.node_types?.[nodeType]?.fields || [];
@@ -163,6 +181,13 @@ function NodeDetailDialog({ node, onClose, onEdit, initialView = 'details' }) {
           </div>
         ) : (
           <div className="node-detail-body">
+            {agentStatus && (
+              <div className="node-detail-section">
+                <label>{t('detail.agent_availability')}</label>
+                <AgentAvailability status={agentStatus} />
+              </div>
+            )}
+
             {data.summary && (
               <div className="node-detail-section">
                 <label>{t('detail.summary')}</label>
