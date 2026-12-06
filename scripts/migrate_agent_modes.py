@@ -17,6 +17,10 @@ Usage: migrate_agent_modes.py <graph.json> [--write]
 Only the migrated nodes are written, in one batch; where the store enforces
 revisions, a node changed since it was read fails the batch and nothing is
 written.
+
+For file mode, stop the service before running the script. A non-empty journal
+must first be drained by the file store; the script refuses to alter the file
+while journal entries might overwrite or be missed by the migration.
 """
 
 import json
@@ -103,6 +107,17 @@ def main(argv: List[str]) -> int:
                 close()
     else:
         path = argv[1]
+        graph_path = Path(path)
+        journal_path = graph_path.with_name(graph_path.stem + ".journal.ndjson")
+        try:
+            journal_size = journal_path.stat().st_size
+        except FileNotFoundError:
+            journal_size = 0
+        if journal_size:
+            sys.exit(
+                f"{journal_path} is not empty; stop the service and drain the "
+                "file-store journal before running this migration."
+            )
         with open(path, encoding="utf-8") as f:
             graph = json.load(f)
         migrated, invalid, unusable = migrate(graph)

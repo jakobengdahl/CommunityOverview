@@ -5,6 +5,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 from scripts.migrate_agent_modes import main, migrate  # noqa: E402
@@ -51,6 +53,46 @@ def test_migration_sets_manual_only_where_absent_and_is_idempotent(tmp_path):
 
     main(["migrate", str(path), "--write"])
     assert json.loads(path.read_text()) == once
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_file_mode_refuses_pending_store_journal(tmp_path, write):
+    from backend.core.storage_backends import FileGraphPersistenceBackend
+
+    path = tmp_path / "custom.graph.json"
+    backend = FileGraphPersistenceBackend(path)
+    backend.save_graph_data(
+        {"nodes": [{"id": "existing", "type": "Agent", "metadata": {}}], "edges": []}
+    )
+    backend.upsert_node({"id": "existing", "type": "Agent", "metadata": {}})
+    backend.upsert_node({"id": "journal-only", "type": "Agent", "metadata": {}})
+    journal = tmp_path / "custom.graph.journal.ndjson"
+    snapshot_before = path.read_bytes()
+    journal_before = journal.read_bytes()
+
+    with pytest.raises(SystemExit, match="stop the service and drain"):
+        main(["migrate", str(path)] + (["--write"] if write else []))
+
+    assert path.read_bytes() == snapshot_before
+    assert journal.read_bytes() == journal_before
+    backend.checkpoint()
+    main(["migrate", str(path), "--write"])
+    nodes = FileGraphPersistenceBackend(path).load_graph_data()["nodes"]
+    assert {node["id"]: node["metadata"]["agent_mode"] for node in nodes} == {
+        "existing": "manual",
+        "journal-only": "manual",
+    }
+
+
+def test_file_mode_refuses_incomplete_journal_without_repairing_it(tmp_path):
+    path = tmp_path / "graph.json"
+    path.write_text('{"nodes": [], "edges": []}')
+    journal = tmp_path / "graph.journal.ndjson"
+    journal.write_bytes(b'{"partial":')
+
+    with pytest.raises(SystemExit, match="journal.ndjson is not empty"):
+        main(["migrate", str(path)])
+    assert journal.read_bytes() == b'{"partial":'
 
 
 def test_store_migration_writes_only_migrated_nodes_at_their_read_revision(

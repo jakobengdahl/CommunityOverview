@@ -368,7 +368,10 @@ created without it is stored with `manual`;
 value explicitly in a graph file, and `scripts/migrate_agent_modes.py --store
 [--write]` in the store the environment's `GRAPH_BACKEND` selects, PostgreSQL
 included. Both report an unrecognised value, or an Agent node whose metadata
-is not an object, and leave it unchanged. `--store` writes only the nodes it
+is not an object, and leave it unchanged. For file mode, stop the service
+before running the script; it refuses a non-empty `<graph stem>.journal.ndjson`
+beside the graph, including in a dry run. Drain the journal through the file
+store before retrying. `--store` writes only the nodes it
 migrates, in one batch; in PostgreSQL a node changed since the script read it
 fails the batch, nothing is written, and the script can be run again.
 
