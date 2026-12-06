@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from backend.config import agent_modes
 from backend.core.storage_backends import (
     EntityRevisionConflict,
     GraphWriteFailed,
@@ -54,7 +55,7 @@ from backend.skills import lock as skill_lock
 from backend.skills.lock import SKILL_LOCKED, SkillNodeLocked
 
 from . import access, graph_archive, graph_merge_plan
-from .graph_import import validate_import_document
+from .graph_import import ImportIssue, IssueList, validate_import_document
 from .serializers import serialize_edges, serialize_nodes
 
 if TYPE_CHECKING:
@@ -253,6 +254,33 @@ def _validate_backup_replace(
                 skill_lock.check(node, None)
         except SkillNodeLocked as exc:
             return _skill_locked(exc, graph_replaced=False), None
+
+        # Each node is judged as an update of the live node it replaces (a
+        # create where none exists, which persists the default mode), as the
+        # write path judges it.
+        agent_errors = IssueList()
+        for index, node in enumerate(validation.nodes):
+            live = storage.get_node(node.id)
+            if live is None:
+                agent_modes.set_default_mode(node)
+            try:
+                agent_modes.check_write(live, node)
+            except agent_modes.AgentModeError as exc:
+                agent_errors.append(ImportIssue(f"nodes[{index}]", str(exc)))
+        if agent_errors.total:
+            return (
+                {
+                    "success": False,
+                    "error_code": "validation_failed",
+                    "message": (
+                        f"{agent_errors.total} problem(s) found in the import "
+                        f"document; the graph was not changed."
+                    ),
+                    "errors": [issue.to_dict() for issue in agent_errors],
+                    "graph_replaced": False,
+                },
+                None,
+            )
 
         backup_path = _write_backup(storage)
         if backup_path is None:
@@ -952,6 +980,8 @@ def _commit_merge(
         writes = minted["result"].writes
         for node in writes.node_creates:
             skill_lock.check(None, node)
+            # As the write path does, a created Agent persists its mode.
+            agent_modes.set_default_mode(node)
         for overwrite in writes.node_overwrites:
             live = storage.get_node(overwrite.node_id)
             skill_lock.check(

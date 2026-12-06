@@ -1,9 +1,11 @@
+# covers: backend/service/mutations.py
 """Tests for adopting federated nodes into the local graph."""
 
 import json
 
 import pytest
 
+from backend.config import agent_modes
 from backend.core import GraphStorage, Node, NodeType
 from backend.federation.config import FederationFileConfig
 from backend.federation.manager import FederationManager
@@ -680,3 +682,32 @@ def test_adopt_federated_node_accepts_saved_view_with_no_annotation_content(
     result = service.adopt_federated_node("federated::esam-main::remote-view-2")
 
     assert result["success"] is True
+
+
+_REMOTE_AGENT_WITH_EXTRA_EXTERNAL_KEY = {
+    "id": "remote-agent-1",
+    "type": "Agent",
+    "name": "Remote Agent",
+    "metadata": {
+        "external": {
+            "connector_id": "hosted",
+            "secret_ref": "secret://hosted/agent-ref",
+            "token": "placeholder-credential",
+        }
+    },
+}
+
+
+def test_adopt_federated_node_refuses_an_agent_external_block_beyond_references(
+    tmp_path,
+):
+    service = _service_with_cached_federated_node(
+        tmp_path, source_node=_REMOTE_AGENT_WITH_EXTRA_EXTERNAL_KEY
+    )
+
+    result = service.adopt_federated_node("federated::esam-main::remote-agent-1")
+
+    assert result["success"] is False
+    assert result["agent_mode_error"] == agent_modes.ERR_EXTERNAL_INVALID
+    assert result["added_node_ids"] == []
+    assert service.storage.get_all_nodes() == []

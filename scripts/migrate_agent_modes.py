@@ -10,11 +10,21 @@ not an object (``null`` included) is reported and left as is too: replacing it
 would lose or overrule what is stored, so the operator fixes it by hand.
 
 Usage: migrate_agent_modes.py <graph.json> [--write]
+       migrate_agent_modes.py --store [--write]
+
+``--store`` migrates the graph store the deployment's environment selects
+(``GRAPH_BACKEND``, PostgreSQL included), as the application would open it.
+Only the migrated nodes are written, in one batch; where the store enforces
+revisions, a node changed since it was read fails the batch and nothing is
+written.
 """
 
 import json
 import sys
+from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 AGENT_MODES = ("manual", "built_in", "external")
 
@@ -40,13 +50,62 @@ def migrate(graph: Dict[str, Any]) -> Tuple[List[str], List[str], List[str]]:
     return migrated, invalid, unusable
 
 
+def migrate_store(backend: Any, write: bool) -> Tuple[List[str], List[str], List[str]]:
+    """Migrate a persistence backend's graph; with ``write``, store only the
+    migrated nodes, each expected at the revision it was read at."""
+    from backend.core.storage_backends import EntityOperation, capabilities_of
+
+    graph = backend.load_graph_data()
+    result = migrate(graph)
+    if write and result[0]:
+        enforced = capabilities_of(backend).revision_enforcement
+        by_id = {node["id"]: node for node in graph["nodes"]}
+        backend.apply_batch(
+            [
+                EntityOperation(
+                    "node",
+                    "upsert",
+                    node_id,
+                    by_id[node_id],
+                    expected_revision=(
+                        by_id[node_id].get("revision", 0) if enforced else None
+                    ),
+                )
+                for node_id in result[0]
+            ]
+        )
+    return result
+
+
+def _configured_backend() -> Tuple[str, Any]:
+    from backend.api_host.config import AppConfig
+    from backend.api_host.persistence import build_persistence_backend
+    from backend.core.storage_backends import FileGraphPersistenceBackend
+
+    config = AppConfig.from_env()
+    backend = build_persistence_backend(config)
+    if backend is None:
+        backend = FileGraphPersistenceBackend(config.get_graph_path())
+    return f"GRAPH_BACKEND={config.graph_backend}", backend
+
+
 def main(argv: List[str]) -> int:
     if len(argv) < 2:
         sys.exit(__doc__)
-    path = argv[1]
-    with open(path, encoding="utf-8") as f:
-        graph = json.load(f)
-    migrated, invalid, unusable = migrate(graph)
+    write = "--write" in argv
+    if argv[1] == "--store":
+        path, backend = _configured_backend()
+        try:
+            migrated, invalid, unusable = migrate_store(backend, write)
+        finally:
+            close = getattr(backend, "close", None)
+            if close:
+                close()
+    else:
+        path = argv[1]
+        with open(path, encoding="utf-8") as f:
+            graph = json.load(f)
+        migrated, invalid, unusable = migrate(graph)
     sys.stdout.write(f"{path}: {len(migrated)} Agent node(s) set to manual\n")
     if invalid:
         sys.stdout.write(
@@ -58,12 +117,12 @@ def main(argv: List[str]) -> int:
             f"{len(unusable)} Agent node(s) with null or non-object metadata "
             f"left unchanged; fix by hand: {', '.join(unusable)}\n"
         )
-    if "--write" in argv and migrated:
+    if migrated and not write:
+        sys.stdout.write("dry run; pass --write to save\n")
+    elif migrated and argv[1] != "--store":
         with open(path, "w", encoding="utf-8") as f:
             json.dump(graph, f, ensure_ascii=False, indent=2)
             f.write("\n")
-    elif migrated:
-        sys.stdout.write("dry run; pass --write to save\n")
     return 0
 
 

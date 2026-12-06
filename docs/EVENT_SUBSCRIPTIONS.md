@@ -360,11 +360,17 @@ storage.setup_events(enabled=True)
 ## Agent modes
 
 `metadata.agent_mode` on an Agent node is one of three stable values. A node
-without the field — every Agent written before it existed — reads as `manual`
-everywhere, and a new Agent created without it is stored with `manual`;
+without the field — every Agent written before it existed — is treated as
+`manual` by validation and the agent worker, while generic graph reads (REST,
+MCP) show no `agent_mode` until the migration below stores it; a new Agent
+created without it is stored with `manual`;
 `scripts/migrate_agent_modes.py <graph.json> [--write]` stores the
-value explicitly in a graph file, and reports and leaves as it is an
-unrecognised value or an Agent node whose metadata is not an object.
+value explicitly in a graph file, and `scripts/migrate_agent_modes.py --store
+[--write]` in the store the environment's `GRAPH_BACKEND` selects, PostgreSQL
+included. Both report an unrecognised value, or an Agent node whose metadata
+is not an object, and leave it unchanged. `--store` writes only the nodes it
+migrates, in one batch; in PostgreSQL a node changed since the script read it
+fails the batch, nothing is written, and the script can be run again.
 
 | Mode | Definition comes from | Runs in this application | Mode fields |
 |------|-----------------------|--------------------------|-------------|
@@ -438,7 +444,11 @@ one of:
 | `external_config_invalid` | `external` is not exactly a connector id and a `secret://<connector-id>/<name>` reference for it |
 | `connector_not_found` / `connector_disabled` | `connector_id` names no configured connector, or a disabled one |
 
-Graph imports are not judged; an imported Agent with an invalid configuration
+A graph import that replaces the graph or merges into it judges each Agent
+the same way, as an update of the live node it replaces or a create where
+there is none, and refuses the document with a validation error naming each
+invalid node; the graph is not changed. An Agent that was valid when it was
+written and whose definition or connector has since left the configuration
 reads as unavailable and never runs.
 
 ### Availability and capabilities

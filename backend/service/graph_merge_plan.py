@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Tuple
 
 
-from backend.config import config_loader
+from backend.config import agent_modes, config_loader
 from backend.core.models import (
     Edge,
     Node,
@@ -693,6 +693,21 @@ class _Planner:
                     changes=changes,
                 )
 
+    def _reject_invalid_agents(self) -> None:
+        # The write path refuses an invalid Agent mode configuration (an
+        # external block carrying more than references); so must a plan.
+        for d in self.nodes.values():
+            if d.outcome in ("create", "rename"):
+                before = None
+            elif d.outcome == "overwrite":
+                before = d.live
+            else:
+                continue
+            try:
+                agent_modes.check_write(before, d.node)
+            except agent_modes.AgentModeError as exc:
+                self.rejected.append(ImportIssue(f"nodes[{d.index}]", str(exc)))
+
     # -- edges ----------------------------------------------------------------
 
     def _resolve(self, node_id: str) -> _Endpoint:
@@ -1054,6 +1069,7 @@ class _Planner:
 
     def run(self, for_commit: bool = False) -> MergePlan:
         self._plan_nodes()
+        self._reject_invalid_agents()
         self._plan_edges()
         self._settle_duplicates()
         self._rejudge_incident_edges()

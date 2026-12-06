@@ -1277,8 +1277,14 @@ def adopt_federated_node(
 
     try:
         skill_lock.check(None, local_node)
-    except SkillNodeLocked as e:
-        return write_error_result(e, added_node_ids=[], added_edge_ids=[])
+        # Remote metadata is untrusted: an adopted Agent's external block must
+        # hold only references, as on any other create.
+        agent_modes.set_default_mode(local_node)
+        agent_modes.check_write(None, local_node)
+    except (SkillNodeLocked, agent_modes.AgentModeError) as e:
+        return write_error_result(
+            e, added_node_ids=[], added_edge_ids=[], **_agent_mode_detail(e)
+        )
 
     # The source reference below copies the same metadata, so this covers it.
     depth_error = metadata_depth_error(local_node.metadata)

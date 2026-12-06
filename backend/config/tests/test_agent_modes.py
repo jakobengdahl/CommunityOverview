@@ -221,7 +221,11 @@ def test_core_runs_take_the_built_in_definition_and_refuse_external_agents():
         ["X"],
         CATALOG,
     )
-    assert run == {"task_prompt": "Review", "mcp_integration_ids": ["GRAPH"]}
+    assert run == {
+        "task_prompt": "Review",
+        "mcp_integration_ids": ["GRAPH"],
+        "exact_integrations": True,
+    }
     assert agent_modes.resolve_core_run("a1", {}, "own", ["X"], CATALOG) == {
         "task_prompt": "own",
         "mcp_integration_ids": ["X"],

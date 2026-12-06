@@ -406,6 +406,9 @@ def resolve_core_run(
         return {
             "task_prompt": definition.task_prompt,
             "mcp_integration_ids": list(definition.mcp_integration_ids),
+            # A built-in definition's list is exact: empty means no tools,
+            # not the loader's "no filter".
+            "exact_integrations": True,
         }
     return {"task_prompt": task_prompt, "mcp_integration_ids": mcp_integration_ids}
 

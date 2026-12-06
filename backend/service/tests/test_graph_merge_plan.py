@@ -1037,6 +1037,33 @@ class TestSavedViewMetadata:
         assert seen == [{"k": "live"}, {"k": "doc"}]
 
 
+class TestAgentModesTheWritePathRefuses:
+    @pytest.mark.parametrize("live", [False, True])
+    def test_an_agent_external_block_beyond_references_is_rejected(self, storage, live):
+        if live:
+            storage.add_nodes([Node(id="ag1", type="Agent", name="Agent")], [])
+        agent = {
+            "id": "ag1",
+            "type": "Agent",
+            "name": "Agent",
+            "metadata": {
+                "external": {
+                    "connector_id": "hosted",
+                    "secret_ref": "secret://hosted/agent-ref",
+                    "token": "placeholder-credential",
+                }
+            },
+        }
+        plan = _plan(
+            storage,
+            [{"id": "a1", "type": "Actor", "name": "A"}, agent],
+            policy=MergePolicy(default="overwrite"),
+            include_system_types=True,
+        )
+        assert plan.report["rejected"]["items"][0]["location"] == "nodes[1]"
+        assert not plan.committable
+
+
 class TestSavedViewAnnotationsTheWritePathRefuses:
     REMOTE_IMAGE = {
         "id": "img-1",
