@@ -13,18 +13,26 @@ drift.
 
 ## 1. The write primitives
 
-Every live session mutation ends in `SessionStore.apply_state_op`
-(`backend/core/session_store.py`). That call checks the op, changes
+Every sequenced session mutation (one that gets a `seq`) ends in
+`SessionStore.apply_state_op` (`backend/core/session_store.py`). That call checks the op, changes
 `session.state` (or the name or description), increments `session.seq`, stamps
 the op with that seq, adds it to the per-session ring buffer and, when asked,
-appends an activity record. Three wrappers drive it. Each one persists the
-result and publishes it on the bus.
+appends an activity record. Three kinds of caller drive it. Each one
+persists the result and publishes it on the bus, but not all of them make the
+publish depend on the persist: `announce_layer_change` logs a failed
+`store.persist` and still publishes the op, so subscribers can see a seq that
+was never durably written. Unsequenced mutations do not go through
+`apply_state_op` at all: the rows marked **bypass** below (creation, copy and
+capture, delete, actor erasure via `_erase_actor_in`, the ephemeral bus
+events), and the presence roster, selection claims and edit leases, which
+`apply_ops`, the stream handler and the disconnect path change in memory and
+publish without a seq (§2, §5).
 
 | Primitive | Serialisation | Persist | Broadcast | Rollback on failure |
 |---|---|---|---|---|
 | `SessionManager.apply_ops` (async) | Holds the per-session `asyncio.Lock` (`_lock`), plus the `store.writing` marker | `_persist_uncancellable` → `store.persist_snapshot` in an executor thread | `bus.publish` per op, after persist, in arrival order | state, seq, name, description, updated_at, activity log, deleted-id memory, ring |
 | `SessionManager._apply_op_sync` (sync) | Never awaits. Callers refuse with `LayoutBusy` while `_lock` is held. Runs inside `store.writing` | `store.persist` on the calling thread | `store.after_commit(broadcast)` | same set as `apply_ops` |
-| Direct `apply_state_op` callers (`stage_graph_change`, `announce_layer_change`, `get_or_create(initial_op=…)`) | Refuse while `_lock` is held, inside `store.writing` or the creation transaction | `store.persist`, or the create's `backend.save` | `bus.publish`, or `after_commit` | none, or the transaction is rolled back |
+| Direct `apply_state_op` callers (`stage_graph_change`, `announce_layer_change`, `get_or_create(initial_op=…)`) | Refuse while `_lock` is held, inside `store.writing` or the creation transaction | `store.persist`, or the create's `backend.save` | `bus.publish`, or `after_commit`. `announce_layer_change` publishes even when its `store.persist` fails | none, or the transaction is rolled back |
 
 **Legend for "State touched":** **seq**: `session.seq`. **state**: the
 persisted document (`state`, `name`, `description`, `activity_log`).
@@ -283,6 +291,14 @@ checked against the current epoch, in the same operation that commits it:
   `storage.apply_session_merge`, `WriteModes.record_staged` / `retire`. When
   the session store does not join the layer store's transaction
   (`SessionStore.joins`), these commit separately from the session document.
+- **Direct-mode graph writes bound to a session:** `GraphService._write`
+  (REST graph routes, the MCP write tools, federation adoption, the system
+  create tools). `SessionGate.for_write` decides "direct" from
+  `SessionGate._mode` and checks `expected_session_seq` against the cached
+  `session.seq`, then the graph write runs without the session lock or any
+  session write. A deposed owner can commit the graph write after the session
+  turned staged, or after its seq moved on, so the mode and seq check would
+  need to be fenced together with the graph commit.
 - **Graph and file side effects driven by a session op:**
   `templates.insert_template` (graph `add_nodes`, compensating
   `delete_nodes`), merge (graph writes, attachment quarantine and delete), and
