@@ -1790,11 +1790,6 @@ export class SessionSyncClient {
   }
 
   /**
-   * A replace the server found unchanged is not broadcast; its ack says the
-   * session already holds those nodes, so the host is handed a replace naming
-   * the membership now held, and a dropped op's sent nodes are let go.
-   */
-  /**
    * Fold the attribution of a broadcast op the stream delivered in seq order
    * but whose content is not applied (own echo, version-stale op), and hand
    * it to the host's canvas via `onAnnotationAttribution`.
@@ -1812,26 +1807,10 @@ export class SessionSyncClient {
   }
 
   /**
-   * Apply an own echo's attribution at its stream position: with deferred
-   * remote ops an earlier peer broadcast may still be queued, and folding
-   * now would let that older attribution land on top when it drains.
+   * A replace the server found unchanged is not broadcast; its ack says the
+   * session already holds those nodes, so the host is handed a replace naming
+   * the membership now held, and a dropped op's sent nodes are let go.
    */
-  _queueStreamAttribution(op) {
-    if (!attributionOf(op)) return;
-    if (!(this._deferRemoteOps && this.handlers.onRemoteOps)) {
-      this._applyStreamAttribution(op);
-      return;
-    }
-    this.handlers.onRemoteOps([op], {
-      clientId: this.clientId,
-      sessionId: this.sessionId,
-      applyBaseline: () => {
-        this._applyStreamAttribution(op);
-        return false;
-      },
-    });
-  }
-
   _settleSentMembership(batch, applied) {
     const replaced = (applied || [])
       .filter((entry) => entry?.op === 'nodes_replaced')
@@ -2224,15 +2203,12 @@ export class SessionSyncClient {
             (entry?.op === 'annotation_created' || entry?.op === 'annotation_updated') &&
             entry.annotation?.id
           ) {
-            // Attribution follows the broadcast stream only: an ack can land
-            // after a newer broadcast, so it keeps what the baseline holds.
-            const current = this._baseline.annotations.find((a) => a.id === entry.annotation.id);
+            // Attribution comes only from the broadcast stream, never an ack.
+            const { created_by, updated_by } =
+              this._baseline.annotations.find((a) => a.id === entry.annotation.id) || {};
             const result = {
               ...entry,
-              annotation: withAttribution(entry.annotation, {
-                created_by: current?.created_by,
-                updated_by: current?.updated_by,
-              }),
+              annotation: withAttribution(entry.annotation, { created_by, updated_by }),
             };
             this._baseline = foldAckedAnnotationOp(this._baseline, result);
             appliedAnnotations.push(result);
@@ -2539,11 +2515,11 @@ export class SessionSyncClient {
         // broadcast, not the local action, is what the baseline follows.
         // An appearance echo is the one exception: it is folded here, at its
         // stream position, unless its acknowledgment was just released for it.
-        if (
+        const ownEcho =
           data.client_id === this.clientId &&
           !SERVER_ONLY_OPS.has(op.op) &&
-          !MEMBERSHIP_OPS.has(op.op)
-        ) {
+          !MEMBERSHIP_OPS.has(op.op);
+        if (ownEcho) {
           if (!ackedHere && (op.op === 'node_shape_set' || op.op === 'type_shape_set')) {
             const original = this._inFlightOps.find(
               (pending) => pending.operation_id && pending.operation_id === op.operation_id
@@ -2551,8 +2527,8 @@ export class SessionSyncClient {
             if (original) this._appearanceEchoes.add(original);
             this._foldOwnAppearance(op);
           }
-          this._queueStreamAttribution(op);
-          return;
+          // Its attribution still applies, at its stream position (below).
+          if (!attributionOf(op)) return;
         }
         // Fold the remote change into the baseline before the host applies it,
         // so the resulting local store change does not diff back out as an
@@ -2598,6 +2574,10 @@ export class SessionSyncClient {
         // ingest), and its own delivery must still reach the canvas the same
         // way it always has (see foldLocalOp's docstring).
         const applyBaseline = () => {
+          if (ownEcho) {
+            this._applyStreamAttribution(op);
+            return false;
+          }
           if (op.op === 'node_shape_set' || op.op === 'type_shape_set') {
             const current = currentAppearanceOp(this._baseline, op);
             if (!current) return false;
