@@ -117,9 +117,15 @@ Annotation {
   #   note:  { text, color, size }
   #   label: { text, style }
   #   arrow: { from: {x,y}|{anchor: node_or_annotation_id}, to: ..., style }
-  created_by: client_id, updated_at
+  created_by: client_id, updated_by: optional acting identity, updated_at
 }
 ```
+
+Annotation attribution is server-owned: clients cannot set `created_by` or
+`updated_by` through ops. When an acting identity is supplied, annotation
+updates record it in `updated_by`, including group membership changes caused by
+replacing a view. This metadata is excluded from field-level conflict checks;
+without an acting identity existing attribution is preserved.
 
 Existing group boxes migrate into `annotations` with `kind: "group"`. Group
 membership moves from ReactFlow `parentId` maps into the group annotation

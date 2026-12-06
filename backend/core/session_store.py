@@ -1465,6 +1465,10 @@ class SessionStore:
         if members != set(before["node_refs"]):
             _drop_node_refs(state, [n for n in state["node_refs"] if n not in members])
             state["node_refs"] = kept
+            if acting_identity is not None:
+                for old, current in zip(before["annotations"], state["annotations"]):
+                    if old.get("member_node_ids") != current.get("member_node_ids"):
+                        current["updated_by"] = acting_identity
         state["positions"].update(given)
         _place_unplaced(state, state["node_refs"])
         if "inserted_shape_overrides" in op:
@@ -1808,17 +1812,19 @@ class SessionStore:
                     "node:" + key: state["shape_revisions"]["node:" + key]
                     for key in op["inserted_shape_overrides"]
                 }
-            if op.get("annotations") is not None:
+            if op.get("annotations") is not None or acting_identity is not None:
                 # Only what this op changes: the op is kept in the ring and
                 # sent to every subscriber and catch-up, so repeating unchanged
                 # annotations (image data URLs included) on every load would
                 # multiply payloads with nothing to show for it.
-                applied["annotations"] = [
+                changed_annotations = [
                     copy.deepcopy(a)
                     for a in state["annotations"]
                     if held_before.get(a.get("id")) != a
                 ]
-                applied["removed_annotation_ids"] = tombstoned
+                if op.get("annotations") is not None or changed_annotations:
+                    applied["annotations"] = changed_annotations
+                    applied["removed_annotation_ids"] = tombstoned
         elif op_type == "node_moved":
             node_id = op.get("node_id")
             if not isinstance(node_id, str):

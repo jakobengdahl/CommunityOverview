@@ -226,6 +226,39 @@ class TestStateOps:
         assert "a" not in s.state["positions"]
         assert s.state["annotations"][0]["member_node_ids"] == ["b"]
 
+    @pytest.mark.parametrize("include_annotations", [False, True])
+    @pytest.mark.parametrize("actor", [None, "editor"])
+    def test_replace_node_removal_attributes_group(self, tmp_path, include_annotations, actor):
+        from backend.core.session_manager import SessionManager
+        import asyncio
+
+        async def run():
+            store = _store(tmp_path)
+            mgr = SessionManager(store)
+            sid = mgr.create_session(name="group").id
+            group = {"id": "group", "type": "group", "member_node_ids": ["a", "b"]}
+            untouched = {"id": "other", "type": "group", "member_node_ids": ["b"]}
+            await mgr.apply_ops(sid, "client", 0, [
+                {"op": "nodes_added", "node_ids": ["a", "b"]},
+                {"op": "annotation_created", "annotation": group},
+                {"op": "annotation_created", "annotation": untouched},
+            ])
+            op = {"op": "nodes_replaced", "node_ids": ["b"]}
+            if include_annotations:
+                op["annotations"] = [group, untouched]
+            await mgr.apply_ops(sid, "client", 0, [op], acting_identity=actor)
+            changed, other = mgr.get_session(sid).state["annotations"]
+            assert changed["member_node_ids"] == ["b"]
+            assert changed["created_by"] == "client"
+            assert changed.get("updated_by") == actor
+            assert "updated_by" not in changed["field_versions"]
+            assert other.get("updated_by") is None
+            if actor is not None:
+                applied = store.ops_since(sid, mgr.get_session(sid).seq - 1)[0]
+                assert applied["annotations"][0]["updated_by"] == actor
+
+        asyncio.run(run())
+
     def test_session_described_persists_and_outlives_clearing_the_canvas(
         self, tmp_path
     ):
