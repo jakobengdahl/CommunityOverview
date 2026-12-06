@@ -256,11 +256,15 @@ def _validate_backup_replace(
             return _skill_locked(exc, graph_replaced=False), None
 
         # Each node is judged as an update of the live node it replaces (a
-        # create where none exists), as the write path judges it.
+        # create where none exists, which persists the default mode), as the
+        # write path judges it.
         agent_errors = IssueList()
         for index, node in enumerate(validation.nodes):
+            live = storage.get_node(node.id)
+            if live is None:
+                agent_modes.set_default_mode(node)
             try:
-                agent_modes.check_write(storage.get_node(node.id), node)
+                agent_modes.check_write(live, node)
             except agent_modes.AgentModeError as exc:
                 agent_errors.append(ImportIssue(f"nodes[{index}]", str(exc)))
         if agent_errors.total:
@@ -976,6 +980,8 @@ def _commit_merge(
         writes = minted["result"].writes
         for node in writes.node_creates:
             skill_lock.check(None, node)
+            # As the write path does, a created Agent persists its mode.
+            agent_modes.set_default_mode(node)
         for overwrite in writes.node_overwrites:
             live = storage.get_node(overwrite.node_id)
             skill_lock.check(

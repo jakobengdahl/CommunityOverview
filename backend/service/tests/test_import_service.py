@@ -116,6 +116,29 @@ class TestImportSuccess:
             backup = json.load(fh)
         assert {n["id"] for n in backup["nodes"]} == {"old-1"}
 
+    @pytest.mark.parametrize("mode", ["replace", "merge"])
+    def test_an_imported_agent_without_a_mode_persists_manual(
+        self, empty_storage: GraphStorage, mode
+    ):
+        document = {
+            "nodes": [{"id": "ag1", "type": "Agent", "name": "Agent"}],
+            "edges": [],
+        }
+        hook, store = DefaultGraphAuthorizationHook(), InMemoryExecutionStore()
+        if mode == "replace":
+            result = import_service.import_graph(empty_storage, hook, store, document)
+        else:
+            body = {"document": document, "include_system_types": True}
+            digest = import_service.preview_merge_import(empty_storage, hook, body)[
+                "plan_digest"
+            ]
+            result = import_service.commit_merge_import(
+                empty_storage, hook, store, {**body, "plan_digest": digest}
+            )
+
+        assert result["success"] is True
+        assert empty_storage.get_node("ag1").metadata == {"agent_mode": "manual"}
+
 
 class TestImportValidationFailure:
     def test_invalid_document_leaves_the_graph_untouched_and_enqueues_nothing(
