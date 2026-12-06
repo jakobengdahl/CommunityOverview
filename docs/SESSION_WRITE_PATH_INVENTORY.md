@@ -1,0 +1,311 @@
+# Collaboration Session Write-Path Inventory
+
+**Status:** Reference inventory, verified against the code on `main` as of
+2026-12-06. It lists every path that changes a collaboration session, and
+every read whose answer depends on data held only in one process. It is
+groundwork for running several server instances against one session, and it
+describes the code as it is now. It proposes no design.
+Parent design: [`MULTI_USER_SESSIONS_DESIGN.md`](MULTI_USER_SESSIONS_DESIGN.md)
+(§9 catalogues the extension seams).
+
+Paths are given as `file:function`. Line numbers are left out because they
+drift.
+
+## 1. The write primitives
+
+Every sequenced session mutation (one that gets a `seq`) ends in
+`SessionStore.apply_state_op` (`backend/core/session_store.py`). That call checks the op, changes
+`session.state` (or the name or description), increments `session.seq`, stamps
+the op with that seq, adds it to the per-session ring buffer and, when asked,
+appends an activity record. Three kinds of caller drive it. Each one
+persists the result and publishes it on the bus, but not all of them make the
+publish depend on the persist: `announce_layer_change` logs a failed
+`store.persist` and still publishes the op, so subscribers can see a seq that
+was never durably written. Unsequenced mutations do not go through
+`apply_state_op` at all: the rows marked **bypass** below (creation, copy and
+capture, delete, actor erasure via `_erase_actor_in`, the ephemeral bus
+events), and the presence roster, selection claims and edit leases, which
+`apply_ops`, the stream handler and the disconnect path change in memory and
+publish without a seq (§2, §5).
+
+| Primitive | Serialisation | Persist | Broadcast | Rollback on failure |
+|---|---|---|---|---|
+| `SessionManager.apply_ops` (async) | Holds the per-session `asyncio.Lock` (`_lock`), plus the `store.writing` marker | `_persist_uncancellable` → `store.persist_snapshot` in an executor thread | `bus.publish` per op, after persist, in arrival order | state, seq, name, description, updated_at, activity log, deleted-id memory, ring |
+| `SessionManager._apply_op_sync` (sync) | Never awaits. Callers refuse with `LayoutBusy` while `_lock` is held. Runs inside `store.writing` | `store.persist` on the calling thread | `store.after_commit(broadcast)` | same set as `apply_ops` |
+| Direct `apply_state_op` callers (`stage_graph_change`, `announce_layer_change`, `get_or_create(initial_op=…)`) | Refuse while `_lock` is held, inside `store.writing` or the creation transaction | `store.persist`, or the create's `backend.save` | `bus.publish`, or `after_commit`. `announce_layer_change` publishes even when its `store.persist` fails | none, or the transaction is rolled back |
+
+**Legend for "State touched":** **seq**: `session.seq`. **state**: the
+persisted document (`state`, `name`, `description`, `activity_log`).
+**ring**: the per-session op ring (`SessionStore._rings`, 500 ops).
+**roster**: `PresenceRegistry`. **claims** and **leases**: `ClaimMap` and
+`LeaseMap`. **persist**: a write to the session persistence backend. **bus**:
+a publish on the `SessionEventBus`. **graph**, **layer** and **files** mean
+writes outside the session document: the graph store, the staged-change layer
+store, and attachment or other files. **mem**: other in-process memory, such
+as the cache, the deleted-id memory, token buckets, the legacy registry or
+auto-add rules.
+
+**Route** column values: **apply_ops**, **sync** (through `_apply_op_sync`),
+**direct** (calls `apply_state_op` itself) and **bypass** (changes session
+data or persistence without any of the three).
+
+## 2. In-process state the paths depend on
+
+All of this lives in one process and is lost on restart. Nothing here is shared
+between instances today.
+
+| Holder | Data | Where |
+|---|---|---|
+| `SessionManager._locks` | per-session `asyncio.Lock`; `.locked()` is the `LayoutBusy` test | `session_manager.py` |
+| `SessionStore._sessions` / `_rings` | cached `Session` objects (whose `seq` is the next sequence source) and op rings | `session_store.py` |
+| `SessionStore._writers` / `_after_write` | the `writing` marker read by the shape library, and callbacks deferred until a write ends | `session_store.py` |
+| `Session._deleted_annotation_ids` | the last 200 deleted annotation ids, which keep a create retry from bringing one back. Not persisted | `session_store.py` |
+| `SessionManager._bucket`, `_lookup_bucket`, `_image_bucket`, `_mcp_bucket` | token buckets; keys are dropped after 1 h idle, checked when a token is spent | `session_manager.py` |
+| `SessionManager._pending_pushes` | queued `push_command` tasks waiting behind a batch | `session_manager.py` |
+| `InProcessEventBus._subscribers` | per-subscriber `asyncio.Queue` (1000); when full, the queue is dropped and the subscriber gets `resync` | `session_hub.py` |
+| `PresenceRegistry` | roster, reference-counted per `client_id`, plus colours | `session_hub.py` |
+| `ClaimMap` / `LeaseMap` | selection claims and edit leases, 30 s TTL, pruned lazily when read or written. No timer, and no event is sent when one expires | `session_hub.py` |
+| `SessionRegistry` (legacy push channel) | per-session command queue, consumer count, trigger token, `last_seen` | `session_registry.py` |
+| `SessionAutoAddRegistry` | auto-add rules keyed by session | `session_auto_add.py` |
+| `WriteModes` / layer store | staged-session record and staged entries. These are **persistent**, in the graph backend, and listed here because session paths write them | `write_modes.py`, `layer_store.py` |
+
+On the PostgreSQL session backend (`postgres_session_store.py`), every
+`save` and `delete` is conditional on `row_version`. A stale cache gets
+`SessionWriteConflict`, the store evicts the cached copy (`_evict`, which
+drops the ring and publishes `resync`), and LISTEN/NOTIFY peer events evict
+copies that another instance has written (`_peer_changed` and
+`_peers_unknown`). The file backend has no version check.
+
+## 3. REST routes
+
+All routes are under `config.api_prefix` (default `/api`), in
+`backend/service/rest_api.py` → `_register_session_endpoints`, unless noted.
+
+| Route | Handler → manager call | State touched | Route |
+|---|---|---|---|
+| `POST /sessions` | `create_session` → `SessionManager.create_session` | persist (new doc), layer (`record_staged` when staged) | bypass (create, no op) |
+| `POST /sessions/{id}/copy` | `copy_session` → `copy_session_async` → `_copy_session` | reads source state under `_lock`; persist (new doc); layer (`record_staged`, `layer_store.stage` copies); auth-hook side effect (`assign_access`) | bypass (create, no op) |
+| `POST /sessions/{id}/save-view` | `save_session_view` → `session_capture.save_session_view` → `SessionManager.save_session_view` | reads source at `expected_revision` (`capture_source` refuses while `_lock` is held); persist (new doc); layer; auth hook; on failure `store.delete` | bypass (create, no op) |
+| `POST /sessions/{id}/templates` | `create_template_route` → `templates.save_template` → `capture_template` → `capture_source` | reads session under `store._lock` and the backend transaction; writes the template store only | read |
+| `PATCH /templates/{id}`, `DELETE /templates/{id}` | `templates.update_template` / `delete_template` | template store only; `update_template` takes `store._lock` | n/a (no session write) |
+| `POST /sessions/{id}/insert-template` | `insert_template_route` → `templates.insert_template` | seq, state, ring, persist, bus. In copy mode also graph (`service.add_nodes`, staged or direct) and layer. On failure: `session.__dict__` restore, `store.restore_ring`, `store.persist`, `layer_store.discard`, graph `delete_nodes` | sync (`manager._apply_op_sync`, called directly) plus bypass for the rollback |
+| `GET /sessions` | `list_sessions` → `store.list_meta` | read: backend meta merged with cached sessions | read |
+| `GET /sessions/{id}` | `get_session` → `check_lookup_rate`, `get_session`, `describe`, `roster` | read: cache, roster, lookup bucket | read (in-process) |
+| `PATCH /sessions/{id}` | `rename_session` → `set_write_mode` (async, under `_lock` → `_set_write_mode` → `_apply_op_sync`) and `rename_session` → `get_or_create(initial_op)` or `apply_ops` | seq, state, ring, persist, bus; layer (`record_staged`); `_bucket` | apply_ops / sync / direct (materialise) |
+| `DELETE /sessions/{id}` | `delete_session` (under `_lock`) → `_retire_for_delete`, `store.delete` | persist (delete), layer (`retire`), bus (`session_deleted`). Cache and ring are dropped | bypass (no op) |
+| `POST /sessions/{id}/ops` | `apply_session_ops` → `apply_ops` | seq, state, ring, persist, bus, claims, leases, `_bucket` | apply_ops |
+| `POST /sessions/{id}/summon` | `summon_session_viewport` → `summon_viewport` | bus only (`viewport_summoned`, not sequenced); reads roster; `_bucket` | bypass (ephemeral) |
+| `POST /sessions/{id}/annotations/image` | `ingest_session_image` → leases pre-check (`leases.snapshot`), image fetch and optimise, `upsert_image_annotation` | seq, state, ring, persist, bus; reads leases; `_image_bucket` | sync |
+| `POST /sessions/{id}/undo`, `/redo` | `undo_session_action` → `undo_last_action` / `redo_last_action` → `_replay_action` | seq, state, ring, persist, bus; activity-record flags and appearance history changed in place; deleted-id memory; reads leases; `_bucket` | sync (plus record edits around it, under `store.writing`) |
+| `GET /sessions/{id}/activity` | `get_session_activity` → `list_activity` | read: cached activity log | read |
+| `GET /sessions/{id}/staged` | `service.get_staged_changes` | read: layer store | read |
+| `POST /sessions/{id}/staged/merge` | `service.merge_staged_changes` → `check_layer_op`, `storage.apply_session_merge`, attachment quarantine and delete, `announce_layer_change` | graph, layer, files; then seq, state, ring, persist, bus | direct (after a bypassing commit) |
+| `POST /sessions/{id}/staged/discard` | `service.discard_staged_changes` → `check_layer_op`, `_discard_in_view` (`layer_store.discard`), `announce_layer_change` | layer; then seq, state, ring, persist, bus | direct (after a bypassing commit) |
+| `GET /sessions/{id}/stream` | `stream_session` → see §5 | roster, bus, claims, leases, ring | stream |
+| `POST /nodes`, `PATCH /nodes/{id}`, `DELETE /nodes`, `POST /nodes/archive`, `POST /edges`, `PATCH /edges/{id}`, `DELETE /edges/{id}`, `POST /edges/archive` | `GraphService._write` → `SessionGate.for_write`. When the bound session is staged: `StagedWrite._commit` → `stage_graph_change` | `for_write` first resolves the mode (§7, `SessionGate._mode`) and, for a direct session, compares `expected_session_seq` with the cached `session.seq`. Staged session: layer, then seq, state, ring, persist, bus. Direct session: graph, plus the `node.create` event that can feed the auto-add reactor (§6) | direct (staged) / none, or sync via auto-add (direct) |
+| `POST /federation/adopt` | `adopt_federated_node` → `GraphService._write` → `mutations.adopt_federated_node` | as the graph-write row above. The node is **not** added to the canvas; the client does that | direct (staged) / none |
+| `POST /shape-library`, `PUT` / `DELETE /shape-library/{key}` | `_library_write` → `ShapeLibrary.put` / `delete` → `_mutate` | library file; `publish_library_invalidation` publishes `library_invalidated` to each session that references the key (not sequenced) | bypass (ephemeral bus) |
+
+Imports do not reconcile `node_refs` or staged layers, and
+`event_session_id` only tags the embedding job. The replace imports
+(`GraphService.import_graph`, `import_graph_archive` →
+`storage.replace_all_nodes_and_edges`) emit no graph events, and
+`preview_merge_import` writes nothing. `commit_merge_import` →
+`storage.apply_import_merge` emits `node.create` for every node it creates,
+so a matching auto-add rule pushes that node into its session through the
+auto-add reactor (§6): seq, state, ring, persist, bus, via `_push_to_session`.
+
+`backend/api_host/session_stream.py` holds the legacy MCP-push routes, at
+the root rather than under `/api`:
+
+| Route | Handler | State touched | Route |
+|---|---|---|---|
+| `GET /sessions/{id}/stream` | `session_stream` → `SessionRegistry.stream` | mem: registry queue, consumers, `last_seen`; lookup bucket | n/a (no session write) |
+| `POST /sessions/{id}/trigger-token` | `mint_pulse_trigger_token` | mem: registry token | n/a |
+| `POST /sessions/{id}/pulse` | `pulse_node` → `session_registry.verify_trigger_token` (in-process token), `session_registry.push_command`, then `SessionManager.push_command` | mem: registry queue; bus (`command`); membership via `_apply_command_membership` if the command carries a result | sync |
+| `POST`, `GET`, `DELETE /sessions/{id}/auto-add-agents…` | `create_auto_add_agent`, `list_auto_add_agents`, `delete_auto_add_agent` | mem: auto-add rules, registry entry | n/a |
+
+## 4. MCP tools
+
+All tools are in `backend/service/mcp_tools.py`, registered under their
+function names.
+
+| Tool(s) | Manager call | State touched | Route |
+|---|---|---|---|
+| `apply_visualization_layout` | `apply_layout` | seq, state, ring, persist, bus, `_mcp_bucket` | sync |
+| `add_nodes_to_session` | `consume_mcp_rate_budget` → `add_node_refs` | same | sync |
+| `remove_nodes_from_session` | `remove_node_refs` | same | sync |
+| `create_sticky_note`, `create_annotation`, `duplicate_annotation`, `create_group_annotation` | `upsert_annotation` | same, plus reads leases (`_reject_if_leased`) | sync |
+| `create_image_annotation` | `fetch_image_bytes` / `decode_image_data` → `optimize_image` → `upsert_image_annotation` | same. The image is stored inline as a WebP data URL inside the session document, with no separate file | sync |
+| `update_sticky_note`, `update_annotation`, `reorder_annotation`, `set_annotation_lock` | `update_annotation` | same, plus reads leases | sync |
+| `delete_sticky_note`, `delete_annotation`, `delete_group_annotation` | `delete_annotation` | same, plus reads leases | sync |
+| `update_group_members` | `set_group_members` | same, plus reads leases | sync |
+| `rename_visualization_session`, `describe_visualization_session` | `rename_session_sync`, `describe_session_sync` → `get_or_create(initial_op)` or `_apply_op_sync` | same | sync / direct (materialise) |
+| `set_session_write_mode` | `set_write_mode_sync` → `_set_write_mode` | layer (`record_staged`), then seq, state, ring, persist, bus | sync |
+| `delete_visualization_session` | `delete_session_sync` | persist (delete), layer (`retire`), bus | bypass (no op) |
+| `create_visualization_session`, `copy_visualization_session`, `save_session_view` | `create_session`, `copy_session`, `session_capture.save_session_view` | as the REST rows in §3 | bypass (create) |
+| `save_template`, `update_template`, `delete_template`, `insert_template` (plus `list_templates`, `get_template`) | `templates.*` | as the REST rows in §3 | as in §3 |
+| `summon_session_viewport` | `summon_viewport_sync` | bus only; `_mcp_bucket` | bypass (ephemeral) |
+| `search_graph`, `get_related_nodes`, `clear_visualization` (and other tools using `_push`) | `_push_to_session` → `session_registry.push_command_sync`, `materialize_command` (`get_or_create(initial_op)`), `push_command` → `_publish_command` → `_apply_command_membership` (`_apply_op_sync`, `_add_node_refs` or `_remove_node_refs`) | mem: legacy queue, `_pending_pushes`; seq, state, ring, persist, bus | sync / direct (materialise) |
+| `add_nodes`, `update_node`, `batch_update_nodes`, `delete_nodes`, `delete_edges`, `archive_nodes`, `unarchive_nodes`, `archive_edges`, `unarchive_edges`, plus the system create tools (`create_agent`, `create_event_subscription`, `create_skill`, `create_active_knowledge_collection`, `create_collection_response`; also exposed to chat by `system_nodes.make_system_create_tools`) | `GraphService._write` | as the graph-write REST row | direct (staged) / none |
+| `merge_staged_changes`, `discard_staged_changes` | `GraphService.*` | as the REST rows in §3 | direct after bypass |
+| `create_session_auto_add_agent`, `list_session_auto_add_agents`, `remove_session_auto_add_agent` | auto-add registry, `session_registry.get_or_create` | mem | n/a |
+| `connect_to_visualization_session`, `get_visualization_session_state`, `get_visualization_layout`, `get_visualization_session`, `list_visualization_sessions`, `list_sticky_notes`, `list_annotations`, `get_session_activity`, `search_reference_target_sessions` | `get_session`, `list_sessions`, `connected_count`, `claimed_elements` (`_claimed_node_ids`), `list_activity`, `session_registry.has_consumer` | read: cached session, roster count, claims, legacy consumers | read (in-process) |
+
+No MCP tool calls undo or redo, `connect`, `disconnect` or `catch_up`.
+
+## 5. Stream handlers
+
+`rest_api.py` → `stream_session` (`GET /api/sessions/{id}/stream`):
+
+1. `check_lookup_rate`, then `get_or_create(session_id)`. An unknown id is
+   **materialised** as an empty session: a write with persist, but no op and
+   no seq.
+2. `SessionManager.connect`: `bus.subscribe`, then `presence.join`, then
+   publish `presence_joined` (roster, bus).
+3. The first frame is `catch_up(session_id, since_seq, library_revision)`.
+   It reads the cached session, roster, claims and leases, and
+   `store.ops_since` from the **ring**. It returns missed ops, or a full
+   snapshot when the ring cannot prove there is no gap.
+4. Loop: `subscription.get()` with a 25 s timeout (sends a `: ping`). A
+   `resync` event becomes a fresh snapshot `catch_up`.
+5. On close, `disconnect`: `bus.unsubscribe`, `presence.leave`. When the
+   client's last connection closes, `claims.release_all` and
+   `leases.release_all` run, each publishing a release op (not sequenced),
+   then `presence_left`.
+
+`session_stream.py` → `session_stream` is the legacy push channel. It has no
+seq, ring or catch-up: commands wait in a bounded drop-oldest queue for the
+next consumer.
+
+## 6. Background jobs and timers
+
+| Job | File:function | State touched | Route |
+|---|---|---|---|
+| Legacy registry sweep (every 300 s) | `session_stream.py:_periodic_cleanup` → `SessionRegistry.cleanup_stale` (1 h TTL), `SessionAutoAddRegistry.prune_to_sessions` | mem only; never touches `SessionStore` | n/a |
+| Claim and lease expiry | `session_hub.py:ClaimMap._prune`, `LeaseMap._prune` | claims and leases. Lazy, on read or write; no timer and no broadcast | n/a |
+| Token-bucket idle eviction | `session_manager.py:_TokenBucket._evict` | mem; lazy, on consume | n/a |
+| Auto-add reactor (graph `node.create` system listener, may run on a worker thread) | `session_auto_add.py:build_node_create_listener` → `server.py:_auto_add_push` → `mcp_tools._push_to_session` | as the `_push` row in §4. Off-loop callers hop onto the loop with `call_soon_threadsafe` (`push_command`) | sync / direct |
+| Queued push behind a batch | `SessionManager._push_command_after_batch` (task in `_pending_pushes`) | waits for `_lock`, then `_publish_command` | sync |
+| Staged-entry embedding | `staging.py:StagedWrite._commit` → `store.after_commit(on_staged)` → `SessionGate._embed_in_background` → `layer_vectors.schedule` (thread pool) | mem: layer vectors. Reads the layer and never writes the session | n/a |
+| Merge-record retention | `merge_record_retention.py:MergeRecordRetention` (own thread) | layer store: merge records of deleted staged sessions | n/a |
+| Peer-change eviction (PostgreSQL backend listener thread) | `SessionStore._peer_changed`, `_peers_unknown` → `_evict` → `on_evict` | drops cache and ring; bus (`resync`) | bypass (cache only) |
+| Write-behind flush | none exists: every write persists inline (`apply_ops` waits for its executor save) and shutdown flushes nothing | — | — |
+| Session TTL expiry | none exists: sessions live until deleted (D13) | — | — |
+
+## 7. Other paths
+
+| Path | File:function | State touched | Route |
+|---|---|---|---|
+| Undo and redo | `session_manager.py:_replay_action` | see the REST undo row. The record flags (`undone`, `undone_at`, `redo_seq`) and appearance-history snapshots are changed before `_apply_op_sync` and restored if seq did not move | sync plus record edits |
+| Image ingest | `core/image_ingest.py` (`fetch_image_bytes`, `decode_image_data`, `optimize_image`) | outbound HTTP fetch (allow-list checked); no storage write. The bytes reach the session only through `upsert_image_annotation` | sync (via caller) |
+| Shape library adopting into a session | `shape_library.py:ShapeLibrary._mutate` with `session=`/`apply=` → `SessionStore.persist_snapshot`, then `session.state` replaced in place | state, persist; no seq, ring or bus. **No production caller** passes `session`; the seam exists only in tests | bypass |
+| Library invalidation | `SessionManager.publish_library_invalidation` (and `_invalidate_late` via `store.after_writes`) | bus only | bypass (ephemeral) |
+| Actor erasure | `service/actor_erasure.py` → `SessionStore.erase_actor` → `_erase_actor_in` | persist (`backend.save` of the raw document) and the cached activity log; no seq or bus | bypass |
+| Backup restore (offline script) | `session_restore.py:restore_backup` | persist (`backend.save`), layer (`record_staged`), template backend | bypass |
+| Backup (offline script) | `session_backup.py:create_backup` | read: persistence backend | read |
+| Capture and copy source reads | `SessionManager.capture_source`, `_copy_session` | read the cached state and seq | read (in-process) |
+| Chat session list | `ui/chat_service.py:_list_visualization_sessions` | read | read |
+| Session mode resolution for graph calls | `service/staging.py:SessionGate._mode` | reads the staged-session record (`write_modes.staged_status`), the cached `session.write_mode`, and, for a session with no stored state, the legacy registry (`push_target_known` = `SessionRegistry.session_exists`, wired in `server.py`) | read (in-process) |
+| Composed graph reads in a bound session | `GraphService._read` → `SessionGate.read_session` → `_mode`, then `compose` (layer store); `GraphService.reading_in` → `SessionGate.is_staged` (session tools resolving node ids on their canvas) | read: as `_mode`. Decides whether a read answers from the main graph or the session's composed view | read (in-process) |
+| Direct graph write with `expected_session_seq` | `SessionGate.for_write` | read: cached `session.seq`; refuses with `SessionSeqConflict` on mismatch. Writes the graph only | read (in-process) |
+| Function invocation and broker in a session | `functions/invocation.py`, `functions/broker.py` → `SessionGate.named_mode` | read: as `_mode`; refuses a session that is not staged | read (in-process) |
+| MCP session facts | `mcp_tools._session_facts` | read: cached session, `connected_count`, `SessionRegistry.has_consumer` (legacy consumer count) | read (in-process) |
+
+## 8. Where interception and fencing would be needed
+
+This section is general: it names the code points that would matter if one
+instance at a time owned each session's writes. It does not pick a mechanism.
+
+### 8.1 Interception points (calls that would have to reach the owning instance)
+
+Ordering depends on in-process data: the seq comes from the cached
+`session.seq`, `_lock` and `.locked()` serialise writes, and the ring and
+`_deleted_annotation_ids` exist in one place. So every path that assigns a
+seq, or reads or writes that data, needs one place to route it:
+
+- **The public manager entry points, not only the primitives.** Routing
+  `apply_ops` and `_apply_op_sync` alone is too late: the sync callers decide
+  on cached data before they reach `_apply_op_sync`. `apply_layout` refuses on
+  `_lock(...).locked()`, compares `expected_revision` with the cached
+  `session.seq`, and resolves `deltas` against the cached
+  `state["positions"]` into absolute targets. `add_node_refs`,
+  `remove_node_refs`, `upsert_annotation`, `upsert_image_annotation`,
+  `update_annotation`, `delete_annotation` and `set_group_members` make the
+  same revision check, and the annotation writes call `_reject_if_leased`
+  first. So each such method (every **apply_ops** and **sync** row above)
+  has to run whole on the owner, as do the private `_apply_op_sync` calls in
+  `templates.insert_template`, which skip the public methods.
+- **`SessionGate`** (`_mode`, `for_write`, `read_session`, `is_staged`,
+  `named_mode`): every graph read and write bound to a session resolves its
+  mode from the cached document and the legacy registry, and a direct write
+  with `expected_session_seq` compares it with the cached `session.seq`.
+- **The three direct `apply_state_op` callers**, which skip both primitives:
+  `stage_graph_change` (every staged graph write and federation adoption),
+  `announce_layer_change` (merge and discard), and `get_or_create` with an
+  `initial_op` (rename and describe materialisation, `materialize_command`).
+  `get_or_create` without an op (the stream handshake) also creates a
+  document.
+- **Session lifecycle that skips the op path:** `create_session`,
+  `copy_session` / `copy_session_async`, `save_session_view`,
+  `delete_session` / `delete_session_sync`, `_set_write_mode`. Copy, capture
+  and templates read the source at a revision, so they need the owner's seq.
+- **Ephemeral and in-process reads and writes:** `connect`, `disconnect`,
+  `catch_up` (ring, roster, claims, leases), the claim and lease branch of
+  `apply_ops`, `_reject_if_leased` and the `leases.snapshot` pre-check in
+  `ingest_session_image`, `summon_viewport(_sync)`, `push_command` and
+  `_pending_pushes`, `roster`, `connected_count`, `claimed_elements`. These
+  need the owner's data, or that data moved into a shared store.
+- **Undo and redo** (`_replay_action`), because they edit activity records
+  around the op.
+- **Legacy push registry** (`SessionRegistry`): `stream` and its consumer
+  count (`has_consumer`, read by `_session_facts`), `session_exists` (the
+  gate's `push_target_known`), `mint_trigger_token` / `verify_trigger_token`
+  (a token minted on one instance does not verify on another), `push_command`
+  and `push_command_sync`, `get_or_create` and `cleanup_stale`.
+- **Auto-add rules** (`SessionAutoAddRegistry`): `add_rule`, `remove_rule`,
+  `list_rules` (REST and MCP), `prune_to_sessions` in the sweep, and
+  `matching_agents` in the `node.create` listener. The listener runs on the
+  instance that committed the graph write, so the rules must be visible
+  there, and the push it makes must reach the session's owner.
+- **Rate limits:** the four token buckets are per instance, so with N
+  instances a caller can get up to N times the budget.
+
+### 8.2 Ownership-epoch (fencing) checks
+
+A deposed owner can still be running a write when ownership moves. Every
+durable write and every external side effect it can issue would need to be
+checked against the current epoch, in the same operation that commits it:
+
+- **Session document writes:** `SessionStore._save` (from `persist` and
+  `persist_snapshot`), `SessionStore.delete`, `create_with_capacity`'s
+  `backend.save`. On PostgreSQL, the `row_version` condition already refuses
+  a write based on a stale read. That check is optimistic per document, not
+  an ownership fence. The file backend has no check at all.
+- **Writes that skip `SessionStore`:** `_erase_actor_in` (`backend.save`),
+  `session_restore.restore_backup` (offline, so it assumes no instance is
+  running), and `ShapeLibrary._mutate`'s `persist_snapshot` seam.
+- **Layer-store and write-mode writes made on a session's behalf:**
+  `layer_store.stage` (inside the `stage_graph_change` commit callback and
+  `_copy_session`), `layer_store.discard` (discard and the template rollback),
+  `storage.apply_session_merge`, `WriteModes.record_staged` / `retire`. When
+  the session store does not join the layer store's transaction
+  (`SessionStore.joins`), these commit separately from the session document.
+- **Direct-mode graph writes bound to a session:** `GraphService._write`
+  (REST graph routes, the MCP write tools, federation adoption, the system
+  create tools). `SessionGate.for_write` decides "direct" from
+  `SessionGate._mode` and checks `expected_session_seq` against the cached
+  `session.seq`, then the graph write runs without the session lock or any
+  session write. A deposed owner can commit the graph write after the session
+  turned staged, or after its seq moved on, so the mode and seq check would
+  need to be fenced together with the graph commit.
+- **Graph and file side effects driven by a session op:**
+  `templates.insert_template` (graph `add_nodes`, compensating
+  `delete_nodes`), merge (graph writes, attachment quarantine and delete), and
+  auth-hook access assignment in copy, capture and template save.
+- **Bus publishes:** `bus.publish` and `store.after_commit` broadcasts, and
+  `_resync_evicted`. Subscribers would need to drop events from an old epoch,
+  or a deposed owner could fan out ops that were never durably sequenced.
+- **Lease grants:** a deposed owner granting `edit_lease_acquired` would
+  break the exclusivity rule that `apply_ops`, undo and the sync MCP writes
+  rely on.

@@ -980,3 +980,7 @@ Related core contracts a hosted slice reads alongside this document:
 lifecycle, ownership seam, canonical deep-link) and
 [`DEPLOYMENT_AND_CONCURRENCY_ANALYSIS.md`](DEPLOYMENT_AND_CONCURRENCY_ANALYSIS.md)
 (single-instance constraint and the two scale-out seams).
+[`SESSION_WRITE_PATH_INVENTORY.md`](SESSION_WRITE_PATH_INVENTORY.md) lists every
+path that mutates a session or reads in-process session state, whether it goes
+through `apply_ops`/`_apply_op_sync`, and which paths would need an
+interception point or an ownership-epoch check under several instances.
