@@ -1811,6 +1811,27 @@ export class SessionSyncClient {
     this.handlers.onAnnotationAttribution?.(attribution);
   }
 
+  /**
+   * Apply an own echo's attribution at its stream position: with deferred
+   * remote ops an earlier peer broadcast may still be queued, and folding
+   * now would let that older attribution land on top when it drains.
+   */
+  _queueStreamAttribution(op) {
+    if (!attributionOf(op)) return;
+    if (!(this._deferRemoteOps && this.handlers.onRemoteOps)) {
+      this._applyStreamAttribution(op);
+      return;
+    }
+    this.handlers.onRemoteOps([op], {
+      clientId: this.clientId,
+      sessionId: this.sessionId,
+      applyBaseline: () => {
+        this._applyStreamAttribution(op);
+        return false;
+      },
+    });
+  }
+
   _settleSentMembership(batch, applied) {
     const replaced = (applied || [])
       .filter((entry) => entry?.op === 'nodes_replaced')
@@ -2530,7 +2551,7 @@ export class SessionSyncClient {
             if (original) this._appearanceEchoes.add(original);
             this._foldOwnAppearance(op);
           }
-          this._applyStreamAttribution(op);
+          this._queueStreamAttribution(op);
           return;
         }
         // Fold the remote change into the baseline before the host applies it,

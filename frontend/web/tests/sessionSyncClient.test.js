@@ -3911,4 +3911,32 @@ describe('server attribution', () => {
     expect(onRemoteOps).not.toHaveBeenCalled();
     client.close();
   });
+
+  it('applies an own echo after an earlier deferred peer broadcast, never before it', () => {
+    const onAnnotationAttribution = vi.fn();
+    const queued = [];
+    const { client } = makeClient({
+      deferRemoteOps: true,
+      handlers: { onAnnotationAttribution, onRemoteOps: (ops, meta) => queued.push(meta) },
+    });
+    client.setBaseline({ annotations: [{ id: 'n', kind: 'note', version: 1 }] });
+    const annotation = (version, updated_by) => ({
+      op: 'annotation_updated',
+      annotation: { id: 'n', kind: 'note', version, created_by: 'author', updated_by },
+    });
+    client._handleEvent({ type: 'op', client_id: 'peer', seq: 1, op: annotation(2, 'peer') });
+    client._handleEvent({
+      type: 'op',
+      client_id: client.clientId,
+      seq: 2,
+      op: annotation(3, 'me'),
+    });
+    expect(onAnnotationAttribution).not.toHaveBeenCalled();
+    queued.forEach((meta) => meta.applyBaseline());
+    expect(client._baseline.annotations[0].updated_by).toBe('me');
+    expect(onAnnotationAttribution.mock.calls).toEqual([
+      [{ id: 'n', created_by: 'author', updated_by: 'me' }],
+    ]);
+    client.close();
+  });
 });
