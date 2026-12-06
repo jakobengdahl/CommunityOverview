@@ -1,0 +1,254 @@
+# covers: backend/core/session_routing.py
+"""The owner-routing seam: every session entry point reaches the router."""
+
+import ast
+import base64
+import io
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from backend.core.session_manager import SessionManager
+from backend.core.session_store import InMemorySessionPersistenceBackend, SessionStore
+from backend.core.session_routing import (
+    READ,
+    LocalSessionRouter,
+    caller_context,
+    current_caller,
+)
+from backend.runtime.session_context import SESSION_ID_HEADER
+
+REPO = Path(__file__).resolve().parents[3]
+CALLER_HEADER = "x-test-caller"
+
+# Public SessionManager methods that are not routed; each is named, with its
+# reason, in docs/SESSION_WRITE_PATH_INVENTORY.md §9.
+LOCAL_METHODS = {
+    "set_event_loop",
+    "route",
+    "route_async",
+    "consume_mcp_rate_budget",
+    "check_lookup_rate",
+    "write_mode_of",
+    "describe",
+    "defer_staged_events",
+    "publish_staged_events",
+    "list_sessions",
+    "library_revision",
+    "publish_library_invalidation",
+}
+
+# Code outside the session core that reaches past SessionManager's routed
+# methods into its in-process state, and why that is still routed.
+MANAGER_INTERNALS = {
+    "store",
+    "bus",
+    "presence",
+    "claims",
+    "leases",
+    "_lock",
+    "_apply_op_sync",
+    "_replay_action",
+    "_publish_command",
+}
+SESSION_CORE = {
+    "backend/core/session_manager.py",
+    "backend/core/session_store.py",
+    "backend/core/session_routing.py",
+}
+ALLOWED_INTERNAL_ACCESS = {
+    # inside the routed graph_write
+    ("backend/service/service.py", "_write_here"),
+    ("backend/service/staging.py", "_commit"),
+    # inside the routed insert_template
+    ("backend/service/templates.py", "_insert_template"),
+    ("backend/service/templates.py", "persist_restored"),
+    # the template store's own locks and ids; the session is read through
+    # the routed capture_source
+    ("backend/service/templates.py", "capture_template"),
+    ("backend/service/templates.py", "save_template"),
+    ("backend/service/templates.py", "update_template"),
+}
+
+
+class Forwarded(Exception):
+    pass
+
+
+class ForwardingRouter:
+    """Owns no session: records each call, reads here, forwards (here:
+    refuses) every write."""
+
+    def __init__(self):
+        self.calls = []
+
+    def run(self, call, local):
+        self.calls.append(call)
+        if call.kind == READ:
+            return local()
+        raise Forwarded(call.operation)
+
+    async def run_async(self, call, local):
+        self.calls.append(call)
+        if call.kind == READ:
+            return await local()
+        raise Forwarded(call.operation)
+
+
+@pytest.fixture
+def routed(test_app: TestClient):
+    """An app whose embedder middleware binds the caller header, a session
+    made while it was owned here, and then a router that forwards it."""
+
+    class BindCaller:
+        def __init__(self, app):
+            self.app = app
+
+        async def __call__(self, scope, receive, send):
+            headers = dict(scope.get("headers") or [])
+            with caller_context(headers.get(CALLER_HEADER.encode(), b"").decode()):
+                await self.app(scope, receive, send)
+
+    test_app.app.add_middleware(BindCaller)
+    client = TestClient(test_app.app, raise_server_exceptions=False)
+    sid = client.post("/api/sessions", json={}).json()["id"]
+    created = client.post(
+        f"/sessions/{sid}/auto-add-agents", json={"node_types": ["Actor"]}
+    )
+    assert created.status_code == 200, created.text
+    manager = test_app.app.state.session_manager
+    router = ForwardingRouter()
+    manager.router = router
+    return client, manager, router, sid
+
+
+def _png():
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(buffer, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+S = "/api/sessions/{sid}"
+ACTOR = {"nodes": [{"name": "Routed actor", "type": "Actor", "description": "d"}]}
+# entry-point class -> (path, POST body, the operation it must reach)
+ENTRY_POINTS = {
+    "rest": (S + "/ops", {"client_id": "c", "ops": []}, "apply_ops"),
+    "mcp": (
+        "/execute_tool",
+        {"tool_name": "get_visualization_session_state", "arguments": {}},
+        "get_session",
+    ),
+    "stream": (S + "/stream?client_id=c", None, "get_or_create"),
+    "undo": (S + "/undo", {"client_id": "c"}, "undo_last_action"),
+    "redo": (S + "/redo", {"client_id": "c"}, "redo_last_action"),
+    "image_ingest": (
+        S + "/annotations/image",
+        {"client_id": "c", "x": 1, "y": 2},
+        "upsert_image_annotation",
+    ),
+    "template_insert": (
+        S + "/insert-template",
+        {"template_id": "1234-5678"},
+        "insert_template",
+    ),
+    "staging": ("/api/nodes", ACTOR, "graph_write"),
+    "adoption": ("/api/federation/adopt", {"federated_node_id": "x:n"}, "graph_write"),
+    "staged_merge": (S + "/staged/merge", {"merge_id": "m"}, "merge_staged_changes"),
+    # The auto-add reactor: a graph write's node.create pushes to the session.
+    "timer": ("/api/nodes", ACTOR, "materialize_command"),
+    "import": ("/api/import/merge", None, "materialize_command"),
+}
+
+
+@pytest.mark.parametrize("entry", sorted(ENTRY_POINTS))
+def test_every_entry_point_class_reaches_the_router_before_changing_the_session(
+    routed, entry
+):
+    client, manager, router, sid = routed
+    before = manager.store.get(sid).seq
+    path, body, operation = ENTRY_POINTS[entry]
+    path = path.replace("{sid}", sid)
+    headers = {CALLER_HEADER: "caller-a"}
+    if entry in ("staging", "adoption"):
+        headers[SESSION_ID_HEADER] = sid
+    if entry == "mcp":
+        body = {**body, "arguments": {"session_id": sid}}
+    if entry == "image_ingest":
+        body = {**body, "image_data": _png()}
+    if entry == "import":
+        doc = {"nodes": [{"id": "imp-1", "name": "Imported", "type": "Actor"}]}
+        body = {"document": doc, "policy": {"default": "overwrite"}}
+        preview = client.post("/api/import/merge/preview", json=body).json()
+        body = {**body, "plan_digest": preview["plan_digest"]}
+    if entry == "stream":
+        client.get(path, headers=headers)
+    else:
+        client.post(path, json=body, headers=headers)
+
+    assert operation in [c.operation for c in router.calls]
+    assert {(c.session_id, c.caller) for c in router.calls} == {(sid, "caller-a")}
+    assert manager.store.get(sid).seq == before
+
+
+def test_default_router_runs_locally_and_passes_the_caller_through():
+    seen = []
+
+    class Recording(LocalSessionRouter):
+        def run(self, call, local):
+            seen.append((call.operation, call.session_id, call.caller))
+            return super().run(call, local)
+
+    manager = SessionManager(SessionStore(InMemorySessionPersistenceBackend()))
+    assert isinstance(manager.router, LocalSessionRouter)
+    manager.router = Recording()
+    with caller_context({"opaque": 1}):
+        session, created = manager.get_or_create("1234-5678")
+        assert current_caller() == {"opaque": 1}
+    assert created and manager.get_session("1234-5678") is session
+    # A nested call is asked again only for another session.
+    manager.route("outer", READ, "1111-2222", lambda: manager.get_session("1111-2222"))
+    manager.route("outer", READ, "1111-2222", lambda: manager.get_session("3333-4444"))
+    assert seen == [
+        ("get_or_create", "1234-5678", {"opaque": 1}),
+        ("get_session", "1234-5678", None),
+        ("outer", "1111-2222", None),
+        ("outer", "1111-2222", None),
+        ("get_session", "3333-4444", None),
+    ]
+
+
+def test_every_public_session_manager_method_is_routed_or_documented_local():
+    public = {
+        name
+        for name, value in vars(SessionManager).items()
+        if not name.startswith("_") and callable(value)
+    }
+    routed = {
+        n for n in public if getattr(vars(SessionManager)[n], "session_route", None)
+    }
+    assert public - routed == LOCAL_METHODS
+    doc = (REPO / "docs/SESSION_WRITE_PATH_INVENTORY.md").read_text()
+    section = doc[doc.index("## 9.") :]
+    assert [n for n in sorted(LOCAL_METHODS) if f"`{n}`" not in section] == []
+
+
+def test_no_code_outside_the_session_core_bypasses_the_routed_methods():
+    found = set()
+    for path in sorted((REPO / "backend").rglob("*.py")):
+        rel = path.relative_to(REPO).as_posix()
+        if "/tests/" in rel or rel in SESSION_CORE:
+            continue
+        tree = ast.parse(path.read_text())
+        for func in ast.walk(tree):
+            if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for node in ast.walk(func):
+                if (
+                    isinstance(node, ast.Attribute)
+                    and node.attr in MANAGER_INTERNALS
+                    and "manager" in ast.unparse(node.value).lower()
+                ):
+                    found.add((rel, func.name))
+    assert found == ALLOWED_INTERNAL_ACCESS

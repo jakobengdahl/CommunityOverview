@@ -266,6 +266,7 @@ class RuntimeExtensions:
         schema_source=None,
         subscription_bus=None,
         discovery_provider=None,
+        session_router=None,
     ):
         self.mutation_policy = mutation_policy or DefaultMutationPolicyHook()
         self.execution_admission = (
@@ -288,6 +289,9 @@ class RuntimeExtensions:
         # Adjusts the ARD manifest in discovery mode public only; see
         # backend/api_host/discovery_provider.py DiscoveryProvider.
         self.discovery_provider = discovery_provider
+        # Where each collaboration session's operations run; None runs every
+        # one here. See backend/core/session_routing.py.
+        self.session_router = session_router
 
     def evaluate_mutation(self, context, changes):
         changes = tuple(changes)

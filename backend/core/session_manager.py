@@ -60,6 +60,15 @@ from .session_annotations import (
     sanitize_saved_view_metadata,
     _validate_generic_content,
 )
+from .session_routing import (
+    READ,
+    WRITE,
+    LocalSessionRouter,
+    SessionRouter,
+    dispatch,
+    dispatch_async,
+    routed,
+)
 from .session_hub import (
     ClaimMap,
     InProcessEventBus,
@@ -824,8 +833,11 @@ class SessionManager:
         image_bucket_capacity: float = _DEFAULT_IMAGE_BUCKET_CAPACITY,
         image_refill_per_sec: float = _DEFAULT_IMAGE_BUCKET_REFILL_PER_SEC,
         write_modes: Optional[WriteModes] = None,
+        router: Optional[SessionRouter] = None,
     ) -> None:
         self.store = store
+        # Where each session's operations run (session_routing.py).
+        self.router = router or LocalSessionRouter()
         from backend.core.session_store import InMemorySessionPersistenceBackend
         from backend.core.template_store import TemplateStore
 
@@ -886,6 +898,34 @@ class SessionManager:
 
     def set_event_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
+
+    def route(
+        self,
+        operation: str,
+        kind: str,
+        session_id: Optional[str],
+        local: Callable[[], Any],
+        *,
+        args: tuple = (),
+        kwargs: Optional[Dict[str, Any]] = None,
+    ) -> Any:
+        """Run a session-scoped operation where the router says: the one
+        interception point for session writes and in-process session reads."""
+        return dispatch(self.router, operation, kind, session_id, local, args, kwargs)
+
+    async def route_async(
+        self,
+        operation: str,
+        kind: str,
+        session_id: Optional[str],
+        local: Callable[[], Any],
+        *,
+        args: tuple = (),
+        kwargs: Optional[Dict[str, Any]] = None,
+    ) -> Any:
+        return await dispatch_async(
+            self.router, operation, kind, session_id, local, args, kwargs
+        )
 
     @staticmethod
     def _mcp_rate_limit_key(client_id: str, rate_limit_label: Optional[str]) -> str:
@@ -1012,6 +1052,7 @@ class SessionManager:
         ):
             yield
 
+    @routed(WRITE, creates=True)
     def create_session(
         self, name: Optional[str] = None, write_mode: Optional[str] = None
     ) -> Session:
@@ -1035,6 +1076,7 @@ class SessionManager:
                 ),
             )[0]
 
+    @routed(WRITE)
     def copy_session(
         self,
         session_id: str,
@@ -1063,6 +1105,7 @@ class SessionManager:
             session_id, name, authorize_staging, staged_by, assign_access
         )
 
+    @routed(WRITE)
     async def copy_session_async(
         self,
         session_id: str,
@@ -1179,6 +1222,7 @@ class SessionManager:
                     self.write_modes.retire(copy_id, require_empty=False)
             raise
 
+    @routed(READ)
     def capture_source(
         self, session_id: str, expected_revision: int
     ) -> Tuple[Session, str]:
@@ -1201,6 +1245,7 @@ class SessionManager:
             raise CaptureRefused("staged_changes")
         return source, mode
 
+    @routed(WRITE)
     def save_session_view(
         self,
         session_id: str,
@@ -1290,6 +1335,7 @@ class SessionManager:
             raise
         return session, missing
 
+    @routed(WRITE)
     def get_or_create(
         self, session_id: str, *, initial_op: Optional[Dict[str, Any]] = None
     ) -> Tuple[Session, bool]:
@@ -1360,6 +1406,7 @@ class SessionManager:
 
     # ---------------- write modes ----------------
 
+    @routed(WRITE)
     async def set_write_mode(
         self, session_id: str, write_mode: Any, client_id: Optional[str] = None
     ) -> Session:
@@ -1368,6 +1415,7 @@ class SessionManager:
         async with self._lock(session_id):
             return self._set_write_mode(session_id, mode, client_id or "rest")
 
+    @routed(WRITE)
     def set_write_mode_sync(
         self,
         session_id: str,
@@ -1455,6 +1503,7 @@ class SessionManager:
 
     # ---------------- staged graph changes ----------------
 
+    @routed(READ)
     def check_session_seq(
         self, session_id: str, expected_session_seq: Optional[int]
     ) -> int:
@@ -1483,6 +1532,7 @@ class SessionManager:
         for event in pending["events"]:
             self.bus.publish(pending["session_id"], event)
 
+    @routed(WRITE)
     def stage_graph_change(
         self,
         session_id: str,
@@ -1555,6 +1605,7 @@ class SessionManager:
             )
         return {**applied, "entry_versions": versions}
 
+    @routed(READ)
     def check_layer_op(self, session_id: str) -> None:
         """Refuse a discard or merge up front, as a staging op is refused:
         ``SessionNotFound`` without the session's document, ``LayoutBusy``
@@ -1567,6 +1618,7 @@ class SessionManager:
         if self._lock(session_id).locked():
             raise LayoutBusy()
 
+    @routed(WRITE)
     def announce_layer_change(
         self, session_id: str, op: Dict[str, Any]
     ) -> Optional[Dict[str, Any]]:
@@ -1626,12 +1678,14 @@ class SessionManager:
         )
         return applied
 
+    @routed(READ)
     def get_session(self, session_id: str) -> Optional[Session]:
         return self.store.get(session_id)
 
     def list_sessions(self) -> List[Dict[str, Any]]:
         return self.store.list_meta()
 
+    @routed(WRITE)
     async def rename_session(
         self, session_id: str, name: Optional[str], client_id: Optional[str] = None
     ) -> Session:
@@ -1682,6 +1736,7 @@ class SessionManager:
         )
         return self.store.get(session_id)
 
+    @routed(WRITE)
     async def delete_session(
         self,
         session_id: str,
@@ -1724,6 +1779,7 @@ class SessionManager:
             )
         return existed
 
+    @routed(WRITE)
     def rename_session_sync(
         self,
         session_id: str,
@@ -1771,6 +1827,7 @@ class SessionManager:
         self._apply_op_sync(session, session_id, actor, op)
         return session
 
+    @routed(WRITE)
     def describe_session_sync(
         self,
         session_id: str,
@@ -1807,6 +1864,7 @@ class SessionManager:
         self._apply_op_sync(session, session_id, actor, op)
         return session
 
+    @routed(WRITE)
     def delete_session_sync(
         self,
         session_id: str,
@@ -1852,12 +1910,20 @@ class SessionManager:
             )
         return existed
 
+    @routed(READ)
     def roster(self, session_id: str) -> List[Dict[str, Any]]:
         return self.presence.roster(session_id)
 
+    @routed(READ)
     def connected_count(self, session_id: str) -> int:
         return self.presence.count(session_id)
 
+    @routed(READ)
+    def lease_holder(self, session_id: str, annotation_id: str) -> Optional[str]:
+        """The client holding a live edit lease on ``annotation_id``, if any."""
+        return self.leases.snapshot(session_id).get(annotation_id)
+
+    @routed(READ)
     def claimed_elements(self, session_id: str) -> List[str]:
         """Element ids with a live selection claim (advisory soft-locks, D3).
 
@@ -1871,6 +1937,7 @@ class SessionManager:
 
     # ---------------- ops ----------------
 
+    @routed(WRITE)
     async def apply_ops(
         self,
         session_id: str,
@@ -2229,6 +2296,7 @@ class SessionManager:
         save.result()
         return cancelled
 
+    @routed(WRITE)
     def apply_layout(
         self,
         session_id: str,
@@ -2316,6 +2384,7 @@ class SessionManager:
         applied = self._apply_op_sync(session, session_id, client_id, op)
         return {"applied": applied, "revision": session.seq, "moved": len(target)}
 
+    @routed(WRITE)
     def add_node_refs(
         self,
         session_id: str,
@@ -2425,6 +2494,7 @@ class SessionManager:
             "node_count": len(session.state.get("node_refs", [])),
         }
 
+    @routed(WRITE)
     def remove_node_refs(
         self,
         session_id: str,
@@ -2508,6 +2578,7 @@ class SessionManager:
             "node_count": len(session.state.get("node_refs", [])),
         }
 
+    @routed(WRITE)
     def upsert_annotation(
         self,
         session_id: str,
@@ -2611,6 +2682,7 @@ class SessionManager:
             "annotation": applied.get("annotation"),
         }
 
+    @routed(WRITE)
     def upsert_image_annotation(
         self,
         session_id: str,
@@ -2758,6 +2830,7 @@ class SessionManager:
             "annotation": applied.get("annotation"),
         }
 
+    @routed(WRITE)
     def update_annotation(
         self,
         session_id: str,
@@ -2832,6 +2905,7 @@ class SessionManager:
             "annotation": applied.get("annotation"),
         }
 
+    @routed(WRITE)
     def delete_annotation(
         self,
         session_id: str,
@@ -2892,6 +2966,7 @@ class SessionManager:
         applied = self._apply_op_sync(session, session_id, client_id, op)
         return {"applied": applied, "revision": session.seq}
 
+    @routed(WRITE)
     def set_group_members(
         self,
         session_id: str,
@@ -2967,6 +3042,7 @@ class SessionManager:
         )
         return {"applied": applied, "revision": session.seq, "annotation": group}
 
+    @routed(READ)
     def list_activity(
         self, session_id: str, actor: Optional[str] = None, limit: int = 50
     ) -> List[Dict[str, Any]]:
@@ -2976,6 +3052,7 @@ class SessionManager:
             raise SessionNotFound()
         return self.store.list_activity(session, actor=actor, limit=limit)
 
+    @routed(WRITE)
     def undo_last_action(
         self,
         session_id: str,
@@ -2988,6 +3065,7 @@ class SessionManager:
             session_id, client_id, expected_revision=expected_revision
         )
 
+    @routed(WRITE)
     def redo_last_action(
         self,
         session_id: str,
@@ -3331,6 +3409,7 @@ class SessionManager:
 
     # ---------------- realtime connect / catch-up ----------------
 
+    @routed(WRITE)
     def connect(
         self, session_id: str, client_id: str, display_name: Optional[str]
     ) -> Tuple[Subscription, Dict[str, Any]]:
@@ -3345,6 +3424,7 @@ class SessionManager:
         self.bus.publish(session_id, {"type": "presence_joined", "member": member})
         return subscription, member
 
+    @routed(WRITE)
     def disconnect(
         self, session_id: str, client_id: str, subscription: Subscription
     ) -> None:
@@ -3402,6 +3482,7 @@ class SessionManager:
             logger.exception("shape library revision unreadable")
             return None
 
+    @routed(READ)
     def catch_up(
         self,
         session_id: str,
@@ -3460,10 +3541,18 @@ class SessionManager:
         """
         event = {"type": "library_invalidated", "key": key, "revision": revision}
         for session_id in session_ids:
-            self.bus.publish(session_id, dict(event))
+            # Routed per session: its subscribers are where it runs.
+            self.route(
+                "publish_library_invalidation",
+                WRITE,
+                session_id,
+                functools.partial(self.bus.publish, session_id, dict(event)),
+                args=(key, revision, [session_id]),
+            )
 
     # ---------------- MCP push ----------------
 
+    @routed(WRITE)
     def materialize_command(self, session_id: str, command: Dict[str, Any]) -> bool:
         """Publish a missing session with the pushed membership already applied."""
         result = command.get("result") or {}
@@ -3504,6 +3593,7 @@ class SessionManager:
             }
         return self.get_or_create(session_id, initial_op=op)[1]
 
+    @routed(WRITE)
     def push_command(
         self,
         session_id: str,
@@ -3671,6 +3761,7 @@ class SessionManager:
 
     # ---------------- summon to viewport ----------------
 
+    @routed(WRITE)
     def summon_viewport(
         self, session_id: str, client_id: str, bounds: Any
     ) -> Dict[str, Any]:
@@ -3709,6 +3800,7 @@ class SessionManager:
             member.get("display_name") if member else None,
         )
 
+    @routed(WRITE)
     def summon_viewport_sync(
         self,
         session_id: str,

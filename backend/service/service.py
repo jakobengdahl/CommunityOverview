@@ -27,6 +27,7 @@ from typing import (
 
 from backend.core import GraphStorage, layer_store
 from backend.core.session_manager import LayoutBusy
+from backend.core.session_routing import WRITE
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
 from backend.runtime.authorization import (
     GRAPH_ACTION_MUTATE,
@@ -140,6 +141,16 @@ class GraphService:
         else:
             yield
 
+    def _in_session(
+        self, operation: str, session_id: Optional[str], local, *args: Any
+    ) -> Dict[str, Any]:
+        """Run a write acting in ``session_id`` where its session runs
+        (backend/core/session_routing.py); without sessions, here."""
+        manager = self._session_gate.session_manager
+        if session_id is None or manager is None:
+            return local()
+        return manager.route(operation, WRITE, session_id, local, args=args)
+
     def _write(
         self,
         target: str,
@@ -153,6 +164,21 @@ class GraphService:
         participant staged first - comes back as a result carrying
         ``defaults``, the keys the direct write's refusals carry.
         """
+        return self._in_session(
+            "graph_write",
+            session_context.current_session_id(),
+            lambda: self._write_here(target, expected_session_seq, run, **defaults),
+            target,
+            expected_session_seq,
+        )
+
+    def _write_here(
+        self,
+        target: str,
+        expected_session_seq: Optional[int],
+        run: Callable[[Optional[StagedWrite]], Dict[str, Any]],
+        **defaults: Any,
+    ) -> Dict[str, Any]:
         try:
             staging = self._session_gate.for_write(target, expected_session_seq)
         except Exception as exc:
@@ -301,6 +327,25 @@ class GraphService:
         }
 
     def merge_staged_changes(
+        self,
+        session_id: str,
+        merge_id: Any,
+        entries: Any = "all",
+        resolutions: Any = None,
+    ) -> Dict[str, Any]:
+        return self._in_session(
+            "merge_staged_changes",
+            session_id,
+            lambda: self._merge_staged_changes(
+                session_id, merge_id, entries, resolutions
+            ),
+            session_id,
+            merge_id,
+            entries,
+            resolutions,
+        )
+
+    def _merge_staged_changes(
         self,
         session_id: str,
         merge_id: Any,
@@ -497,6 +542,17 @@ class GraphService:
         return items
 
     def discard_staged_changes(
+        self, session_id: str, entries: Any = "all"
+    ) -> Dict[str, Any]:
+        return self._in_session(
+            "discard_staged_changes",
+            session_id,
+            lambda: self._discard_staged_changes(session_id, entries),
+            session_id,
+            entries,
+        )
+
+    def _discard_staged_changes(
         self, session_id: str, entries: Any = "all"
     ) -> Dict[str, Any]:
         """Remove staged entries from the layer (§12): ``all`` - every entry

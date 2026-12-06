@@ -2178,8 +2178,8 @@ def _register_session_endpoints(
                 # against the same live-lease snapshot apply_ops uses, before
                 # paying for the fetch/optimize below.
                 if existing is not None:
-                    holder = session_manager.leases.snapshot(session_id).get(
-                        request.annotation_id
+                    holder = session_manager.lease_holder(
+                        session_id, request.annotation_id
                     )
                     if holder is not None and holder != request.client_id:
                         raise HTTPException(

@@ -607,7 +607,11 @@ def _create_app(
         session_backend,
         staged_status=write_modes.staged_status,
     )
-    session_manager = SessionManager(session_store, write_modes=write_modes)
+    session_manager = SessionManager(
+        session_store,
+        write_modes=write_modes,
+        router=runtime_extensions.session_router,
+    )
     from backend.core.template_store import TemplateStore
 
     session_manager.template_store = TemplateStore(

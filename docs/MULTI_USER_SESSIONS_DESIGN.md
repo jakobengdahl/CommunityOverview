@@ -946,6 +946,7 @@ core needs to change.
 | Durability / retention | same `SessionPersistenceBackend` seam; the core adds **no** auto-eviction (D13), so a durable backend owns its own retention policy | file persistence, kept until explicit delete | `SessionStore(<backend>)` |
 | Redis event bus (multi-instance fan-out) | `SessionEventBus` Protocol — `publish` / `subscribe` / `unsubscribe` (`backend/core/session_hub.py`) | `InProcessEventBus` (per-subscriber asyncio queues, slow-consumer drop→resync) | `SessionManager(store, event_bus=<bus>)` |
 | Identity / named-identity presence | request-actor pass-through (`service.get_request_actor_info(headers=...)`) feeding the per-client `{client_id, display_name, color}` presence registration (§3.4) | anonymous guest identity (`Guest-<n>`, server-assigned colour); session id is the capability (D7) | session CRUD/stream endpoints in `rest_api.py` |
+| Session owner routing (one instance owns each session) | `SessionRouter` — `run` / `run_async` over a `SessionCall`, with an opaque caller bound by `caller_context` (`backend/core/session_routing.py`); every session write and in-process session read passes `SessionManager.route` | `LocalSessionRouter` (every session runs here) | `RuntimeExtensions(session_router=<router>)` |
 | Access control / session history | (a) session id as capability + optional HTTP Basic Auth + per-source lookup rate limit (§3.9); (b) the localStorage recents index as the *personal* history seam (§3.6) | no accounts, no ACLs, no server-stored cross-user history | endpoints honour an identity context **when present**, otherwise fall through to the capability model |
 
 **Adapter migration — actor attribution maintenance:** session persistence
@@ -983,4 +984,5 @@ lifecycle, ownership seam, canonical deep-link) and
 [`SESSION_WRITE_PATH_INVENTORY.md`](SESSION_WRITE_PATH_INVENTORY.md) lists every
 path that mutates a session or reads in-process session state, whether it goes
 through `apply_ops`/`_apply_op_sync`, and which paths would need an
-interception point or an ownership-epoch check under several instances.
+interception point or an ownership-epoch check under several instances; its §9
+records which of them the owner-routing seam routes.

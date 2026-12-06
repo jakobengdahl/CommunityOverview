@@ -19,6 +19,7 @@ from backend.core.session_manager import (
     RevisionConflict,
     SessionNotFound,
 )
+from backend.core.session_routing import WRITE
 from backend.core.session_store import _DEFAULT_MAX_ANNOTATIONS, is_valid_session_id
 from backend.core.template_store import (
     ALLOWED_METADATA,
@@ -908,7 +909,40 @@ def insert_template(
     template_revision=None,
     expected_session_seq=None,
 ):
-    """Insert a template snapshot or its source nodes into a session."""
+    """Insert a template snapshot or its source nodes into a session, where
+    the session runs (backend/core/session_routing.py)."""
+    if manager is None:
+        return _failure("storage_error")
+    kwargs = {
+        "mode": mode,
+        "x": x,
+        "y": y,
+        "expected_revision": expected_revision,
+        "template_revision": template_revision,
+        "expected_session_seq": expected_session_seq,
+    }
+    return manager.route(
+        "insert_template",
+        WRITE,
+        session_id,
+        lambda: _insert_template(service, manager, session_id, template_id, **kwargs),
+        args=(session_id, template_id),
+        kwargs=kwargs,
+    )
+
+
+def _insert_template(
+    service,
+    manager,
+    session_id,
+    template_id,
+    mode="copy",
+    x=None,
+    y=None,
+    expected_revision=None,
+    template_revision=None,
+    expected_session_seq=None,
+):
     import math
     import secrets
     from backend.runtime.authorization import GRAPH_ACTION_MUTATE
