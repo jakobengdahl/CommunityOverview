@@ -170,6 +170,81 @@ def revoke_copied_session_access(
         )
 
 
+class SessionAccessDenied(Exception):
+    """A routed session operation's access check refused; ``result`` is the
+    access-denied result to answer with."""
+
+    def __init__(self, result: Dict[str, Any]):
+        super().__init__(result.get("message"))
+        self.result = result
+
+
+class RequestSessionAccess:
+    """The checks a routed session operation asks for by flag
+    (backend/core/session_routing.py ``SessionAccess``), judged by the
+    authorization hook against the request authorization bound where the
+    operation runs."""
+
+    def __init__(self, service: Any):
+        self._service = service
+
+    def _authorize(self, target: str, session_id: str, graph_operation: str = ""):
+        from backend.runtime.authorization import GRAPH_ACTION_MUTATE
+
+        denied = authorize_graph_access(
+            self._service.authorization_hook,
+            action=GRAPH_ACTION_MUTATE,
+            target=target,
+            graph_operation=graph_operation,
+            session_id=session_id,
+        )
+        if denied:
+            raise SessionAccessDenied(denied)
+
+    def authorize_copy_staging(self, source_session_id: str) -> None:
+        # Copied staged changes are staged by the copier: never more than the
+        # copier may stage.
+        from backend.runtime.authorization import GRAPH_OPERATION_STAGE
+
+        with _hook_failure():
+            self._authorize(
+                "copy_visualization_session", source_session_id, GRAPH_OPERATION_STAGE
+            )
+
+    def assign_copy_access(self, source_session_id: str, copy_session_id: str) -> None:
+        with _hook_failure():
+            denied = assign_copied_session_access(
+                self._service.authorization_hook,
+                source_session_id=source_session_id,
+                copy_session_id=copy_session_id,
+            )
+        if denied:
+            raise SessionAccessDenied(denied)
+
+    def authorize_appearance(self, session_id: str) -> None:
+        self._authorize("apply_session_ops", session_id)
+
+    def authorize_staged_delete(self, session_id: str, discard_staged: bool) -> None:
+        # Retiring a staged session's record, and with discard_staged dropping
+        # its layer, is a change to the layer (§13, §14).
+        self._authorize(
+            "delete_visualization_session",
+            session_id,
+            "discard" if discard_staged else "",
+        )
+
+
+@contextmanager
+def _hook_failure():
+    """A hook's OSError as HookFailed, never a session storage error."""
+    from .staging import HookFailed
+
+    try:
+        yield
+    except OSError as exc:
+        raise HookFailed() from exc
+
+
 # ---------------------------------------------------------------------------
 # Visibility helpers
 # ---------------------------------------------------------------------------

@@ -4,7 +4,8 @@
 2026-12-06. It lists every path that changes a collaboration session, and
 every read whose answer depends on data held only in one process. It is
 groundwork for running several server instances against one session, and it
-describes the code as it is now. It proposes no design.
+describes the code as it is now. §1-§8 describe the paths; §9 records how the
+owner-routing seam intercepts them.
 Parent design: [`MULTI_USER_SESSIONS_DESIGN.md`](MULTI_USER_SESSIONS_DESIGN.md)
 (§9 catalogues the extension seams).
 
@@ -373,3 +374,120 @@ checked against the current epoch, in the same operation that commits it:
 - **Lease grants:** a deposed owner granting `edit_lease_acquired` would
   break the exclusivity rule that `apply_ops`, undo and the sync MCP writes
   rely on.
+
+## 9. The owner-routing seam
+
+`backend/core/session_routing.py` is the one interception point §8.1 asks
+for. Every routed operation calls `SessionManager.route` (or `route_async`),
+which builds a `SessionCall` - operation name, `write` or `read`, session id,
+the caller, and the operation's keyword arguments as plain JSON values - and
+hands it with a `local` callable to the installed router.
+`LocalSessionRouter`, the default, calls `local` and nothing else, so one
+instance behaves as without the seam. An embedder installs another router
+with `RuntimeExtensions(session_router=...)`; it either runs `local` or
+sends the call to the instance that owns the session, which runs it with
+`SessionManager.execute` (`execute_async`) and returns that result. Core
+holds no transport, ownership record or identity: the caller is whatever the
+embedder bound with `caller_context` in its own request middleware, passed
+through unread.
+
+Both paths run the same thing: `local` is `execute` on this instance. Each
+operation name is an entry in `SessionManager.operations`: the routed
+`SessionManager` methods register themselves, and `GraphService` registers
+its session-bound graph writes, merge and discard, template insert and saved
+views when sessions are attached (`attach_sessions`, through
+`SessionManager.bind_service`). That happens once: a manager serves one
+service, a second service binding it raises `SessionServiceBound`, and no
+request path writes the registry or `access`. Until a service is bound there
+is nothing to route to, and those operations run on the calling service.
+
+A `SessionCall` carries no callable. The request-local checks an operation
+used to receive as callbacks are flags in its arguments (`copy_session`'s
+`authorize`, `apply_ops`' `authorize_appearance`, `delete_session`'s
+`authorize_staged`), which the executing side re-derives through
+`SessionManager.access` (`SessionAccess`, installed by `attach_sessions` as
+`access.RequestSessionAccess`): the authorization hook judges the request
+authorization bound where the call runs - the request's own on the local
+path, the one the embedder binds from `SessionCall.caller` on the owner.
+A direct caller may still pass those checks as callables, as before the
+seam: the call then carries the flag, and the callable runs when the call
+executes in the caller's own context; on another instance the flag's
+`SessionAccess` check runs instead.
+Operations whose callbacks need more than a flag are routed whole and build
+them inside: `save_session_view` (the capture, relink and access callbacks)
+and every graph write that reaches `stage_graph_change` (its `commit`). The
+only callback that stays out of the call by design is `push_command`'s
+`on_published`, the pushing request's gated legacy send, as the legacy
+channel is local (§9.2): when the push executes here it runs once the
+command is published, and when it executes on the owner it runs here once
+the owner reports it published. An owner that only queued the push behind a
+batch returns a ticket instead, and the pushing instance follows it with the
+routed read `push_published`, which answers once the queued push published
+or failed; the legacy send runs only after a publish. Only when no event loop
+here can follow it is the legacy send withheld (`on_withheld`) rather than
+rendered ahead of the membership. `test_session_routing.py` round-trips the call of every
+entry-point class through `json.dumps`/`json.loads` and executes it with
+`execute`, with the same outcome as the local call.
+
+The router decides once per session, at the outermost routed call for it on
+each manager.
+Routed calls for the same session made while one runs locally on that manager
+(`rename_session` materialising through `get_or_create`, a staged graph write
+reaching `check_session_seq`, a push task spawned by `push_command`) are part
+of it and run locally without asking again; a call for another session inside
+it, such as an auto-add push a bound graph write triggers, or for the same
+session through another manager in the same context, is asked. A copy or saved
+view is decided twice: by its source, where the copy is prepared, and as a new
+session (`create_copy`, with no session id), so the router chooses the copy's
+owner as it does for `create_session`.
+
+Fencing persistence against a deposed owner (§8.2) is not part of this seam.
+
+### 9.1 Routed
+
+| Entry-point class | Operation reaching the router |
+|---|---|
+| REST session routes (§3) | each `SessionManager` method the handler calls: `create_session`, `copy_session(_async)`, `capture_source`, `get_session`, `roster`, `get_or_create`, `set_write_mode`, `rename_session`, `delete_session`, `apply_ops`, `summon_viewport`, `list_activity`, `lease_holder` (the image-ingest lease pre-check) |
+| MCP tools (§4) | the same methods' sync forms (`apply_layout`, `add_node_refs`, `remove_node_refs`, `upsert_annotation`, `upsert_image_annotation`, `update_annotation`, `delete_annotation`, `set_group_members`, `rename_session_sync`, `describe_session_sync`, `set_write_mode_sync`, `delete_session_sync`, `summon_viewport_sync`), and the reads `get_session`, `connected_count`, `claimed_elements` |
+| Stream (§5) | `get_or_create`, `catch_up`, and `join_presence` and `leave_presence`: the presence, claims and leases `connect` and `disconnect` change, which are the owner's; the subscription itself stays local (§9.2) |
+| Auto-add reactor and queued pushes (§6) | `materialize_command`, `push_command`, and `push_published` for a push queued on its owner |
+| Undo and redo (§7) | `undo_last_action`, `redo_last_action` |
+| Image ingest | `upsert_image_annotation`; fetch and optimise touch no session state |
+| Imports (§3) | a merge import's `node.create` reaches the session only through the auto-add push above |
+| Graph writes, federation adoption and staging | each public `GraphService` write (`add_nodes`, `adopt_federated_node`, `update_node`, `delete_edges`, …) under its own name with every argument it was given, whenever the request is bound to a session, direct or staged, so `SessionGate.for_write`, `check_session_seq` and `stage_graph_change` run inside it and a forwarding router can replay the call |
+| Merge and discard | `merge_staged_changes`, `discard_staged_changes`, routed whole: `check_layer_op`, the layer commit and `announce_layer_change` run inside |
+| Template insert | `insert_template`, routed whole (it calls `_apply_op_sync` directly) |
+| Saved views (REST and MCP) | `save_session_view`, routed whole: its capture, relink and access callbacks are built inside, and `SessionManager.save_session_view` and `capture_source` run within it |
+| Copy and saved-view destinations | `create_copy`, routed as a new session: the copy's document, staged record and copied entries, and the copy's access assignment (`authorize`, re-derived as `SessionAccess.assign_copy_access`); `discard_copy`, routed by the new session, when a saved view's access assignment fails |
+| Graph reads in a bound session | the session-mode resolution reads `get_session`; the layer store is shared and read where the call runs |
+| Library invalidation | `publish_library_invalidation`, routed per referencing session |
+
+### 9.2 Intentionally local
+
+| Path | Why it stays on the instance that received it |
+|---|---|
+| `route`, `route_async`, `execute`, `execute_async`, `set_event_loop`, `bind_service` | the seam itself and its wiring |
+| `connect`, `disconnect` and the stream's subscription queue | a stream subscription is a live queue on the instance holding the connection, not a forwardable object: every instance serves its own subscribers from the events the owner fans out over the event bus, so subscribing, unsubscribing and draining the queue happen where the stream is. The presence, claims and leases they change go through the routed `join_presence` and `leave_presence`, so they are the owner's, which routed reads and writes consult |
+| `SessionManager.save_session_view`, `stage_graph_change` | steps that take request-local callbacks; they run only inside the routed operation that builds them (the saved view, the graph write), which the bypass test below holds every caller to |
+| `consume_mcp_rate_budget`, `check_lookup_rate`, the token buckets | rate limits are per instance and keyed by caller, not session (§8.1) |
+| `max_op_batch_bytes` and the other limit properties | configuration |
+| `write_mode_of`, `describe` | pure functions of a `Session` the caller already holds |
+| `defer_staged_events`, `publish_staged_events` | the deferral scope of a staged write; they run inside the routed graph write that opened it |
+| `list_sessions` | lists the persistence backend for every session; not scoped to one |
+| `library_revision` | the instance-wide shape library's revision |
+| `publish_library_invalidation` | the method fans out over several sessions; each per-session publish inside it is routed |
+| Template save, update and delete (`templates.save_template`, `update_template`, `delete_template`) | write the template store only; save reads its source session through the routed `capture_source` |
+| Legacy push channel (`SessionRegistry`, `session_stream.py`) | a separate, unsequenced transport whose queue, consumers and trigger tokens live with the stream that drains them; the session write a push makes is routed (`materialize_command`, `push_command`) |
+| Auto-add rules (`SessionAutoAddRegistry`) | not session state: a graph write's `node.create` is matched against them on the instance where the write runs, which for a write bound to a session is its owner. The default registry is in-process; an embedder whose router runs writes on another instance installs one every instance reads with `RuntimeExtensions(auto_add_registry=...)`, so a rule matches wherever the write lands. Only the default registry is pruned to this instance's live legacy channels; an installed one is shared, so dropping the rules of ended sessions is the embedder's |
+| Actor erasure (`SessionStore.erase_actor`) and backup restore and backup (offline scripts) | run as operator commands with every writer stopped (`service/actor_erasure.py`), so no instance serves or caches the sessions they change. Erasure changes cached activity as well as the persisted records, but only in the store the command opened itself; the bypass test holds its only caller to that command |
+| `ShapeLibrary._mutate` with `session=` | no production caller |
+| Peer-change eviction | drops this instance's own cache |
+| Graph replacement imports, staged-entry embedding, merge-record retention | write no session state |
+
+`backend/api_host/tests/test_session_routing.py` enforces this section: every
+public `SessionManager` method is routed or named in §9.2, no code outside
+the session core reaches past the routed methods into the manager's store,
+bus, presence, claims, leases, lock or callback-taking steps except inside a
+routed operation, and one request per entry-point class reaches the router
+before the session changes, carrying the caller its middleware bound, as a
+call that survives a JSON round trip.

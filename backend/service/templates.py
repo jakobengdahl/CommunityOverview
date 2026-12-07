@@ -19,6 +19,7 @@ from backend.core.session_manager import (
     RevisionConflict,
     SessionNotFound,
 )
+from backend.core.session_routing import WRITE
 from backend.core.session_store import _DEFAULT_MAX_ANNOTATIONS, is_valid_session_id
 from backend.core.template_store import (
     ALLOWED_METADATA,
@@ -908,7 +909,40 @@ def insert_template(
     template_revision=None,
     expected_session_seq=None,
 ):
-    """Insert a template snapshot or its source nodes into a session."""
+    """Insert a template snapshot or its source nodes into a session, where
+    the session runs (backend/core/session_routing.py)."""
+    if manager is None:
+        return _failure("storage_error")
+    if not isinstance(session_id, str) or not is_valid_session_id(session_id):
+        return _failure("invalid_request", message=INVALID_SESSION_ID_MESSAGE)
+    arguments = {
+        "session_id": session_id,
+        "template_id": template_id,
+        "mode": mode,
+        "x": x,
+        "y": y,
+        "expected_revision": expected_revision,
+        "template_revision": template_revision,
+        "expected_session_seq": expected_session_seq,
+    }
+    if manager.bound_service is None:
+        # No service registered the operation to route to: run it here.
+        return _insert_template(service, manager, **arguments)
+    return manager.route("insert_template", WRITE, session_id, arguments)
+
+
+def _insert_template(
+    service,
+    manager,
+    session_id,
+    template_id,
+    mode="copy",
+    x=None,
+    y=None,
+    expected_revision=None,
+    template_revision=None,
+    expected_session_seq=None,
+):
     import math
     import secrets
     from backend.runtime.authorization import GRAPH_ACTION_MUTATE
@@ -995,9 +1029,10 @@ def insert_template(
                     return _failure("storage_error")
                 if attached is None:
                     # Keep the shared service unchanged while routing this write
-                    # through the explicitly supplied manager's session gate.
+                    # through the explicitly supplied manager's session gate;
+                    # the copy reads through it, never binds it.
                     service = copy.copy(service)
-                    service.attach_sessions(manager)
+                    service.use_session_gate(manager)
             known = {}
             if mode == "reference":
                 ids = list(dict.fromkeys(n["source_node_id"] for n in doc["nodes"]))

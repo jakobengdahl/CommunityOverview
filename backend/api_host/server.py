@@ -607,7 +607,11 @@ def _create_app(
         session_backend,
         staged_status=write_modes.staged_status,
     )
-    session_manager = SessionManager(session_store, write_modes=write_modes)
+    session_manager = SessionManager(
+        session_store,
+        write_modes=write_modes,
+        router=runtime_extensions.session_router,
+    )
     from backend.core.template_store import TemplateStore
 
     session_manager.template_store = TemplateStore(
@@ -785,7 +789,9 @@ def _create_app(
     # the additive _push_to_session path). Deterministic, no LLM, no graph
     # mutation — so it needs no loop prevention. The push seam keeps this wiring,
     # not core, responsible for transport.
-    auto_add_registry = SessionAutoAddRegistry()
+    auto_add_registry = runtime_extensions.auto_add_registry
+    if auto_add_registry is None:
+        auto_add_registry = SessionAutoAddRegistry()
     app.state.auto_add_registry = auto_add_registry
 
     def _auto_add_push(session_id: str, node_payload: dict, agent_id: str) -> None:
@@ -808,6 +814,9 @@ def _create_app(
         session_manager=session_manager,
         graph_service=graph_service,
         auto_add_registry=auto_add_registry,
+        # An installed registry is shared: a session live on another instance
+        # has no channel here, so pruning it is the embedder's.
+        prune_auto_add_rules=runtime_extensions.auto_add_registry is None,
     )
 
     # Initialize the catalog and its resource bindings from the same snapshot.
