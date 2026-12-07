@@ -6740,8 +6740,8 @@ def _push_to_session(
             logger.exception("legacy push failed for session %s", session_id)
 
     def _withhold_legacy() -> None:
-        # The owner instance queued the push: its publish cannot be followed
-        # from here, so the gated legacy render never comes after it.
+        # The owner instance queued the push and no event loop here can
+        # follow its publish, so the gated legacy render never comes after it.
         nonlocal legacy_withheld
         legacy_withheld = True
 

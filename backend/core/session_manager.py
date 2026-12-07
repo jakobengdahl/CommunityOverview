@@ -39,6 +39,7 @@ import copy
 import functools
 import json
 import logging
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -114,9 +115,44 @@ _deferred_staging = contextvars.ContextVar("deferred_staging", default=None)
 # The pushing request's continuation, in a one-slot list a push executing
 # here takes it from.
 _on_published = contextvars.ContextVar("push_on_published", default=None)
-# What a push accepted for later publication returns, so a caller whose push
-# ran on another instance knows its continuation cannot follow the publish.
+# What a push accepted for later publication returns. One from another
+# instance that follows it gets ``_PUSH_QUEUED:<ticket>`` instead, which the
+# routed ``push_published`` resolves once the push publishes or fails.
 _PUSH_QUEUED = "queued"
+# Tickets kept for followers that never ask, oldest dropped first.
+_MAX_PUSH_FOLLOWS = 1024
+
+
+class _PushFollow:
+    """The publish of a push queued here that another instance follows: the
+    queued push's continuation, settled ``False`` once nothing still holding
+    it can publish it."""
+
+    def __init__(self) -> None:
+        self.published: Optional[bool] = None
+        self.holders = 0
+        self.settled = asyncio.Event()
+
+    def __call__(self) -> None:
+        self._settle(True)
+
+    def _settle(self, published: bool) -> None:
+        if self.published is None:
+            self.published = published
+            self.settled.set()
+
+
+def _hold(on_published: Optional[Callable[[], None]]) -> None:
+    if isinstance(on_published, _PushFollow):
+        on_published.holders += 1
+
+
+def _release(on_published: Optional[Callable[[], None]]) -> None:
+    if isinstance(on_published, _PushFollow):
+        on_published.holders -= 1
+        if on_published.holders <= 0:
+            on_published._settle(False)
+
 
 # AnnotationFieldConflict is raised by SessionStore.apply_state_op and
 # propagates through this module's write paths unchanged; callers import it
@@ -862,6 +898,7 @@ class SessionManager:
             self._publish_library_invalidation
         )
         self.operations["push_command"] = self._push_command
+        self.operations["push_published"] = self._push_published
         self.access: Optional[SessionAccess] = None
         from backend.core.session_store import InMemorySessionPersistenceBackend
         from backend.core.template_store import TemplateStore
@@ -916,6 +953,11 @@ class SessionManager:
         self._mcp_bucket = _TokenBucket(bucket_capacity, bucket_refill_per_sec)
         self._locks: Dict[str, asyncio.Lock] = {}
         self._pending_pushes: set[asyncio.Task] = set()
+        # Queued pushes another instance follows, by ticket, and the tasks
+        # following this instance's pushes queued on their owner.
+        self._push_follows: Dict[str, _PushFollow] = {}
+        self._push_follows_lock = threading.Lock()
+        self._push_followers: set = set()
         # The app's loop, so a push from a worker thread is applied there.
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         # The ShapeLibrary whose revision catch-up carries, when one is wired.
@@ -3718,8 +3760,9 @@ class SessionManager:
         the membership is applied and the command broadcast, inline or queued.
         It is this request's own continuation, never part of the routed call:
         when the router runs the push on another instance, it runs here once
-        that instance reports the push published. An owner that only queued
-        it cannot report when it publishes, so ``on_withheld`` runs instead,
+        that instance reports the push published, inline or, for a push it
+        queued, through the routed ``push_published``. Only when no event
+        loop here can follow a queued push does ``on_withheld`` run instead,
         and ``on_published`` never does. Returns ``False`` when the session
         is unknown so callers can fall back to the legacy registry.
         """
@@ -3734,6 +3777,7 @@ class SessionManager:
                     "session_id": session_id,
                     "command": command,
                     "membership_applied": membership_applied,
+                    "follow": bool(pending),
                 },
             )
         finally:
@@ -3741,6 +3785,8 @@ class SessionManager:
         # A continuation still pending was not taken by a push executing here.
         if pending and accepted is True:
             pending.pop()()
+        elif pending and isinstance(accepted, str) and accepted != _PUSH_QUEUED:
+            self._follow_push(session_id, accepted, pending.pop(), on_withheld)
         elif pending and accepted and on_withheld is not None:
             on_withheld()
         return bool(accepted)
@@ -3748,15 +3794,86 @@ class SessionManager:
     # Routed by hand, to keep on_published out of the call.
     push_command.session_route = WRITE
 
+    def _follow_push(
+        self,
+        session_id: str,
+        ticket: str,
+        on_published: Callable[[], None],
+        on_withheld: Optional[Callable[[], None]],
+    ) -> None:
+        """Run ``on_published`` once the owner that queued this push reports
+        it published."""
+
+        async def follow() -> None:
+            try:
+                if await self.route_async(
+                    "push_published",
+                    READ,
+                    session_id,
+                    {"session_id": session_id, "ticket": ticket},
+                ):
+                    on_published()
+            except Exception:
+                logger.exception("following push failed for session %s", session_id)
+            finally:
+                _release(on_published)
+
+        try:
+            running: Optional[asyncio.AbstractEventLoop] = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        loop = self._loop
+        if running is None and (loop is None or not loop.is_running()):
+            if on_withheld is not None:
+                on_withheld()
+            return
+        _hold(on_published)
+        if running is not None:
+            task = running.create_task(follow())
+            self._push_followers.add(task)
+            task.add_done_callback(self._push_followers.discard)
+        else:
+            asyncio.run_coroutine_threadsafe(follow(), loop)
+
+    async def _push_published(self, session_id: str, ticket: str) -> bool:
+        """Whether the push queued here under ``ticket`` published."""
+        with self._push_follows_lock:
+            follow = self._push_follows.pop(ticket, None)
+        if follow is None:
+            return False
+        await follow.settled.wait()
+        return bool(follow.published)
+
+    def _queue_follow(
+        self, on_published: Optional[Callable[[], None]], follow: bool
+    ) -> Tuple[Optional[Callable[[], None]], str]:
+        """The continuation a push queued here carries, and what accepting
+        it returns: a ticket when another instance follows it."""
+        if not follow:
+            _hold(on_published)
+            return on_published, _PUSH_QUEUED
+        ticket = f"{_PUSH_QUEUED}:{uuid.uuid4().hex}"
+        queued = _PushFollow()
+        _hold(queued)
+        with self._push_follows_lock:
+            self._push_follows[ticket] = queued
+            while len(self._push_follows) > _MAX_PUSH_FOLLOWS:
+                del self._push_follows[next(iter(self._push_follows))]
+        return queued, ticket
+
     def _push_command(
         self,
         session_id: str,
         command: Dict[str, Any],
         membership_applied: bool = False,
+        follow: bool = False,
     ) -> Union[bool, str]:
-        """``True`` once published, ``_PUSH_QUEUED`` when accepted for later."""
+        """``True`` once published, ``_PUSH_QUEUED`` (or a ticket for a push
+        another instance ``follow``s) when accepted for later."""
         pending = _on_published.get()
         on_published = pending.pop() if pending else None
+        # A follower's continuation is not here: the push came from elsewhere.
+        follow = follow and pending is None
         if self.store.get(session_id) is None:
             return False
         try:
@@ -3769,6 +3886,7 @@ class SessionManager:
             # thread) must not touch session state or the lock concurrently
             # with apply_ops: the push is accepted and applied on the loop.
             command = copy.deepcopy(command)
+            on_published, accepted = self._queue_follow(on_published, follow)
             loop.call_soon_threadsafe(
                 self._push_command_on_loop,
                 session_id,
@@ -3776,7 +3894,7 @@ class SessionManager:
                 on_published,
                 membership_applied,
             )
-            return _PUSH_QUEUED
+            return accepted
         queue_name = f"session-push:{session_id}"
         if self._lock(session_id).locked() or any(
             task.get_name() == queue_name for task in self._pending_pushes
@@ -3785,6 +3903,7 @@ class SessionManager:
             # the command alive and deliver it only after that batch commits or
             # rolls back, preserving op/command order for every subscriber.
             command = copy.deepcopy(command)
+            on_published, accepted = self._queue_follow(on_published, follow)
             task = asyncio.get_running_loop().create_task(
                 self._push_command_after_batch(
                     session_id, command, on_published, membership_applied
@@ -3793,7 +3912,7 @@ class SessionManager:
             )
             self._pending_pushes.add(task)
             task.add_done_callback(self._pending_pushes.discard)
-            return _PUSH_QUEUED
+            return accepted
         return self._publish_command(
             session_id, command, on_published, membership_applied
         )
@@ -3811,6 +3930,8 @@ class SessionManager:
             )
         except Exception:
             logger.exception("queued command failed for session %s", session_id)
+        finally:
+            _release(on_published)
 
     async def _push_command_after_batch(
         self,
@@ -3826,6 +3947,8 @@ class SessionManager:
                 )
         except Exception:
             logger.exception("queued command failed for session %s", session_id)
+        finally:
+            _release(on_published)
 
     def _publish_command(
         self,

@@ -102,7 +102,7 @@ class Router:
 
     async def run_async(self, call, local):
         received = self._receive(call)
-        if self.mode == "wire":
+        if self.mode in ("wire", "remote"):
             return await self.manager.execute_async(received)
         return await local()
 
@@ -287,10 +287,15 @@ async def _push_behind_batch(owner, here, sid, published, withheld):
         accepted = here.push_command(
             sid,
             {"tool": "t"},
-            lambda: published.append("early"),
+            lambda: published.append("late"),
             on_withheld=lambda: withheld.append(sid),
         )
-    await asyncio.sleep(0)
+        for _ in range(3):
+            await asyncio.sleep(0)
+        # Followed, not run: the owner has not published it yet.
+        assert published == [sid] and withheld == []
+    for _ in range(5):
+        await asyncio.sleep(0)
     return accepted
 
 
@@ -306,9 +311,9 @@ def test_presence_push_continuation_and_passed_checks_follow_the_owner():
     published, withheld = [], []
     assert here.push_command(sid, {"tool": "t"}, lambda: published.append(sid))
     assert published == [sid]
-    # Queued on the owner behind a batch: no continuation here can follow it.
+    # Queued on the owner behind a batch: the continuation follows its publish.
     assert asyncio.run(_push_behind_batch(owner, here, sid, published, withheld))
-    assert published == [sid] and withheld == [sid]
+    assert published == [sid, "late"] and withheld == [] and not owner._push_follows
     here.disconnect(sid, "c", subscription)
     assert owner.roster(sid) == []
     # A passed check is not sent; the owner re-derives it, and has none here.
@@ -323,6 +328,7 @@ def test_presence_push_continuation_and_passed_checks_follow_the_owner():
         "join_presence",
         "push_command",
         "push_command",
+        "push_published",
         "leave_presence",
         "copy_session",
     ]

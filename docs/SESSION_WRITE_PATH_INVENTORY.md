@@ -417,8 +417,11 @@ only callback that stays out of the call by design is `push_command`'s
 channel is local (§9.2): when the push executes here it runs once the
 command is published, and when it executes on the owner it runs here once
 the owner reports it published. An owner that only queued the push behind a
-batch cannot say when it publishes, so the legacy send is withheld
-(`on_withheld`) rather than rendered ahead of the membership. `test_session_routing.py` round-trips the call of every
+batch returns a ticket instead, and the pushing instance follows it with the
+routed read `push_published`, which answers once the queued push published
+or failed; the legacy send runs only after a publish. Only when no event loop
+here can follow it is the legacy send withheld (`on_withheld`) rather than
+rendered ahead of the membership. `test_session_routing.py` round-trips the call of every
 entry-point class through `json.dumps`/`json.loads` and executes it with
 `execute`, with the same outcome as the local call.
 
@@ -438,7 +441,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 | REST session routes (§3) | each `SessionManager` method the handler calls: `create_session`, `copy_session(_async)`, `capture_source`, `get_session`, `roster`, `get_or_create`, `set_write_mode`, `rename_session`, `delete_session`, `apply_ops`, `summon_viewport`, `list_activity`, `lease_holder` (the image-ingest lease pre-check) |
 | MCP tools (§4) | the same methods' sync forms (`apply_layout`, `add_node_refs`, `remove_node_refs`, `upsert_annotation`, `upsert_image_annotation`, `update_annotation`, `delete_annotation`, `set_group_members`, `rename_session_sync`, `describe_session_sync`, `set_write_mode_sync`, `delete_session_sync`, `summon_viewport_sync`), and the reads `get_session`, `connected_count`, `claimed_elements` |
 | Stream (§5) | `get_or_create`, `catch_up`, and `join_presence` and `leave_presence`: the presence, claims and leases `connect` and `disconnect` change, which are the owner's; the subscription itself stays local (§9.2) |
-| Auto-add reactor and queued pushes (§6) | `materialize_command`, `push_command` |
+| Auto-add reactor and queued pushes (§6) | `materialize_command`, `push_command`, and `push_published` for a push queued on its owner |
 | Undo and redo (§7) | `undo_last_action`, `redo_last_action` |
 | Image ingest | `upsert_image_annotation`; fetch and optimise touch no session state |
 | Imports (§3) | a merge import's `node.create` reaches the session only through the auto-add push above |
