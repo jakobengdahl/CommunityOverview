@@ -296,7 +296,7 @@ class RuntimeExtensions:
         # The session auto-add rules (backend/core/session_auto_add.py), read
         # where a graph write runs; None holds them in this process. A router
         # that runs writes on another instance needs one every instance reads;
-        # its prune_to_sessions gets only this instance's live push channels.
+        # core never prunes it, as no instance sees every live session.
         self.auto_add_registry = auto_add_registry
 
     def evaluate_mutation(self, context, changes):

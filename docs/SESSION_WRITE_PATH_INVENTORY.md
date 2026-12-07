@@ -416,7 +416,9 @@ only callback that stays out of the call by design is `push_command`'s
 `on_published`, the pushing request's gated legacy send, as the legacy
 channel is local (§9.2): when the push executes here it runs once the
 command is published, and when it executes on the owner it runs here once
-the owner has accepted the push. `test_session_routing.py` round-trips the call of every
+the owner reports it published. An owner that only queued the push behind a
+batch cannot say when it publishes, so the legacy send is withheld
+(`on_withheld`) rather than rendered ahead of the membership. `test_session_routing.py` round-trips the call of every
 entry-point class through `json.dumps`/`json.loads` and executes it with
 `execute`, with the same outcome as the local call.
 
@@ -463,7 +465,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 | `publish_library_invalidation` | the method fans out over several sessions; each per-session publish inside it is routed |
 | Template save, update and delete (`templates.save_template`, `update_template`, `delete_template`) | write the template store only; save reads its source session through the routed `capture_source` |
 | Legacy push channel (`SessionRegistry`, `session_stream.py`) | a separate, unsequenced transport whose queue, consumers and trigger tokens live with the stream that drains them; the session write a push makes is routed (`materialize_command`, `push_command`) |
-| Auto-add rules (`SessionAutoAddRegistry`) | not session state: a graph write's `node.create` is matched against them on the instance where the write runs, which for a write bound to a session is its owner. The default registry is in-process; an embedder whose router runs writes on another instance installs one every instance reads with `RuntimeExtensions(auto_add_registry=...)`, so a rule matches wherever the write lands. Its `prune_to_sessions` receives this instance's live legacy channels |
+| Auto-add rules (`SessionAutoAddRegistry`) | not session state: a graph write's `node.create` is matched against them on the instance where the write runs, which for a write bound to a session is its owner. The default registry is in-process; an embedder whose router runs writes on another instance installs one every instance reads with `RuntimeExtensions(auto_add_registry=...)`, so a rule matches wherever the write lands. Only the default registry is pruned to this instance's live legacy channels; an installed one is shared, so dropping the rules of ended sessions is the embedder's |
 | Actor erasure (`SessionStore.erase_actor`) | spans every session and writes the persistence backend directly; it is a persistence concern for the fencing slice |
 | Backup restore and backup (offline scripts) | run with no instance serving the scope |
 | `ShapeLibrary._mutate` with `session=` | no production caller |

@@ -114,6 +114,9 @@ _deferred_staging = contextvars.ContextVar("deferred_staging", default=None)
 # The pushing request's continuation, in a one-slot list a push executing
 # here takes it from.
 _on_published = contextvars.ContextVar("push_on_published", default=None)
+# What a push accepted for later publication returns, so a caller whose push
+# ran on another instance knows its continuation cannot follow the publish.
+_PUSH_QUEUED = "queued"
 
 # AnnotationFieldConflict is raised by SessionStore.apply_state_op and
 # propagates through this module's write paths unchanged; callers import it
@@ -3705,6 +3708,7 @@ class SessionManager:
         on_published: Optional[Callable[[], None]] = None,
         *,
         membership_applied: bool = False,
+        on_withheld: Optional[Callable[[], None]] = None,
     ) -> bool:
         """Apply server-owned membership once, then broadcast the command.
 
@@ -3714,8 +3718,10 @@ class SessionManager:
         the membership is applied and the command broadcast, inline or queued.
         It is this request's own continuation, never part of the routed call:
         when the router runs the push on another instance, it runs here once
-        that instance has accepted the push. Returns ``False`` when the
-        session is unknown so callers can fall back to the legacy registry.
+        that instance reports the push published. An owner that only queued
+        it cannot report when it publishes, so ``on_withheld`` runs instead,
+        and ``on_published`` never does. Returns ``False`` when the session
+        is unknown so callers can fall back to the legacy registry.
         """
         pending = [on_published] if on_published is not None else []
         token = _on_published.set(pending)
@@ -3732,9 +3738,12 @@ class SessionManager:
             )
         finally:
             _on_published.reset(token)
-        if accepted and pending:
+        # A continuation still pending was not taken by a push executing here.
+        if pending and accepted is True:
             pending.pop()()
-        return accepted
+        elif pending and accepted and on_withheld is not None:
+            on_withheld()
+        return bool(accepted)
 
     # Routed by hand, to keep on_published out of the call.
     push_command.session_route = WRITE
@@ -3744,7 +3753,8 @@ class SessionManager:
         session_id: str,
         command: Dict[str, Any],
         membership_applied: bool = False,
-    ) -> bool:
+    ) -> Union[bool, str]:
+        """``True`` once published, ``_PUSH_QUEUED`` when accepted for later."""
         pending = _on_published.get()
         on_published = pending.pop() if pending else None
         if self.store.get(session_id) is None:
@@ -3766,7 +3776,7 @@ class SessionManager:
                 on_published,
                 membership_applied,
             )
-            return True
+            return _PUSH_QUEUED
         queue_name = f"session-push:{session_id}"
         if self._lock(session_id).locked() or any(
             task.get_name() == queue_name for task in self._pending_pushes
@@ -3783,7 +3793,7 @@ class SessionManager:
             )
             self._pending_pushes.add(task)
             task.add_done_callback(self._pending_pushes.discard)
-            return True
+            return _PUSH_QUEUED
         return self._publish_command(
             session_id, command, on_published, membership_applied
         )

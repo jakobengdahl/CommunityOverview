@@ -814,6 +814,9 @@ def _create_app(
         session_manager=session_manager,
         graph_service=graph_service,
         auto_add_registry=auto_add_registry,
+        # An installed registry is shared: a session live on another instance
+        # has no channel here, so pruning it is the embedder's.
+        prune_auto_add_rules=runtime_extensions.auto_add_registry is None,
     )
 
     # Initialize the catalog and its resource bindings from the same snapshot.

@@ -100,10 +100,13 @@ def register_session_stream(
     session_manager=None,
     graph_service=None,
     auto_add_registry=None,
+    prune_auto_add_rules: bool = True,
 ) -> Callable[[], Awaitable[None]]:
     """Register the SSE stream route; return the session-registry startup.
 
     The caller runs the returned coroutine function from the app's lifespan.
+    ``prune_auto_add_rules`` drops the rules of sessions with no live push
+    channel here; only a registry this instance alone reads may be pruned so.
     """
 
     async def _session_registry_startup():
@@ -119,7 +122,7 @@ def register_session_stream(
                     logger.debug("session_registry: evicted %d stale sessions", evicted)
                 # Drop auto-add agents whose session is no longer live, so a
                 # session-scoped agent dies with its session (bounded memory).
-                if auto_add_registry is not None:
+                if auto_add_registry is not None and prune_auto_add_rules:
                     auto_add_registry.prune_to_sessions(
                         session_registry._sessions.keys()
                     )

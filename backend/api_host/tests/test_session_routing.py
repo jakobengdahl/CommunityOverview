@@ -2,10 +2,12 @@
 """The owner-routing seam: every session entry point reaches the router."""
 
 import ast
+import asyncio
 import base64
 import contextvars
 import io
 import json
+import threading
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
@@ -14,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from backend.api_host import session_stream
 from backend.api_host.server import create_app
 from backend.core.session_auto_add import SessionAutoAddRegistry
 from backend.core.session_manager import SessionManager
@@ -279,6 +282,18 @@ def test_default_router_runs_locally_and_passes_the_caller_through():
     ]
 
 
+async def _push_behind_batch(owner, here, sid, published, withheld):
+    async with owner._lock(sid):
+        accepted = here.push_command(
+            sid,
+            {"tool": "t"},
+            lambda: published.append("early"),
+            on_withheld=lambda: withheld.append(sid),
+        )
+    await asyncio.sleep(0)
+    return accepted
+
+
 def test_presence_push_continuation_and_passed_checks_follow_the_owner():
     owner = SessionManager(SessionStore(InMemorySessionPersistenceBackend()))
     router = Router("remote", owner)
@@ -288,9 +303,12 @@ def test_presence_push_continuation_and_passed_checks_follow_the_owner():
     sid = owner.get_or_create("1234-5678")[0].id
     subscription, member = here.connect(sid, "c", "Ann")
     assert owner.roster(sid) == [member] and here.presence.roster(sid) == []
-    published = []
+    published, withheld = [], []
     assert here.push_command(sid, {"tool": "t"}, lambda: published.append(sid))
     assert published == [sid]
+    # Queued on the owner behind a batch: no continuation here can follow it.
+    assert asyncio.run(_push_behind_batch(owner, here, sid, published, withheld))
+    assert published == [sid] and withheld == [sid]
     here.disconnect(sid, "c", subscription)
     assert owner.roster(sid) == []
     # A passed check is not sent; the owner re-derives it, and has none here.
@@ -304,19 +322,43 @@ def test_presence_push_continuation_and_passed_checks_follow_the_owner():
     assert [c.operation for c in router.calls] == [
         "join_presence",
         "push_command",
+        "push_command",
         "leave_presence",
         "copy_session",
     ]
     assert router.mismatched == []
 
 
-def test_an_installed_auto_add_registry_holds_the_rules(app_config):
+@pytest.mark.parametrize("installed", [True, False])
+def test_only_this_instances_own_auto_add_registry_is_pruned_here(
+    app_config, monkeypatch, installed
+):
     registry = SessionAutoAddRegistry()
-    extensions = RuntimeExtensions(auto_add_registry=registry)
-    client = TestClient(create_app(app_config, runtime_extensions=extensions))
+    extensions = RuntimeExtensions(auto_add_registry=registry if installed else None)
+    app = create_app(app_config, runtime_extensions=extensions)
+    registry = app.state.auto_add_registry
+    client = TestClient(app)
     sid = client.post("/api/sessions", json={}).json()["id"]
     client.post(f"/sessions/{sid}/auto-add-agents", json={"node_types": ["Actor"]})
     assert [rule.node_types for rule in registry.list_rules(sid)] == [["Actor"]]
+    # A rule for a session live only on another instance, then one cleanup.
+    registry.add_rule("9999-0000", ["Actor"])
+    cycled, sleeps = threading.Event(), []
+
+    class OneCycle:
+        def __getattr__(self, name):
+            return getattr(asyncio, name)
+
+        async def sleep(self, seconds):
+            sleeps.append(seconds)
+            if len(sleeps) > 1:
+                cycled.set()
+                await asyncio.sleep(3600)
+
+    monkeypatch.setattr(session_stream, "asyncio", OneCycle())
+    with TestClient(app):
+        assert cycled.wait(5)
+    assert registry.session_count == (2 if installed else 1)
 
 
 def test_every_public_session_manager_method_is_routed_or_documented_local():

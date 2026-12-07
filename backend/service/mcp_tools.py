@@ -6739,6 +6739,12 @@ def _push_to_session(
         except Exception:
             logger.exception("legacy push failed for session %s", session_id)
 
+    def _withhold_legacy() -> None:
+        # The owner instance queued the push: its publish cannot be followed
+        # from here, so the gated legacy render never comes after it.
+        nonlocal legacy_withheld
+        legacy_withheld = True
+
     if session_manager is not None:
         membership_applied = False
         if (
@@ -6787,6 +6793,7 @@ def _push_to_session(
                             command,
                             on_published=_send_legacy_after_apply,
                             membership_applied=membership_applied,
+                            on_withheld=_withhold_legacy,
                         )
                     )
                 else:
@@ -6800,7 +6807,7 @@ def _push_to_session(
                 # Applying the membership may be what failed (and rolled back),
                 # so a gated push is not sent to a legacy browser either.
                 legacy_withheld = legacy_gated and not legacy["sent"]
-    if hub_published and legacy_gated and not legacy["sent"]:
+    if hub_published and legacy_gated and not legacy["sent"] and not legacy_withheld:
         # Queued behind an in-flight batch: the legacy send follows the apply.
         # Like the queued hub publish, acceptance stands in for delivery.
         legacy["enqueued"] = bool(
