@@ -28,6 +28,17 @@ for another session, or through another manager, is asked. ``caller_context`` bi
 forward a call on the caller's behalf - which core never reads and hands to
 the router as ``SessionCall.caller``.
 
+``fencing_epoch`` binds the ownership epoch under which this instance runs a
+session's operations. A router that elects one owner per session binds it
+around ``local`` (or ``execute`` on the owner); every persistence write and
+transactional side effect for that session made inside carries it, and the
+persistence backend may reject a write whose epoch a newer owner superseded
+(``SessionEpochRejected``). For a call that creates a session
+(``SessionCall.session_id`` None) the router binds it under None: the new
+session's id is generated inside, and its writes carry that epoch; the
+router learns the id from the result. Core never reads the epoch; without
+one bound, nothing is fenced.
+
 docs/SESSION_WRITE_PATH_INVENTORY.md §9 lists what is routed and what stays
 local, and why.
 """
@@ -57,6 +68,10 @@ _running_locally: ContextVar[frozenset] = ContextVar(
 # parameter), for the call executing in the caller's own context.
 _local_callbacks: ContextVar[Mapping] = ContextVar(
     "session_local_callbacks", default=MappingProxyType({})
+)
+# Session id -> the ownership epoch its writes in this context carry.
+_epochs: ContextVar[Mapping] = ContextVar(
+    "session_epochs", default=MappingProxyType({})
 )
 
 
@@ -129,6 +144,23 @@ def caller_context(caller: Any) -> Iterator[None]:
 
 def current_caller() -> Any:
     return _caller.get()
+
+
+@contextmanager
+def fencing_epoch(session_id: str, epoch: Any) -> Iterator[None]:
+    """Carry ``epoch`` on every write for ``session_id`` made inside, also
+    from a task or executor thread that copies this context. ``session_id``
+    None stands for the session a creating call generates an id for."""
+    token = _epochs.set(MappingProxyType({**_epochs.get(), session_id: epoch}))
+    try:
+        yield
+    finally:
+        _epochs.reset(token)
+
+
+def current_epoch(session_id: str) -> Any:
+    """The epoch bound for ``session_id``, or None: an unfenced write."""
+    return _epochs.get().get(session_id)
 
 
 @contextmanager

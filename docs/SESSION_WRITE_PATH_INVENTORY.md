@@ -5,7 +5,7 @@
 every read whose answer depends on data held only in one process. It is
 groundwork for running several server instances against one session, and it
 describes the code as it is now. §1-§8 describe the paths; §9 records how the
-owner-routing seam intercepts them.
+owner-routing seam intercepts them, and §10 how their writes are fenced.
 Parent design: [`MULTI_USER_SESSIONS_DESIGN.md`](MULTI_USER_SESSIONS_DESIGN.md)
 (§9 catalogues the extension seams).
 
@@ -340,7 +340,8 @@ seq, or reads or writes that data, needs one place to route it:
 
 A deposed owner can still be running a write when ownership moves. Every
 durable write and every external side effect it can issue would need to be
-checked against the current epoch, in the same operation that commits it:
+checked against the current epoch, in the same operation that commits it
+(§10 records which of these the epoch check now covers):
 
 - **Session document writes:** `SessionStore._save` (from `persist` and
   `persist_snapshot`), `SessionStore.delete`, `create_with_capacity`'s
@@ -441,7 +442,7 @@ view is decided twice: by its source, where the copy is prepared, and as a new
 session (`create_copy`, with no session id), so the router chooses the copy's
 owner as it does for `create_session`.
 
-Fencing persistence against a deposed owner (§8.2) is not part of this seam.
+Fencing persistence against a deposed owner (§8.2) is §10.
 
 ### 9.1 Routed
 
@@ -491,3 +492,78 @@ bus, presence, claims, leases, lock or callback-taking steps except inside a
 routed operation, and one request per entry-point class reaches the router
 before the session changes, carrying the caller its middleware bound, as a
 call that survives a JSON round trip.
+
+## 10. Ownership epoch fencing
+
+A router that elects one owner per session binds that owner's epoch with
+`session_routing.fencing_epoch(session_id, epoch)` around `local` (or around
+`execute` on the owner). The epoch is opaque to core and lives in a context
+variable, so the routed operation, the nested calls that run locally inside
+it, the push tasks it spawns and the executor thread `apply_ops` persists on
+all carry it. Without a bound epoch nothing is checked.
+
+`SessionPersistenceBackend.check_epoch(session_id, epoch)` is optional: a
+backend without it accepts every epoch, so the file and in-memory backends
+behave as before. `SessionStore` calls it inside the backend transaction,
+before the write, on every document write of §8.2: `_save` (from `persist`,
+`persist_snapshot` and `rename`, so `apply_ops`, `_apply_op_sync`,
+`stage_graph_change`, `announce_layer_change`, the template insert and the
+shape library seam), `delete`, the `backend.save` of `create_with_capacity`
+(`get_or_create` and its `initial_op`), and `_erase_actor_in`.
+A side effect made on the session's behalf runs inside
+`SessionStore.fenced(session_id)`: the store's lock and backend transaction,
+the same check, then the side effect, with the transaction - and so the
+fence, which a fencing backend holds until it ends - kept open until the side
+effect is done. A newer owner raises the fence before the side effect starts
+or after it ends, never in between. Fenced so: `_set_write_mode`'s
+`record_staged` and its `write_mode_changed` op; a delete's `retire` and
+document delete; `discard_copy`'s document delete and `retire`, when a
+copy's access cannot be assigned; `stage_graph_change`'s layer commit and op; a discard's
+`check_layer_op`, layer change and `announce_layer_change`; and
+`GraphService._write`'s direct graph write bound to the session, inside a unit
+of work (graph locks, then `unit_of_work`) where the graph store joins the
+session store's transaction (`SessionStore.joins`). `templates.insert_template`
+already holds the session store's lock and transaction across a copy and calls
+`SessionStore.check_epoch` inside it, and its compensation on failure runs
+inside that same lock and transaction. Where the side effect's store joins that
+transaction, the check and the writes commit or roll back together. A merge
+cannot be held so: `storage.apply_session_merge` writes on the I/O worker,
+which a thread holding a session-store connection may not wait on. It is
+checked by `check_layer_op` before the merge, again inside the layer store's
+own merge unit - the `fence` from `SessionStore.merge_fence`, called first in
+that unit: the backend's `check_epoch_in` on the unit's connection where it
+has one, so the fence is held until the graph and layer changes commit, else
+`check_epoch` - and the op that follows by `announce_layer_change`'s persist.
+A deposed owner's merge is refused with nothing written. A newer owner that
+raises the fence after the merge committed under the then-current epoch sees
+its graph and layer changes, the `graph_changes_merged` op refused and its
+subscribers resynced. The attachment quarantine and delete that follow a
+merge reflect graph changes already committed, not a further session write,
+and are not fenced.
+
+A refused epoch raises `SessionEpochRejected`, a `SessionWriteConflict`.
+The store evicts the session (its cached document and ring, with `resync`
+to its subscribers) and calls `on_epoch_rejected`, where `SessionManager`
+drops the session's presence, claims and leases. The rolled-back write leaves
+nothing behind: `apply_ops` and `_apply_op_sync` publish only after a
+successful persist, `announce_layer_change` raises instead of publishing (so
+a discard or merge never reports success with an unsequenced op), and a
+refused side effect never starts. `erase_actor` treats a refusal of one
+session's scrub the same way (eviction and `on_epoch_rejected`) and stops
+there. The next access reloads the document from
+storage.
+
+A call that creates a session without an id (`create_session`,
+`create_copy`, and so a copy's or saved view's staged record and entries)
+carries the epoch the router bound under None (`fencing_epoch(None,
+epoch)`), as the generated id's: `create_with_capacity` checks it before
+the staged record, entries or document are written, in the transaction that
+saves the document, and the router learns the id from the result.
+
+Not fenced: bus publishes of ephemeral events; the
+authorization hook's access assignment; template-store writes
+(`save_template`, `update_template`, `delete_template`), keyed by template
+and not written on any session's behalf; and the offline backup restore. The
+PostgreSQL session store's check is described in
+[`PERSISTENCE_BACKENDS.md`](PERSISTENCE_BACKENDS.md), *Ownership epoch
+fencing*.

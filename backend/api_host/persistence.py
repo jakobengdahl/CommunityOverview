@@ -45,6 +45,7 @@ class SessionSettings:
     layer_max_entries: int = DEFAULT_LAYER_MAX_ENTRIES
     merge_record_retention_days: int = DEFAULT_MERGE_RECORD_RETENTION_DAYS
     session_backend: str = FILE_BACKEND
+    epoch_fencing: bool = False
 
 
 _TRUE = ("1", "true", "yes", "on")
@@ -131,12 +132,26 @@ def build_session_settings(config: AppConfig) -> SessionSettings:
             f"store, and GRAPH_BACKEND={config.graph_backend!r} is not one. Set "
             "GRAPH_BACKEND=postgres, or unset SESSION_BACKEND."
         )
+    fencing_raw = (config.session_epoch_fencing or "").strip().lower()
+    if fencing_raw not in _TRUE + _FALSE:
+        raise PersistenceConfigurationError(
+            f"SESSION_EPOCH_FENCING={config.session_epoch_fencing!r} is not a "
+            "boolean; use true or false."
+        )
+    fencing = fencing_raw in _TRUE
+    if fencing and session_backend != POSTGRES_BACKEND:
+        raise PersistenceConfigurationError(
+            "SESSION_EPOCH_FENCING checks ownership epochs in the PostgreSQL "
+            "session store, and SESSION_BACKEND is not postgres. Set "
+            "SESSION_BACKEND=postgres, or unset SESSION_EPOCH_FENCING."
+        )
     return SessionSettings(
         staged_sessions=staged,
         default_write_mode=mode,
         layer_max_entries=cap,
         merge_record_retention_days=retention,
         session_backend=session_backend,
+        epoch_fencing=fencing,
     )
 
 

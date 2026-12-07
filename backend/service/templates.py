@@ -1011,6 +1011,8 @@ def _insert_template(
             session = manager.get_session(session_id)
             if session is None or manager.write_modes.is_retired(session_id):
                 return _failure("session_not_found")
+            # Before any graph or layer write a copy makes for the session.
+            manager.store.check_epoch(session_id)
             if expected_revision is not None and session.seq != expected_revision:
                 return _failure("revision_conflict", current_revision=session.seq)
             if expected_session_seq is not None and session.seq != expected_session_seq:

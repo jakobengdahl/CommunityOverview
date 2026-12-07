@@ -13,7 +13,7 @@ public method signatures are preserved exactly.
 
 import functools
 import inspect
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from typing import (
     TYPE_CHECKING,
@@ -236,7 +236,20 @@ class GraphService:
                 raise
             return refused
         if staging is None:
-            return run(None)
+            session_id = session_context.current_session_id()
+            if session_id is None:
+                return run(None)
+            # A deposed owner's direct write must not land in the graph after
+            # a newer owner staged the session or moved its seq on: the fence
+            # stays held until the write is done.
+            store = self._session_gate.session_manager.store
+            unit = (
+                self._graph_unit
+                if store.joins(self._storage.persistence_backend)
+                else None
+            )
+            with store.fenced(session_id, unit):
+                return run(None)
         for attempt in range(self.STAGING_ATTEMPTS):
             try:
                 with (
@@ -257,6 +270,16 @@ class GraphService:
                     raise
                 return refused
         raise AssertionError("unreachable")  # pragma: no cover
+
+    @contextmanager
+    def _graph_unit(self) -> Iterator[None]:
+        """Graph locks, then a unit of work the graph write joins, taken as
+        templates take them for a copy into a session."""
+        with ExitStack() as held:
+            held.enter_context(self._storage.node_lifecycle_lock)
+            held.enter_context(self._storage.write_lock)
+            held.enter_context(self._storage.unit_of_work())
+            yield
 
     def _read(
         self,
@@ -465,9 +488,12 @@ class GraphService:
         )
         try:
             manager.check_layer_op(session_id)
-            landed = self._storage.apply_session_merge(
-                session_id, merge_id, prepare, event_context
-            )
+            # Checked again inside the merge's own unit, which holds the fence
+            # until the graph and layer changes commit.
+            with manager.store.merge_fence(session_id) as fence:
+                landed = self._storage.apply_session_merge(
+                    session_id, merge_id, prepare, event_context, fence=fence
+                )
         except staged_review.ReviewRefused as exc:
             return exc.to_result()
         except layer_store.MergeRaced as exc:
@@ -614,26 +640,31 @@ class GraphService:
         if mode != "staged":
             return self._not_staged(session_id)
         manager = self._session_gate.session_manager
-        try:
-            manager.check_layer_op(session_id)
-            removed = self._discard_in_view(session_id, entries, decision.graph_access)
-        except staged_review.ReviewRefused as exc:
-            return exc.to_result()
-        except Exception as exc:
-            refused = refusal_result(exc)
-            if refused is None:
-                raise
-            return refused
-        applied = None
-        if removed:
-            applied = manager.announce_layer_change(
-                session_id,
-                {
-                    "op": "graph_changes_discarded",
-                    "removals": [list(key) for key in removed],
-                    "dropped_node_ids": self._nodes_gone_from_graph(removed),
-                },
-            )
+        # The discard and the op that sequences it under one fence: a newer
+        # owner's epoch refuses both, or neither.
+        with manager.store.fenced(session_id):
+            try:
+                manager.check_layer_op(session_id)
+                removed = self._discard_in_view(
+                    session_id, entries, decision.graph_access
+                )
+            except staged_review.ReviewRefused as exc:
+                return exc.to_result()
+            except Exception as exc:
+                refused = refusal_result(exc)
+                if refused is None:
+                    raise
+                return refused
+            applied = None
+            if removed:
+                applied = manager.announce_layer_change(
+                    session_id,
+                    {
+                        "op": "graph_changes_discarded",
+                        "removals": [list(key) for key in removed],
+                        "dropped_node_ids": self._nodes_gone_from_graph(removed),
+                    },
+                )
         return {
             "success": True,
             "session_id": session_id,

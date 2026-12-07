@@ -256,6 +256,12 @@ class PresenceRegistry:
     def count(self, session_id: str) -> int:
         return len(self._rosters.get(session_id, {}))
 
+    def forget(self, session_id: str) -> None:
+        """Drop the session's roster: another instance now serves it."""
+        self._rosters.pop(session_id, None)
+        self._conn_counts.pop(session_id, None)
+        self._color_cursor.pop(session_id, None)
+
 
 class ClaimMap:
     """Advisory selection soft-locks with a 30 s TTL and disconnect release."""
@@ -325,6 +331,9 @@ class ClaimMap:
         return {
             eid: c["client_id"] for eid, c in self._claims.get(session_id, {}).items()
         }
+
+    def forget(self, session_id: str) -> None:
+        self._claims.pop(session_id, None)
 
 
 class LeaseMap:
@@ -413,3 +422,6 @@ class LeaseMap:
         return {
             eid: c["client_id"] for eid, c in self._leases.get(session_id, {}).items()
         }
+
+    def forget(self, session_id: str) -> None:
+        self._leases.pop(session_id, None)

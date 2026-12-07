@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import errno
+import functools
 import json
 import logging
 import math
@@ -33,7 +34,7 @@ import tempfile
 import threading
 import time
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import (
@@ -58,6 +59,7 @@ from .actor_attribution import (
     validate_erasure,
 )
 from .lock_order import SESSION_STORE, OrderedRLock
+from .session_routing import current_epoch, fencing_epoch
 from .session_activity import (
     DEFAULT_ACTIVITY_MAX_AGE_DAYS,
     DEFAULT_MAX_ACTIVITY_RECORDS,
@@ -414,6 +416,17 @@ class SessionPersistenceBackend(Protocol):
         """
         ...
 
+    def check_epoch(self, session_id: str, epoch: Any) -> None:
+        """Optional: raise ``SessionEpochRejected`` when a newer owner than
+        ``epoch`` holds ``session_id``. Called inside a ``transaction()``
+        before each write made under a bound epoch (session_routing.py), so
+        a backend that holds the fence in the same store commits or refuses
+        both together. A backend without it accepts every epoch. One whose
+        fence lives in the graph store may add ``check_epoch_in(session_id,
+        epoch, handle)``, the same check on the handle a session merge's unit
+        runs on (SessionStore.merge_fence)."""
+        ...
+
 
 # Cross-platform file locking mirrors storage_backends.py so session writes get
 # the same guarantees as graph writes. msvcrt has no shared mode, so every
@@ -501,6 +514,16 @@ class SessionStoreError(OSError):
 
 class SessionWriteConflict(SessionStoreError):
     """The record changed or was deleted since this instance last saw it."""
+
+
+class SessionEpochRejected(SessionWriteConflict):
+    """A write carried an ownership epoch a newer owner of the session has
+    superseded: this instance no longer owns it."""
+
+    def __init__(self, session_id: str, epoch: Any) -> None:
+        super().__init__(f"session {session_id}: epoch {epoch!r} was superseded")
+        self.session_id = session_id
+        self.epoch = epoch
 
 
 class SessionIdTaken(SessionStoreError):
@@ -1017,6 +1040,9 @@ class SessionStore:
         # Called with a session id whose after-commit publish raised, so its
         # subscribers re-snapshot instead of missing an op.
         self.on_resync: Optional[Callable[[str], None]] = None
+        # Called with a session id whose write the backend refused for a
+        # superseded epoch, once its cached copy is evicted.
+        self.on_epoch_rejected: Optional[Callable[[str], None]] = None
         # A backend with conditional writes (PostgreSQL) remembers the row
         # version of each cached document and refuses a stale write; the
         # cache then evicts. The file backend has neither, and nothing below
@@ -1107,29 +1133,45 @@ class SessionStore:
                 write_mode=write_mode,
                 write_mode_source=write_mode_source,
             )
-            if on_allocate is not None:
-                on_allocate(session.id)
-            try:
-                if prepare is not None:
-                    prepare(session)
-                self._backend.save(session.to_dict())
-            except SessionIdTaken as exc:
-                self._rings.pop(session.id, None)
-                # A generated id is never redrawn: a create that reached
-                # on_allocate must not continue under a different id.
-                if session_id is None:
-                    raise RuntimeError("could not allocate a free session id") from exc
-                if exc.kind is None:
-                    raise SessionWriteConflict(str(exc)) from exc
-                if exc.kind != "session":
-                    raise SessionRetired(session_id) from exc
-                existing = self.get(session_id)
-                if existing is None:
-                    raise SessionWriteConflict(str(exc)) from exc
-                return existing, False
-            except BaseException:
-                self._rings.pop(session.id, None)
-                raise
+            # A router cannot know a generated id when it binds an epoch: the
+            # one it bound for the session the call creates
+            # (``fencing_epoch(None, epoch)``) is carried as the new id's.
+            creating = current_epoch(None) if session_id is None else None
+            with ExitStack() as bound:
+                if creating is not None:
+                    bound.enter_context(fencing_epoch(session.id, creating))
+                try:
+                    # Checked before any side effect starts, the fence held by
+                    # this transaction until the document is saved.
+                    self._check_epoch(session.id)
+                    if on_allocate is not None:
+                        on_allocate(session.id)
+                    if prepare is not None:
+                        prepare(session)
+                    self._backend.save(session.to_dict())
+                except SessionEpochRejected:
+                    self._rings.pop(session.id, None)
+                    self._rejected(session.id)
+                    raise
+                except SessionIdTaken as exc:
+                    self._rings.pop(session.id, None)
+                    # A generated id is never redrawn: a create that reached
+                    # on_allocate must not continue under a different id.
+                    if session_id is None:
+                        raise RuntimeError(
+                            "could not allocate a free session id"
+                        ) from exc
+                    if exc.kind is None:
+                        raise SessionWriteConflict(str(exc)) from exc
+                    if exc.kind != "session":
+                        raise SessionRetired(session_id) from exc
+                    existing = self.get(session_id)
+                    if existing is None:
+                        raise SessionWriteConflict(str(exc)) from exc
+                    return existing, False
+                except BaseException:
+                    self._rings.pop(session.id, None)
+                    raise
             self._remember(session.id)
             self._sessions[session.id] = session
             self._rings.setdefault(session.id, deque(maxlen=self._ring_size))
@@ -1231,9 +1273,12 @@ class SessionStore:
                         session_id in self._sessions
                         or self._backend.load(session_id) is not None
                     )
+                    self._check_epoch(session_id)
                     self._backend.delete(session_id)
-            except SessionWriteConflict:
+            except SessionWriteConflict as exc:
                 self._evict(session_id)
+                if isinstance(exc, SessionEpochRejected):
+                    self._rejected(session_id)
                 raise
             # Only once the delete committed: a failed one keeps the cached
             # session, matching the unchanged record.
@@ -1249,11 +1294,94 @@ class SessionStore:
 
     def _save(self, session_id: str, document: Dict[str, Any]) -> None:
         try:
-            self._backend.save(document)
-        except SessionWriteConflict:
+            with self._backend.transaction():
+                self._check_epoch(session_id)
+                self._backend.save(document)
+        except SessionWriteConflict as exc:
             self._evict(session_id)
+            if isinstance(exc, SessionEpochRejected):
+                self._rejected(session_id)
             raise
         self._meta_cache = None
+
+    def _check_epoch(self, session_id: str) -> None:
+        """Ask the backend whether the epoch bound for ``session_id`` is
+        still its owner's; inside the caller's backend transaction."""
+        epoch = current_epoch(session_id)
+        check = getattr(self._backend, "check_epoch", None)
+        if epoch is not None and check is not None:
+            check(session_id, epoch)
+
+    def check_epoch(self, session_id: str) -> None:
+        """Refuse a write as its document write would be refused, for a
+        caller already in the backend transaction its side effect commits in:
+        ``SessionEpochRejected``, the session evicted."""
+        with self.fenced(session_id):
+            pass
+
+    @contextmanager
+    def fenced(
+        self,
+        session_id: str,
+        unit: Optional[Callable[[], ContextManager[Any]]] = None,
+    ) -> Iterator[None]:
+        """Run a side effect made on ``session_id``'s behalf (a layer,
+        write-mode or graph write) under its epoch: checked first, as its
+        document write would be, and the backend transaction that holds the
+        fence kept open until the side effect is done, so a newer owner can
+        raise the fence only before it starts or after it ends. ``unit``,
+        entered inside that transaction before the check, opens one the side
+        effect's own store joins. A rejection raises ``SessionEpochRejected``
+        with the session evicted. Without a bound epoch or a checking
+        backend, just runs the body."""
+        if current_epoch(session_id) is None or not hasattr(
+            self._backend, "check_epoch"
+        ):
+            yield
+            return
+        with self._lock:
+            try:
+                with ExitStack() as held:
+                    held.enter_context(self._backend.transaction())
+                    if unit is not None:
+                        held.enter_context(unit())
+                    self._check_epoch(session_id)
+                    yield
+            except SessionEpochRejected:
+                self._evict(session_id)
+                self._rejected(session_id)
+                raise
+
+    @contextmanager
+    def merge_fence(self, session_id: str) -> Iterator[Optional[Callable[[Any], None]]]:
+        """The ``fence`` a session merge hands the layer store, which calls it
+        inside its merge unit with its handle on it: the backend's
+        ``check_epoch_in`` on that handle where it has one, so the fence is
+        held until the merge commits, else ``check_epoch``. None without a
+        bound epoch or a checking backend. A rejection raised in the block
+        evicts the session."""
+        epoch = current_epoch(session_id)
+        check = getattr(self._backend, "check_epoch", None)
+        if epoch is None or check is None:
+            yield None
+            return
+        check_in = getattr(self._backend, "check_epoch_in", None)
+        try:
+            if check_in is not None:
+                yield functools.partial(check_in, session_id, epoch)
+            else:
+                yield lambda handle: check(session_id, epoch)
+        except SessionEpochRejected:
+            self._evict(session_id)
+            self._rejected(session_id)
+            raise
+
+    def _rejected(self, session_id: str) -> None:
+        if self.on_epoch_rejected is not None:
+            try:
+                self.on_epoch_rejected(session_id)
+            except Exception:
+                logger.exception("epoch rejection hook failed for %s", session_id)
 
     def _remember(self, session_id: str) -> None:
         if self._evicting:
@@ -2446,10 +2574,15 @@ class SessionStore:
             ids = set(self._backend.list_ids())
             ids.update(self._sessions)
             for session_id in ids:
-                with self._backend.transaction():
-                    count += self._erase_actor_in(
-                        session_id, actor_id, replacement_token
-                    )
+                try:
+                    with self._backend.transaction():
+                        count += self._erase_actor_in(
+                            session_id, actor_id, replacement_token
+                        )
+                except SessionEpochRejected:
+                    self._evict(session_id)
+                    self._rejected(session_id)
+                    raise
         return count
 
     def _erase_actor_in(
@@ -2473,6 +2606,7 @@ class SessionStore:
             )
             if changed_ids:
                 raw["activity_log"] = cleaned
+                self._check_epoch(session_id)
                 try:
                     self._backend.save(raw)
                 except SessionWriteConflict:

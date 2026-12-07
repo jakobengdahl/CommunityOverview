@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import (
     Any,
+    Callable,
     Dict,
     Iterable,
     List,
@@ -327,8 +328,12 @@ class LayerStoreBackend(Protocol):
         checks: Sequence[MergeCheck],
         removals: Sequence[LayerKey],
         record: Mapping[str, Any],
+        fence: Optional[Callable[[Any], None]] = None,
     ) -> MergeResult:
-        """Verify, apply, remove and record as one unit (§7, §11.3, §11.6)."""
+        """Verify, apply, remove and record as one unit (§7, §11.3, §11.6).
+        ``fence``, when given, is called first inside the unit with the
+        backend's handle on it (a database connection, else None) and raises
+        to refuse the merge with nothing written."""
 
     def discard(
         self,

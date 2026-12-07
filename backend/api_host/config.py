@@ -151,6 +151,11 @@ class AppConfig:
     session_backend: Optional[str] = field(
         default_factory=lambda: os.getenv("SESSION_BACKEND")
     )
+    # Whether the PostgreSQL session store rejects writes under a superseded
+    # ownership epoch (session_routing.fencing_epoch). Off by default.
+    session_epoch_fencing: Optional[str] = field(
+        default_factory=lambda: os.getenv("SESSION_EPOCH_FENCING")
+    )
 
     # Node attachments (docs/adr/0008-node-attachment-storage.md). Read raw and
     # validated by build_attachment_settings, which refuses a bad value at boot

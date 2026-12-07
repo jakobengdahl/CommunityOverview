@@ -338,6 +338,8 @@ def test_mcp_switches_a_session_to_staged_and_never_back(client):
         {"graph_staged_sessions": "true", "session_layer_max_entries": "9" * 19},
         {"session_backend": "sqlite"},
         {"session_backend": "postgres", "graph_backend": "file"},
+        {"session_epoch_fencing": "maybe"},
+        {"session_epoch_fencing": "true"},
     ],
 )
 def test_unusable_staged_session_settings_fail_at_boot(app_config, changes):
@@ -356,6 +358,19 @@ def test_session_backend_is_trimmed_case_folded_and_defaults_to_file(
         app_config, graph_backend="postgres", session_backend=raw
     )
     assert build_session_settings(config).session_backend == backend
+
+
+@pytest.mark.parametrize("raw, fencing", [(None, False), (" True ", True)])
+def test_epoch_fencing_is_off_unless_configured_for_postgres_sessions(
+    app_config, raw, fencing
+):
+    config = dataclasses.replace(
+        app_config,
+        graph_backend="postgres",
+        session_backend="postgres",
+        session_epoch_fencing=raw,
+    )
+    assert build_session_settings(config).epoch_fencing is fencing
 
 
 @pytest.mark.parametrize(
