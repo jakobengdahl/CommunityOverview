@@ -984,9 +984,13 @@ def register_mcp_tools(
             "query": query,
             "nodes": [
                 {
-                    key: node[key]
-                    for key in ("id", "type", "name", "summary", "tags", "subtypes")
-                    if key in node
+                    **{
+                        key: node[key]
+                        for key in ("id", "type", "name", "tags", "subtypes")
+                        if key in node
+                    },
+                    "summary": node.get("summary")
+                    or (node.get("description") or "")[:100],
                 }
                 for node in result.get("nodes", [])
             ],
