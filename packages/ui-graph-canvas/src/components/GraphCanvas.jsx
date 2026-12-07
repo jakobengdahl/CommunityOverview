@@ -430,22 +430,25 @@ function createNodeShapeLook(selections) {
   };
 }
 
+const EMPTY_ARRAY = Object.freeze([]);
+const EMPTY_OBJECT = Object.freeze({});
+
 function GraphCanvasInner({
-  nodes: inputNodes = [],
-  edges: inputEdges = [],
-  highlightedNodeIds = [],
-  hiddenNodeIds = [],
-  hiddenEdgeIds = [],
+  nodes: inputNodes = EMPTY_ARRAY,
+  edges: inputEdges = EMPTY_ARRAY,
+  highlightedNodeIds = EMPTY_ARRAY,
+  hiddenNodeIds = EMPTY_ARRAY,
+  hiddenEdgeIds = EMPTY_ARRAY,
   // Session-local focus (task-session-focus-dimming-controls): dimmed ids
   // stay on the canvas (unlike hidden*) but render at reduced prominence.
   // edgeIntensity is the session's global baseline opacity for every
   // non-dimmed edge (1 = full prominence); a dimmed edge always renders
   // below that baseline. Never a graph edit — visualization-session state.
-  dimmedNodeIds = [],
-  dimmedEdgeIds = [],
+  dimmedNodeIds = EMPTY_ARRAY,
+  dimmedEdgeIds = EMPTY_ARRAY,
   edgeIntensity = 1,
-  nodeMarks = {},
-  pulsedNodeIds = {},
+  nodeMarks = EMPTY_OBJECT,
+  pulsedNodeIds = EMPTY_OBJECT,
   clearGroupsFlag = false,
   onExpand,
   onEdit,

@@ -325,6 +325,12 @@ jobs:
       - name: Run workspace unit tests
         run: npm run test:unit
 
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Test built MCP widget in Chromium
+        run: npm run test:e2e -w @community-graph/widget
+
   # Gate carrying the required-check name "Frontend tests". Same semantics as the
   # "Backend tests" gate above: a skip passes only when service_code=false;
   # a skip while service_code=true means a draft PR and fails.

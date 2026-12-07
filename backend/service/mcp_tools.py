@@ -965,7 +965,7 @@ def register_mcp_tools(
         Show matching nodes as an interactive graph the user can explore in the
         chat (search, expand neighbours). Use when the user asks to see,
         visualize or explore the graph. Hosts without interactive UI support
-        receive the same nodes and edges as ``search_graph``.
+        receive the matching nodes and edges with fields used by the canvas.
 
         Args:
             query: Search text, as for search_graph ("" or "*" lists nodes)
@@ -982,7 +982,25 @@ def register_mcp_tools(
             return result
         return {
             "query": query,
-            "nodes": result.get("nodes", []),
+            "nodes": [
+                {
+                    **{
+                        key: node[key]
+                        for key in (
+                            "id",
+                            "type",
+                            "name",
+                            "description",
+                            "tags",
+                            "subtypes",
+                        )
+                        if key in node
+                    },
+                    "summary": node.get("summary")
+                    or (node.get("description") or "")[:100],
+                }
+                for node in result.get("nodes", [])
+            ],
             "edges": result.get("edges", []),
         }
 
