@@ -986,7 +986,14 @@ def register_mcp_tools(
                 {
                     **{
                         key: node[key]
-                        for key in ("id", "type", "name", "description", "tags", "subtypes")
+                        for key in (
+                            "id",
+                            "type",
+                            "name",
+                            "description",
+                            "tags",
+                            "subtypes",
+                        )
                         if key in node
                     },
                     "summary": node.get("summary")
