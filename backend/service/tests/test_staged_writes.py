@@ -434,16 +434,18 @@ async def test_delete_authorizes_the_mode_after_a_queued_switch_to_staged(world)
     sid = world.manager.create_session("direct").id
     asked = []
 
-    def deny():
-        assert world.manager._lock(sid).locked()
-        asked.append(sid)
-        raise PermissionError("discard denied")
+    class Deny:
+        def authorize_staged_delete(self, session_id, discard_staged):
+            assert world.manager._lock(sid).locked() and discard_staged
+            asked.append(session_id)
+            raise PermissionError("discard denied")
 
+    world.manager.access = Deny()
     async with world.manager._lock(sid):
         switch = asyncio.create_task(world.manager.set_write_mode(sid, "staged"))
         delete = asyncio.create_task(
             world.manager.delete_session(
-                sid, discard_staged=True, authorize_staged=deny
+                sid, discard_staged=True, authorize_staged=True
             )
         )
         await asyncio.sleep(0)

@@ -5,6 +5,7 @@ so the same input gives the same result on either surface
 (docs/SESSION_SAVEDVIEW_COMPAT_CONTRACT.md, "Identity and capture").
 """
 
+import functools
 import logging
 from typing import Any, Callable, Collection, Dict, Iterator, List, Optional, Tuple
 
@@ -23,6 +24,7 @@ from backend.core.session_manager import (
     SessionLimitReached,
     SessionNotFound,
 )
+from backend.core.session_routing import WRITE
 from backend.core.session_store import is_valid_session_id
 from backend.runtime import session_context
 from backend.runtime.authorization import GRAPH_ACTION_MUTATE, GRAPH_ACTION_READ
@@ -315,6 +317,32 @@ def save_session_view(
         return _refused("invalid_request", message=INVALID_SESSION_ID_MESSAGE)
     if not _valid(name, expected_revision):
         return _refused("invalid_request")
+    # Run here by this caller's service; attach_sessions registers the
+    # instance's own for a call routed in.
+    session_manager.operations["save_session_view"] = functools.partial(
+        _save_session_view, service, session_manager
+    )
+    return session_manager.route(
+        "save_session_view",
+        WRITE,
+        session_id,
+        {
+            "session_id": session_id,
+            "name": name.strip(),
+            "expected_revision": expected_revision,
+        },
+    )
+
+
+def _save_session_view(
+    service: Any,
+    session_manager: Any,
+    session_id: str,
+    name: str,
+    expected_revision: int,
+) -> Dict[str, Any]:
+    """``save_session_view`` where its source session runs: the
+    request-local checks are built here, from the request bound here."""
     hook = service.authorization_hook
     authorize = _hook_call(access.authorize_graph_access)
 
@@ -366,7 +394,7 @@ def save_session_view(
                 return _refused("access_denied")
             session, missing = session_manager.save_session_view(
                 session_id,
-                name.strip(),
+                name,
                 expected_revision,
                 authorize_capture=authorize_capture,
                 relink_capture=relink_capture,

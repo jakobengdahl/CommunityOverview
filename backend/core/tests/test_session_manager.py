@@ -5791,18 +5791,15 @@ async def test_copy_session_carries_staged_changes_into_its_own_layer(
     before = copy.deepcopy(source.to_dict())
     layer_before = backend.load_layer(source.id)
     graph_before = copy.deepcopy([backend._store[k] for k in ("nodes", "edges")])
-    authorized = []
+    mgr.access = Mock()
 
     copy_session = mgr.copy_session_async if async_copy else mgr.copy_session
-    copied = copy_session(
-        source.id,
-        authorize_staging=lambda: authorized.append(True),
-        staged_by="copier",
-    )
+    copied = copy_session(source.id, staged_by="copier", authorize=True)
     if async_copy:
         copied = await copied
 
-    assert authorized == [True]
+    mgr.access.authorize_copy_staging.assert_called_once_with(source.id)
+    mgr.access.assign_copy_access.assert_called_once_with(source.id, copied.id)
     expected = copy.deepcopy(before["state"])
     group = copied.state["annotations"][0]
     assert group["id"] != "group"
@@ -5842,17 +5839,16 @@ async def test_copy_session_refused_staging_creates_nothing():
     source = mgr.create_session("Staged", write_mode="staged")
     backend.stage(source.id, entries=[entry("node", "n", session_id=source.id)])
 
-    def refuse():
-        raise PermissionError
+    mgr.access = Mock(**{"authorize_copy_staging.side_effect": PermissionError})
 
     mgr._max_sessions = 1
     with pytest.raises(SessionLimitReached):
-        mgr.copy_session(source.id, authorize_staging=refuse)
+        mgr.copy_session(source.id, authorize=True)
     with pytest.raises(SessionLimitReached):
-        await mgr.copy_session_async(source.id, authorize_staging=refuse)
+        await mgr.copy_session_async(source.id, authorize=True)
     mgr._max_sessions = 100
     with pytest.raises(PermissionError):
-        mgr.copy_session(source.id, authorize_staging=refuse)
+        mgr.copy_session(source.id, authorize=True)
     assert mgr.store.session_count() == 1
 
     backend.stage = Mock(side_effect=RuntimeError)
@@ -5868,6 +5864,6 @@ async def test_copy_session_refused_staging_creates_nothing():
 
     del backend.stage
     empty = mgr.create_session("Empty", write_mode="staged")
-    copied = mgr.copy_session(empty.id, authorize_staging=refuse)
+    copied = mgr.copy_session(empty.id, authorize=True)
     assert mgr.write_mode_of(copied)["write_mode"] == "staged"
     assert backend.load_layer(copied.id) == []

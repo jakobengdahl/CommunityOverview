@@ -379,25 +379,48 @@ checked against the current epoch, in the same operation that commits it:
 
 `backend/core/session_routing.py` is the one interception point §8.1 asks
 for. Every routed operation calls `SessionManager.route` (or `route_async`),
-which builds a `SessionCall` (operation name, `write` or `read`, session id,
-arguments, and the caller) and hands it with a `local` callable to the
-installed router. `LocalSessionRouter`, the default, calls `local` and
-nothing else, so one instance behaves as without the seam. An embedder
-installs another router with `RuntimeExtensions(session_router=...)`; it
-either runs `local` or forwards the call to the instance that owns the
-session and returns that result. Core holds no transport, ownership record or
-identity: the caller is whatever the embedder bound with `caller_context` in
-its own request middleware, passed through unread.
+which builds a `SessionCall` - operation name, `write` or `read`, session id,
+the caller, and the operation's keyword arguments as plain JSON values - and
+hands it with a `local` callable to the installed router.
+`LocalSessionRouter`, the default, calls `local` and nothing else, so one
+instance behaves as without the seam. An embedder installs another router
+with `RuntimeExtensions(session_router=...)`; it either runs `local` or
+sends the call to the instance that owns the session, which runs it with
+`SessionManager.execute` (`execute_async`) and returns that result. Core
+holds no transport, ownership record or identity: the caller is whatever the
+embedder bound with `caller_context` in its own request middleware, passed
+through unread.
+
+Both paths run the same thing: `local` is `execute` on this instance. Each
+operation name is an entry in `SessionManager.operations`: the routed
+`SessionManager` methods register themselves, and `GraphService` registers
+its session-bound graph writes, merge and discard, template insert and saved
+views when sessions are attached (`attach_sessions`).
+
+A `SessionCall` carries no callable. The request-local checks an operation
+used to receive as callbacks are flags in its arguments (`copy_session`'s
+`authorize`, `apply_ops`' `authorize_appearance`, `delete_session`'s
+`authorize_staged`), which the executing side re-derives through
+`SessionManager.access` (`SessionAccess`, installed by `attach_sessions` as
+`access.RequestSessionAccess`): the authorization hook judges the request
+authorization bound where the call runs - the request's own on the local
+path, the one the embedder binds from `SessionCall.caller` on the owner.
+Operations whose callbacks need more than a flag are routed whole and build
+them inside: `save_session_view` (the capture, relink and access callbacks)
+and every graph write that reaches `stage_graph_change` (its `commit`). The
+only callback that stays out of the call by design is `push_command`'s
+`on_published`, the pushing request's gated legacy send: it runs only when
+the push executes on the instance that received it, as the legacy channel is
+local (§9.2). `test_session_routing.py` round-trips the call of every
+entry-point class through `json.dumps`/`json.loads` and executes it with
+`execute`, with the same outcome as the local call.
 
 The router decides once per session, at the outermost routed call for it.
 Routed calls for the same session made while one runs locally
 (`rename_session` materialising through `get_or_create`, a staged graph write
-reaching `stage_graph_change`, a push task spawned by `push_command`) are part
+reaching `check_session_seq`, a push task spawned by `push_command`) are part
 of it and run locally without asking again; a call for another session inside
-it, such as an auto-add push a bound graph write triggers, is asked. Some
-calls carry callables (`stage_graph_change`'s `commit`, the `authorize_*`
-hooks of copy and capture); only the outer operation they run inside can be
-forwarded, which is why the service-level operations below are routed whole.
+it, such as an auto-add push a bound graph write triggers, is asked.
 
 Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 
@@ -405,9 +428,9 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 
 | Entry-point class | Operation reaching the router |
 |---|---|
-| REST session routes (§3) | each `SessionManager` method the handler calls: `create_session`, `copy_session(_async)`, `save_session_view`, `capture_source`, `get_session`, `roster`, `get_or_create`, `set_write_mode`, `rename_session`, `delete_session`, `apply_ops`, `summon_viewport`, `list_activity`, `lease_holder` (the image-ingest lease pre-check) |
+| REST session routes (§3) | each `SessionManager` method the handler calls: `create_session`, `copy_session(_async)`, `capture_source`, `get_session`, `roster`, `get_or_create`, `set_write_mode`, `rename_session`, `delete_session`, `apply_ops`, `summon_viewport`, `list_activity`, `lease_holder` (the image-ingest lease pre-check) |
 | MCP tools (§4) | the same methods' sync forms (`apply_layout`, `add_node_refs`, `remove_node_refs`, `upsert_annotation`, `upsert_image_annotation`, `update_annotation`, `delete_annotation`, `set_group_members`, `rename_session_sync`, `describe_session_sync`, `set_write_mode_sync`, `delete_session_sync`, `summon_viewport_sync`), and the reads `get_session`, `connected_count`, `claimed_elements` |
-| Stream (§5) | `get_or_create`, `connect`, `catch_up`, `disconnect` |
+| Stream (§5) | `get_or_create`, `catch_up`; `connect` and `disconnect` stay local (§9.2) |
 | Auto-add reactor and queued pushes (§6) | `materialize_command`, `push_command` |
 | Undo and redo (§7) | `undo_last_action`, `redo_last_action` |
 | Image ingest | `upsert_image_annotation`; fetch and optimise touch no session state |
@@ -415,6 +438,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 | Graph writes, federation adoption and staging | each public `GraphService` write (`add_nodes`, `adopt_federated_node`, `update_node`, `delete_edges`, …) under its own name with every argument it was given, whenever the request is bound to a session, direct or staged, so `SessionGate.for_write`, `check_session_seq` and `stage_graph_change` run inside it and a forwarding router can replay the call |
 | Merge and discard | `merge_staged_changes`, `discard_staged_changes`, routed whole: `check_layer_op`, the layer commit and `announce_layer_change` run inside |
 | Template insert | `insert_template`, routed whole (it calls `_apply_op_sync` directly) |
+| Saved views (REST and MCP) | `save_session_view`, routed whole: its capture, relink and access callbacks are built inside, and `SessionManager.save_session_view` and `capture_source` run within it |
 | Graph reads in a bound session | the session-mode resolution reads `get_session`; the layer store is shared and read where the call runs |
 | Library invalidation | `publish_library_invalidation`, routed per referencing session |
 
@@ -422,7 +446,9 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 
 | Path | Why it stays on the instance that received it |
 |---|---|
-| `route`, `route_async`, `set_event_loop` | the seam itself and its wiring |
+| `route`, `route_async`, `execute`, `execute_async`, `set_event_loop` | the seam itself and its wiring |
+| `connect`, `disconnect` and the stream's subscription queue | a stream subscription is a live queue on the instance holding the connection, not a forwardable object: every instance serves its own subscribers from the events the owner fans out over the event bus, so joining, leaving and draining the queue happen where the stream is |
+| `SessionManager.save_session_view`, `stage_graph_change` | steps that take request-local callbacks; they run only inside the routed operation that builds them (the saved view, the graph write), which the bypass test below holds every caller to |
 | `consume_mcp_rate_budget`, `check_lookup_rate`, the token buckets | rate limits are per instance and keyed by caller, not session (§8.1) |
 | `max_op_batch_bytes` and the other limit properties | configuration |
 | `write_mode_of`, `describe` | pure functions of a `Session` the caller already holds |
@@ -441,6 +467,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 `backend/api_host/tests/test_session_routing.py` enforces this section: every
 public `SessionManager` method is routed or named in §9.2, no code outside
 the session core reaches past the routed methods into the manager's store,
-bus, presence, claims, leases or lock except inside a routed operation, and
-one request per entry-point class reaches the router before the session
-changes, carrying the caller its middleware bound.
+bus, presence, claims, leases, lock or callback-taking steps except inside a
+routed operation, and one request per entry-point class reaches the router
+before the session changes, carrying the caller its middleware bound, as a
+call that survives a JSON round trip.

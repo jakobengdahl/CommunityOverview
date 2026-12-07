@@ -1,19 +1,29 @@
 """Where a collaboration session's operations run: the owner-routing seam.
 
 Every session-scoped write and every read of in-process session state goes
-through ``SessionManager.route`` / ``route_async``, which hand a
-``SessionCall`` and a ``local`` callable to the installed router. The default
-``LocalSessionRouter`` runs ``local`` and nothing else, so a single instance
-behaves exactly as without the seam. An embedder that runs several instances,
-one owning each session, installs a router that either runs ``local`` or
-forwards the call to the owner and returns the owner's result.
+through ``SessionManager.route`` / ``route_async``, which hand the installed
+router a ``SessionCall``: a data-only descriptor (operation name, plain
+JSON-serializable arguments, and the opaque caller) - and a ``local``
+callable that executes it here. The default ``LocalSessionRouter`` runs
+``local`` and nothing else, so a single instance behaves exactly as without
+the seam. An embedder that runs several instances, one owning each session,
+installs a router that either runs ``local`` or sends the descriptor to the
+owner, which runs it with ``SessionManager.execute`` / ``execute_async`` -
+the same path ``local`` takes - and returns the owner's result.
+
+A descriptor holds no request-local callable. A check the request needs
+(may this caller stage, change appearance, inherit the source's access?) is
+a flag in the arguments, and the executing side re-derives it through the
+manager's ``SessionAccess`` from the request context bound where it runs:
+the request's own on the local path, the one the embedder binds from
+``SessionCall.caller`` on the owner.
 
 The router decides once per session and operation: a routed call for a
 session made while a call for the same session runs locally is part of that
 operation and runs locally without asking again; one for another session is
-asked. ``caller_context`` binds an opaque value - what the
-embedder needs to forward a call on the caller's behalf - which core never
-reads and hands to the router as ``SessionCall.caller``.
+asked. ``caller_context`` binds an opaque value - what the embedder needs to
+forward a call on the caller's behalf - which core never reads and hands to
+the router as ``SessionCall.caller``.
 
 docs/SESSION_WRITE_PATH_INVENTORY.md §9 lists what is routed and what stays
 local, and why.
@@ -26,7 +36,8 @@ import inspect
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Iterator, Mapping, Optional, Protocol
+from typing import Any, Awaitable, Callable, Dict, Iterator, Mapping, Optional
+from typing import Protocol
 
 WRITE = "write"
 READ = "read"
@@ -40,21 +51,21 @@ _running_locally: ContextVar[frozenset] = ContextVar(
 
 @dataclass(frozen=True)
 class SessionCall:
-    """One routed operation.
+    """One routed operation, as data.
 
-    ``operation`` names it (a ``SessionManager`` method, or a service
-    operation such as ``add_nodes``); ``session_id`` is the session it acts
-    in, None for one that creates a session. ``args`` and ``kwargs`` are the
-    call's arguments as given; some hold callables, which only the local
-    instance can run.
+    ``operation`` names an entry in the manager's operation registry (a
+    ``SessionManager`` method, or a service operation such as ``add_nodes``);
+    ``session_id`` is the session it acts in, None for one that creates a
+    session. ``arguments`` are its keyword arguments, plain JSON values only,
+    so ``SessionCall(**json.loads(json.dumps(dataclasses.asdict(call))))``
+    executes as ``call`` does.
     """
 
     operation: str
     kind: str
     session_id: Optional[str]
     caller: Any = None
-    args: tuple = ()
-    kwargs: Mapping[str, Any] = field(default_factory=dict)
+    arguments: Mapping[str, Any] = field(default_factory=dict)
 
 
 class SessionRouter(Protocol):
@@ -63,6 +74,24 @@ class SessionRouter(Protocol):
     async def run_async(
         self, call: SessionCall, local: Callable[[], Awaitable[Any]]
     ) -> Any: ...
+
+
+class SessionAccess(Protocol):
+    """Request-local checks a routed operation asks for by flag and runs
+    where it executes, from the request context bound there. Each raises to
+    refuse."""
+
+    def authorize_copy_staging(self, source_session_id: str) -> None: ...
+
+    def assign_copy_access(
+        self, source_session_id: str, copy_session_id: str
+    ) -> None: ...
+
+    def authorize_appearance(self, session_id: str) -> None: ...
+
+    def authorize_staged_delete(
+        self, session_id: str, discard_staged: bool
+    ) -> None: ...
 
 
 class LocalSessionRouter:
@@ -91,95 +120,84 @@ def current_caller() -> Any:
     return _caller.get()
 
 
+@contextmanager
+def _executing(call: SessionCall) -> Iterator[None]:
+    caller = _caller.set(call.caller)
+    running = _running_locally.set(_running_locally.get() | {call.session_id})
+    try:
+        yield
+    finally:
+        _running_locally.reset(running)
+        _caller.reset(caller)
+
+
+def execute(operations: Mapping[str, Callable[..., Any]], call: SessionCall) -> Any:
+    """Run ``call`` here, as its owner."""
+    with _executing(call):
+        return operations[call.operation](**call.arguments)
+
+
+async def execute_async(
+    operations: Mapping[str, Callable[..., Any]], call: SessionCall
+) -> Any:
+    with _executing(call):
+        return await operations[call.operation](**call.arguments)
+
+
 def dispatch(
     router: SessionRouter,
-    operation: str,
-    kind: str,
-    session_id: Optional[str],
-    local: Callable[[], Any],
-    args: tuple = (),
-    kwargs: Optional[Mapping[str, Any]] = None,
+    operations: Mapping[str, Callable[..., Any]],
+    call: SessionCall,
 ) -> Any:
-    running = _running_locally.get()
-    if session_id in running:
-        return local()
-
-    def run_local() -> Any:
-        token = _running_locally.set(running | {session_id})
-        try:
-            return local()
-        finally:
-            _running_locally.reset(token)
-
-    call = SessionCall(operation, kind, session_id, _caller.get(), args, kwargs or {})
-    return router.run(call, run_local)
+    if call.session_id in _running_locally.get():
+        return execute(operations, call)
+    return router.run(call, functools.partial(execute, operations, call))
 
 
 async def dispatch_async(
     router: SessionRouter,
-    operation: str,
-    kind: str,
-    session_id: Optional[str],
-    local: Callable[[], Awaitable[Any]],
-    args: tuple = (),
-    kwargs: Optional[Mapping[str, Any]] = None,
+    operations: Mapping[str, Callable[..., Any]],
+    call: SessionCall,
 ) -> Any:
-    running = _running_locally.get()
-    if session_id in running:
-        return await local()
+    if call.session_id in _running_locally.get():
+        return await execute_async(operations, call)
+    return await router.run_async(
+        call, functools.partial(execute_async, operations, call)
+    )
 
-    async def run_local() -> Any:
-        token = _running_locally.set(running | {session_id})
-        try:
-            return await local()
-        finally:
-            _running_locally.reset(token)
 
-    call = SessionCall(operation, kind, session_id, _caller.get(), args, kwargs or {})
-    return await router.run_async(call, run_local)
+def call_arguments(signature: inspect.Signature, *args, **kwargs) -> Dict[str, Any]:
+    """A call's arguments by parameter name, without the bound instance."""
+    arguments = signature.bind(*args, **kwargs).arguments
+    arguments.pop("self", None)
+    return dict(arguments)
 
 
 def routed(kind: str, *, creates: bool = False):
-    """Route a ``SessionManager`` method through ``self.route``.
-
-    The session is the method's first argument (``session_id``), or none
-    when ``creates`` is set.
-    """
+    """Route a ``SessionManager`` method through ``self.route``, registered
+    under its own name; the session is its ``session_id`` argument, or none
+    when ``creates`` is set."""
 
     def wrap(method):
         name = method.__name__
+        signature = inspect.signature(method)
 
-        def session_of(args, kwargs):
-            if creates:
-                return None
-            return args[0] if args else kwargs.get("session_id")
+        def call_of(self, args, kwargs):
+            arguments = call_arguments(signature, self, *args, **kwargs)
+            return name, kind, None if creates else arguments["session_id"], arguments
 
         if inspect.iscoroutinefunction(method):
 
             @functools.wraps(method)
             async def call_async(self, *args, **kwargs):
-                return await self.route_async(
-                    name,
-                    kind,
-                    session_of(args, kwargs),
-                    lambda: method(self, *args, **kwargs),
-                    args=args,
-                    kwargs=kwargs,
-                )
+                return await self.route_async(*call_of(self, args, kwargs))
 
             call_async.session_route = kind
             return call_async
 
         @functools.wraps(method)
         def call(self, *args, **kwargs):
-            return self.route(
-                name,
-                kind,
-                session_of(args, kwargs),
-                lambda: method(self, *args, **kwargs),
-                args=args,
-                kwargs=kwargs,
-            )
+            return self.route(*call_of(self, args, kwargs))
 
         call.session_route = kind
         return call

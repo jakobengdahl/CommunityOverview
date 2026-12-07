@@ -4,6 +4,9 @@
 import ast
 import base64
 import io
+import json
+from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -15,6 +18,7 @@ from backend.core.session_store import InMemorySessionPersistenceBackend, Sessio
 from backend.core.session_routing import (
     READ,
     LocalSessionRouter,
+    SessionCall,
     caller_context,
     current_caller,
 )
@@ -25,34 +29,20 @@ CALLER_HEADER = "x-test-caller"
 
 # Public SessionManager methods that are not routed; each is named, with its
 # reason, in docs/SESSION_WRITE_PATH_INVENTORY.md §9.
-LOCAL_METHODS = {
-    "set_event_loop",
-    "route",
-    "route_async",
-    "consume_mcp_rate_budget",
-    "check_lookup_rate",
-    "write_mode_of",
-    "describe",
-    "defer_staged_events",
-    "publish_staged_events",
-    "list_sessions",
-    "library_revision",
-    "publish_library_invalidation",
-}
+LOCAL_METHODS = set(
+    "set_event_loop route route_async execute execute_async connect disconnect"
+    " save_session_view stage_graph_change consume_mcp_rate_budget"
+    " check_lookup_rate write_mode_of describe defer_staged_events"
+    " publish_staged_events list_sessions library_revision"
+    " publish_library_invalidation".split()
+)
 
 # Code outside the session core that reaches past SessionManager's routed
 # methods into its in-process state, and why that is still routed.
-MANAGER_INTERNALS = {
-    "store",
-    "bus",
-    "presence",
-    "claims",
-    "leases",
-    "_lock",
-    "_apply_op_sync",
-    "_replay_action",
-    "_publish_command",
-}
+MANAGER_INTERNALS = set(
+    "store bus presence claims leases _lock _apply_op_sync _replay_action"
+    " _publish_command save_session_view stage_graph_change".split()
+)
 SESSION_CORE = {
     "backend/core/session_manager.py",
     "backend/core/session_store.py",
@@ -62,8 +52,9 @@ ALLOWED_INTERNAL_ACCESS = {
     # inside a routed GraphService write
     ("backend/service/service.py", "_write"),
     ("backend/service/staging.py", "_commit"),
-    # inside the routed insert_template
+    # inside the routed insert_template and save_session_view
     ("backend/service/templates.py", "_insert_template"),
+    ("backend/service/session_capture.py", "_save_session_view"),
     ("backend/service/templates.py", "persist_restored"),
     # the template store's own locks and ids; the session is read through
     # the routed capture_source
@@ -73,28 +64,37 @@ ALLOWED_INTERNAL_ACCESS = {
 }
 
 
-class Forwarded(Exception):
-    pass
+Forwarded = type("Forwarded", (Exception,), {})
 
 
-class ForwardingRouter:
-    """Owns no session: records each call, reads here, forwards (here:
-    refuses) every write."""
+class Router:
+    """Records each call and checks it survives JSON. ``forward`` reads here and
+    refuses writes; ``wire`` runs the received call as its owner would."""
 
-    def __init__(self):
-        self.calls = []
+    def __init__(self, mode="local", manager=None):
+        self.mode, self.manager, self.calls, self.mismatched = mode, manager, [], []
+
+    def _receive(self, call):
+        self.calls.append(call)
+        try:
+            received = SessionCall(**json.loads(json.dumps(asdict(call))))
+        except TypeError:
+            received = None
+        if received != call:
+            self.mismatched.append(call.operation)
+        if self.mode == "forward" and call.kind != READ:
+            raise Forwarded(call.operation)
+        return received
 
     def run(self, call, local):
-        self.calls.append(call)
-        if call.kind == READ:
-            return local()
-        raise Forwarded(call.operation)
+        received = self._receive(call)
+        return self.manager.execute(received) if self.mode == "wire" else local()
 
     async def run_async(self, call, local):
-        self.calls.append(call)
-        if call.kind == READ:
-            return await local()
-        raise Forwarded(call.operation)
+        received = self._receive(call)
+        if self.mode == "wire":
+            return await self.manager.execute_async(received)
+        return await local()
 
 
 @pytest.fixture
@@ -119,7 +119,7 @@ def routed(test_app: TestClient):
     )
     assert created.status_code == 200, created.text
     manager = test_app.app.state.session_manager
-    router = ForwardingRouter()
+    router = Router("forward")
     manager.router = router
     return client, manager, router, sid
 
@@ -160,10 +160,43 @@ ENTRY_POINTS = {
         "adopt_federated_node",
     ),
     "staged_merge": (S + "/staged/merge", {"merge_id": "m"}, "merge_staged_changes"),
+    "copy": (S + "/copy", {}, "copy_session_async"),
+    "save_view": (
+        S + "/save-view",
+        {"name": "Saved", "expected_revision": 0},
+        "save_session_view",
+    ),
     # The auto-add reactor: a graph write's node.create pushes to the session.
     "timer": ("/api/nodes", ACTOR, "materialize_command"),
     "import": ("/api/import/merge", None, "materialize_command"),
 }
+
+
+def _send(client, sid, entry, tag=""):
+    """One request of ``entry``'s class acting in ``sid``; ``tag`` keeps the
+    graph entities it creates apart from another run's."""
+    path, body, _operation = ENTRY_POINTS[entry]
+    path = path.replace("{sid}", sid)
+    headers = {CALLER_HEADER: "caller-a"}
+    if entry in ("staging", "adoption"):
+        headers[SESSION_ID_HEADER] = sid
+    if entry in ("staging", "timer"):
+        body = {"nodes": [{**ACTOR["nodes"][0], "name": "Routed actor" + tag}]}
+    if entry == "mcp":
+        body = {**body, "arguments": {"session_id": sid}}
+    if entry == "save_view":
+        current = client.get(f"/api/sessions/{sid}", headers=headers).json()
+        body = {**body, "expected_revision": current["seq"]}
+    if entry == "image_ingest":
+        body = {**body, "image_data": _png()}
+    if entry == "import":
+        doc = {"nodes": [{"id": "imp-1" + tag, "name": "Imported", "type": "Actor"}]}
+        body = {"document": doc, "policy": {"default": "overwrite"}}
+        preview = client.post("/api/import/merge/preview", json=body).json()
+        body = {**body, "plan_digest": preview["plan_digest"]}
+    if entry == "stream":
+        return client.get(path, headers=headers), body
+    return client.post(path, json=body, headers=headers), body
 
 
 @pytest.mark.parametrize("entry", sorted(ENTRY_POINTS))
@@ -172,59 +205,65 @@ def test_every_entry_point_class_reaches_the_router_before_changing_the_session(
 ):
     client, manager, router, sid = routed
     before = manager.store.get(sid).seq
-    path, body, operation = ENTRY_POINTS[entry]
-    path = path.replace("{sid}", sid)
-    headers = {CALLER_HEADER: "caller-a"}
-    if entry in ("staging", "adoption"):
-        headers[SESSION_ID_HEADER] = sid
-    if entry == "mcp":
-        body = {**body, "arguments": {"session_id": sid}}
-    if entry == "image_ingest":
-        body = {**body, "image_data": _png()}
-    if entry == "import":
-        doc = {"nodes": [{"id": "imp-1", "name": "Imported", "type": "Actor"}]}
-        body = {"document": doc, "policy": {"default": "overwrite"}}
-        preview = client.post("/api/import/merge/preview", json=body).json()
-        body = {**body, "plan_digest": preview["plan_digest"]}
-    if entry == "stream":
-        client.get(path, headers=headers)
-    else:
-        client.post(path, json=body, headers=headers)
+    operation = ENTRY_POINTS[entry][2]
+    _response, body = _send(client, sid, entry)
 
     assert operation in [c.operation for c in router.calls]
     assert {(c.session_id, c.caller) for c in router.calls} == {(sid, "caller-a")}
+    assert router.mismatched == []
     assert manager.store.get(sid).seq == before
     if entry in ("staging", "adoption"):
         # The forwarded call carries the write's inputs, so the owner can replay it.
         (call,) = [c for c in router.calls if c.operation == operation]
         field = "nodes" if entry == "staging" else "federated_node_id"
-        assert call.kwargs[field] == body[field]
+        assert call.arguments[field] == body[field]
+
+
+@pytest.mark.parametrize("entry", sorted(set(ENTRY_POINTS) - {"stream"}))
+def test_every_routed_call_round_trips_as_json_and_executes_as_the_local_call(
+    routed, entry
+):
+    client, manager, _forwarding, sid = routed
+    manager.router = LocalSessionRouter()
+    other = client.post("/api/sessions", json={}).json()["id"]
+    client.post(f"/sessions/{other}/auto-add-agents", json={"node_types": ["Actor"]})
+    outcomes = []
+    for router, target, tag in (
+        (Router(), sid, ""),
+        (Router("wire", manager), other, "-wire"),
+    ):
+        manager.router = router
+        before = manager.store.get(target).seq
+        response, _body = _send(client, target, entry, tag)
+        seq_change = manager.store.get(target).seq - before
+        calls = Counter(c.operation for c in router.calls)
+        outcomes.append((response.status_code, calls, seq_change))
+        assert router.mismatched == []
+    assert outcomes[0] == outcomes[1]
+    assert ENTRY_POINTS[entry][2] in outcomes[0][1]
 
 
 def test_default_router_runs_locally_and_passes_the_caller_through():
-    seen = []
-
-    class Recording(LocalSessionRouter):
-        def run(self, call, local):
-            seen.append((call.operation, call.session_id, call.caller))
-            return super().run(call, local)
-
+    class Falsy(Router):
         def __len__(self):  # a falsy router is still the installed one
             return 0
 
     store = SessionStore(InMemorySessionPersistenceBackend())
     assert type(SessionManager(store).router) is LocalSessionRouter
-    recording = Recording()
-    manager = SessionManager(store, router=recording)
-    assert manager.router is recording
+    router = Falsy()
+    manager = SessionManager(store, router=router)
+    assert manager.router is router
     with caller_context({"opaque": 1}):
         session, created = manager.get_or_create("1234-5678")
         assert current_caller() == {"opaque": 1}
     assert created and manager.get_session("1234-5678") is session
     # A nested call is asked again only for another session.
-    manager.route("outer", READ, "1111-2222", lambda: manager.get_session("1111-2222"))
-    manager.route("outer", READ, "1111-2222", lambda: manager.get_session("3333-4444"))
-    assert seen == [
+    manager.operations["outer"] = lambda session_id, inner: manager.get_session(inner)
+    for inner in ("1111-2222", "3333-4444"):
+        manager.route(
+            "outer", READ, "1111-2222", {"session_id": "1111-2222", "inner": inner}
+        )
+    assert [(c.operation, c.session_id, c.caller) for c in router.calls] == [
         ("get_or_create", "1234-5678", {"opaque": 1}),
         ("get_session", "1234-5678", None),
         ("outer", "1111-2222", None),

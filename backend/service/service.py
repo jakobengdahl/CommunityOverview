@@ -29,7 +29,7 @@ from typing import (
 
 from backend.core import GraphStorage, layer_store
 from backend.core.session_manager import LayoutBusy
-from backend.core.session_routing import WRITE
+from backend.core.session_routing import WRITE, call_arguments
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
 from backend.runtime.authorization import (
     GRAPH_ACTION_MUTATE,
@@ -69,21 +69,23 @@ MERGE_EVENT_ORIGIN = "session-merge"
 
 def _session_write(method):
     """Route a graph write bound to a session (``session_context``) where the
-    session runs, under the method's name with every argument it was given,
-    so a router that forwards it can replay the same call on the owner."""
+    session runs: a call to the operation of the method's name, with every
+    argument it was given, which re-binds the session where it executes."""
     signature = inspect.signature(method)
 
     @functools.wraps(method)
     def call(self, *args, **kwargs):
-        inputs = signature.bind(self, *args, **kwargs).arguments
-        inputs.pop("self")
-        return self._in_session(
-            method.__name__,
-            session_context.current_session_id(),
-            lambda: method(self, *args, **kwargs),
-            kwargs=inputs,
+        session_id = session_context.current_session_id()
+        inputs = call_arguments(signature, self, *args, **kwargs)
+        manager = self._session_gate.session_manager
+        if session_id is None or manager is None:
+            return method(self, **inputs)
+        manager.operations[method.__name__] = partial(self._run_bound, method)
+        return manager.route(
+            method.__name__, WRITE, session_id, {"session_id": session_id, **inputs}
         )
 
+    call.session_write = method
     return call
 
 
@@ -142,6 +144,8 @@ class GraphService:
         self._session_gate = SessionGate(
             self._storage, session_manager, push_target_known=push_target_known
         )
+        self._register_session_operations(session_manager)
+        session_manager.access = access.RequestSessionAccess(self)
 
     @property
     def session_gate(self) -> SessionGate:
@@ -163,22 +167,38 @@ class GraphService:
         else:
             yield
 
-    def _in_session(
-        self,
-        operation: str,
-        session_id: Optional[str],
-        local,
-        *args: Any,
-        kwargs: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        """Run a write acting in ``session_id`` where its session runs
+    def _register_session_operations(self, manager: "SessionManager") -> None:
+        """Make this service's session-scoped operations executable by name
+        on ``manager``, for a call routed there from another instance. A
+        local call registers its own service's entry as it routes, so the
+        service that made the call is the one that runs it here."""
+        from . import session_capture, templates
+
+        for name, value in vars(type(self)).items():
+            method = getattr(value, "session_write", None)
+            if method is not None:
+                manager.operations[name] = partial(self._run_bound, method)
+        manager.operations.update(
+            merge_staged_changes=self._merge_staged_changes,
+            discard_staged_changes=self._discard_staged_changes,
+            insert_template=partial(templates._insert_template, self, manager),
+            save_session_view=partial(
+                session_capture._save_session_view, self, manager
+            ),
+        )
+
+    def _run_bound(self, method, session_id: str, **inputs: Any) -> Dict[str, Any]:
+        with session_context.bind_session(session_id):
+            return method(self, **inputs)
+
+    def _in_session(self, operation: str, local, **arguments: Any) -> Dict[str, Any]:
+        """Run a write naming its session where that session runs
         (backend/core/session_routing.py); without sessions, here."""
         manager = self._session_gate.session_manager
-        if session_id is None or manager is None:
-            return local()
-        return manager.route(
-            operation, WRITE, session_id, local, args=args, kwargs=kwargs
-        )
+        if arguments["session_id"] is None or manager is None:
+            return local(**arguments)
+        manager.operations[operation] = local
+        return manager.route(operation, WRITE, arguments["session_id"], arguments)
 
     def _write(
         self,
@@ -349,14 +369,11 @@ class GraphService:
     ) -> Dict[str, Any]:
         return self._in_session(
             "merge_staged_changes",
-            session_id,
-            lambda: self._merge_staged_changes(
-                session_id, merge_id, entries, resolutions
-            ),
-            session_id,
-            merge_id,
-            entries,
-            resolutions,
+            self._merge_staged_changes,
+            session_id=session_id,
+            merge_id=merge_id,
+            entries=entries,
+            resolutions=resolutions,
         )
 
     def _merge_staged_changes(
@@ -560,10 +577,9 @@ class GraphService:
     ) -> Dict[str, Any]:
         return self._in_session(
             "discard_staged_changes",
-            session_id,
-            lambda: self._discard_staged_changes(session_id, entries),
-            session_id,
-            entries,
+            self._discard_staged_changes,
+            session_id=session_id,
+            entries=entries,
         )
 
     def _discard_staged_changes(

@@ -64,9 +64,14 @@ from .session_routing import (
     READ,
     WRITE,
     LocalSessionRouter,
+    SessionAccess,
+    SessionCall,
     SessionRouter,
+    current_caller,
     dispatch,
     dispatch_async,
+    execute,
+    execute_async,
     routed,
 )
 from .session_hub import (
@@ -105,6 +110,8 @@ from . import layer_store
 logger = logging.getLogger(__name__)
 
 _deferred_staging = contextvars.ContextVar("deferred_staging", default=None)
+# The pushing request's continuation for a push executing here.
+_on_published = contextvars.ContextVar("push_on_published", default=None)
 
 # AnnotationFieldConflict is raised by SessionStore.apply_state_op and
 # propagates through this module's write paths unchanged; callers import it
@@ -836,8 +843,21 @@ class SessionManager:
         router: Optional[SessionRouter] = None,
     ) -> None:
         self.store = store
-        # Where each session's operations run (session_routing.py).
+        # Where each session's operations run (session_routing.py), what a
+        # routed call can name, and the request-local checks it re-derives.
         self.router = router if router is not None else LocalSessionRouter()
+        self.operations: Dict[str, Callable[..., Any]] = {}
+        for name in dir(type(self)):
+            method = getattr(type(self), name)
+            if getattr(method, "session_route", None) and hasattr(
+                method, "__wrapped__"
+            ):
+                self.operations[name] = functools.partial(method.__wrapped__, self)
+        self.operations["publish_library_invalidation"] = (
+            self._publish_library_invalidation
+        )
+        self.operations["push_command"] = self._push_command
+        self.access: Optional[SessionAccess] = None
         from backend.core.session_store import InMemorySessionPersistenceBackend
         from backend.core.template_store import TemplateStore
 
@@ -904,28 +924,30 @@ class SessionManager:
         operation: str,
         kind: str,
         session_id: Optional[str],
-        local: Callable[[], Any],
-        *,
-        args: tuple = (),
-        kwargs: Optional[Dict[str, Any]] = None,
+        arguments: Dict[str, Any],
     ) -> Any:
-        """Run a session-scoped operation where the router says: the one
-        interception point for session writes and in-process session reads."""
-        return dispatch(self.router, operation, kind, session_id, local, args, kwargs)
+        """Run a registered session-scoped operation where the router says:
+        the one interception point for session writes and in-process session
+        reads. ``arguments`` must be plain JSON values (session_routing.py)."""
+        call = SessionCall(operation, kind, session_id, current_caller(), arguments)
+        return dispatch(self.router, self.operations, call)
 
     async def route_async(
         self,
         operation: str,
         kind: str,
         session_id: Optional[str],
-        local: Callable[[], Any],
-        *,
-        args: tuple = (),
-        kwargs: Optional[Dict[str, Any]] = None,
+        arguments: Dict[str, Any],
     ) -> Any:
-        return await dispatch_async(
-            self.router, operation, kind, session_id, local, args, kwargs
-        )
+        call = SessionCall(operation, kind, session_id, current_caller(), arguments)
+        return await dispatch_async(self.router, self.operations, call)
+
+    def execute(self, call: SessionCall) -> Any:
+        """Run a call routed here from another instance, as its owner."""
+        return execute(self.operations, call)
+
+    async def execute_async(self, call: SessionCall) -> Any:
+        return await execute_async(self.operations, call)
 
     @staticmethod
     def _mcp_rate_limit_key(client_id: str, rate_limit_label: Optional[str]) -> str:
@@ -1081,19 +1103,19 @@ class SessionManager:
         self,
         session_id: str,
         name: Optional[str] = None,
-        authorize_staging: Optional[Callable[[], None]] = None,
         staged_by: str = "anonymous",
-        assign_access: Optional[Callable[[str], None]] = None,
+        authorize: bool = False,
     ) -> Session:
         """Copy a session: its canvas, write mode and staged graph changes.
 
         The copy is named ``name``, else "Copy of <source name>". Staged
         entries are copied into the copy's own layer, so a copy never changes
-        the graph; ``authorize_staging`` runs first when there are any, and
-        refuses by raising. The copied entries are staged by ``staged_by``,
-        the copier, at the copy time. ``assign_access`` runs with the copy's
-        id before it is saved, so access assignments exist before the copy
-        does; if it raises, nothing is saved. Synchronous callers refuse an in-flight state
+        the graph. With ``authorize``, ``SessionAccess.authorize_copy_staging``
+        runs first when there are any, and refuses by raising. The copied
+        entries are staged by ``staged_by``, the copier, at the copy time.
+        With ``authorize``, ``SessionAccess.assign_copy_access`` runs with the
+        copy's id before it is saved, so access assignments exist before the
+        copy does; if it raises, nothing is saved. Synchronous callers refuse an in-flight state
         batch. REST holds the same source lock, then calls the internal method
         without yielding. Like create_session, copying allocates through
         store.create without consuming an MCP rate-limit bucket; the session
@@ -1102,7 +1124,7 @@ class SessionManager:
         if self._lock(session_id).locked():
             raise LayoutBusy()
         return self._copy_session(
-            session_id, name, authorize_staging, staged_by, assign_access
+            session_id, name, staged_by, *self._copy_checks(session_id, authorize)
         )
 
     @routed(WRITE)
@@ -1110,21 +1132,38 @@ class SessionManager:
         self,
         session_id: str,
         name: Optional[str] = None,
-        authorize_staging: Optional[Callable[[], None]] = None,
         staged_by: str = "anonymous",
-        assign_access: Optional[Callable[[str], None]] = None,
+        authorize: bool = False,
     ) -> Session:
         async with self._lock(session_id):
             return self._copy_session(
-                session_id, name, authorize_staging, staged_by, assign_access
+                session_id, name, staged_by, *self._copy_checks(session_id, authorize)
             )
+
+    def _require_access(self) -> SessionAccess:
+        """The access checks a flagged operation re-derives here; refuses
+        rather than skipping them when none are installed."""
+        if self.access is None:
+            raise RuntimeError("no SessionAccess installed")
+        return self.access
+
+    def _copy_checks(
+        self, session_id: str, authorize: bool
+    ) -> Tuple[Optional[Callable[[], None]], Optional[Callable[[str], None]]]:
+        if not authorize:
+            return None, None
+        access = self._require_access()
+        return (
+            functools.partial(access.authorize_copy_staging, session_id),
+            functools.partial(access.assign_copy_access, session_id),
+        )
 
     def _copy_session(
         self,
         session_id: str,
         name: Optional[str],
-        authorize_staging: Optional[Callable[[], None]],
         staged_by: str,
+        authorize_staging: Optional[Callable[[], None]],
         assign_access: Optional[Callable[[str], None]],
     ) -> Session:
         source = self.get_session(session_id)
@@ -1245,7 +1284,6 @@ class SessionManager:
             raise CaptureRefused("staged_changes")
         return source, mode
 
-    @routed(WRITE)
     def save_session_view(
         self,
         session_id: str,
@@ -1532,7 +1570,6 @@ class SessionManager:
         for event in pending["events"]:
             self.bus.publish(pending["session_id"], event)
 
-    @routed(WRITE)
     def stage_graph_change(
         self,
         session_id: str,
@@ -1743,8 +1780,10 @@ class SessionManager:
         deleted_by: Optional[str] = None,
         *,
         discard_staged: bool = False,
-        authorize_staged: Optional[Callable[[], None]] = None,
+        authorize_staged: bool = False,
     ) -> bool:
+        """``authorize_staged`` asks ``SessionAccess.authorize_staged_delete``
+        when the session is staged, under the session lock."""
         # Same per-session lock apply_ops uses (R10): without it, an in-flight
         # apply_ops batch that already holds a `Session` reference can persist()
         # after this delete, resurrecting the file on disk.
@@ -1762,7 +1801,15 @@ class SessionManager:
         # sessions can exist at once.
         async with self._lock(session_id):
             write_mode = self._retire_for_delete(
-                session_id, discard_staged, authorize_staged
+                session_id,
+                discard_staged,
+                functools.partial(
+                    self._require_access().authorize_staged_delete,
+                    session_id,
+                    discard_staged,
+                )
+                if authorize_staged
+                else None,
             )
             existed = self.store.delete(session_id) or write_mode == WRITE_MODE_STAGED
         if existed:
@@ -1948,7 +1995,7 @@ class SessionManager:
         max_session_image_bytes: int = DEFAULT_MAX_SESSION_IMAGE_BYTES,
         max_session_document_bytes: int = DEFAULT_MAX_SESSION_DOCUMENT_BYTES,
         appearance_version: Optional[int] = None,
-        authorize_appearance: Optional[Callable[[], None]] = None,
+        authorize_appearance: bool = False,
         precharged: bool = False,
         acting_identity: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -2032,7 +2079,7 @@ class SessionManager:
                 )
             )
             if authorize_appearance and has_appearance:
-                authorize_appearance()
+                self._require_access().authorize_appearance(session_id)
 
             if has_appearance and (
                 type(appearance_version) is not int or appearance_version != 1
@@ -3409,7 +3456,8 @@ class SessionManager:
 
     # ---------------- realtime connect / catch-up ----------------
 
-    @routed(WRITE)
+    # connect and disconnect are not routed: a stream is served by the
+    # instance holding it, from the events the owner fans out over the bus.
     def connect(
         self, session_id: str, client_id: str, display_name: Optional[str]
     ) -> Tuple[Subscription, Dict[str, Any]]:
@@ -3424,7 +3472,6 @@ class SessionManager:
         self.bus.publish(session_id, {"type": "presence_joined", "member": member})
         return subscription, member
 
-    @routed(WRITE)
     def disconnect(
         self, session_id: str, client_id: str, subscription: Subscription
     ) -> None:
@@ -3539,16 +3586,22 @@ class SessionManager:
         carries the library revision instead. The event names only the entry
         and revision, never the definition or the other sessions using it.
         """
-        event = {"type": "library_invalidated", "key": key, "revision": revision}
         for session_id in session_ids:
             # Routed per session: its subscribers are where it runs.
             self.route(
                 "publish_library_invalidation",
                 WRITE,
                 session_id,
-                functools.partial(self.bus.publish, session_id, dict(event)),
-                args=(key, revision, [session_id]),
+                {"session_id": session_id, "key": key, "revision": revision},
             )
+
+    def _publish_library_invalidation(
+        self, session_id: str, key: str, revision: int
+    ) -> None:
+        self.bus.publish(
+            session_id,
+            {"type": "library_invalidated", "key": key, "revision": revision},
+        )
 
     # ---------------- MCP push ----------------
 
@@ -3593,7 +3646,6 @@ class SessionManager:
             }
         return self.get_or_create(session_id, initial_op=op)[1]
 
-    @routed(WRITE)
     def push_command(
         self,
         session_id: str,
@@ -3608,9 +3660,35 @@ class SessionManager:
         During an in-flight batch, acceptance queues delivery behind its lock;
         otherwise delivery completes inline. ``on_published`` runs only once
         the membership is applied and the command broadcast, inline or queued.
-        Returns ``False`` when the session is unknown so callers can fall back
-        to the legacy registry.
+        It is this request's own continuation, never part of the routed call:
+        it runs only when the push executes here. Returns ``False`` when the
+        session is unknown so callers can fall back to the legacy registry.
         """
+        token = _on_published.set(on_published)
+        try:
+            return self.route(
+                "push_command",
+                WRITE,
+                session_id,
+                {
+                    "session_id": session_id,
+                    "command": command,
+                    "membership_applied": membership_applied,
+                },
+            )
+        finally:
+            _on_published.reset(token)
+
+    # Routed by hand, to keep on_published out of the call.
+    push_command.session_route = WRITE
+
+    def _push_command(
+        self,
+        session_id: str,
+        command: Dict[str, Any],
+        membership_applied: bool = False,
+    ) -> bool:
+        on_published = _on_published.get()
         if self.store.get(session_id) is None:
             return False
         try:

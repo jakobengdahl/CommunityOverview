@@ -1,6 +1,7 @@
 """Capture a session as a validated, self-contained template document."""
 
 import copy
+import functools
 import logging
 import math
 from datetime import datetime, timezone
@@ -913,7 +914,9 @@ def insert_template(
     the session runs (backend/core/session_routing.py)."""
     if manager is None:
         return _failure("storage_error")
-    kwargs = {
+    arguments = {
+        "session_id": session_id,
+        "template_id": template_id,
         "mode": mode,
         "x": x,
         "y": y,
@@ -921,14 +924,12 @@ def insert_template(
         "template_revision": template_revision,
         "expected_session_seq": expected_session_seq,
     }
-    return manager.route(
-        "insert_template",
-        WRITE,
-        session_id,
-        lambda: _insert_template(service, manager, session_id, template_id, **kwargs),
-        args=(session_id, template_id),
-        kwargs=kwargs,
+    # Run here by this caller's service; attach_sessions registers the
+    # instance's own for a call routed in.
+    manager.operations["insert_template"] = functools.partial(
+        _insert_template, service, manager
     )
+    return manager.route("insert_template", WRITE, session_id, arguments)
 
 
 def _insert_template(

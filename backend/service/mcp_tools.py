@@ -101,12 +101,11 @@ from backend.runtime import session_context
 from backend.runtime.authorization import (
     GRAPH_ACTION_MUTATE,
     GRAPH_ACTION_READ,
-    GRAPH_OPERATION_STAGE,
     use_request_authorization,
 )
 from . import access, graph_merge_plan, session_capture, templates
 from .service import GraphService
-from .staging import outside_storage, refusal_result, session_storage_error
+from .staging import refusal_result, session_storage_error
 from .system_nodes import SYSTEM_CREATE_MODELS, make_system_create_tools
 
 logger = logging.getLogger(__name__)
@@ -143,15 +142,6 @@ _MCP_SESSION_CLIENT_ID = "mcp-agent"
 # SESSION_ID_RE also accepts the older two-group form, which is what the tools'
 # own docstring examples use, so the message must not name only the long one.
 _INVALID_SESSION_ID_ERROR = session_capture.INVALID_SESSION_ID_MESSAGE
-
-
-class _CopyDenied(Exception):
-    """The hook refused staging the source's changes into a copy, or the
-    copy's access assignments."""
-
-    def __init__(self, result: Dict[str, Any]):
-        super().__init__(result.get("message"))
-        self.result = result
 
 
 # Server-assigned default when an assistant creates a session without a name
@@ -3345,38 +3335,17 @@ def register_mcp_tools(
         if denied:
             return denied
 
-        def authorize_staging() -> None:
-            denied = access.authorize_graph_access(
-                service.authorization_hook,
-                action=GRAPH_ACTION_MUTATE,
-                target="copy_visualization_session",
-                graph_operation=GRAPH_OPERATION_STAGE,
-                session_id=session_id,
-            )
-            if denied:
-                raise _CopyDenied(denied)
-
-        def assign_access(copy_id: str) -> None:
-            denied = access.assign_copied_session_access(
-                service.authorization_hook,
-                source_session_id=session_id,
-                copy_session_id=copy_id,
-            )
-            if denied:
-                raise _CopyDenied(denied)
-
         try:
             session = session_manager.copy_session(
                 session_id,
-                authorize_staging=outside_storage(authorize_staging),
-                assign_access=outside_storage(assign_access),
                 staged_by=access.build_mutation_actor_id(
                     target="copy_visualization_session"
                 ),
+                authorize=True,
             )
         except OSError:
             return session_storage_error()
-        except _CopyDenied as exc:
+        except access.SessionAccessDenied as exc:
             return exc.result
         except layer_store.LayerFull as exc:
             # The source holds more staged entries than the current cap.
