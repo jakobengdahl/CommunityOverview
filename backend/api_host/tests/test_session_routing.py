@@ -19,7 +19,8 @@ from PIL import Image
 from backend.api_host import session_stream
 from backend.api_host.server import create_app
 from backend.core.session_auto_add import SessionAutoAddRegistry
-from backend.core.session_manager import SessionManager
+from backend.core import GraphStorage
+from backend.core.session_manager import SessionManager, SessionServiceBound
 from backend.core.session_store import InMemorySessionPersistenceBackend, SessionStore
 from backend.core.session_routing import (
     READ,
@@ -30,6 +31,8 @@ from backend.core.session_routing import (
 )
 from backend.runtime.extensions import RuntimeExtensions
 from backend.runtime.session_context import SESSION_ID_HEADER
+from backend.service import templates
+from backend.service.service import GraphService
 
 REPO = Path(__file__).resolve().parents[3]
 CALLER_HEADER = "x-test-caller"
@@ -37,7 +40,7 @@ CALLER_HEADER = "x-test-caller"
 # Public SessionManager methods that are not routed; each is named, with its
 # reason, in docs/SESSION_WRITE_PATH_INVENTORY.md §9.
 LOCAL_METHODS = set(
-    "set_event_loop route route_async execute execute_async connect disconnect"
+    "set_event_loop bind_service route route_async execute execute_async connect disconnect"
     " save_session_view stage_graph_change consume_mcp_rate_budget"
     " check_lookup_rate write_mode_of describe defer_staged_events"
     " publish_staged_events list_sessions library_revision"
@@ -365,6 +368,41 @@ def test_only_this_instances_own_auto_add_registry_is_pruned_here(
     with TestClient(app):
         assert cycled.wait(5)
     assert registry.session_count == (2 if installed else 1)
+
+
+def test_a_bound_manager_refuses_a_second_service_and_keeps_its_registry(tmp_path):
+    manager = SessionManager(SessionStore(InMemorySessionPersistenceBackend()))
+    first = GraphService(GraphStorage(str(tmp_path / "a.json")))
+    first.attach_sessions(manager)
+    operations, checks = dict(manager.operations), manager.access
+    second = GraphService(GraphStorage(str(tmp_path / "b.json")))
+
+    with pytest.raises(SessionServiceBound):
+        second.attach_sessions(manager)
+    first.attach_sessions(manager)
+
+    assert manager.operations == operations and manager.access is checks
+    assert manager.bound_service is first
+    assert second.session_gate.session_manager is None
+
+
+def test_a_malformed_session_id_reaches_no_router_call_and_no_registry_write(routed):
+    client, manager, router, _sid = routed
+    operations, checks = dict(manager.operations), manager.access
+    bad = "not-a-session"
+    service = client.app.state.graph_service
+
+    inserted = templates.insert_template(service, manager, bad, "1234-5678")
+    responses = [
+        client.post(f"/api/sessions/{bad}/insert-template", json={"template_id": "1"}),
+        client.post(f"/api/sessions/{bad}/staged/merge", json={"merge_id": "m"}),
+        client.post(f"/api/sessions/{bad}/staged/discard", json={}),
+    ]
+
+    assert inserted["error"] == "invalid_request"
+    assert [r.status_code for r in responses] == [400, 400, 400]
+    assert router.calls == []
+    assert manager.operations == operations and manager.access is checks
 
 
 def test_every_public_session_manager_method_is_routed_or_documented_local():

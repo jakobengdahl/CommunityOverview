@@ -214,6 +214,10 @@ _UNDO_REPLAY_CLIENT_ID = "undo-replay"
 _STREAM_WITHHELD = frozenset({"base", "staged_by"})
 
 
+class SessionServiceBound(RuntimeError):
+    """A second service tried to bind a manager another service is bound to."""
+
+
 class SessionNotFound(Exception):
     pass
 
@@ -900,6 +904,9 @@ class SessionManager:
         self.operations["push_command"] = self._push_command
         self.operations["push_published"] = self._push_published
         self.access: Optional[SessionAccess] = None
+        # The one service whose operations and access checks this manager
+        # runs (bind_service); the registry never changes after that.
+        self.bound_service: Any = None
         from backend.core.session_store import InMemorySessionPersistenceBackend
         from backend.core.template_store import TemplateStore
 
@@ -965,6 +972,22 @@ class SessionManager:
 
     def set_event_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
+
+    def bind_service(
+        self,
+        service: Any,
+        operations: Dict[str, Callable[..., Any]],
+        access: SessionAccess,
+    ) -> None:
+        """Register ``service``'s session operations and request checks, once:
+        binding the same service again is a no-op, another one is refused."""
+        if self.bound_service is not None:
+            if self.bound_service is service:
+                return
+            raise SessionServiceBound()
+        self.operations.update(operations)
+        self.access = access
+        self.bound_service = service
 
     def route(
         self,

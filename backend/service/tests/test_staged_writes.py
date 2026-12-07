@@ -554,10 +554,8 @@ def test_a_staged_write_asks_the_hook_as_mutate_with_stage_and_the_session(world
 def test_a_read_only_hook_refuses_staging_like_a_direct_write(world, monkeypatch):
     monkeypatch.setenv("COMMUNITYOVERVIEW_AUTHORIZATION_MODE", "read-only")
     sid = world.staged_session()
-    service = GraphService(
-        world.storage, authorization_hook=DefaultGraphAuthorizationHook()
-    )
-    service.attach_sessions(world.manager)
+    service = world.service
+    monkeypatch.setattr(service, "_authorization_hook", DefaultGraphAuthorizationHook())
     with bind_session(sid):
         result = service.add_nodes([{"id": "z", "type": "Actor", "name": "Z"}], [])
     assert result["error_code"] == "access_denied"

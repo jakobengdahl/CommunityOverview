@@ -1,7 +1,6 @@
 """Capture a session as a validated, self-contained template document."""
 
 import copy
-import functools
 import logging
 import math
 from datetime import datetime, timezone
@@ -914,6 +913,8 @@ def insert_template(
     the session runs (backend/core/session_routing.py)."""
     if manager is None:
         return _failure("storage_error")
+    if not isinstance(session_id, str) or not is_valid_session_id(session_id):
+        return _failure("invalid_request", message=INVALID_SESSION_ID_MESSAGE)
     arguments = {
         "session_id": session_id,
         "template_id": template_id,
@@ -924,11 +925,9 @@ def insert_template(
         "template_revision": template_revision,
         "expected_session_seq": expected_session_seq,
     }
-    # Run here by this caller's service; attach_sessions registers the
-    # instance's own for a call routed in.
-    manager.operations["insert_template"] = functools.partial(
-        _insert_template, service, manager
-    )
+    if manager.bound_service is None:
+        # No service registered the operation to route to: run it here.
+        return _insert_template(service, manager, **arguments)
     return manager.route("insert_template", WRITE, session_id, arguments)
 
 
@@ -1030,9 +1029,10 @@ def _insert_template(
                     return _failure("storage_error")
                 if attached is None:
                     # Keep the shared service unchanged while routing this write
-                    # through the explicitly supplied manager's session gate.
+                    # through the explicitly supplied manager's session gate;
+                    # the copy reads through it, never binds it.
                     service = copy.copy(service)
-                    service.attach_sessions(manager)
+                    service.use_session_gate(manager)
             known = {}
             if mode == "reference":
                 ids = list(dict.fromkeys(n["source_node_id"] for n in doc["nodes"]))

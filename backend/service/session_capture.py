@@ -5,7 +5,6 @@ so the same input gives the same result on either surface
 (docs/SESSION_SAVEDVIEW_COMPAT_CONTRACT.md, "Identity and capture").
 """
 
-import functools
 import logging
 from typing import Any, Callable, Collection, Dict, Iterator, List, Optional, Tuple
 
@@ -317,11 +316,11 @@ def save_session_view(
         return _refused("invalid_request", message=INVALID_SESSION_ID_MESSAGE)
     if not _valid(name, expected_revision):
         return _refused("invalid_request")
-    # Run here by this caller's service; attach_sessions registers the
-    # instance's own for a call routed in.
-    session_manager.operations["save_session_view"] = functools.partial(
-        _save_session_view, service, session_manager
-    )
+    if session_manager.bound_service is None:
+        # No service registered the operation to route to: run it here.
+        return _save_session_view(
+            service, session_manager, session_id, name.strip(), expected_revision
+        )
     return session_manager.route(
         "save_session_view",
         WRITE,

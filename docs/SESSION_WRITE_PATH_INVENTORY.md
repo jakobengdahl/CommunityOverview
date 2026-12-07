@@ -395,7 +395,11 @@ Both paths run the same thing: `local` is `execute` on this instance. Each
 operation name is an entry in `SessionManager.operations`: the routed
 `SessionManager` methods register themselves, and `GraphService` registers
 its session-bound graph writes, merge and discard, template insert and saved
-views when sessions are attached (`attach_sessions`).
+views when sessions are attached (`attach_sessions`, through
+`SessionManager.bind_service`). That happens once: a manager serves one
+service, a second service binding it raises `SessionServiceBound`, and no
+request path writes the registry or `access`. Until a service is bound there
+is nothing to route to, and those operations run on the calling service.
 
 A `SessionCall` carries no callable. The request-local checks an operation
 used to receive as callbacks are flags in its arguments (`copy_session`'s
@@ -456,7 +460,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 
 | Path | Why it stays on the instance that received it |
 |---|---|
-| `route`, `route_async`, `execute`, `execute_async`, `set_event_loop` | the seam itself and its wiring |
+| `route`, `route_async`, `execute`, `execute_async`, `set_event_loop`, `bind_service` | the seam itself and its wiring |
 | `connect`, `disconnect` and the stream's subscription queue | a stream subscription is a live queue on the instance holding the connection, not a forwardable object: every instance serves its own subscribers from the events the owner fans out over the event bus, so subscribing, unsubscribing and draining the queue happen where the stream is. The presence, claims and leases they change go through the routed `join_presence` and `leave_presence`, so they are the owner's, which routed reads and writes consult |
 | `SessionManager.save_session_view`, `stage_graph_change` | steps that take request-local callbacks; they run only inside the routed operation that builds them (the saved view, the graph write), which the bypass test below holds every caller to |
 | `consume_mcp_rate_budget`, `check_lookup_rate`, the token buckets | rate limits are per instance and keyed by caller, not session (§8.1) |

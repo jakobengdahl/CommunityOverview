@@ -78,15 +78,20 @@ def _session_write(method):
         session_id = session_context.current_session_id()
         inputs = call_arguments(signature, self, *args, **kwargs)
         manager = self._session_gate.session_manager
-        if session_id is None or manager is None:
+        if session_id is None or not _routes(manager):
             return method(self, **inputs)
-        manager.operations[method.__name__] = partial(self._run_bound, method)
         return manager.route(
             method.__name__, WRITE, session_id, {"session_id": session_id, **inputs}
         )
 
     call.session_write = method
     return call
+
+
+def _routes(manager: Optional["SessionManager"]) -> bool:
+    """Whether a session call goes through ``manager``'s router: only once a
+    service has registered the operations it can run (``attach_sessions``)."""
+    return manager is not None and manager.bound_service is not None
 
 
 class GraphService:
@@ -136,16 +141,27 @@ class GraphService:
         *,
         push_target_known: Optional[Callable[[str], bool]] = None,
     ) -> None:
-        """Resolve the sessions requests name through ``session_manager``.
+        """Resolve the sessions requests name through ``session_manager``, and
+        bind it to this service: its operations and access checks are
+        registered here, once; a manager bound to another service refuses
+        (``SessionServiceBound``).
 
         ``push_target_known`` says whether a session id has a live legacy push
         channel, which makes a session known without stored state.
         """
+        session_manager.bind_service(
+            self,
+            self._session_operations(session_manager),
+            access.RequestSessionAccess(self),
+        )
         self._session_gate = SessionGate(
             self._storage, session_manager, push_target_known=push_target_known
         )
-        self._register_session_operations(session_manager)
-        session_manager.access = access.RequestSessionAccess(self)
+
+    def use_session_gate(self, session_manager: "SessionManager") -> None:
+        """Resolve sessions through ``session_manager`` without binding it:
+        for a copy of a service acting on a manager it was not attached to."""
+        self._session_gate = SessionGate(self._storage, session_manager)
 
     @property
     def session_gate(self) -> SessionGate:
@@ -167,18 +183,17 @@ class GraphService:
         else:
             yield
 
-    def _register_session_operations(self, manager: "SessionManager") -> None:
-        """Make this service's session-scoped operations executable by name
-        on ``manager``, for a call routed there from another instance. A
-        local call registers its own service's entry as it routes, so the
-        service that made the call is the one that runs it here."""
+    def _session_operations(self, manager: "SessionManager") -> Dict[str, Any]:
+        """This service's session-scoped operations by name, for ``manager``
+        to run a call routed to it, locally or from another instance."""
         from . import session_capture, templates
 
+        operations: Dict[str, Any] = {}
         for name, value in vars(type(self)).items():
             method = getattr(value, "session_write", None)
             if method is not None:
-                manager.operations[name] = partial(self._run_bound, method)
-        manager.operations.update(
+                operations[name] = partial(self._run_bound, method)
+        operations.update(
             merge_staged_changes=self._merge_staged_changes,
             discard_staged_changes=self._discard_staged_changes,
             insert_template=partial(templates._insert_template, self, manager),
@@ -186,6 +201,7 @@ class GraphService:
                 session_capture._save_session_view, self, manager
             ),
         )
+        return operations
 
     def _run_bound(self, method, session_id: str, **inputs: Any) -> Dict[str, Any]:
         with session_context.bind_session(session_id):
@@ -195,9 +211,8 @@ class GraphService:
         """Run a write naming its session where that session runs
         (backend/core/session_routing.py); without sessions, here."""
         manager = self._session_gate.session_manager
-        if arguments["session_id"] is None or manager is None:
+        if arguments["session_id"] is None or not _routes(manager):
             return local(**arguments)
-        manager.operations[operation] = local
         return manager.route(operation, WRITE, arguments["session_id"], arguments)
 
     def _write(

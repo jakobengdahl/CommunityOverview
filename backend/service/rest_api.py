@@ -1953,6 +1953,8 @@ def _register_session_endpoints(
         session_id: str, request: MergeStagedRequest, http_request: Request
     ) -> Dict[str, Any]:
         """Merge staged changes into the graph as one unit (§11)."""
+        if not is_valid_session_id(session_id):
+            raise HTTPException(status_code=400, detail="invalid session_id format")
         with use_request_authorization(headers=http_request.headers):
             result = service.merge_staged_changes(
                 session_id,
@@ -1967,6 +1969,8 @@ def _register_session_endpoints(
         session_id: str, request: DiscardStagedRequest, http_request: Request
     ) -> Dict[str, Any]:
         """Drop staged changes; the graph does not change (§12)."""
+        if not is_valid_session_id(session_id):
+            raise HTTPException(status_code=400, detail="invalid session_id format")
         with use_request_authorization(headers=http_request.headers):
             result = service.discard_staged_changes(session_id, entries=request.entries)
         return _staged_answer(result)
