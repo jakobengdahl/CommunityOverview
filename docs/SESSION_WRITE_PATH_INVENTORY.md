@@ -510,23 +510,35 @@ before the write, on every document write of §8.2: `_save` (from `persist`,
 `stage_graph_change`, `announce_layer_change`, the template insert and the
 shape library seam), `delete`, the `backend.save` of `create_with_capacity`
 (`get_or_create` and its `initial_op`), and `_erase_actor_in`.
-`SessionStore.check_epoch(session_id)` runs the same check before a side
-effect made on the session's behalf: `_set_write_mode` before
-`record_staged`, `_retire_for_delete` before `retire`, `stage_graph_change`
-before its layer commit, `check_layer_op` before a merge's graph writes or a
-discard's layer change, `GraphService._write` before a direct graph write
-bound to the session, and `templates.insert_template` before a copy's graph
-and layer writes. Where the side effect's store joins the session store's
-transaction (`SessionStore.joins`), the check and the write commit together;
-otherwise the check refuses the side effect before it starts.
+A side effect made on the session's behalf runs inside
+`SessionStore.fenced(session_id)`: the store's lock and backend transaction,
+the same check, then the side effect, with the transaction - and so the
+fence, which a fencing backend holds until it ends - kept open until the side
+effect is done. A newer owner raises the fence before the side effect starts
+or after it ends, never in between. Fenced so: `_set_write_mode`'s
+`record_staged` and its `write_mode_changed` op; a delete's `retire` and
+document delete; `stage_graph_change`'s layer commit and op; a discard's
+`check_layer_op`, layer change and `announce_layer_change`; and
+`GraphService._write`'s direct graph write bound to the session, inside a unit
+of work (graph locks, then `unit_of_work`) where the graph store joins the
+session store's transaction (`SessionStore.joins`). `templates.insert_template`
+already holds the session store's lock and transaction across a copy and calls
+`SessionStore.check_epoch` inside it. Where the side effect's store joins that
+transaction, the check and the writes commit or roll back together. A merge
+cannot be held so: `storage.apply_session_merge` writes on the I/O worker,
+which a thread holding a session-store connection may not wait on. It is
+checked by `check_layer_op` before the merge, and the op that follows it by
+`announce_layer_change`'s persist.
 
 A refused epoch raises `SessionEpochRejected`, a `SessionWriteConflict`.
 The store evicts the session (its cached document and ring, with `resync`
 to its subscribers) and calls `on_epoch_rejected`, where `SessionManager`
 drops the session's presence, claims and leases. The rolled-back write leaves
 nothing behind: `apply_ops` and `_apply_op_sync` publish only after a
-successful persist, `announce_layer_change` withholds its op, and a refused
-side effect never starts. The next access reloads the document from storage.
+successful persist, `announce_layer_change` raises instead of publishing (so
+a discard or merge never reports success with an unsequenced op), and a
+refused side effect never starts. The next access reloads the document from
+storage.
 
 Not fenced: creating a session without an id (`create_session`,
 `create_copy`, and so the copy's staged record and entries), which no owner

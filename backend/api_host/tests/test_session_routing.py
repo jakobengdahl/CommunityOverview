@@ -61,6 +61,7 @@ SESSION_CORE = {
 ALLOWED_INTERNAL_ACCESS = {
     # inside a routed GraphService write
     ("backend/service/service.py", "_write"),
+    ("backend/service/service.py", "_discard_staged_changes"),
     ("backend/service/staging.py", "_commit"),
     # inside the routed insert_template and save_session_view
     ("backend/service/templates.py", "_insert_template"),

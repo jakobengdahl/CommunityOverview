@@ -33,7 +33,7 @@ import tempfile
 import threading
 import time
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import (
@@ -1298,20 +1298,40 @@ class SessionStore:
             check(session_id, epoch)
 
     def check_epoch(self, session_id: str) -> None:
-        """Refuse a side effect made on ``session_id``'s behalf (a layer,
-        write-mode or graph write) before it runs, as its document write
-        would be refused: ``SessionEpochRejected``, the session evicted. In
-        the caller's backend transaction when one is open, so a side effect
-        in a store that joins it commits under the same fence. Takes no lock
-        when nothing is fenced."""
+        """Refuse a write as its document write would be refused, for a
+        caller already in the backend transaction its side effect commits in:
+        ``SessionEpochRejected``, the session evicted."""
+        with self.fenced(session_id):
+            pass
+
+    @contextmanager
+    def fenced(
+        self,
+        session_id: str,
+        unit: Optional[Callable[[], ContextManager[Any]]] = None,
+    ) -> Iterator[None]:
+        """Run a side effect made on ``session_id``'s behalf (a layer,
+        write-mode or graph write) under its epoch: checked first, as its
+        document write would be, and the backend transaction that holds the
+        fence kept open until the side effect is done, so a newer owner can
+        raise the fence only before it starts or after it ends. ``unit``,
+        entered inside that transaction before the check, opens one the side
+        effect's own store joins. A rejection raises ``SessionEpochRejected``
+        with the session evicted. Without a bound epoch or a checking
+        backend, just runs the body."""
         if current_epoch(session_id) is None or not hasattr(
             self._backend, "check_epoch"
         ):
+            yield
             return
         with self._lock:
             try:
-                with self._backend.transaction():
+                with ExitStack() as held:
+                    held.enter_context(self._backend.transaction())
+                    if unit is not None:
+                        held.enter_context(unit())
                     self._check_epoch(session_id)
+                    yield
             except SessionEpochRejected:
                 self._evict(session_id)
                 self._rejected(session_id)

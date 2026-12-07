@@ -1635,24 +1635,25 @@ class SessionManager:
         if mode == WRITE_MODE_DIRECT:
             return session
         # The record first: from that moment every instance stages this
-        # session's writes. The op only mirrors and fans it out.
-        self.store.check_epoch(session_id)
-        self.write_modes.record_staged(session_id)
-        try:
-            self._apply_op_sync(
-                session,
-                session_id,
-                client_id,
-                {"op": "write_mode_changed", "write_mode": WRITE_MODE_STAGED},
-                record_activity=False,
-            )
-        except SessionEpochRejected:
-            raise
-        except Exception:
-            logger.exception(
-                "session %s is staged, but its write_mode_changed op failed",
-                session_id,
-            )
+        # session's writes. The op only mirrors and fans it out. Both under
+        # one fence, so a newer owner never sees the record without the op.
+        with self.store.fenced(session_id):
+            self.write_modes.record_staged(session_id)
+            try:
+                self._apply_op_sync(
+                    session,
+                    session_id,
+                    client_id,
+                    {"op": "write_mode_changed", "write_mode": WRITE_MODE_STAGED},
+                    record_activity=False,
+                )
+            except SessionEpochRejected:
+                raise
+            except Exception:
+                logger.exception(
+                    "session %s is staged, but its write_mode_changed op failed",
+                    session_id,
+                )
         return session
 
     def _retire_for_delete(
@@ -1665,9 +1666,9 @@ class SessionManager:
 
         Returns the write mode the session had. A layer holding entries
         without ``discard_staged`` raises ``LayerNotEmpty``, judged in the
-        unit that would retire, and nothing is deleted.
+        unit that would retire, and nothing is deleted. Callers run it and the
+        document's delete under one ``store.fenced``.
         """
-        self.store.check_epoch(session_id)
         if self.write_modes.staged_status(session_id) != layer_store.STATUS_ACTIVE:
             return WRITE_MODE_DIRECT
         if authorize_staged is not None:
@@ -1730,14 +1731,14 @@ class SessionManager:
             raise LayoutBusy()
         # The marker is taken before the commit point, so failing to take it
         # leaves the layer untouched; the seq check, the commit stamped with
-        # the next seq and the op that takes that seq are one live write.
-        with self.store.writing(session_id):
+        # the next seq and the op that takes that seq are one live write, the
+        # layer commit and the op's persist under one fence.
+        with self.store.writing(session_id), self.store.fenced(session_id):
             session = self.store.get(session_id)
             if session is None:
                 raise SessionNotFound()
             if expected_session_seq is not None and expected_session_seq != session.seq:
                 raise SessionSeqConflict(expected_session_seq, session.seq)
-            self.store.check_epoch(session_id)
             payload = commit(session.seq + 1)
             versions = [
                 {
@@ -1800,10 +1801,13 @@ class SessionManager:
     ) -> Optional[Dict[str, Any]]:
         """Fan out a change the layer store has already made (§12, §15):
         ``graph_changes_discarded`` or ``graph_changes_merged``, carrying keys
-        only. The layer change is the commit point; this follows it, and a
-        failure here is logged, never undoes it. Records a session activity
+        only. The layer change is the commit point; this follows it, and any
+        other failure here is logged, never undoes it. Records a session activity
         entry with no inverse. Returns the applied op, or None when there was
-        no document left to apply it to or the session lock was held."""
+        no document left to apply it to or the session lock was held. Raises
+        ``SessionEpochRejected`` when a newer owner holds the session: the
+        caller runs the layer change and this under one ``store.fenced``, so
+        the change rolls back with it where the layer store joins."""
         session = (
             self.store.get(session_id) if is_valid_session_id(session_id) else None
         )
@@ -1836,17 +1840,14 @@ class SessionManager:
                 try:
                     self.store.persist(session)
                 except SessionEpochRejected:
-                    # A newer owner sequences this session; an op persisted
-                    # nowhere must not fan out. Its subscribers resync.
-                    logger.warning(
-                        "layer of session %s changed; its owner moved on", session_id
-                    )
-                    return None
+                    raise
                 except Exception:
                     logger.exception(
                         "layer of session %s changed; persisting its seq failed",
                         session_id,
                     )
+        except SessionEpochRejected:
+            raise
         except Exception:
             logger.exception("layer of session %s changed; its op failed", session_id)
             return None
@@ -1947,21 +1948,24 @@ class SessionManager:
         # session_id ever deleted); `max_sessions` already bounds how many
         # sessions can exist at once.
         async with self._lock(session_id):
-            write_mode = self._retire_for_delete(
-                session_id,
-                discard_staged,
-                (
-                    local_callback("delete_session", "authorize_staged")
-                    or functools.partial(
-                        self._require_access().authorize_staged_delete,
-                        session_id,
-                        discard_staged,
+            with self.store.fenced(session_id):
+                write_mode = self._retire_for_delete(
+                    session_id,
+                    discard_staged,
+                    (
+                        local_callback("delete_session", "authorize_staged")
+                        or functools.partial(
+                            self._require_access().authorize_staged_delete,
+                            session_id,
+                            discard_staged,
+                        )
                     )
+                    if authorize_staged
+                    else None,
                 )
-                if authorize_staged
-                else None,
-            )
-            existed = self.store.delete(session_id) or write_mode == WRITE_MODE_STAGED
+                existed = (
+                    self.store.delete(session_id) or write_mode == WRITE_MODE_STAGED
+                )
         if existed:
             # Broadcast before tearing down so connected clients get the notice.
             # It carries the write mode, so a client leaving a staged session
@@ -2094,8 +2098,9 @@ class SessionManager:
             raise RateLimited()
         if self._lock(session_id).locked():
             raise LayoutBusy()
-        write_mode = self._retire_for_delete(session_id, discard_staged)
-        existed = self.store.delete(session_id) or write_mode == WRITE_MODE_STAGED
+        with self.store.fenced(session_id):
+            write_mode = self._retire_for_delete(session_id, discard_staged)
+            existed = self.store.delete(session_id) or write_mode == WRITE_MODE_STAGED
         if existed:
             self.bus.publish(
                 session_id,

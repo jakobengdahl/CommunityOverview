@@ -5,6 +5,7 @@ session evicted and nothing partial left behind."""
 
 import asyncio
 import copy
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -27,12 +28,31 @@ NEW_ID = "1234-5678-1234-5678"
 
 class FencedBackend(InMemorySessionPersistenceBackend):
     """Keeps the highest epoch that has written each session, as a fencing
-    store does, and records every check."""
+    store does, and records every check. ``rival`` - (session id, epoch,
+    probe) - is a newer owner raising the fence as soon as no transaction
+    holds it after a check; ``rival_saw`` is what ``probe()`` saw then."""
 
     def __init__(self):
         super().__init__()
         self.fence = {}
         self.checked = []
+        self.depth = 0
+        self.rival = None
+        self.rival_saw = None
+
+    @contextmanager
+    def transaction(self):
+        with super().transaction():
+            self.depth += 1
+            try:
+                yield
+            finally:
+                self.depth -= 1
+        if not self.depth and self.checked and self.rival is not None:
+            sid, epoch, probe = self.rival
+            self.rival = None
+            self.fence[sid] = epoch
+            self.rival_saw = probe()
 
     def check_epoch(self, session_id, epoch):
         self.checked.append((session_id, epoch))
@@ -104,6 +124,14 @@ CASES = {
         _staged(w, sid) or (lambda: w.service.discard_staged_changes(sid))
     ),
     "template insert": _template_insert,
+    "announce": lambda w, sid: (
+        _staged(w, sid)
+        or (
+            lambda: w.manager.announce_layer_change(
+                sid, {"op": "graph_changes_discarded", "removals": []}
+            )
+        )
+    ),
 }
 
 
@@ -131,7 +159,9 @@ def test_without_a_bound_epoch_or_a_checking_backend_nothing_is_fenced(world):
     assert plain.get_session(other).seq == 1
 
 
-@pytest.mark.parametrize("case", ["apply_ops", "sync op", "staged graph write"])
+@pytest.mark.parametrize(
+    "case", ["apply_ops", "sync op", "staged graph write", "announce"]
+)
 def test_a_superseded_epoch_is_rejected_and_the_session_resyncs_from_storage(
     world, case
 ):
@@ -162,3 +192,26 @@ def test_a_superseded_epoch_is_rejected_and_the_session_resyncs_from_storage(
     assert manager.claims.snapshot(sid) == {} and manager.leases.snapshot(sid) == {}
     reloaded = manager.get_session(sid)
     assert reloaded is not cached and reloaded.to_dict() == persisted
+
+
+@pytest.mark.parametrize(
+    "case", ["write mode", "delete", "direct graph write", "discard"]
+)
+def test_a_side_effect_holds_the_fence_until_it_is_done(world, case):
+    sid = world.manager.create_session("s").id
+    write = CASES[case](world, sid)
+
+    def probe():
+        return (
+            world.manager.write_modes.staged_status(sid),
+            world.backend.load(sid),
+            world.storage.get_node("a").description,
+            world.storage.layer_store.load_layer(sid),
+        )
+
+    world.backend.rival = (sid, 8, probe)
+    with fencing_epoch(sid, 7):
+        write()
+
+    assert world.backend.fence[sid] == 8
+    assert world.backend.rival_saw == probe()
