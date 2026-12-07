@@ -1,3 +1,4 @@
+# covers: .github/workflows/ci.yml
 """Pins what a green required check means.
 
 The CI workflow splits each heavy job into a WORKER (which skips on a draft
