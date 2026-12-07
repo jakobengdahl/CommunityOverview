@@ -10,7 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "npm run build && node e2e/widget.mjs"
+    "test:e2e": "npm run build && npm run build:web --prefix ../.. && node e2e/widget.mjs"
   },
   "dependencies": {
     "@community-graph/ui-graph-canvas": "file:../../packages/ui-graph-canvas",

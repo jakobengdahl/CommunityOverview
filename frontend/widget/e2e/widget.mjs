@@ -5,11 +5,12 @@ import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
-import { build } from 'vite';
+import { build, preview } from 'vite';
 
 const root = resolve(import.meta.dirname, '../../..');
 const dir = await mkdtemp(join(tmpdir(), 'widget-host-'));
 let browser;
+let webServer;
 try {
   await build({
     configFile: false,
@@ -96,7 +97,31 @@ try {
     [{ name: 'search_graph', args: { query: 'Beta', node_types: undefined, limit: 50 } }]
   );
   assert.deepEqual(errors, []);
+
+  webServer = await preview({
+    root: resolve(root, 'frontend/web'),
+    preview: { host: '127.0.0.1', port: 0 },
+  });
+  const webPage = await browser.newPage();
+  await webPage.addInitScript(() => {
+    window.legacyLayoutGlobals = [];
+    for (const key of ['graphlib', '_']) {
+      Object.defineProperty(window, key, {
+        configurable: true,
+        get() {
+          window.legacyLayoutGlobals.push(key);
+          return undefined;
+        },
+      });
+    }
+  });
+  await webPage.goto(`http://127.0.0.1:${webServer.httpServer.address().port}/`);
+  await webPage.locator('.react-flow').waitFor({ state: 'visible' });
+  assert.deepEqual(await webPage.evaluate(() => window.legacyLayoutGlobals), []);
 } finally {
   await browser?.close();
+  await new Promise((resolveClose) =>
+    webServer ? webServer.httpServer.close(resolveClose) : resolveClose()
+  );
   await rm(dir, { recursive: true, force: true });
 }
