@@ -1347,7 +1347,9 @@ and id) behind the same catalog guard, and before each write made under an
 epoch it upserts that session's row to the epoch unless the row holds a
 higher one, in which case the write is refused with `SessionEpochRejected`.
 The row stays locked until the write's transaction ends and outlives a
-deleted session, so a deposed owner cannot bring one back. Epochs are
+deleted session, so a deposed owner cannot bring one back. A staged-session
+merge runs the same upsert first inside its own merge transaction, so the
+row stays locked until the merge commits. Epochs are
 integers here; a write with no epoch bound is not fenced. A role that may
 not create the table must be granted SELECT, INSERT and UPDATE on one
 provisioned as above. Off, no table is created and every epoch is accepted;

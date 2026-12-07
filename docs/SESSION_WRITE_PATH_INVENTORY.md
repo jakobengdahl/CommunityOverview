@@ -529,14 +529,17 @@ inside that same lock and transaction. Where the side effect's store joins that
 transaction, the check and the writes commit or roll back together. A merge
 cannot be held so: `storage.apply_session_merge` writes on the I/O worker,
 which a thread holding a session-store connection may not wait on. It is
-checked by `check_layer_op` before the merge, and the op that follows it by
-`announce_layer_change`'s persist. A newer owner that raises the fence
-between the two sees the merge's graph and layer changes committed, the
-deposed owner's `graph_changes_merged` op refused and its subscribers
-resynced. Closing that gap needs the check inside the layer store's own merge
-transaction. The attachment quarantine and delete that follow a merge reflect
-graph changes already committed, not a further session write, and are not
-fenced.
+checked by `check_layer_op` before the merge, again inside the layer store's
+own merge unit - the `fence` from `SessionStore.merge_fence`, called first in
+that unit: the backend's `check_epoch_in` on the unit's connection where it
+has one, so the fence is held until the graph and layer changes commit, else
+`check_epoch` - and the op that follows by `announce_layer_change`'s persist.
+A deposed owner's merge is refused with nothing written. A newer owner that
+raises the fence after the merge committed under the then-current epoch sees
+its graph and layer changes, the `graph_changes_merged` op refused and its
+subscribers resynced. The attachment quarantine and delete that follow a
+merge reflect graph changes already committed, not a further session write,
+and are not fenced.
 
 A refused epoch raises `SessionEpochRejected`, a `SessionWriteConflict`.
 The store evicts the session (its cached document and ring, with `resync`
@@ -550,9 +553,14 @@ session's scrub the same way (eviction and `on_epoch_rejected`) and stops
 there. The next access reloads the document from
 storage.
 
-Not fenced: creating a session without an id (`create_session`,
-`create_copy`, and so the copy's staged record and entries), which no owner
-can hold before it exists; bus publishes of ephemeral events; the
+A call that creates a session without an id (`create_session`,
+`create_copy`, and so a copy's or saved view's staged record and entries)
+carries the epoch the router bound under None (`fencing_epoch(None,
+epoch)`), as the generated id's: `create_with_capacity` checks it before
+the staged record, entries or document are written, in the transaction that
+saves the document, and the router learns the id from the result.
+
+Not fenced: bus publishes of ephemeral events; the
 authorization hook's access assignment; template-store writes
 (`save_template`, `update_template`, `delete_template`), keyed by template
 and not written on any session's behalf; and the offline backup restore. The

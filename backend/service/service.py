@@ -488,9 +488,12 @@ class GraphService:
         )
         try:
             manager.check_layer_op(session_id)
-            landed = self._storage.apply_session_merge(
-                session_id, merge_id, prepare, event_context
-            )
+            # Checked again inside the merge's own unit, which holds the fence
+            # until the graph and layer changes commit.
+            with manager.store.merge_fence(session_id) as fence:
+                landed = self._storage.apply_session_merge(
+                    session_id, merge_id, prepare, event_context, fence=fence
+                )
         except staged_review.ReviewRefused as exc:
             return exc.to_result()
         except layer_store.MergeRaced as exc:

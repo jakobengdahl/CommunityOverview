@@ -4412,6 +4412,7 @@ class GraphStorage:
         merge_id: str,
         prepare: Callable[[], SessionMergePlan],
         event_context: Optional[EventContext] = None,
+        fence: Optional[Callable[[Any], None]] = None,
     ) -> SessionMergeLanded:
         """Apply a session merge as one unit of the layer store (§7, §11).
 
@@ -4423,15 +4424,17 @@ class GraphStorage:
         to the store's ``merge`` through the I/O queue, after every write
         queued before it, and this waits: the store verifies every
         expectation and check inside the unit and applies all or nothing
-        (I7, I8). Memory changes only once the store has committed, then one
-        ordinary event fires per write, in the unit's order, carrying
-        ``event_context`` and the entry's ``staged_by``.
+        (I7, I8). ``fence`` goes to the store's ``merge``, which calls it
+        first inside the unit (SessionStore.merge_fence). Memory changes only
+        once the store has committed, then one ordinary event fires per write,
+        in the unit's order, carrying ``event_context`` and the entry's
+        ``staged_by``.
 
         Raises:
             MergeRaced: an expectation or check failed in the unit; nothing
                 was written.
-            MergeIdTaken, StagedSessionNotActive, InvalidLayerRequest: refused
-                before anything was written.
+            MergeIdTaken, StagedSessionNotActive, InvalidLayerRequest,
+                SessionEpochRejected: refused before anything was written.
             GraphWriteFailed, GraphWriteOutcomeUnknown: the store failed and
                 the merge was ruled out, or could not be confirmed (§4.4);
                 for the latter memory was re-read from the store.
@@ -4439,6 +4442,7 @@ class GraphStorage:
             Whatever ``prepare`` raises.
         """
         from . import layer_store as _layer
+        from .session_store import SessionEpochRejected
 
         backend = self.layer_store
         if backend is None:
@@ -4541,6 +4545,8 @@ class GraphStorage:
                 plan.checks,
                 plan.removals,
                 plan.record,
+                # Only when fenced, so a store that predates the fence still merges.
+                **({} if fence is None else {"fence": fence}),
             )
             self._last_write = future
             try:
@@ -4550,6 +4556,7 @@ class GraphStorage:
                 _layer.MergeIdTaken,
                 _layer.StagedSessionNotActive,
                 _layer.InvalidLayerRequest,
+                SessionEpochRejected,
             ):
                 raise
             except Exception as exc:

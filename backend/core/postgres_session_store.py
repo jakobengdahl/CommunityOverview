@@ -449,22 +449,31 @@ class PostgresSessionPersistenceBackend:
         it, holding the fence row until the caller's transaction ends."""
         if not self._fencing:
             return
+        with self.transaction():
+            self._raise_fence(self._run, session_id, epoch)
+
+    def check_epoch_in(self, session_id: str, epoch: Any, conn) -> None:
+        """``check_epoch`` on ``conn``, a graph-store transaction the caller
+        commits: a session merge's unit, which then holds the fence row."""
+        if self._fencing:
+            self._raise_fence(conn.execute, session_id, epoch)
+
+    def _raise_fence(self, run, session_id: str, epoch: Any) -> None:
         self._check_id(session_id)
         if type(epoch) is not int:
             raise OpError(f"a fencing epoch is an integer, not {epoch!r}")
-        with self.transaction():
-            table = self._graph._table(SESSION_EPOCH_TABLE)
-            row = self._run(
-                sql.SQL(
-                    "INSERT INTO {} AS f (record_id, epoch, {}) VALUES (%s, %s, %s)"
-                    " ON CONFLICT (scope_key, record_id) DO UPDATE"
-                    " SET epoch = EXCLUDED.epoch WHERE f.epoch <= EXCLUDED.epoch"
-                    " RETURNING epoch"
-                ).format(table, sql.Identifier(SCOPE_COLUMN)),
-                (session_id, epoch, self._scope),
-            ).fetchone()
-            if row is None:
-                raise SessionEpochRejected(session_id, epoch)
+        table = self._graph._table(SESSION_EPOCH_TABLE)
+        row = run(
+            sql.SQL(
+                "INSERT INTO {} AS f (record_id, epoch, {}) VALUES (%s, %s, %s)"
+                " ON CONFLICT (scope_key, record_id) DO UPDATE"
+                " SET epoch = EXCLUDED.epoch WHERE f.epoch <= EXCLUDED.epoch"
+                " RETURNING epoch"
+            ).format(table, sql.Identifier(SCOPE_COLUMN)),
+            (session_id, epoch, self._scope),
+        ).fetchone()
+        if row is None:
+            raise SessionEpochRejected(session_id, epoch)
 
     def read_evidence(self, record_ids: List[str]) -> Dict[str, Optional[int]]:
         """Each record's stored version, or None when absent, read by key

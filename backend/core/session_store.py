@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import errno
+import functools
 import json
 import logging
 import math
@@ -58,7 +59,7 @@ from .actor_attribution import (
     validate_erasure,
 )
 from .lock_order import SESSION_STORE, OrderedRLock
-from .session_routing import current_epoch
+from .session_routing import current_epoch, fencing_epoch
 from .session_activity import (
     DEFAULT_ACTIVITY_MAX_AGE_DAYS,
     DEFAULT_MAX_ACTIVITY_RECORDS,
@@ -420,7 +421,10 @@ class SessionPersistenceBackend(Protocol):
         ``epoch`` holds ``session_id``. Called inside a ``transaction()``
         before each write made under a bound epoch (session_routing.py), so
         a backend that holds the fence in the same store commits or refuses
-        both together. A backend without it accepts every epoch."""
+        both together. A backend without it accepts every epoch. One whose
+        fence lives in the graph store may add ``check_epoch_in(session_id,
+        epoch, handle)``, the same check on the handle a session merge's unit
+        runs on (SessionStore.merge_fence)."""
         ...
 
 
@@ -1129,34 +1133,45 @@ class SessionStore:
                 write_mode=write_mode,
                 write_mode_source=write_mode_source,
             )
-            if on_allocate is not None:
-                on_allocate(session.id)
-            try:
-                if prepare is not None:
-                    prepare(session)
-                self._check_epoch(session.id)
-                self._backend.save(session.to_dict())
-            except SessionEpochRejected:
-                self._rings.pop(session.id, None)
-                self._rejected(session.id)
-                raise
-            except SessionIdTaken as exc:
-                self._rings.pop(session.id, None)
-                # A generated id is never redrawn: a create that reached
-                # on_allocate must not continue under a different id.
-                if session_id is None:
-                    raise RuntimeError("could not allocate a free session id") from exc
-                if exc.kind is None:
-                    raise SessionWriteConflict(str(exc)) from exc
-                if exc.kind != "session":
-                    raise SessionRetired(session_id) from exc
-                existing = self.get(session_id)
-                if existing is None:
-                    raise SessionWriteConflict(str(exc)) from exc
-                return existing, False
-            except BaseException:
-                self._rings.pop(session.id, None)
-                raise
+            # A router cannot know a generated id when it binds an epoch: the
+            # one it bound for the session the call creates
+            # (``fencing_epoch(None, epoch)``) is carried as the new id's.
+            creating = current_epoch(None) if session_id is None else None
+            with ExitStack() as bound:
+                if creating is not None:
+                    bound.enter_context(fencing_epoch(session.id, creating))
+                try:
+                    # Checked before any side effect starts, the fence held by
+                    # this transaction until the document is saved.
+                    self._check_epoch(session.id)
+                    if on_allocate is not None:
+                        on_allocate(session.id)
+                    if prepare is not None:
+                        prepare(session)
+                    self._backend.save(session.to_dict())
+                except SessionEpochRejected:
+                    self._rings.pop(session.id, None)
+                    self._rejected(session.id)
+                    raise
+                except SessionIdTaken as exc:
+                    self._rings.pop(session.id, None)
+                    # A generated id is never redrawn: a create that reached
+                    # on_allocate must not continue under a different id.
+                    if session_id is None:
+                        raise RuntimeError(
+                            "could not allocate a free session id"
+                        ) from exc
+                    if exc.kind is None:
+                        raise SessionWriteConflict(str(exc)) from exc
+                    if exc.kind != "session":
+                        raise SessionRetired(session_id) from exc
+                    existing = self.get(session_id)
+                    if existing is None:
+                        raise SessionWriteConflict(str(exc)) from exc
+                    return existing, False
+                except BaseException:
+                    self._rings.pop(session.id, None)
+                    raise
             self._remember(session.id)
             self._sessions[session.id] = session
             self._rings.setdefault(session.id, deque(maxlen=self._ring_size))
@@ -1336,6 +1351,30 @@ class SessionStore:
                 self._evict(session_id)
                 self._rejected(session_id)
                 raise
+
+    @contextmanager
+    def merge_fence(self, session_id: str) -> Iterator[Optional[Callable[[Any], None]]]:
+        """The ``fence`` a session merge hands the layer store, which calls it
+        inside its merge unit with its handle on it: the backend's
+        ``check_epoch_in`` on that handle where it has one, so the fence is
+        held until the merge commits, else ``check_epoch``. None without a
+        bound epoch or a checking backend. A rejection raised in the block
+        evicts the session."""
+        epoch = current_epoch(session_id)
+        check = getattr(self._backend, "check_epoch", None)
+        if epoch is None or check is None:
+            yield None
+            return
+        check_in = getattr(self._backend, "check_epoch_in", None)
+        try:
+            if check_in is not None:
+                yield functools.partial(check_in, session_id, epoch)
+            else:
+                yield lambda handle: check(session_id, epoch)
+        except SessionEpochRejected:
+            self._evict(session_id)
+            self._rejected(session_id)
+            raise
 
     def _rejected(self, session_id: str) -> None:
         if self.on_epoch_rejected is not None:

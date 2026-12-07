@@ -33,8 +33,11 @@ session's operations. A router that elects one owner per session binds it
 around ``local`` (or ``execute`` on the owner); every persistence write and
 transactional side effect for that session made inside carries it, and the
 persistence backend may reject a write whose epoch a newer owner superseded
-(``SessionEpochRejected``). Core never reads the epoch; without one bound,
-nothing is fenced.
+(``SessionEpochRejected``). For a call that creates a session
+(``SessionCall.session_id`` None) the router binds it under None: the new
+session's id is generated inside, and its writes carry that epoch; the
+router learns the id from the result. Core never reads the epoch; without
+one bound, nothing is fenced.
 
 docs/SESSION_WRITE_PATH_INVENTORY.md §9 lists what is routed and what stays
 local, and why.
@@ -146,7 +149,8 @@ def current_caller() -> Any:
 @contextmanager
 def fencing_epoch(session_id: str, epoch: Any) -> Iterator[None]:
     """Carry ``epoch`` on every write for ``session_id`` made inside, also
-    from a task or executor thread that copies this context."""
+    from a task or executor thread that copies this context. ``session_id``
+    None stands for the session a creating call generates an id for."""
     token = _epochs.set(MappingProxyType({**_epochs.get(), session_id: epoch}))
     try:
         yield

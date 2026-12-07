@@ -3189,10 +3189,12 @@ class PostgresGraphPersistenceBackend:
         checks: Sequence[Any],
         removals: Sequence[Any],
         record: Any,
+        fence: Optional[Callable[[Any], None]] = None,
     ) -> "layer_store.MergeResult":
         """The merge unit of §7, as one transaction.
 
-        In order: the merge id's advisory lock, then its record (a recorded
+        In order: ``fence`` on the unit's connection, so an ownership fence
+        it raises is held until the merge commits; the merge id's advisory lock, then its record (a recorded
         id returns that record and does nothing else); the session's record,
         locked; the layer's entries, locked, with the removals and
         `entry_unchanged` checks verified on them; the nodes whose incident
@@ -3226,6 +3228,7 @@ class PostgresGraphPersistenceBackend:
                     removed,
                     caller_record,
                     write_token,
+                    fence,
                 )
             except psycopg.errors.DeadlockDetected:
                 if attempt == self.DEADLOCK_RETRIES:
@@ -3258,10 +3261,13 @@ class PostgresGraphPersistenceBackend:
         removed: List[Tuple[str, str]],
         caller_record: Dict[str, Any],
         write_token: str,
+        fence: Optional[Callable[[Any], None]] = None,
     ) -> "layer_store.MergeResult":
         with self._connection() as conn:
             with conn.transaction():
                 self._layer_transaction(conn)
+                if fence is not None:
+                    fence(conn)
                 conn.execute(
                     "SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
                     (MERGE_LOCK_KEY, f"{self.schema}\x1f{merge_id}"),

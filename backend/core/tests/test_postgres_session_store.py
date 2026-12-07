@@ -352,6 +352,13 @@ def test_with_fencing_a_superseded_epoch_is_refused_and_the_record_kept(
     with fencing_epoch(created.id, 1), pytest.raises(SessionEpochRejected):
         old.delete(created.id)
     assert json.loads(row_doc(schema, created.id))["name"] == "new"
+    # The same check on a merge unit's own connection.
+    graph = old._backend._graph
+    with graph._connection() as conn, conn.transaction():
+        graph._layer_transaction(conn)
+        new._backend.check_epoch_in(created.id, 2, conn)
+        with pytest.raises(SessionEpochRejected):
+            old._backend.check_epoch_in(created.id, 1, conn)
 
 
 # 5. Versions after rollback ---------------------------------------------------

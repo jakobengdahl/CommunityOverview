@@ -1193,6 +1193,7 @@ class FileGraphPersistenceBackend:
         checks: Sequence[Any],
         removals: Sequence[Any],
         record: Any,
+        fence: Optional[Callable[[Any], None]] = None,
     ) -> "_layer.MergeResult":
         session_id = _layer.check_session_id(session_id)
         merge_id = _layer.check_merge_id(merge_id)
@@ -1206,6 +1207,8 @@ class FileGraphPersistenceBackend:
             for op, copied in zip(ops, copies)
         ]
         with self._lock:
+            if fence is not None:
+                fence(None)
             self._begin_layer_write_locked()
             existing = self._merges.get(merge_id)
             if existing is not None:

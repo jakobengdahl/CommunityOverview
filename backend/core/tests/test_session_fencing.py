@@ -109,6 +109,12 @@ def _copy_cleanup(world, sid):
     return lambda: world.manager.discard_copy(sid, True)
 
 
+def _copy(world, sid):
+    _staged(world, sid)
+    world.manager.store._new_id = lambda: NEW_ID
+    return lambda: world.manager.copy_session(sid)
+
+
 def _erase_actor(world, sid):
     world.manager.add_node_refs(sid, "member-1", ["a"])
     return lambda: world.manager.store.erase_actor("member-1", "erased")
@@ -135,6 +141,14 @@ CASES = {
     ),
     "template insert": _template_insert,
     "copy cleanup": _copy_cleanup,
+    "create": lambda w, sid: (
+        setattr(w.manager.store, "_new_id", lambda: NEW_ID)
+        or (lambda: w.manager.create_session("new", "staged"))
+    ),
+    "copy": _copy,
+    "merge": lambda w, sid: (
+        _staged(w, sid) or (lambda: w.service.merge_staged_changes(sid, "m1"))
+    ),
     "erase actor": _erase_actor,
     "announce": lambda w, sid: (
         _staged(w, sid)
@@ -152,8 +166,9 @@ def test_every_session_write_and_side_effect_carries_the_bound_epoch(world, case
     sid = world.manager.create_session("s").id
     write = CASES[case](world, sid)
     assert world.backend.checked == []
-    target = NEW_ID if case == "materialise" else sid
-    with fencing_epoch(target, 7):
+    target = NEW_ID if case in ("materialise", "create", "copy") else sid
+    # A creation without an id carries the epoch bound for the session it creates.
+    with fencing_epoch(None if case in ("create", "copy") else target, 7):
         write()
     assert world.backend.checked
     assert set(world.backend.checked) == {(target, 7)}
@@ -228,3 +243,30 @@ def test_a_side_effect_holds_the_fence_until_it_is_done(world, case):
 
     assert world.backend.fence[sid] == 8
     assert world.backend.rival_saw == probe()
+
+
+@pytest.mark.parametrize("case", ["merge", "copy"])
+def test_a_merge_or_creation_refused_inside_its_unit_writes_nothing(world, case):
+    sid = world.manager.create_session("s").id
+    write = CASES[case](world, sid)
+    cached = world.manager.get_session(sid)
+    node = world.storage.get_node("a").to_dict()
+    layer = world.storage.layer_store.load_layer(sid)
+    if case == "merge":
+        # A newer owner raises the fence after the pre-check, before the merge.
+        world.backend.rival = (sid, 8, lambda: None)
+    else:
+        world.backend.fence[NEW_ID] = 8
+
+    with fencing_epoch(sid if case == "merge" else None, 7):
+        with pytest.raises(SessionEpochRejected):
+            write()
+
+    assert world.backend.checked == (
+        [(sid, 7), (sid, 7)] if case == "merge" else [(NEW_ID, 7)]
+    )
+    assert world.storage.get_node("a").to_dict() == node
+    assert world.storage.layer_store.load_layer(sid) == layer
+    assert world.backend.load(NEW_ID) is None
+    assert world.manager.write_modes.staged_status(NEW_ID) == "none"
+    assert (world.manager.get_session(sid) is not cached) == (case == "merge")
