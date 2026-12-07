@@ -1574,8 +1574,8 @@ connections. In the canvas you can search again and expand a node's neighbours;
 those calls go through the same MCP connection, so they see exactly what your
 account may see.
 
-Clients without interactive UI support get the same nodes and edges as a normal
-search result.
+Clients without interactive UI support get the matching nodes and edges with
+canvas fields. Use node details for the full record.
 
 ---
 

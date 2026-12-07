@@ -115,6 +115,37 @@ async def test_render_tool_returns_nodes_and_edges_as_structured_content(server)
 
 
 @pytest.mark.asyncio
+async def test_render_tool_limits_payload_to_canvas_fields(widget_dist):
+    fields = {
+        "type": "Task",
+        "name": "Task",
+        "summary": "Summary",
+        "tags": ["tag"],
+        "subtypes": ["kind"],
+    }
+    nodes = [
+        {
+            "id": str(i),
+            **fields,
+            "metadata": {"large": "x" * 5000},
+            "description": "x" * 2000,
+        }
+        for i in range(50)
+    ]
+    edges = [{"id": "edge", "source": "0", "target": "1", "type": "RELATES_TO"}]
+    service = Mock()
+    service.search_graph.return_value = {"nodes": nodes, "edges": edges}
+    mcp = MCPServer("widget-size")
+    register_mcp_tools(mcp, service, widget_dist_path=widget_dist)
+    async with await _session(mcp) as client:
+        result = await client.call_tool("show_graph_widget", {"query": "Task"})
+    payload = result.structured_content["result"]
+    assert payload["nodes"] == [{"id": str(i), **fields} for i in range(50)]
+    assert payload["edges"] == edges
+    assert len(result.model_dump_json()) < 50000
+
+
+@pytest.mark.asyncio
 async def test_render_tool_passes_its_arguments_to_the_search(widget_dist):
     service = Mock()
     service.search_graph.return_value = {"nodes": [], "edges": []}

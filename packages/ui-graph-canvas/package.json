@@ -17,12 +17,12 @@
     "react-dom": "^18.0.0 || ^19.0.0"
   },
   "dependencies": {
-    "reactflow": "^11.11.0",
-    "dagre": "^0.8.5"
+    "@dagrejs/dagre": "^1.1.8",
+    "reactflow": "^11.11.0"
   },
   "devDependencies": {
-    "@testing-library/react": "^16.3.2",
     "@testing-library/jest-dom": "^6.0.0",
+    "@testing-library/react": "^16.3.2",
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "5.1.1",
     "dom-accessibility-api": "^0.5.16",
