@@ -120,10 +120,18 @@ The caller needs template read and session write access, and graph creation
 access. In a staged target, copies enter the session layer and reach the graph
 only when merged. Staged creations are broadcast after the presentation is saved.
 A missing target node type returns `schema_mismatch` with `types`; a refused
-edge or stale revision rejects the insertion. If a write fails after creations,
-rollback is best-effort: staged entries are removed only if their versions still
-match this insertion. Undo failures are logged and may leave residual graph or
-session changes; the original error is returned. Copy uses the same default placement, explicit
+edge or stale revision rejects the insertion. With `SESSION_BACKEND=postgres`
+(a PostgreSQL graph whose pool also holds sessions and templates), the copies,
+staged entries and session change commit in one transaction: a failure leaves
+none of them, and events and broadcasts follow only a commit. Otherwise, if a
+write fails after creations, the insertion undoes them: staged entries are
+removed only if their versions still match this insertion. When every undo step
+succeeds, the original error is returned and no change remains. When any undo
+step fails, the answer is `storage_error` with `rollback_incomplete: true` and
+a `residue` object, whatever the original error was: `node_ids` and `edge_ids`
+still in the graph, `staged_keys` (`[kind, entity_id]` pairs) not discarded,
+and `session_restored` (false when the session was not restored in memory or
+not re-saved); the ERROR log record carries the same fields. Copy uses the same default placement, explicit
 coordinates, annotation remapping and per-node shape
 resolution as reference insertion.
 

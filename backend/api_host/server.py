@@ -332,6 +332,55 @@ def _build_runtime(config, graph_storage, authorization_hook, runtime_extensions
     )
 
 
+def _build_session_backends(
+    session_backend: str,
+    sessions_dir: str,
+    graph_storage,
+    on_postgres: bool,
+    epoch_fencing: bool = False,
+):
+    """The session and template persistence backends ``SESSION_BACKEND``
+    selects, once the session authority guard has allowed this boot
+    (docs/design/session-template-postgres-store-authority.md)."""
+    from backend.core.session_authority import check_session_authority
+
+    graph_backend = graph_storage.persistence_backend
+    result = check_session_authority(
+        session_backend=session_backend,
+        sessions_dir=sessions_dir,
+        graph_backend=graph_backend if on_postgres else None,
+    )
+    if session_backend == "postgres":
+        from backend.core.postgres_session_store import (
+            PostgresSessionPersistenceBackend,
+        )
+
+        backends = (
+            PostgresSessionPersistenceBackend(
+                graph_backend, "session", fencing=epoch_fencing
+            ),
+            PostgresSessionPersistenceBackend(graph_backend, "template"),
+        )
+    else:
+        # After the guard released the directory locks: the constructor takes
+        # them on a handle of its own.
+        backends = (
+            FileSessionPersistenceBackend(sessions_dir),
+            FileSessionPersistenceBackend(Path(sessions_dir) / "templates"),
+        )
+    logger.info(
+        "Session store: backend=%s rule=%s cross_store_transactions=%s "
+        "origin=%s claimed=%s restored_markers=%s",
+        session_backend,
+        result.rule,
+        bool(on_postgres and graph_backend.capabilities().cross_store_transactions),
+        result.origin,
+        result.claimed,
+        result.restored_markers,
+    )
+    return backends
+
+
 def create_app(
     config: Optional[AppConfig] = None,
     graph_storage: Optional[GraphStorage] = None,
@@ -551,16 +600,29 @@ def _create_app(
         )
         merge_record_retention.start()
     sessions_dir = str(config.resolve_sessions_dir())
-    session_backend = FileSessionPersistenceBackend(sessions_dir)
+    session_backend, template_backend = _build_session_backends(
+        session_settings.session_backend,
+        sessions_dir,
+        graph_storage,
+        # A graph backend with no database to ask (a test's in-memory stand-in)
+        # holds no authority row; the guard then reads only the markers.
+        on_postgres=config.graph_backend == "postgres"
+        and hasattr(graph_storage.persistence_backend, "_connection"),
+        epoch_fencing=session_settings.epoch_fencing,
+    )
     session_store = SessionStore(
         session_backend,
         staged_status=write_modes.staged_status,
     )
-    session_manager = SessionManager(session_store, write_modes=write_modes)
+    session_manager = SessionManager(
+        session_store,
+        write_modes=write_modes,
+        router=runtime_extensions.session_router,
+    )
     from backend.core.template_store import TemplateStore
 
     session_manager.template_store = TemplateStore(
-        FileSessionPersistenceBackend(Path(sessions_dir) / "templates"),
+        template_backend,
         Path(resolve_schema_config_path_info(DEFAULT_CONFIG_PATH)["path"]).parent
         / "templates",
     )
@@ -734,7 +796,9 @@ def _create_app(
     # the additive _push_to_session path). Deterministic, no LLM, no graph
     # mutation — so it needs no loop prevention. The push seam keeps this wiring,
     # not core, responsible for transport.
-    auto_add_registry = SessionAutoAddRegistry()
+    auto_add_registry = runtime_extensions.auto_add_registry
+    if auto_add_registry is None:
+        auto_add_registry = SessionAutoAddRegistry()
     app.state.auto_add_registry = auto_add_registry
 
     def _auto_add_push(session_id: str, node_payload: dict, agent_id: str) -> None:
@@ -757,6 +821,9 @@ def _create_app(
         session_manager=session_manager,
         graph_service=graph_service,
         auto_add_registry=auto_add_registry,
+        # An installed registry is shared: a session live on another instance
+        # has no channel here, so pruning it is the embedder's.
+        prune_auto_add_rules=runtime_extensions.auto_add_registry is None,
     )
 
     # Initialize the catalog and its resource bindings from the same snapshot.
@@ -804,10 +871,17 @@ def _create_app(
         graph_storage.add_system_listener(profile_publisher.on_event)
         graph_storage.add_reload_listener(profile_publisher.on_event)
 
+    # Keep rebuilt instructions aligned with the tools registered at startup.
+    from functools import partial
+
+    mcp_instructions = partial(
+        build_mcp_instructions,
+        skills_fallback=skills_config.enabled and skills_config.fallback,
+    )
     # Initialize MCPServer with dynamic instructions built from schema configuration
     mcp = MCPServer(
         config.mcp_name,
-        instructions=build_mcp_instructions(),
+        instructions=mcp_instructions(),
         subscriptions=profile_publisher if mcp_extensions else False,
         **({"extensions": mcp_extensions} if mcp_extensions else {}),
     )
@@ -849,7 +923,7 @@ def _create_app(
     schema_changes.add_listener(
         mcp_schema_listener(
             mcp,
-            build_mcp_instructions,
+            mcp_instructions,
             mcp_extensions[0] if mcp_extensions else None,
         )
     )

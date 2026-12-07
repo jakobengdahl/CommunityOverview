@@ -117,9 +117,15 @@ Annotation {
   #   note:  { text, color, size }
   #   label: { text, style }
   #   arrow: { from: {x,y}|{anchor: node_or_annotation_id}, to: ..., style }
-  created_by: client_id, updated_at
+  created_by: client_id, updated_by: optional acting identity, updated_at
 }
 ```
+
+Annotation attribution is server-owned: clients cannot set `created_by` or
+`updated_by` through ops. When an acting identity is supplied, annotation
+updates record it in `updated_by`, including group membership changes caused by
+replacing a view. This metadata is excluded from field-level conflict checks;
+without an acting identity existing attribution is preserved.
 
 Existing group boxes migrate into `annotations` with `kind: "group"`. Group
 membership moves from ReactFlow `parentId` maps into the group annotation
@@ -940,6 +946,8 @@ core needs to change.
 | Durability / retention | same `SessionPersistenceBackend` seam; the core adds **no** auto-eviction (D13), so a durable backend owns its own retention policy | file persistence, kept until explicit delete | `SessionStore(<backend>)` |
 | Redis event bus (multi-instance fan-out) | `SessionEventBus` Protocol — `publish` / `subscribe` / `unsubscribe` (`backend/core/session_hub.py`) | `InProcessEventBus` (per-subscriber asyncio queues, slow-consumer drop→resync) | `SessionManager(store, event_bus=<bus>)` |
 | Identity / named-identity presence | request-actor pass-through (`service.get_request_actor_info(headers=...)`) feeding the per-client `{client_id, display_name, color}` presence registration (§3.4) | anonymous guest identity (`Guest-<n>`, server-assigned colour); session id is the capability (D7) | session CRUD/stream endpoints in `rest_api.py` |
+| Session owner routing (one instance owns each session) | `SessionRouter` — `run` / `run_async` over a data-only `SessionCall` (operation name, JSON arguments, an opaque caller bound by `caller_context`; `backend/core/session_routing.py`), which the owner runs with `SessionManager.execute`; every session write and in-process session read passes `SessionManager.route` | `LocalSessionRouter` (every session runs here) | `RuntimeExtensions(session_router=<router>)` |
+| Ownership epoch fencing (a deposed owner's writes are refused) | `fencing_epoch(session_id, epoch)` bound by the router around the call it runs (`backend/core/session_routing.py`); the optional `SessionPersistenceBackend.check_epoch`, called before every session write and side effect, raising `SessionEpochRejected`, on which the session is evicted and resyncs from storage | no epoch bound and no check: every write accepted; the PostgreSQL session store checks with `SESSION_EPOCH_FENCING=true` | the embedder's router, and its `SessionPersistenceBackend` |
 | Access control / session history | (a) session id as capability + optional HTTP Basic Auth + per-source lookup rate limit (§3.9); (b) the localStorage recents index as the *personal* history seam (§3.6) | no accounts, no ACLs, no server-stored cross-user history | endpoints honour an identity context **when present**, otherwise fall through to the capability model |
 
 **Adapter migration — actor attribution maintenance:** session persistence
@@ -974,3 +982,9 @@ Related core contracts a hosted slice reads alongside this document:
 lifecycle, ownership seam, canonical deep-link) and
 [`DEPLOYMENT_AND_CONCURRENCY_ANALYSIS.md`](DEPLOYMENT_AND_CONCURRENCY_ANALYSIS.md)
 (single-instance constraint and the two scale-out seams).
+[`SESSION_WRITE_PATH_INVENTORY.md`](SESSION_WRITE_PATH_INVENTORY.md) lists every
+path that mutates a session or reads in-process session state, whether it goes
+through `apply_ops`/`_apply_op_sync`, and which paths would need an
+interception point or an ownership-epoch check under several instances; its §9
+records which of them the owner-routing seam routes, and §10 which carry the
+ownership epoch.

@@ -185,6 +185,7 @@ const ANNOTATION_META_FIELDS = new Set([
   'field_versions',
   'updated_at',
   'created_by',
+  'updated_by',
 ]);
 
 function annotationsEqual(a, b, { ignoreMembers = false } = {}) {
@@ -192,6 +193,7 @@ function annotationsEqual(a, b, { ignoreMembers = false } = {}) {
     const copy = { ...ann };
     delete copy.updated_at;
     delete copy.created_by;
+    delete copy.updated_by;
     delete copy.version;
     delete copy.field_versions;
     if (ignoreMembers) delete copy.member_node_ids;
@@ -560,6 +562,8 @@ export function applyOpToMirror(mirrorState, op) {
         const idx = m.annotations.findIndex((a) => a.id === ann.id);
         const next = m.annotations.slice();
         const merged = withGroupTextColor(idx === -1 ? ann : { ...next[idx], ...ann });
+        // Server results are full snapshots; an absent updated_by clears it on undo.
+        if (ann.version != null && !Object.hasOwn(ann, 'updated_by')) delete merged.updated_by;
         if (idx === -1) next.push(merged);
         else next[idx] = merged;
         m.annotations = next;
@@ -572,7 +576,11 @@ export function applyOpToMirror(mirrorState, op) {
     case 'group_membership_changed':
       m.annotations = m.annotations.map((a) =>
         a.id === op.group_id && a.kind === 'group'
-          ? { ...a, member_node_ids: [...(op.member_node_ids || [])] }
+          ? {
+              ...a,
+              member_node_ids: [...(op.member_node_ids || [])],
+              ...(Object.hasOwn(op, 'updated_by') ? { updated_by: op.updated_by } : {}),
+            }
           : a
       );
       break;
@@ -806,6 +814,33 @@ export function foldRemoteAnnotationOp(mirrorState, op) {
   return applyOpToMirror(mirror, op);
 }
 
+const ATTRIBUTION_FIELDS = ['created_by', 'updated_by'];
+
+/**
+ * The attribution a broadcast op carries for one annotation, or null.
+ * Annotation ops carry full snapshots, so an absent field is a removal.
+ */
+function attributionOf(op) {
+  if ((op?.op === 'annotation_created' || op?.op === 'annotation_updated') && op.annotation?.id) {
+    const { id, created_by, updated_by } = op.annotation;
+    return { id, created_by, updated_by };
+  }
+  if (op?.op === 'group_membership_changed' && op.group_id && Object.hasOwn(op, 'updated_by')) {
+    return { id: op.group_id, updated_by: op.updated_by };
+  }
+  return null;
+}
+
+function withAttribution(target, attribution) {
+  const next = { ...target };
+  for (const key of ATTRIBUTION_FIELDS) {
+    if (!Object.hasOwn(attribution, key)) continue;
+    if (attribution[key] === undefined) delete next[key];
+    else next[key] = attribution[key];
+  }
+  return next;
+}
+
 export class SessionSyncClient {
   /**
    * @param {Object} opts
@@ -823,6 +858,8 @@ export class SessionSyncClient {
    *   check — see `_handleEvent`'s `'op'` case), onPresence, onSelections,
    *   onLeases, onPresenceJoined, onPresenceLeft, onSessionRenamed,
    *   onSessionDeleted, onDropped, onCommand, onViewportSummoned,
+   *   onAnnotationAttribution ({id, created_by?, updated_by?} from the
+   *   broadcast stream, the only source of annotation attribution),
    *   onStreamRefused (the stream answered 404 before it ever opened: the
    *   session id is retired), onHeldSaveReleased (a snapshot arrived while a
    *   broadcast held autosave; the host takes a fresh one now),
@@ -1753,6 +1790,23 @@ export class SessionSyncClient {
   }
 
   /**
+   * Fold the attribution of a broadcast op the stream delivered in seq order
+   * but whose content is not applied (own echo, version-stale op), and hand
+   * it to the host's canvas via `onAnnotationAttribution`.
+   */
+  _applyStreamAttribution(op) {
+    const attribution = attributionOf(op);
+    if (!attribution) return;
+    this._baseline = {
+      ...this._baseline,
+      annotations: this._baseline.annotations.map((a) =>
+        a.id === attribution.id ? withAttribution(a, attribution) : a
+      ),
+    };
+    this.handlers.onAnnotationAttribution?.(attribution);
+  }
+
+  /**
    * A replace the server found unchanged is not broadcast; its ack says the
    * session already holds those nodes, so the host is handed a replace naming
    * the membership now held, and a dropped op's sent nodes are let go.
@@ -1976,7 +2030,20 @@ export class SessionSyncClient {
         client_id: this.clientId,
         base_seq: this._seq,
         appearance_version: 1,
-        ops: batch,
+        ops: batch.map((op) => {
+          const clean = { ...op };
+          delete clean.created_by;
+          delete clean.updated_by;
+          const strip = (ann) => {
+            const copy = { ...ann };
+            delete copy.created_by;
+            delete copy.updated_by;
+            return copy;
+          };
+          if (clean.annotation) clean.annotation = strip(clean.annotation);
+          if (Array.isArray(clean.annotations)) clean.annotations = clean.annotations.map(strip);
+          return clean;
+        }),
       }),
     };
     if (controller) options.signal = controller.signal;
@@ -2136,8 +2203,15 @@ export class SessionSyncClient {
             (entry?.op === 'annotation_created' || entry?.op === 'annotation_updated') &&
             entry.annotation?.id
           ) {
-            this._baseline = foldAckedAnnotationOp(this._baseline, entry);
-            appliedAnnotations.push(entry);
+            // Attribution comes only from the broadcast stream, never an ack.
+            const { created_by, updated_by } =
+              this._baseline.annotations.find((a) => a.id === entry.annotation.id) || {};
+            const result = {
+              ...entry,
+              annotation: withAttribution(entry.annotation, { created_by, updated_by }),
+            };
+            this._baseline = foldAckedAnnotationOp(this._baseline, result);
+            appliedAnnotations.push(result);
           }
         }
         // Also hand these to the host so the *live canvas* node — not just
@@ -2441,11 +2515,11 @@ export class SessionSyncClient {
         // broadcast, not the local action, is what the baseline follows.
         // An appearance echo is the one exception: it is folded here, at its
         // stream position, unless its acknowledgment was just released for it.
-        if (
+        const ownEcho =
           data.client_id === this.clientId &&
           !SERVER_ONLY_OPS.has(op.op) &&
-          !MEMBERSHIP_OPS.has(op.op)
-        ) {
+          !MEMBERSHIP_OPS.has(op.op);
+        if (ownEcho) {
           if (!ackedHere && (op.op === 'node_shape_set' || op.op === 'type_shape_set')) {
             const original = this._inFlightOps.find(
               (pending) => pending.operation_id && pending.operation_id === op.operation_id
@@ -2453,7 +2527,8 @@ export class SessionSyncClient {
             if (original) this._appearanceEchoes.add(original);
             this._foldOwnAppearance(op);
           }
-          return;
+          // Its attribution still applies, at its stream position (below).
+          if (!attributionOf(op)) return;
         }
         // Fold the remote change into the baseline before the host applies it,
         // so the resulting local store change does not diff back out as an
@@ -2499,6 +2574,10 @@ export class SessionSyncClient {
         // ingest), and its own delivery must still reach the canvas the same
         // way it always has (see foldLocalOp's docstring).
         const applyBaseline = () => {
+          if (ownEcho) {
+            this._applyStreamAttribution(op);
+            return false;
+          }
           if (op.op === 'node_shape_set' || op.op === 'type_shape_set') {
             const current = currentAppearanceOp(this._baseline, op);
             if (!current) return false;
@@ -2512,6 +2591,8 @@ export class SessionSyncClient {
             stale = isAnnotationOpStale(this._baseline, op);
             this._baseline = foldRemoteAnnotationOp(this._baseline, op);
           }
+          // A version-stale broadcast is still the newest by seq for attribution.
+          if (stale) this._applyStreamAttribution(op);
           return !stale;
         };
         const changesMembers = MEMBERSHIP_OPS.has(op.op) || op.dropped_node_ids?.length > 0;

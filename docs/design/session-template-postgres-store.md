@@ -1,8 +1,13 @@
 # Sessions and templates in the graph's PostgreSQL database
 
 **Status:** Design (target state). Part 1 build items 1-4 are implemented
-(`backend/core/postgres_session_store.py`); nothing selects that backend yet.
-The rest is not implemented.
+(`backend/core/postgres_session_store.py`), part 2a's items 5-8
+([locking](session-template-postgres-store-locking.md)), part 2b
+([unit of work](session-template-postgres-store-unit-of-work.md)) and part
+3a's selection and migration
+([migration](session-template-postgres-store-migration.md)): copy insertion
+under `SESSION_BACKEND=postgres` is one transaction, and elsewhere its
+compensating path reports any residue. The rest is not implemented.
 **Date:** 2026-11-30
 **Scope:** Open-source core only.
 **Decision:** Owner decision 2026-11-30, option 1: when the graph uses

@@ -1,5 +1,7 @@
+# covers: backend/core/postgres_backend.py
 """PostgreSQL revision orchestration that needs no running server."""
 
+import threading
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -26,6 +28,7 @@ def backend():
     backend._migrated = True
     backend._scope = None
     backend._scope_column = False
+    backend._bindings = threading.local()
     return backend
 
 

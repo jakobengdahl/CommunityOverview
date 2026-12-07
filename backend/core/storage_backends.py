@@ -141,6 +141,10 @@ class BackendCapabilities:
         verifies them inside its unit, so a merge import can be committed
         against a store other instances write to (ADR 0013 §3). Needs
         `revision_enforcement`.
+    cross_store_transactions: the session store shares this backend's pool,
+        so graph, layer and session statements can run in one database
+        transaction: the backend implements `unit_of_work()`
+        (docs/design/session-template-postgres-store-locking.md).
     """
 
     incremental_writes: bool = False
@@ -150,9 +154,17 @@ class BackendCapabilities:
     revision_enforcement: bool = False
     staged_sessions: bool = False
     batch_conditions: bool = False
+    cross_store_transactions: bool = False
 
 
 SNAPSHOT_ONLY = BackendCapabilities()
+
+
+class GraphWriteOutsideUnit(RuntimeError):
+    """A graph write on a thread whose session-store transaction holds a
+    connection, outside a unit of work: it would commit beside that
+    transaction, not in it. Also any wait on the I/O worker inside a unit."""
+
 
 EntityKindName = Literal["node", "edge"]
 EntityActionName = Literal["upsert", "delete"]
@@ -1181,6 +1193,7 @@ class FileGraphPersistenceBackend:
         checks: Sequence[Any],
         removals: Sequence[Any],
         record: Any,
+        fence: Optional[Callable[[Any], None]] = None,
     ) -> "_layer.MergeResult":
         session_id = _layer.check_session_id(session_id)
         merge_id = _layer.check_merge_id(merge_id)
@@ -1194,6 +1207,8 @@ class FileGraphPersistenceBackend:
             for op, copied in zip(ops, copies)
         ]
         with self._lock:
+            if fence is not None:
+                fence(None)
             self._begin_layer_write_locked()
             existing = self._merges.get(merge_id)
             if existing is not None:

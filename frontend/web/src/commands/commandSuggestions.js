@@ -125,10 +125,17 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
     () => (enabled ? {} : null),
     [enabled, input, mode, query, federationDepth]
   );
-  const templateRequest = useMemo(
-    () => (request ? { displayed: false } : null),
-    [request, visible]
-  );
+  // Keep an undisplayed request across dismissal; refresh once a list was shown.
+  const [templateState, setTemplateState] = useState({ request: null, visible, current: null });
+  let templateRequest = templateState.current;
+  if (templateState.request !== request || templateState.visible !== visible) {
+    templateRequest = !request
+      ? null
+      : templateState.request === request && (!visible || !templateRequest.displayed)
+        ? templateRequest
+        : { displayed: false };
+    setTemplateState({ request, visible, current: templateRequest });
+  }
   const [search, setSearch] = useState({
     request: null,
     nodes: [],
@@ -144,7 +151,10 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
         api.listTemplates().then(
           (result) => {
             if (cancelled) return;
-            if (!templateRequest.displayed)
+            if (
+              !templateRequest.displayed ||
+              (mode === 'command' && ['mall', 'template'].includes(query.toLowerCase()))
+            )
               setTemplateSearch({
                 request: templateRequest,
                 templates: result.templates || NO_TEMPLATES,
@@ -163,7 +173,7 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [templateRequest, mode]);
+  }, [templateRequest, mode, query]);
 
   useEffect(() => {
     if (!request || mode !== 'plain') return undefined;
@@ -224,7 +234,13 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
 
   if (!request) return { mode, items: [], status: 'idle' };
   if (mode === 'command') {
-    if (visible && commandItems.length) templateRequest.displayed = true;
+    if (
+      visible &&
+      commandItems.length &&
+      (!['mall', 'template'].includes(query.toLowerCase()) ||
+        templateSearch.request === templateRequest)
+    )
+      templateRequest.displayed = true;
     return { mode, items: commandItems, status: 'ready' };
   }
 

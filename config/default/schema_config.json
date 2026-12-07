@@ -207,6 +207,19 @@
       }
     }
   },
+  "agent_modes": {
+    "built_in": [
+      {
+        "id": "graph-reviewer",
+        "name": "Graph reviewer",
+        "description": "Reviews new and changed nodes for missing descriptions, unclear names and likely duplicates, and proposes fixes.",
+        "task_prompt": "Review the node in the event. If its description is missing or unclear, its name is ambiguous, or it likely duplicates an existing node (use find_similar_nodes), propose a concrete fix. Do not change nodes that are already clear.",
+        "mcp_integration_ids": ["GRAPH"],
+        "capabilities": ["graph.read", "graph.propose", "trigger:event"]
+      }
+    ],
+    "external_connectors": []
+  },
   "ui": {
     "ai_assistant": {
       "default_collapsed": false

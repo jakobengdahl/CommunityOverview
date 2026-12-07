@@ -15,6 +15,8 @@ function for the same reason.
 
 from dataclasses import dataclass
 
+# Defined in core so the session authority guard can refine it; re-exported.
+from backend.core.session_authority import PersistenceConfigurationError
 from backend.core.layer_store import (
     DEFAULT_MERGE_RECORD_RETENTION_DAYS,
     MAX_MERGE_RECORD_RETENTION_DAYS,
@@ -34,15 +36,6 @@ POSTGRES_BACKEND = "postgres"
 SUPPORTED_BACKENDS = (FILE_BACKEND, POSTGRES_BACKEND)
 
 
-class PersistenceConfigurationError(RuntimeError):
-    """The configured backend cannot be built, and the message says why.
-
-    Raised at boot rather than on the first write. A graph server that starts
-    and only then discovers it has nowhere to persist has already accepted
-    requests it cannot honour.
-    """
-
-
 @dataclass(frozen=True)
 class SessionSettings:
     """The staged-session settings, validated."""
@@ -51,6 +44,8 @@ class SessionSettings:
     default_write_mode: str = WRITE_MODE_DIRECT
     layer_max_entries: int = DEFAULT_LAYER_MAX_ENTRIES
     merge_record_retention_days: int = DEFAULT_MERGE_RECORD_RETENTION_DAYS
+    session_backend: str = FILE_BACKEND
+    epoch_fencing: bool = False
 
 
 _TRUE = ("1", "true", "yes", "on")
@@ -124,11 +119,39 @@ def build_session_settings(config: AppConfig) -> SessionSettings:
                 "kept, so it must be a whole number from 1 to "
                 f"{MAX_MERGE_RECORD_RETENTION_DAYS}, in at most 18 digits."
             )
+
+    session_backend = (config.session_backend or "").strip().lower() or FILE_BACKEND
+    if session_backend not in SUPPORTED_BACKENDS:
+        raise PersistenceConfigurationError(
+            f"SESSION_BACKEND={config.session_backend!r} is not a session "
+            f"backend; use {' or '.join(SUPPORTED_BACKENDS)}."
+        )
+    if session_backend == POSTGRES_BACKEND and config.graph_backend != POSTGRES_BACKEND:
+        raise PersistenceConfigurationError(
+            f"SESSION_BACKEND=postgres keeps sessions in the PostgreSQL graph "
+            f"store, and GRAPH_BACKEND={config.graph_backend!r} is not one. Set "
+            "GRAPH_BACKEND=postgres, or unset SESSION_BACKEND."
+        )
+    fencing_raw = (config.session_epoch_fencing or "").strip().lower()
+    if fencing_raw not in _TRUE + _FALSE:
+        raise PersistenceConfigurationError(
+            f"SESSION_EPOCH_FENCING={config.session_epoch_fencing!r} is not a "
+            "boolean; use true or false."
+        )
+    fencing = fencing_raw in _TRUE
+    if fencing and session_backend != POSTGRES_BACKEND:
+        raise PersistenceConfigurationError(
+            "SESSION_EPOCH_FENCING checks ownership epochs in the PostgreSQL "
+            "session store, and SESSION_BACKEND is not postgres. Set "
+            "SESSION_BACKEND=postgres, or unset SESSION_EPOCH_FENCING."
+        )
     return SessionSettings(
         staged_sessions=staged,
         default_write_mode=mode,
         layer_max_entries=cap,
         merge_record_retention_days=retention,
+        session_backend=session_backend,
+        epoch_fencing=fencing,
     )
 
 
@@ -174,7 +197,9 @@ def build_persistence_backend(config: AppConfig):
             f"while the configuration says it has some."
         )
 
-    staged = build_session_settings(config).staged_sessions
+    session_settings = build_session_settings(config)
+    staged = session_settings.staged_sessions
+    session_store = session_settings.session_backend == POSTGRES_BACKEND
 
     if backend == FILE_BACKEND:
         if not staged:
@@ -220,6 +245,14 @@ def build_persistence_backend(config: AppConfig):
             "the number of connections this instance may hold, so it must "
             "be at least 1."
         )
+    if session_store and pool_size is not None and pool_size < 2:
+        # Sessions, templates and graph writes share the pool; below two a
+        # graph writer queues behind a session holder's whole transaction.
+        raise PersistenceConfigurationError(
+            f"GRAPH_POSTGRES_POOL_SIZE={pool_size} is too small with "
+            "SESSION_BACKEND=postgres, which shares the pool between session "
+            "and graph writes; it must be at least 2."
+        )
 
     try:
         from backend.core.postgres_backend import PostgresGraphPersistenceBackend
@@ -241,6 +274,10 @@ def build_persistence_backend(config: AppConfig):
         kwargs["scope"] = scope
     if staged:
         kwargs["staged_sessions"] = True
+    # Passed only when selected, so a deployment keeping file sessions
+    # constructs the backend as before and its schema gets no session table.
+    if session_store:
+        kwargs["session_store"] = True
 
     built = PostgresGraphPersistenceBackend(dsn, **kwargs)
     if not staged and built.holds_staged_sessions():

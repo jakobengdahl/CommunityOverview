@@ -44,6 +44,7 @@ from backend.core.storage import (
 from backend.core.write_modes import STAGED_UNSUPPORTED, WRITE_MODE_STAGED
 from backend.runtime import session_context
 from backend.runtime.authorization import GraphAccessNarrowing
+from backend.config import agent_modes
 from backend.skills import lock as skill_lock
 
 from . import access
@@ -433,7 +434,9 @@ class StagedWrite:
             commit=commit,
         )
         if self._on_staged is not None:
-            self._on_staged()
+            # After the joined stage commits: the embedding job reads the
+            # layer on another connection.
+            self._manager.store.after_commit(self._on_staged)
         return {
             "entries": staged_entries,
             "removals": applied["removals"],
@@ -801,6 +804,7 @@ class StagedWrite:
             build_node_update(current, updates, metadata_merge=metadata_merge)
         )
         skill_lock.check(current, updated)
+        agent_modes.check_write(current, updated)
         # On the metadata the update changes, however it arrived: a key
         # outside `metadata` is folded into it too.
         annotation_error = saved_view_write_error(
@@ -1263,18 +1267,6 @@ def session_storage_error() -> Dict[str, Any]:
 class HookFailed(RuntimeError):
     """A deployment hook raised OSError (a network error, say): not a session
     storage failure, so it must not be answered as ``storage_error``."""
-
-
-def outside_storage(callback: Callable[..., Any]) -> Callable[..., Any]:
-    """``callback`` with an OSError it raises re-raised as HookFailed."""
-
-    def call(*args: Any) -> Any:
-        try:
-            return callback(*args)
-        except OSError as exc:
-            raise HookFailed() from exc
-
-    return call
 
 
 def refusal_result(exc: Exception, **defaults: Any) -> Optional[Dict[str, Any]]:

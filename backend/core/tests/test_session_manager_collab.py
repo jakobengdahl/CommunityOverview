@@ -366,3 +366,181 @@ class TestTwoClientsOneSession:
         )
         assert {m["client_id"] for m in mgr.roster(sid)} == {"B"}
         assert mgr.claimed_elements(sid) == []
+
+
+async def test_annotation_attribution_is_server_owned_and_does_not_conflict():
+    mgr = _manager()
+    sid = mgr.create_session(name="Attribution").id
+    await mgr.apply_ops(
+        sid,
+        "client-a",
+        0,
+        [
+            {
+                "op": "annotation_created",
+                "annotation": {
+                    "id": "note",
+                    "type": "note",
+                    "text": "original",
+                    "color": "red",
+                    "created_by": "forged",
+                    "updated_by": "forged",
+                },
+            }
+        ],
+        acting_identity="actor-a",
+    )
+    annotation = mgr.get_session(sid).state["annotations"][0]
+    assert annotation["created_by"] == "client-a"
+    assert annotation.get("updated_by") is None
+
+    await mgr.apply_ops(
+        sid,
+        "client-a",
+        0,
+        [
+            {
+                "op": "annotation_updated",
+                "base_version": 1,
+                "annotation": {
+                    "id": "note",
+                    "type": "note",
+                    "text": "edited",
+                    "created_by": "forged",
+                    "updated_by": "forged",
+                },
+            }
+        ],
+        acting_identity="actor-a",
+    )
+    await mgr.apply_ops(
+        sid,
+        "client-b",
+        0,
+        [
+            {
+                "op": "annotation_updated",
+                "base_version": 1,
+                "annotation": {
+                    "id": "note",
+                    "type": "note",
+                    "color": "blue",
+                    "created_by": "forged",
+                    "updated_by": "forged",
+                },
+            }
+        ],
+        acting_identity="actor-b",
+    )
+    annotation = mgr.get_session(sid).state["annotations"][0]
+    assert (annotation["text"], annotation["color"]) == ("edited", "blue")
+    assert annotation["created_by"] == "client-a"
+    assert annotation["updated_by"] == "actor-b"
+    assert "updated_by" not in annotation["field_versions"]
+
+    await mgr.apply_ops(
+        sid,
+        "client-b",
+        0,
+        [
+            {
+                "op": "annotation_updated",
+                "annotation": {
+                    "id": "note",
+                    "type": "note",
+                    "text": "again",
+                    "created_by": "forged",
+                    "updated_by": "forged",
+                },
+            }
+        ],
+    )
+    assert annotation["updated_by"] == "actor-b"
+    assert annotation["created_by"] == "client-a"
+
+
+async def test_annotation_attribution_on_upsert_and_view_replacement():
+    mgr = _manager()
+    sid = mgr.create_session(name="Attribution").id
+    annotation = {"id": "note", "type": "note", "text": "one"}
+    await mgr.apply_ops(
+        sid, "client", 0, [{"op": "annotation_created", "annotation": annotation}]
+    )
+    await mgr.apply_ops(
+        sid,
+        "client",
+        0,
+        [
+            {
+                "op": "annotation_created",
+                "annotation": {
+                    **annotation,
+                    "text": "two",
+                    "created_by": "fake",
+                    "updated_by": "fake",
+                },
+            }
+        ],
+        acting_identity="upserter",
+    )
+    stored = mgr.get_session(sid).state["annotations"][0]
+    assert (stored["created_by"], stored["updated_by"]) == ("client", "upserter")
+    await mgr.apply_ops(
+        sid,
+        "client",
+        0,
+        [
+            {
+                "op": "nodes_replaced",
+                "node_ids": [],
+                "annotations": [
+                    {
+                        **annotation,
+                        "text": "three",
+                        "created_by": "fake",
+                        "updated_by": "fake",
+                    },
+                    {
+                        "id": "new",
+                        "type": "note",
+                        "created_by": "fake",
+                        "updated_by": "fake",
+                    },
+                ],
+            }
+        ],
+        acting_identity="replacer",
+    )
+    stored, new = mgr.get_session(sid).state["annotations"]
+    assert (stored["created_by"], stored["updated_by"]) == ("client", "replacer")
+    assert new["created_by"] == "client"
+    assert new.get("updated_by") is None
+    assert "updated_by" not in stored["field_versions"]
+
+
+async def test_group_membership_update_records_acting_identity():
+    mgr = _manager()
+    sid = mgr.create_session(name="Group").id
+    await mgr.apply_ops(
+        sid,
+        "client",
+        0,
+        [{"op": "annotation_created", "annotation": {"id": "group", "type": "group"}}],
+    )
+    await mgr.apply_ops(
+        sid,
+        "client",
+        0,
+        [
+            {
+                "op": "group_membership_changed",
+                "group_id": "group",
+                "member_node_ids": [],
+                "updated_by": "fake",
+            }
+        ],
+        acting_identity="editor",
+    )
+    group = mgr.get_session(sid).state["annotations"][0]
+    assert group["created_by"] == "client"
+    assert group["updated_by"] == "editor"

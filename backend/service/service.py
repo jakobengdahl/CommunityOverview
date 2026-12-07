@@ -11,7 +11,9 @@ Callers (rest_api.py, mcp_tools.py, …) continue to use this class unchanged;
 public method signatures are preserved exactly.
 """
 
-from contextlib import contextmanager
+import functools
+import inspect
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from typing import (
     TYPE_CHECKING,
@@ -27,6 +29,7 @@ from typing import (
 
 from backend.core import GraphStorage, layer_store
 from backend.core.session_manager import LayoutBusy
+from backend.core.session_routing import WRITE, call_arguments
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
 from backend.runtime.authorization import (
     GRAPH_ACTION_MUTATE,
@@ -39,6 +42,7 @@ from backend.runtime.authorization import (
 from backend.federation import FederationManager
 from backend.runtime import session_context
 from backend.skills import lock as skill_lock
+from backend.config import agent_modes
 
 from . import access, attachments, queries, mutations, views, import_service
 from . import attachment_tools, staged_review
@@ -61,6 +65,33 @@ SESSION_NOT_STAGED = "session_not_staged"
 MERGE_ID_TAKEN = "merge_id_taken"
 # The origin of every graph event a session merge fires (§11.5).
 MERGE_EVENT_ORIGIN = "session-merge"
+
+
+def _session_write(method):
+    """Route a graph write bound to a session (``session_context``) where the
+    session runs: a call to the operation of the method's name, with every
+    argument it was given, which re-binds the session where it executes."""
+    signature = inspect.signature(method)
+
+    @functools.wraps(method)
+    def call(self, *args, **kwargs):
+        session_id = session_context.current_session_id()
+        inputs = call_arguments(signature, self, *args, **kwargs)
+        manager = self._session_gate.session_manager
+        if session_id is None or not _routes(manager):
+            return method(self, **inputs)
+        return manager.route(
+            method.__name__, WRITE, session_id, {"session_id": session_id, **inputs}
+        )
+
+    call.session_write = method
+    return call
+
+
+def _routes(manager: Optional["SessionManager"]) -> bool:
+    """Whether a session call goes through ``manager``'s router: only once a
+    service has registered the operations it can run (``attach_sessions``)."""
+    return manager is not None and manager.bound_service is not None
 
 
 class GraphService:
@@ -110,14 +141,27 @@ class GraphService:
         *,
         push_target_known: Optional[Callable[[str], bool]] = None,
     ) -> None:
-        """Resolve the sessions requests name through ``session_manager``.
+        """Resolve the sessions requests name through ``session_manager``, and
+        bind it to this service: its operations and access checks are
+        registered here, once; a manager bound to another service refuses
+        (``SessionServiceBound``).
 
         ``push_target_known`` says whether a session id has a live legacy push
         channel, which makes a session known without stored state.
         """
+        session_manager.bind_service(
+            self,
+            self._session_operations(session_manager),
+            access.RequestSessionAccess(self),
+        )
         self._session_gate = SessionGate(
             self._storage, session_manager, push_target_known=push_target_known
         )
+
+    def use_session_gate(self, session_manager: "SessionManager") -> None:
+        """Resolve sessions through ``session_manager`` without binding it:
+        for a copy of a service acting on a manager it was not attached to."""
+        self._session_gate = SessionGate(self._storage, session_manager)
 
     @property
     def session_gate(self) -> SessionGate:
@@ -138,6 +182,38 @@ class GraphService:
                 yield
         else:
             yield
+
+    def _session_operations(self, manager: "SessionManager") -> Dict[str, Any]:
+        """This service's session-scoped operations by name, for ``manager``
+        to run a call routed to it, locally or from another instance."""
+        from . import session_capture, templates
+
+        operations: Dict[str, Any] = {}
+        for name, value in vars(type(self)).items():
+            method = getattr(value, "session_write", None)
+            if method is not None:
+                operations[name] = partial(self._run_bound, method)
+        operations.update(
+            merge_staged_changes=self._merge_staged_changes,
+            discard_staged_changes=self._discard_staged_changes,
+            insert_template=partial(templates._insert_template, self, manager),
+            save_session_view=partial(
+                session_capture._save_session_view, self, manager
+            ),
+        )
+        return operations
+
+    def _run_bound(self, method, session_id: str, **inputs: Any) -> Dict[str, Any]:
+        with session_context.bind_session(session_id):
+            return method(self, **inputs)
+
+    def _in_session(self, operation: str, local, **arguments: Any) -> Dict[str, Any]:
+        """Run a write naming its session where that session runs
+        (backend/core/session_routing.py); without sessions, here."""
+        manager = self._session_gate.session_manager
+        if arguments["session_id"] is None or not _routes(manager):
+            return local(**arguments)
+        return manager.route(operation, WRITE, arguments["session_id"], arguments)
 
     def _write(
         self,
@@ -160,7 +236,20 @@ class GraphService:
                 raise
             return refused
         if staging is None:
-            return run(None)
+            session_id = session_context.current_session_id()
+            if session_id is None:
+                return run(None)
+            # A deposed owner's direct write must not land in the graph after
+            # a newer owner staged the session or moved its seq on: the fence
+            # stays held until the write is done.
+            store = self._session_gate.session_manager.store
+            unit = (
+                self._graph_unit
+                if store.joins(self._storage.persistence_backend)
+                else None
+            )
+            with store.fenced(session_id, unit):
+                return run(None)
         for attempt in range(self.STAGING_ATTEMPTS):
             try:
                 with (
@@ -181,6 +270,16 @@ class GraphService:
                     raise
                 return refused
         raise AssertionError("unreachable")  # pragma: no cover
+
+    @contextmanager
+    def _graph_unit(self) -> Iterator[None]:
+        """Graph locks, then a unit of work the graph write joins, taken as
+        templates take them for a copy into a session."""
+        with ExitStack() as held:
+            held.enter_context(self._storage.node_lifecycle_lock)
+            held.enter_context(self._storage.write_lock)
+            held.enter_context(self._storage.unit_of_work())
+            yield
 
     def _read(
         self,
@@ -306,6 +405,22 @@ class GraphService:
         entries: Any = "all",
         resolutions: Any = None,
     ) -> Dict[str, Any]:
+        return self._in_session(
+            "merge_staged_changes",
+            self._merge_staged_changes,
+            session_id=session_id,
+            merge_id=merge_id,
+            entries=entries,
+            resolutions=resolutions,
+        )
+
+    def _merge_staged_changes(
+        self,
+        session_id: str,
+        merge_id: Any,
+        entries: Any = "all",
+        resolutions: Any = None,
+    ) -> Dict[str, Any]:
         """Merge staged entries into the graph as one unit (§11).
 
         ``entries`` is ``all`` or a list of ``{kind, entity_id}``;
@@ -373,9 +488,12 @@ class GraphService:
         )
         try:
             manager.check_layer_op(session_id)
-            landed = self._storage.apply_session_merge(
-                session_id, merge_id, prepare, event_context
-            )
+            # Checked again inside the merge's own unit, which holds the fence
+            # until the graph and layer changes commit.
+            with manager.store.merge_fence(session_id) as fence:
+                landed = self._storage.apply_session_merge(
+                    session_id, merge_id, prepare, event_context, fence=fence
+                )
         except staged_review.ReviewRefused as exc:
             return exc.to_result()
         except layer_store.MergeRaced as exc:
@@ -498,6 +616,16 @@ class GraphService:
     def discard_staged_changes(
         self, session_id: str, entries: Any = "all"
     ) -> Dict[str, Any]:
+        return self._in_session(
+            "discard_staged_changes",
+            self._discard_staged_changes,
+            session_id=session_id,
+            entries=entries,
+        )
+
+    def _discard_staged_changes(
+        self, session_id: str, entries: Any = "all"
+    ) -> Dict[str, Any]:
         """Remove staged entries from the layer (§12): ``all`` - every entry
         the caller's view covers - or a list of ``{kind, entity_id}``. The
         graph does not change and no graph event fires (I10)."""
@@ -512,26 +640,31 @@ class GraphService:
         if mode != "staged":
             return self._not_staged(session_id)
         manager = self._session_gate.session_manager
-        try:
-            manager.check_layer_op(session_id)
-            removed = self._discard_in_view(session_id, entries, decision.graph_access)
-        except staged_review.ReviewRefused as exc:
-            return exc.to_result()
-        except Exception as exc:
-            refused = refusal_result(exc)
-            if refused is None:
-                raise
-            return refused
-        applied = None
-        if removed:
-            applied = manager.announce_layer_change(
-                session_id,
-                {
-                    "op": "graph_changes_discarded",
-                    "removals": [list(key) for key in removed],
-                    "dropped_node_ids": self._nodes_gone_from_graph(removed),
-                },
-            )
+        # The discard and the op that sequences it under one fence: a newer
+        # owner's epoch refuses both, or neither.
+        with manager.store.fenced(session_id):
+            try:
+                manager.check_layer_op(session_id)
+                removed = self._discard_in_view(
+                    session_id, entries, decision.graph_access
+                )
+            except staged_review.ReviewRefused as exc:
+                return exc.to_result()
+            except Exception as exc:
+                refused = refusal_result(exc)
+                if refused is None:
+                    raise
+                return refused
+            applied = None
+            if removed:
+                applied = manager.announce_layer_change(
+                    session_id,
+                    {
+                        "op": "graph_changes_discarded",
+                        "removals": [list(key) for key in removed],
+                        "dropped_node_ids": self._nodes_gone_from_graph(removed),
+                    },
+                )
         return {
             "success": True,
             "session_id": session_id,
@@ -773,6 +906,20 @@ class GraphService:
             ),
         )
 
+    def get_agent_modes(self, agent_id: Optional[str] = None) -> Dict[str, Any]:
+        """The configured agent mode choices and, with ``agent_id``, that
+        Agent's availability, read as get_node_details reads the node."""
+        result = {"success": True, **agent_modes.current_config().public()}
+        if agent_id is None:
+            return result
+        details = self.get_node_details(agent_id)
+        if not details.get("success"):
+            return details
+        if details["node"].get("type") != agent_modes.AGENT_NODE_TYPE:
+            return {"success": False, "error": f"Node with ID {agent_id} not found"}
+        result["agent"] = agent_modes.availability(details["node"])
+        return result
+
     def get_related_nodes(
         self,
         node_id: str,
@@ -882,6 +1029,7 @@ class GraphService:
 
     # ==================== CRUD Operations ====================
 
+    @_session_write
     def add_nodes(
         self,
         nodes: List[Dict[str, Any]],
@@ -988,6 +1136,7 @@ class GraphService:
             local_gui_url=local_gui_url,
         )
 
+    @_session_write
     def adopt_federated_node(
         self,
         federated_node_id: str,
@@ -1019,6 +1168,7 @@ class GraphService:
             added_edge_ids=[],
         )
 
+    @_session_write
     def update_node(
         self,
         node_id: str,
@@ -1049,6 +1199,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def batch_update_nodes(
         self,
         updates: List[Dict[str, Any]],
@@ -1071,6 +1222,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def delete_nodes(
         self,
         node_ids: List[str],
@@ -1116,6 +1268,7 @@ class GraphService:
             affected_edge_ids=[],
         )
 
+    @_session_write
     def archive_nodes(
         self,
         node_ids: List[str],
@@ -1140,6 +1293,7 @@ class GraphService:
             node_ids=[],
         )
 
+    @_session_write
     def unarchive_nodes(
         self,
         node_ids: List[str],
@@ -1166,6 +1320,7 @@ class GraphService:
 
     # ==================== Edge CRUD Operations ====================
 
+    @_session_write
     def add_edge(
         self,
         source: str,
@@ -1194,6 +1349,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def update_edge(
         self,
         edge_id: str,
@@ -1220,6 +1376,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def delete_edge(
         self,
         edge_id: str,
@@ -1244,6 +1401,7 @@ class GraphService:
             ),
         )
 
+    @_session_write
     def delete_edges(
         self,
         edge_ids: List[str],
@@ -1269,6 +1427,7 @@ class GraphService:
             deleted_edge_ids=[],
         )
 
+    @_session_write
     def archive_edges(
         self,
         edge_ids: List[str],
@@ -1293,6 +1452,7 @@ class GraphService:
             edge_ids=[],
         )
 
+    @_session_write
     def unarchive_edges(
         self,
         edge_ids: List[str],

@@ -1,3 +1,4 @@
+// covers: packages/ui-graph-canvas/src/utils/annotationModel.js, packages/ui-graph-canvas/src/utils/annotations.js, packages/ui-graph-canvas/src/components/GenericAnnotationNode.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import GenericAnnotationNode from '../src/components/GenericAnnotationNode';
@@ -92,10 +93,6 @@ function renderReference(data, context = {}) {
 // instance of that class by hand, which is why the enumeration is pinned rather
 // than sampled.
 //
-// Round 5 corrected the original version of this comment, which claimed the
-// pin also closed userinfo host-spoofing. It does not: see the separate test
-// below.
-//
 // One case per enumerated character, driven off the fixture's own `whitespace`
 // array, plus an equality assertion on the class itself — a dropped character
 // fails its own case, and an ADDED one fails the equality, which nothing caught
@@ -146,26 +143,22 @@ describe('reference URL gate — the whitespace enumeration itself', () => {
     expect(actual).toBe(expected);
   });
 
-  it('does NOT gate userinfo host-spoofing — that is ungated by both sides', () => {
-    // Pinning what is true rather than what the earlier version of this test
-    // claimed. `https://trusted.example@evil.example/` is accepted by this gate
-    // AND by the backend, and the WHATWG parser resolves its hostname to
-    // evil.example. So the whitespace enumeration buys nothing against this
-    // attack: the U+202F variant is refused for the whitespace reason alone,
-    // and the plain form needs no whitespace character at all.
-    //
-    // Asserted so the gap is visible and a future change that DOES close it
-    // fails here loudly rather than silently satisfying a stale promise. The
-    // tile shows `label || preview.title || target`, and `label` is free text,
-    // so visible-text-vs-destination can disagree with no URL trickery either.
-    // Whether to gate userinfo is the owner's call, recorded in the planning
-    // graph; it is round-1 gate code, outside round 4's scope.
-    expect(isSafeReferenceUrl('https://trusted.example@evil.example/')).toBe(true);
-    expect(new URL('https://trusted.example@evil.example/').hostname).toBe('evil.example');
-    const spoof = 'https://trusted.example\u202f@evil.example/';
-    expect(isSafeReferenceUrl(spoof)).toBe(false);
-    expect(referenceTargetProblem({ target_kind: 'url', target: spoof })).toBe('unsafe');
+  it('reports userinfo and edge controls as unsafe', () => {
+    for (const target of [
+      'https://trusted.example@evil.example/',
+      '\thttps://example.org/x',
+      'https://example.org/x\n',
+    ]) {
+      expect(referenceTargetProblem({ target_kind: 'url', target })).toBe('unsafe');
+    }
   });
+
+  it.each(['https://example.org\\path@foo', 'https://example.org\\path/user@foo'])(
+    'accepts an @ after a backslash path separator: %s',
+    (target) => {
+      expect(referenceTargetProblem({ target_kind: 'url', target })).toBe(null);
+    }
+  );
 });
 
 // U+001C-U+001F are whitespace to Python's `str.isspace()` but are left out of

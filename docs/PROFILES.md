@@ -284,6 +284,40 @@ Rules:
 - `options.max_tokens` (a JSON integer) sets the completion token limit for chat and agent calls with this profile. It takes precedence over the `LLM_MAX_TOKENS` environment variable, which takes precedence over the default of 16000. An invalid or non-positive value falls back to the default with a warning. Lower it for a model that rejects the default as too large. The Claude provider caps the limit to what the installed Anthropic SDK allows without streaming, with a warning
 - `options.enable_thinking: false` sends `chat_template_kwargs: {"enable_thinking": false}` on requests to an OpenAI-compatible model that would otherwise spend its token limit on reasoning. It takes precedence over the `LLM_ENABLE_THINKING` environment variable, so `true` here keeps thinking on for this profile. The Claude provider never sends it
 
+#### Agent modes
+
+`agent_modes` is an optional top-level section in `schema_config.json` listing
+the built-in agent definitions and the managed external connectors that Agent
+nodes may reference (see
+[EVENT_SUBSCRIPTIONS.md](EVENT_SUBSCRIPTIONS.md#agent-modes)). The default
+profile ships one built-in definition.
+
+```json
+{
+  "agent_modes": {
+    "built_in": [
+      {
+        "id": "graph-reviewer",
+        "name": "Graph reviewer",
+        "description": "Reviews new and changed nodes and proposes fixes.",
+        "task_prompt": "Review the node in the event ...",
+        "mcp_integration_ids": ["GRAPH"],
+        "capabilities": ["graph.read", "graph.propose", "trigger:event"]
+      }
+    ],
+    "external_connectors": [
+      {"id": "hosted-runtime", "name": "Hosted runtime", "capabilities": ["graph.write"]}
+    ]
+  }
+}
+```
+
+Rules:
+- ids are unique within each list: a letter or digit, then letters, digits, `_`, `.` or `-` (at most 100 characters)
+- a capability is a letter followed by letters, digits, `_ . : -` (at most 64 characters)
+- unknown keys are refused, so a connector entry cannot carry a credential; an Agent node holds the credential's `secret://<connector-id>/<name>` reference (see [EVENT_SUBSCRIPTIONS.md](EVENT_SUBSCRIPTIONS.md#credentials)), so a connector external agents use needs an id that fits its segment grammar
+- `enabled: false` keeps an entry out of the choices and makes Agents referencing it unavailable; removing it does the same
+
 #### Skills configuration
 
 Skills are SKILL.md-format instructions injected into the AI agent's system prompt at startup. They tell the agent *how* to perform specific tasks.

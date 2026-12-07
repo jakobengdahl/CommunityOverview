@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import errno
+import functools
 import json
 import logging
 import math
@@ -33,7 +34,7 @@ import tempfile
 import threading
 import time
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import (
@@ -57,6 +58,8 @@ from .actor_attribution import (
     replace_attribution,
     validate_erasure,
 )
+from .lock_order import SESSION_STORE, OrderedRLock
+from .session_routing import current_epoch, fencing_epoch
 from .session_activity import (
     DEFAULT_ACTIVITY_MAX_AGE_DAYS,
     DEFAULT_MAX_ACTIVITY_RECORDS,
@@ -112,7 +115,16 @@ MAX_SESSION_DESCRIPTION_CHARS = 4000
 # in an incoming payload is ignored and overwritten, never trusted as input.
 _INITIAL_ANNOTATION_VERSION = 1
 _ANNOTATION_META_FIELDS = frozenset(
-    {"id", "type", "kind", "version", "field_versions", "created_by", "updated_at"}
+    {
+        "id",
+        "type",
+        "kind",
+        "version",
+        "field_versions",
+        "created_by",
+        "updated_by",
+        "updated_at",
+    }
 )
 
 # State-mutating ops that are persisted, sequenced and mirrored to catch-up.
@@ -404,6 +416,17 @@ class SessionPersistenceBackend(Protocol):
         """
         ...
 
+    def check_epoch(self, session_id: str, epoch: Any) -> None:
+        """Optional: raise ``SessionEpochRejected`` when a newer owner than
+        ``epoch`` holds ``session_id``. Called inside a ``transaction()``
+        before each write made under a bound epoch (session_routing.py), so
+        a backend that holds the fence in the same store commits or refuses
+        both together. A backend without it accepts every epoch. One whose
+        fence lives in the graph store may add ``check_epoch_in(session_id,
+        epoch, handle)``, the same check on the handle a session merge's unit
+        runs on (SessionStore.merge_fence)."""
+        ...
+
 
 # Cross-platform file locking mirrors storage_backends.py so session writes get
 # the same guarantees as graph writes. msvcrt has no shared mode, so every
@@ -493,6 +516,16 @@ class SessionWriteConflict(SessionStoreError):
     """The record changed or was deleted since this instance last saw it."""
 
 
+class SessionEpochRejected(SessionWriteConflict):
+    """A write carried an ownership epoch a newer owner of the session has
+    superseded: this instance no longer owns it."""
+
+    def __init__(self, session_id: str, epoch: Any) -> None:
+        super().__init__(f"session {session_id}: epoch {epoch!r} was superseded")
+        self.session_id = session_id
+        self.epoch = epoch
+
+
 class SessionIdTaken(SessionStoreError):
     """An insert found its key taken; ``kind`` is the holder's, or None when
     the holding row was deleted before it could be read."""
@@ -514,6 +547,22 @@ def _session_files(directory: Path) -> List[Path]:
         for p in directory.iterdir()
         if p.suffix == ".json" and is_valid_session_id(p.stem) and p.exists()
     ]
+
+
+@contextmanager
+def directory_lock(directory: str | Path) -> Iterator[None]:
+    """The exclusive ``<directory>/.sessions.lock`` on a handle of its own,
+    creating the directory: what ``transaction()`` takes, and what the
+    session authority guard and the migration script take before it
+    (docs/design/session-template-postgres-store-authority.md)."""
+    directory = Path(directory)
+    _make_directory(directory)
+    with open(directory / ".sessions.lock", "a+") as lock:
+        _lock_file(lock, exclusive=True)
+        try:
+            yield
+        finally:
+            _unlock_file(lock)
 
 
 class FileSessionPersistenceBackend:
@@ -566,15 +615,12 @@ class FileSessionPersistenceBackend:
                 finally:
                     self._depth -= 1
                 return
-            _make_directory(self.directory)
-            with open(self.directory / ".sessions.lock", "a+") as lock:
-                _lock_file(lock, exclusive=True)
+            with directory_lock(self.directory):
                 self._depth = 1
                 try:
                     yield
                 finally:
                     self._depth = 0
-                    _unlock_file(lock)
 
     def _path(self, session_id: str) -> Path:
         # session_id is always validated before it reaches here, so it cannot
@@ -620,12 +666,42 @@ class FileSessionPersistenceBackend:
                 self._replace_locked(path, previous.decode("utf-8"))
             raise
 
-    def _replace_locked(self, path: Path, text: str) -> None:
+    def save_text(self, record_id: str, text: str) -> None:
+        """Write ``text`` as the record's file, byte for byte: UTF-8 in binary
+        mode, so no platform translates its newlines. The export from
+        PostgreSQL writes each row's ``doc`` through this."""
+        path = self._path(record_id)
+        with self.transaction():
+            previous = path.read_bytes() if path.exists() else None
+            self._replace_locked(path, text.encode("utf-8"))
+            try:
+                _fsync_directory(self.directory)
+            except Exception:
+                if previous is None:
+                    os.unlink(path)
+                else:
+                    self._replace_locked(path, previous)
+                raise
+
+    def remove(self, record_id: str) -> None:
+        """``delete``, then a directory fsync, so the removal is durable."""
+        path = self._path(record_id)
+        with self.transaction():
+            if path.exists():
+                os.unlink(path)
+                _fsync_directory(self.directory)
+
+    def _replace_locked(self, path: Path, text: str | bytes) -> None:
         temp_fd, temp_path = tempfile.mkstemp(
             suffix=".json", prefix="session_", dir=self.directory
         )
         try:
-            with os.fdopen(temp_fd, "w", encoding="utf-8") as f:
+            binary = isinstance(text, bytes)
+            with (
+                os.fdopen(temp_fd, "wb")
+                if binary
+                else os.fdopen(temp_fd, "w", encoding="utf-8")
+            ) as f:
                 _lock_file(f, exclusive=True)
                 try:
                     f.write(text)
@@ -940,7 +1016,8 @@ class SessionStore:
         self._activity_max_age_days = activity_max_age_days
         self._sessions: Dict[str, Session] = {}
         self._rings: Dict[str, Deque[Dict[str, Any]]] = {}
-        self._lock = threading.RLock()
+        # Lock 1 of the session store's lock order (lock_order.py).
+        self._lock = OrderedRLock(SESSION_STORE, "SessionStore._lock")
         # Session id -> number of open ``writing`` sections.
         self._writers: Dict[str, int] = {}
         # Session id -> callbacks run once its outermost section exits.
@@ -960,6 +1037,12 @@ class SessionStore:
         # Called with a session id after its cached copy is evicted, so
         # subscribers can be told to resync.
         self.on_evict: Optional[Callable[[str], None]] = None
+        # Called with a session id whose after-commit publish raised, so its
+        # subscribers re-snapshot instead of missing an op.
+        self.on_resync: Optional[Callable[[str], None]] = None
+        # Called with a session id whose write the backend refused for a
+        # superseded epoch, once its cached copy is evicted.
+        self.on_epoch_rejected: Optional[Callable[[str], None]] = None
         # A backend with conditional writes (PostgreSQL) remembers the row
         # version of each cached document and refuses a stale write; the
         # cache then evicts. The file backend has neither, and nothing below
@@ -967,6 +1050,9 @@ class SessionStore:
         self._evicting = callable(getattr(backend, "remember", None))
         if self._evicting:
             backend.on_transaction_end = self._backend_transaction_ended
+            backend.report_lock = self._lock
+            backend.on_peer_change = self._peer_changed
+            backend.on_peers_unknown = self._peers_unknown
 
     # ---------------- lifecycle ----------------
 
@@ -1047,35 +1133,51 @@ class SessionStore:
                 write_mode=write_mode,
                 write_mode_source=write_mode_source,
             )
-            if on_allocate is not None:
-                on_allocate(session.id)
-            try:
-                if prepare is not None:
-                    prepare(session)
-                self._backend.save(session.to_dict())
-            except SessionIdTaken as exc:
-                self._rings.pop(session.id, None)
-                # A generated id is never redrawn: a create that reached
-                # on_allocate must not continue under a different id.
-                if session_id is None:
-                    raise RuntimeError("could not allocate a free session id") from exc
-                if exc.kind is None:
-                    raise SessionWriteConflict(str(exc)) from exc
-                if exc.kind != "session":
-                    raise SessionRetired(session_id) from exc
-                existing = self.get(session_id)
-                if existing is None:
-                    raise SessionWriteConflict(str(exc)) from exc
-                return existing, False
-            except BaseException:
-                self._rings.pop(session.id, None)
-                raise
+            # A router cannot know a generated id when it binds an epoch: the
+            # one it bound for the session the call creates
+            # (``fencing_epoch(None, epoch)``) is carried as the new id's.
+            creating = current_epoch(None) if session_id is None else None
+            with ExitStack() as bound:
+                if creating is not None:
+                    bound.enter_context(fencing_epoch(session.id, creating))
+                try:
+                    # Checked before any side effect starts, the fence held by
+                    # this transaction until the document is saved.
+                    self._check_epoch(session.id)
+                    if on_allocate is not None:
+                        on_allocate(session.id)
+                    if prepare is not None:
+                        prepare(session)
+                    self._backend.save(session.to_dict())
+                except SessionEpochRejected:
+                    self._rings.pop(session.id, None)
+                    self._rejected(session.id)
+                    raise
+                except SessionIdTaken as exc:
+                    self._rings.pop(session.id, None)
+                    # A generated id is never redrawn: a create that reached
+                    # on_allocate must not continue under a different id.
+                    if session_id is None:
+                        raise RuntimeError(
+                            "could not allocate a free session id"
+                        ) from exc
+                    if exc.kind is None:
+                        raise SessionWriteConflict(str(exc)) from exc
+                    if exc.kind != "session":
+                        raise SessionRetired(session_id) from exc
+                    existing = self.get(session_id)
+                    if existing is None:
+                        raise SessionWriteConflict(str(exc)) from exc
+                    return existing, False
+                except BaseException:
+                    self._rings.pop(session.id, None)
+                    raise
             self._remember(session.id)
             self._sessions[session.id] = session
             self._rings.setdefault(session.id, deque(maxlen=self._ring_size))
             self._meta_cache = None
             if on_publish is not None:
-                on_publish(session)
+                self.after_commit(lambda: on_publish(session), session.id)
             return session, True
 
     def _check_capacity(self, max_sessions: Optional[int]) -> None:
@@ -1171,9 +1273,12 @@ class SessionStore:
                         session_id in self._sessions
                         or self._backend.load(session_id) is not None
                     )
+                    self._check_epoch(session_id)
                     self._backend.delete(session_id)
-            except SessionWriteConflict:
+            except SessionWriteConflict as exc:
                 self._evict(session_id)
+                if isinstance(exc, SessionEpochRejected):
+                    self._rejected(session_id)
                 raise
             # Only once the delete committed: a failed one keeps the cached
             # session, matching the unchanged record.
@@ -1189,11 +1294,94 @@ class SessionStore:
 
     def _save(self, session_id: str, document: Dict[str, Any]) -> None:
         try:
-            self._backend.save(document)
-        except SessionWriteConflict:
+            with self._backend.transaction():
+                self._check_epoch(session_id)
+                self._backend.save(document)
+        except SessionWriteConflict as exc:
             self._evict(session_id)
+            if isinstance(exc, SessionEpochRejected):
+                self._rejected(session_id)
             raise
         self._meta_cache = None
+
+    def _check_epoch(self, session_id: str) -> None:
+        """Ask the backend whether the epoch bound for ``session_id`` is
+        still its owner's; inside the caller's backend transaction."""
+        epoch = current_epoch(session_id)
+        check = getattr(self._backend, "check_epoch", None)
+        if epoch is not None and check is not None:
+            check(session_id, epoch)
+
+    def check_epoch(self, session_id: str) -> None:
+        """Refuse a write as its document write would be refused, for a
+        caller already in the backend transaction its side effect commits in:
+        ``SessionEpochRejected``, the session evicted."""
+        with self.fenced(session_id):
+            pass
+
+    @contextmanager
+    def fenced(
+        self,
+        session_id: str,
+        unit: Optional[Callable[[], ContextManager[Any]]] = None,
+    ) -> Iterator[None]:
+        """Run a side effect made on ``session_id``'s behalf (a layer,
+        write-mode or graph write) under its epoch: checked first, as its
+        document write would be, and the backend transaction that holds the
+        fence kept open until the side effect is done, so a newer owner can
+        raise the fence only before it starts or after it ends. ``unit``,
+        entered inside that transaction before the check, opens one the side
+        effect's own store joins. A rejection raises ``SessionEpochRejected``
+        with the session evicted. Without a bound epoch or a checking
+        backend, just runs the body."""
+        if current_epoch(session_id) is None or not hasattr(
+            self._backend, "check_epoch"
+        ):
+            yield
+            return
+        with self._lock:
+            try:
+                with ExitStack() as held:
+                    held.enter_context(self._backend.transaction())
+                    if unit is not None:
+                        held.enter_context(unit())
+                    self._check_epoch(session_id)
+                    yield
+            except SessionEpochRejected:
+                self._evict(session_id)
+                self._rejected(session_id)
+                raise
+
+    @contextmanager
+    def merge_fence(self, session_id: str) -> Iterator[Optional[Callable[[Any], None]]]:
+        """The ``fence`` a session merge hands the layer store, which calls it
+        inside its merge unit with its handle on it: the backend's
+        ``check_epoch_in`` on that handle where it has one, so the fence is
+        held until the merge commits, else ``check_epoch``. None without a
+        bound epoch or a checking backend. A rejection raised in the block
+        evicts the session."""
+        epoch = current_epoch(session_id)
+        check = getattr(self._backend, "check_epoch", None)
+        if epoch is None or check is None:
+            yield None
+            return
+        check_in = getattr(self._backend, "check_epoch_in", None)
+        try:
+            if check_in is not None:
+                yield functools.partial(check_in, session_id, epoch)
+            else:
+                yield lambda handle: check(session_id, epoch)
+        except SessionEpochRejected:
+            self._evict(session_id)
+            self._rejected(session_id)
+            raise
+
+    def _rejected(self, session_id: str) -> None:
+        if self.on_epoch_rejected is not None:
+            try:
+                self.on_epoch_rejected(session_id)
+            except Exception:
+                logger.exception("epoch rejection hook failed for %s", session_id)
 
     def _remember(self, session_id: str) -> None:
         if self._evicting:
@@ -1224,6 +1412,52 @@ class SessionStore:
                     self.on_evict(session_id)
                 except Exception:
                     logger.exception("eviction hook failed for %s", session_id)
+
+    def after_commit(
+        self, callback: Callable[[], None], session_id: Optional[str] = None
+    ) -> None:
+        """Run ``callback`` once the thread's open database transaction has
+        committed, or now when none is open (always on the file backend).
+        A held callback that raises is logged and, for ``session_id``,
+        answered with a resync; it never turns the commit into an error."""
+        hold = getattr(self._backend, "after_commit", None)
+
+        def committed() -> None:
+            try:
+                callback()
+            except Exception:
+                logger.exception("after-commit publish failed for %s", session_id)
+                if session_id is not None and self.on_resync is not None:
+                    try:
+                        self.on_resync(session_id)
+                    except Exception:
+                        logger.exception("resync failed for %s", session_id)
+
+        if hold is None or not hold(committed, session_id):
+            callback()
+
+    def joins(self, layer_store: Any) -> bool:
+        """Whether ``layer_store``'s writes commit and roll back with this
+        store's transactions (the graph backend's cross_store_transactions)."""
+        joins = getattr(self._backend, "joins", None)
+        return bool(joins is not None and joins(layer_store))
+
+    def _peer_changed(self, session_id: str, version: int, deleted: bool) -> None:
+        """Another instance committed a write of ``session_id``: evict a
+        cached copy it left behind, and drop the meta list either way, since
+        a peer's create or delete changes it too."""
+        with self._lock:
+            self._meta_cache = None
+            if self._backend.is_stale(session_id, version, deleted):
+                self._evict(session_id)
+
+    def _peers_unknown(self) -> None:
+        """Peer notifications may have been lost: nothing cached is known to
+        be current."""
+        with self._lock:
+            for session_id in list(self._sessions):
+                self._evict(session_id)
+            self._meta_cache = None
 
     def _backend_transaction_ended(
         self, outcome: str, remembered: set, saved: set, written: set
@@ -1325,7 +1559,11 @@ class SessionStore:
     # ---------------- op application ----------------
 
     def _replaced_state(
-        self, session: Session, op: Dict[str, Any]
+        self,
+        session: Session,
+        op: Dict[str, Any],
+        *,
+        acting_identity: Optional[str] = None,
     ) -> Optional[tuple[Dict[str, Any], List[str], List[str]]]:
         """The state a ``nodes_replaced`` op leaves, built on a copy.
 
@@ -1355,6 +1593,10 @@ class SessionStore:
         if members != set(before["node_refs"]):
             _drop_node_refs(state, [n for n in state["node_refs"] if n not in members])
             state["node_refs"] = kept
+            if acting_identity is not None:
+                for old, current in zip(before["annotations"], state["annotations"]):
+                    if old.get("member_node_ids") != current.get("member_node_ids"):
+                        current["updated_by"] = acting_identity
         state["positions"].update(given)
         _place_unplaced(state, state["node_refs"])
         if "inserted_shape_overrides" in op:
@@ -1393,6 +1635,8 @@ class SessionStore:
                 if isinstance(raw, dict) and last.get(raw.get("id"), i) != i:
                     continue
                 annotation = _validate_annotation(raw, require_id=False)
+                annotation.pop("created_by", None)
+                annotation.pop("updated_by", None)
                 if not isinstance(annotation.get("id"), str):
                     annotation["id"] = secrets.token_hex(8)
                 if isinstance(annotation.get("member_node_ids"), list):
@@ -1427,6 +1671,10 @@ class SessionStore:
                     field_versions = dict(existing.get("field_versions") or {})
                     field_versions.update({k: version for k in changed + removed})
                     annotation["created_by"] = existing.get("created_by")
+                    if acting_identity is not None:
+                        annotation["updated_by"] = acting_identity
+                    elif "updated_by" in existing:
+                        annotation["updated_by"] = existing["updated_by"]
                     annotation["version"] = version
                     annotation["field_versions"] = field_versions
                 annotation["updated_at"] = _now_iso()
@@ -1472,6 +1720,8 @@ class SessionStore:
         *,
         record_activity: bool = True,
         trusted_replay: bool = False,
+        acting_identity: Optional[str] = None,
+        server_created_by: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """Apply one persisted state op to ``session``.
 
@@ -1663,7 +1913,9 @@ class SessionStore:
             # One op for a whole-view swap (a saved-view load, a clear), so it
             # is one sequenced change and one activity record. A loaded view's
             # layout rides along and is applied all-or-nothing with it.
-            replaced = self._replaced_state(session, op)
+            replaced = self._replaced_state(
+                session, op, acting_identity=acting_identity
+            )
             if replaced is None:
                 return None
             state, tombstoned, restored = replaced
@@ -1689,17 +1941,19 @@ class SessionStore:
                     "node:" + key: state["shape_revisions"]["node:" + key]
                     for key in op["inserted_shape_overrides"]
                 }
-            if op.get("annotations") is not None:
+            if op.get("annotations") is not None or acting_identity is not None:
                 # Only what this op changes: the op is kept in the ring and
                 # sent to every subscriber and catch-up, so repeating unchanged
                 # annotations (image data URLs included) on every load would
                 # multiply payloads with nothing to show for it.
-                applied["annotations"] = [
+                changed_annotations = [
                     copy.deepcopy(a)
                     for a in state["annotations"]
                     if held_before.get(a.get("id")) != a
                 ]
-                applied["removed_annotation_ids"] = tombstoned
+                if op.get("annotations") is not None or changed_annotations:
+                    applied["annotations"] = changed_annotations
+                    applied["removed_annotation_ids"] = tombstoned
         elif op_type == "node_moved":
             node_id = op.get("node_id")
             if not isinstance(node_id, str):
@@ -1860,6 +2114,12 @@ class SessionStore:
             annotation = dict(
                 _validate_annotation(op.get("annotation"), require_id=False)
             )
+            if not trusted_replay:
+                # A server-side caller (e.g. image ingest, whose broadcast
+                # client_id is a marker) may name the human creator itself.
+                if not server_created_by:
+                    annotation.pop("created_by", None)
+                annotation.pop("updated_by", None)
             incoming_id = (
                 annotation.get("id") if isinstance(annotation.get("id"), str) else None
             )
@@ -1909,7 +2169,12 @@ class SessionStore:
                     if k not in _ANNOTATION_META_FIELDS
                     and annotation[k] != existing.get(k)
                 ]
+                # Attribution on an upsert belongs to the server too.
+                annotation.pop("created_by", None)
+                annotation.pop("updated_by", None)
                 existing.update(annotation)
+                if acting_identity is not None:
+                    existing["updated_by"] = acting_identity
                 new_version = (
                     int(prior.get("version") or _INITIAL_ANNOTATION_VERSION) + 1
                 )
@@ -1958,6 +2223,9 @@ class SessionStore:
                 }
         elif op_type == "annotation_updated":
             incoming = _validate_annotation(op.get("annotation"), require_id=True)
+            if not trusted_replay:
+                incoming.pop("created_by", None)
+                incoming.pop("updated_by", None)
             target = next(
                 (a for a in state["annotations"] if a.get("id") == incoming["id"]), None
             )
@@ -2027,6 +2295,12 @@ class SessionStore:
             for key in removed_fields:
                 del target[key]
             target.update(incoming)
+            if trusted_replay:
+                # Undo/redo restores the snapshot's attribution exactly.
+                if "updated_by" not in incoming:
+                    target.pop("updated_by", None)
+            elif acting_identity is not None:
+                target["updated_by"] = acting_identity
             new_version = int(prior.get("version") or _INITIAL_ANNOTATION_VERSION) + 1
             target["version"] = new_version
             for field in changed_fields:
@@ -2079,6 +2353,11 @@ class SessionStore:
             if group is None:
                 raise OpError(f"group annotation not found: {group_id}")
             group["member_node_ids"] = list(members)
+            applied.pop("created_by", None)
+            applied.pop("updated_by", None)
+            if acting_identity is not None:
+                group["updated_by"] = acting_identity
+                applied["updated_by"] = acting_identity
             group["updated_at"] = _now_iso()
         elif op_type == "session_renamed":
             name = op.get("name")
@@ -2295,10 +2574,15 @@ class SessionStore:
             ids = set(self._backend.list_ids())
             ids.update(self._sessions)
             for session_id in ids:
-                with self._backend.transaction():
-                    count += self._erase_actor_in(
-                        session_id, actor_id, replacement_token
-                    )
+                try:
+                    with self._backend.transaction():
+                        count += self._erase_actor_in(
+                            session_id, actor_id, replacement_token
+                        )
+                except SessionEpochRejected:
+                    self._evict(session_id)
+                    self._rejected(session_id)
+                    raise
         return count
 
     def _erase_actor_in(
@@ -2322,6 +2606,7 @@ class SessionStore:
             )
             if changed_ids:
                 raw["activity_log"] = cleaned
+                self._check_epoch(session_id)
                 try:
                     self._backend.save(raw)
                 except SessionWriteConflict:

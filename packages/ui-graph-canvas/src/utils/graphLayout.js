@@ -1,7 +1,7 @@
 /**
  * Graph layout utilities using dagre for automatic node positioning
  */
-import dagre from 'dagre';
+import dagre from '@dagrejs/dagre';
 import { createBoxGeometry } from './nodeShapeGeometry';
 
 const NODE_WIDTH = 200;

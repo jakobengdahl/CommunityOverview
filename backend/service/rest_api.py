@@ -82,7 +82,7 @@ from . import session_capture, templates
 from .json_response import GraphJSONRoute
 from .mutations import VALIDATION_ERROR_CODE
 from .service import GraphService
-from .staging import outside_storage, refusal_result, session_storage_error
+from .staging import refusal_result, session_storage_error
 
 if TYPE_CHECKING:
     from backend.agents.execution import ExecutionStore
@@ -822,7 +822,15 @@ def _raise_for_invalid_update(result: Dict[str, Any]) -> None:
         VALIDATION_ERROR_CODE
     ):
         raise HTTPException(
-            status_code=422, detail=result.get("error") or result.get("message")
+            status_code=422,
+            detail=(
+                {
+                    "message": result.get("error") or result.get("message"),
+                    "agent_mode_error": result["agent_mode_error"],
+                }
+                if result.get("agent_mode_error")
+                else result.get("error") or result.get("message")
+            ),
         )
 
 
@@ -1035,7 +1043,17 @@ def _register_node_crud_endpoints(router: APIRouter, service: GraphService) -> N
             )
         _raise_for_access_denied(result)
         if not result.get("success", True):
-            raise HTTPException(status_code=400, detail=result.get("message"))
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    {
+                        "message": result.get("message"),
+                        "agent_mode_error": result["agent_mode_error"],
+                    }
+                    if result.get("agent_mode_error")
+                    else result.get("message")
+                ),
+            )
         return result
 
     @router.patch("/nodes/{node_id}")
@@ -1372,18 +1390,6 @@ def _register_session_endpoints(
         if denied:
             raise HTTPException(status_code=403, detail=denied.get("message"))
 
-    def _assign_copy_access(
-        http_request: Request, source_id: str, copy_id: str
-    ) -> None:
-        with use_request_authorization(headers=http_request.headers):
-            denied = access.assign_copied_session_access(
-                service.authorization_hook,
-                source_session_id=source_id,
-                copy_session_id=copy_id,
-            )
-        if denied:
-            raise HTTPException(status_code=403, detail=denied.get("message"))
-
     def _rate_limit_lookup(http_request: Request) -> None:
         """Throttle auth-bypassed session-id lookups by client address.
 
@@ -1464,10 +1470,7 @@ def _register_session_endpoints(
         http_request: Request,
         request: Optional[CopySessionRequest] = None,
     ) -> Dict[str, Any]:
-        from backend.runtime.authorization import (
-            GRAPH_ACTION_READ,
-            GRAPH_OPERATION_STAGE,
-        )
+        from backend.runtime.authorization import GRAPH_ACTION_READ
 
         if not is_valid_session_id(session_id):
             raise HTTPException(status_code=400, detail="invalid session_id format")
@@ -1482,31 +1485,18 @@ def _register_session_endpoints(
         if denied:
             raise HTTPException(status_code=403, detail=denied.get("message"))
         _rate_limit_lookup(http_request)
-        with use_request_authorization(headers=http_request.headers):
-            staged_by = access.build_mutation_actor_id(
-                target="copy_visualization_session"
-            )
         try:
-            session = await session_manager.copy_session_async(
-                session_id,
-                request.name if request else None,
-                # Copied staged changes are staged by the copier: never more
-                # than the copier may stage.
-                authorize_staging=outside_storage(
-                    lambda: _authorize_session_change(
-                        http_request,
-                        "copy_visualization_session",
-                        session_id,
-                        GRAPH_OPERATION_STAGE,
-                    )
-                ),
-                staged_by=staged_by,
-                assign_access=outside_storage(
-                    lambda copy_id: _assign_copy_access(
-                        http_request, session_id, copy_id
-                    )
-                ),
-            )
+            with use_request_authorization(headers=http_request.headers):
+                session = await session_manager.copy_session_async(
+                    session_id,
+                    request.name if request else None,
+                    staged_by=access.build_mutation_actor_id(
+                        target="copy_visualization_session"
+                    ),
+                    authorize=True,
+                )
+        except access.SessionAccessDenied as exc:
+            raise HTTPException(status_code=403, detail=exc.result.get("message"))
         except SessionNotFound:
             raise HTTPException(status_code=404, detail="session not found")
         except OSError:
@@ -1913,24 +1903,16 @@ def _register_session_endpoints(
     ) -> Dict[str, Any]:
         if not is_valid_session_id(session_id):
             raise HTTPException(status_code=400, detail="invalid session_id format")
-
-        def authorize_staged() -> None:
-            # Retiring a staged session's record, and with discard_staged
-            # dropping its layer, is a change to the layer (§13, §14).
-            _authorize_session_change(
-                http_request,
-                "delete_visualization_session",
-                session_id,
-                "discard" if discard_staged else "",
-            )
-
         try:
-            existed = await session_manager.delete_session(
-                session_id,
-                deleted_by=client_id,
-                discard_staged=discard_staged,
-                authorize_staged=authorize_staged,
-            )
+            with use_request_authorization(headers=http_request.headers):
+                existed = await session_manager.delete_session(
+                    session_id,
+                    deleted_by=client_id,
+                    discard_staged=discard_staged,
+                    authorize_staged=True,
+                )
+        except access.SessionAccessDenied as exc:
+            raise HTTPException(status_code=403, detail=exc.result.get("message"))
         except LayerNotEmpty as exc:
             raise HTTPException(
                 status_code=409,
@@ -1971,6 +1953,8 @@ def _register_session_endpoints(
         session_id: str, request: MergeStagedRequest, http_request: Request
     ) -> Dict[str, Any]:
         """Merge staged changes into the graph as one unit (§11)."""
+        if not is_valid_session_id(session_id):
+            raise HTTPException(status_code=400, detail="invalid session_id format")
         with use_request_authorization(headers=http_request.headers):
             result = service.merge_staged_changes(
                 session_id,
@@ -1985,6 +1969,8 @@ def _register_session_endpoints(
         session_id: str, request: DiscardStagedRequest, http_request: Request
     ) -> Dict[str, Any]:
         """Drop staged changes; the graph does not change (§12)."""
+        if not is_valid_session_id(session_id):
+            raise HTTPException(status_code=400, detail="invalid session_id format")
         with use_request_authorization(headers=http_request.headers):
             result = service.discard_staged_changes(session_id, entries=request.entries)
         return _staged_answer(result)
@@ -2006,16 +1992,17 @@ def _register_session_endpoints(
         )
         request = _parse_body_or_422(SessionOpsRequest, body)
         try:
-            return await session_manager.apply_ops(
-                session_id,
-                request.client_id,
-                request.base_seq,
-                request.ops,
-                appearance_version=request.appearance_version,
-                authorize_appearance=lambda: _authorize_session_change(
-                    http_request, "apply_session_ops", session_id
-                ),
-            )
+            with use_request_authorization(headers=http_request.headers):
+                return await session_manager.apply_ops(
+                    session_id,
+                    request.client_id,
+                    request.base_seq,
+                    request.ops,
+                    appearance_version=request.appearance_version,
+                    authorize_appearance=True,
+                )
+        except access.SessionAccessDenied as exc:
+            raise HTTPException(status_code=403, detail=exc.result.get("message"))
         except SessionNotFound:
             raise HTTPException(status_code=404, detail="session not found")
         except RateLimited:
@@ -2160,8 +2147,8 @@ def _register_session_endpoints(
                 # against the same live-lease snapshot apply_ops uses, before
                 # paying for the fetch/optimize below.
                 if existing is not None:
-                    holder = session_manager.leases.snapshot(session_id).get(
-                        request.annotation_id
+                    holder = session_manager.lease_holder(
+                        session_id, request.annotation_id
                     )
                     if holder is not None and holder != request.client_id:
                         raise HTTPException(

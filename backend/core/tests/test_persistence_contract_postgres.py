@@ -7086,6 +7086,8 @@ class TestReadUntilStoppedChecksTheFlagAfterEveryItem:
     def test_the_rest_of_a_buffered_batch_is_not_handled_after_stop(self):
         backend = object.__new__(PostgresGraphPersistenceBackend)
         backend._listen_stop = threading.Event()
+        backend._sessions_requested = threading.Event()
+        backend._session_channel = "co_sess_test"
         handled = []
 
         def fake_handle(payload):
@@ -7098,6 +7100,7 @@ class TestReadUntilStoppedChecksTheFlagAfterEveryItem:
         class _Note:
             def __init__(self, payload):
                 self.payload = payload
+                self.channel = "co_graph_test"
 
         class _FakeConn:
             def notifies(self, timeout):

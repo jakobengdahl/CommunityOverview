@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from backend.config.config_loader import SYSTEM_NODE_TYPES, ConfigLoader
 from backend.config.node_shapes import resolve_shape
+from backend.core.layer_store import LayerRaced
 from backend.core.session_annotations import (
     ATTACHMENT_ID_KEYS,
     annotation_link_fields,
@@ -18,6 +19,7 @@ from backend.core.session_manager import (
     RevisionConflict,
     SessionNotFound,
 )
+from backend.core.session_routing import WRITE
 from backend.core.session_store import _DEFAULT_MAX_ANNOTATIONS, is_valid_session_id
 from backend.core.template_store import (
     ALLOWED_METADATA,
@@ -887,6 +889,14 @@ class _CopyRefused(Exception):
     pass
 
 
+class _RollbackIncomplete(Exception):
+    """A failed copy whose undo left graph, layer or session changes behind."""
+
+    def __init__(self, residue):
+        super().__init__("template insertion rollback incomplete")
+        self.residue = residue
+
+
 def insert_template(
     service,
     manager,
@@ -899,7 +909,40 @@ def insert_template(
     template_revision=None,
     expected_session_seq=None,
 ):
-    """Insert a template snapshot or its source nodes into a session."""
+    """Insert a template snapshot or its source nodes into a session, where
+    the session runs (backend/core/session_routing.py)."""
+    if manager is None:
+        return _failure("storage_error")
+    if not isinstance(session_id, str) or not is_valid_session_id(session_id):
+        return _failure("invalid_request", message=INVALID_SESSION_ID_MESSAGE)
+    arguments = {
+        "session_id": session_id,
+        "template_id": template_id,
+        "mode": mode,
+        "x": x,
+        "y": y,
+        "expected_revision": expected_revision,
+        "template_revision": template_revision,
+        "expected_session_seq": expected_session_seq,
+    }
+    if manager.bound_service is None:
+        # No service registered the operation to route to: run it here.
+        return _insert_template(service, manager, **arguments)
+    return manager.route("insert_template", WRITE, session_id, arguments)
+
+
+def _insert_template(
+    service,
+    manager,
+    session_id,
+    template_id,
+    mode="copy",
+    x=None,
+    y=None,
+    expected_revision=None,
+    template_revision=None,
+    expected_session_seq=None,
+):
     import math
     import secrets
     from backend.runtime.authorization import GRAPH_ACTION_MUTATE
@@ -945,6 +988,18 @@ def insert_template(
                 locks.enter_context(service._storage.node_lifecycle_lock)
                 locks.enter_context(service._storage.write_lock)
             locks.enter_context(manager.template_store._backend.transaction())
+            # A copy whose session store joins the graph's transactions writes
+            # the graph, layers and session in one unit: all commit or none.
+            in_unit = mode == "copy" and manager.store.joins(
+                service._storage.persistence_backend
+            )
+            # Keys before the shape library's lock (read below): a profile
+            # template and a cached session issue no statement first.
+            checkout = getattr(manager.store._backend, "checkout", None)
+            if in_unit:
+                locks.enter_context(service._storage.unit_of_work())
+            elif checkout is not None:
+                checkout()
             result = get_template(service, manager, template_id)
             if not result["success"]:
                 return result
@@ -956,6 +1011,8 @@ def insert_template(
             session = manager.get_session(session_id)
             if session is None or manager.write_modes.is_retired(session_id):
                 return _failure("session_not_found")
+            # Before any graph or layer write a copy makes for the session.
+            manager.store.check_epoch(session_id)
             if expected_revision is not None and session.seq != expected_revision:
                 return _failure("revision_conflict", current_revision=session.seq)
             if expected_session_seq is not None and session.seq != expected_session_seq:
@@ -974,9 +1031,10 @@ def insert_template(
                     return _failure("storage_error")
                 if attached is None:
                     # Keep the shared service unchanged while routing this write
-                    # through the explicitly supplied manager's session gate.
+                    # through the explicitly supplied manager's session gate;
+                    # the copy reads through it, never binds it.
                     service = copy.copy(service)
-                    service.attach_sessions(manager)
+                    service.use_session_gate(manager)
             known = {}
             if mode == "reference":
                 ids = list(dict.fromkeys(n["source_node_id"] for n in doc["nodes"]))
@@ -1296,12 +1354,18 @@ def insert_template(
                         else None,
                     )
                 except Exception:
-                    # Attempt every undo and preserve the insertion's original error.
+                    # Attempt every undo and preserve the insertion's original
+                    # error, unless an undo step fails.
+                    failed = []
+
                     def undo(name, action):
                         try:
                             action()
+                            return True
                         except Exception:
                             logger.error("Template insertion rollback failed: %s", name)
+                            failed.append(name)
+                            return False
 
                     def restore_session():
                         session.__dict__.clear()
@@ -1314,6 +1378,10 @@ def insert_template(
                             session_id, saved_ring, source=session
                         ),
                     )
+                    if in_unit:
+                        # The unit rolls back every write it joined; a
+                        # statement here would run on its aborted transaction.
+                        raise
 
                     def persist_restored():
                         # An evicted session is not saved: its record is the
@@ -1333,21 +1401,48 @@ def insert_template(
                         if not result.success:
                             raise RuntimeError(result.message)
 
+                    def discard_entry(key, version):
+                        try:
+                            manager.write_modes.layer_store.discard(
+                                session_id, [key], expected={key: version}
+                            )
+                        except LayerRaced:
+                            pass  # a later write owns the entry: not residue
+
+                    kept_keys = []
                     if staged_target:
                         for entry in reversed(pending["entries"] if pending else []):
                             key = (entry["kind"], entry["entity_id"])
-                            undo(
+                            if not undo(
                                 "discard staged entry",
-                                lambda: manager.write_modes.layer_store.discard(
-                                    session_id,
-                                    [key],
-                                    expected={key: entry["version"]},
-                                ),
-                            )
+                                lambda: discard_entry(key, entry["version"]),
+                            ):
+                                kept_keys.append(list(key))
                     else:
                         for i in reversed(range(0, len(ids), 10)):
                             batch = ids[i : i + 10]
                             undo("delete created nodes", lambda: delete_batch(batch))
+                    if failed:
+                        created_ids = set(ids)
+                        graph = service._storage
+                        raise _RollbackIncomplete(
+                            {
+                                "node_ids": [i for i in ids if i in graph.nodes],
+                                "edge_ids": sorted(
+                                    edge_id
+                                    for edge_id, edge in list(graph.edges.items())
+                                    if edge.source in created_ids
+                                    or edge.target in created_ids
+                                ),
+                                "staged_keys": kept_keys,
+                                "session_restored": not set(failed)
+                                & {
+                                    "restore session",
+                                    "restore session ring",
+                                    "persist restored session",
+                                },
+                            }
+                        )
                     raise
             else:
                 manager._apply_op_sync(
@@ -1364,6 +1459,13 @@ def insert_template(
             }
     except _CopyRefused as exc:
         return _failure(exc.args[0])
+    except _RollbackIncomplete as exc:
+        # Replaces the original error: changes the caller did not get remain.
+        logger.error(
+            "Template insertion left residue",
+            extra={"rollback_incomplete": True, "residue": exc.residue},
+        )
+        return _failure("storage_error", rollback_incomplete=True, residue=exc.residue)
     except (_InvalidPlacement, OverflowError):
         return _failure("invalid_request")
     except AnnotationLimitReached:

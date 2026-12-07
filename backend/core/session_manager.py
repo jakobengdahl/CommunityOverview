@@ -39,11 +39,12 @@ import copy
 import functools
 import json
 import logging
+import threading
 import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from .image_ingest import (
     DEFAULT_MAX_OPTIMIZED_IMAGE_BYTES,
@@ -60,6 +61,21 @@ from .session_annotations import (
     sanitize_saved_view_metadata,
     _validate_generic_content,
 )
+from .session_routing import (
+    READ,
+    WRITE,
+    LocalSessionRouter,
+    SessionAccess,
+    SessionCall,
+    SessionRouter,
+    current_caller,
+    dispatch,
+    dispatch_async,
+    execute,
+    execute_async,
+    local_callback,
+    routed,
+)
 from .session_hub import (
     ClaimMap,
     InProcessEventBus,
@@ -75,6 +91,7 @@ from .session_store import (
     AppearanceVersionRequired,
     OpError,
     Session,
+    SessionEpochRejected,
     SessionRetired,
     SessionLimitReached as SessionLimitReached,
     SessionStore,
@@ -96,6 +113,47 @@ from . import layer_store
 logger = logging.getLogger(__name__)
 
 _deferred_staging = contextvars.ContextVar("deferred_staging", default=None)
+# The pushing request's continuation, in a one-slot list a push executing
+# here takes it from.
+_on_published = contextvars.ContextVar("push_on_published", default=None)
+# What a push accepted for later publication returns. One from another
+# instance that follows it gets ``_PUSH_QUEUED:<ticket>`` instead, which the
+# routed ``push_published`` resolves once the push publishes or fails.
+_PUSH_QUEUED = "queued"
+# Tickets kept for followers that never ask, oldest dropped first.
+_MAX_PUSH_FOLLOWS = 1024
+
+
+class _PushFollow:
+    """The publish of a push queued here that another instance follows: the
+    queued push's continuation, settled ``False`` once nothing still holding
+    it can publish it."""
+
+    def __init__(self) -> None:
+        self.published: Optional[bool] = None
+        self.holders = 0
+        self.settled = asyncio.Event()
+
+    def __call__(self) -> None:
+        self._settle(True)
+
+    def _settle(self, published: bool) -> None:
+        if self.published is None:
+            self.published = published
+            self.settled.set()
+
+
+def _hold(on_published: Optional[Callable[[], None]]) -> None:
+    if isinstance(on_published, _PushFollow):
+        on_published.holders += 1
+
+
+def _release(on_published: Optional[Callable[[], None]]) -> None:
+    if isinstance(on_published, _PushFollow):
+        on_published.holders -= 1
+        if on_published.holders <= 0:
+            on_published._settle(False)
+
 
 # AnnotationFieldConflict is raised by SessionStore.apply_state_op and
 # propagates through this module's write paths unchanged; callers import it
@@ -155,6 +213,10 @@ _DEFAULT_IMAGE_BUCKET_REFILL_PER_SEC = _DEFAULT_LOOKUP_REFILL_PER_SEC
 # distinct marker for this one attribution is required, not optional.
 _UNDO_REPLAY_CLIENT_ID = "undo-replay"
 _STREAM_WITHHELD = frozenset({"base", "staged_by"})
+
+
+class SessionServiceBound(RuntimeError):
+    """A second service tried to bind a manager another service is bound to."""
 
 
 class SessionNotFound(Exception):
@@ -824,8 +886,28 @@ class SessionManager:
         image_bucket_capacity: float = _DEFAULT_IMAGE_BUCKET_CAPACITY,
         image_refill_per_sec: float = _DEFAULT_IMAGE_BUCKET_REFILL_PER_SEC,
         write_modes: Optional[WriteModes] = None,
+        router: Optional[SessionRouter] = None,
     ) -> None:
         self.store = store
+        # Where each session's operations run (session_routing.py), what a
+        # routed call can name, and the request-local checks it re-derives.
+        self.router = router if router is not None else LocalSessionRouter()
+        self.operations: Dict[str, Callable[..., Any]] = {}
+        for name in dir(type(self)):
+            method = getattr(type(self), name)
+            if getattr(method, "session_route", None) and hasattr(
+                method, "__wrapped__"
+            ):
+                self.operations[name] = functools.partial(method.__wrapped__, self)
+        self.operations["publish_library_invalidation"] = (
+            self._publish_library_invalidation
+        )
+        self.operations["push_command"] = self._push_command
+        self.operations["push_published"] = self._push_published
+        self.access: Optional[SessionAccess] = None
+        # The one service whose operations and access checks this manager
+        # runs (bind_service); the registry never changes after that.
+        self.bound_service: Any = None
         from backend.core.session_store import InMemorySessionPersistenceBackend
         from backend.core.template_store import TemplateStore
 
@@ -841,6 +923,8 @@ class SessionManager:
         # An evicted session's subscribers take a full snapshot, as a slow
         # consumer does: its op ring is gone with it.
         store.on_evict = self._resync_evicted
+        store.on_resync = self._resync_evicted
+        store.on_epoch_rejected = self._deposed
         self.presence = presence or PresenceRegistry()
         self.claims = claims or ClaimMap()
         self.leases = leases or LeaseMap()
@@ -878,6 +962,11 @@ class SessionManager:
         self._mcp_bucket = _TokenBucket(bucket_capacity, bucket_refill_per_sec)
         self._locks: Dict[str, asyncio.Lock] = {}
         self._pending_pushes: set[asyncio.Task] = set()
+        # Queued pushes another instance follows, by ticket, and the tasks
+        # following this instance's pushes queued on their owner.
+        self._push_follows: Dict[str, _PushFollow] = {}
+        self._push_follows_lock = threading.Lock()
+        self._push_followers: set = set()
         # The app's loop, so a push from a worker thread is applied there.
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         # The ShapeLibrary whose revision catch-up carries, when one is wired.
@@ -885,6 +974,52 @@ class SessionManager:
 
     def set_event_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
+
+    def bind_service(
+        self,
+        service: Any,
+        operations: Dict[str, Callable[..., Any]],
+        access: SessionAccess,
+    ) -> None:
+        """Register ``service``'s session operations and request checks, once:
+        binding the same service again is a no-op, another one is refused."""
+        if self.bound_service is not None:
+            if self.bound_service is service:
+                return
+            raise SessionServiceBound()
+        self.operations.update(operations)
+        self.access = access
+        self.bound_service = service
+
+    def route(
+        self,
+        operation: str,
+        kind: str,
+        session_id: Optional[str],
+        arguments: Dict[str, Any],
+    ) -> Any:
+        """Run a registered session-scoped operation where the router says:
+        the one interception point for session writes and in-process session
+        reads. ``arguments`` must be plain JSON values (session_routing.py)."""
+        call = SessionCall(operation, kind, session_id, current_caller(), arguments)
+        return dispatch(self.router, self.operations, call)
+
+    async def route_async(
+        self,
+        operation: str,
+        kind: str,
+        session_id: Optional[str],
+        arguments: Dict[str, Any],
+    ) -> Any:
+        call = SessionCall(operation, kind, session_id, current_caller(), arguments)
+        return await dispatch_async(self.router, self.operations, call)
+
+    def execute(self, call: SessionCall) -> Any:
+        """Run a call routed here from another instance, as its owner."""
+        return execute(self.operations, call)
+
+    async def execute_async(self, call: SessionCall) -> Any:
+        return await execute_async(self.operations, call)
 
     @staticmethod
     def _mcp_rate_limit_key(client_id: str, rate_limit_label: Optional[str]) -> str:
@@ -990,6 +1125,22 @@ class SessionManager:
     def _resync_evicted(self, session_id: str) -> None:
         self.bus.publish(session_id, {"type": "resync"})
 
+    def _deposed(self, session_id: str) -> None:
+        """A newer owner holds ``session_id``: drop the presence, claims and
+        leases served from here, as the store dropped its cached copy. The
+        next access reloads from storage."""
+        self.presence.forget(session_id)
+        self.claims.forget(session_id)
+        self.leases.forget(session_id)
+
+    def _creation_compensates(self) -> bool:
+        """Whether a failed create retires its staged record itself. Not when
+        the creation transaction joins the layer store: the record and entries
+        then roll back with the document, and a retire would insert a retired
+        record for an id that never existed, or retire a session whose commit
+        landed unseen."""
+        return not self.store.joins(self.write_modes.layer_store)
+
     def _template_holds(self, session_id: str) -> bool:
         return self.template_store.holds(session_id)
 
@@ -1003,6 +1154,7 @@ class SessionManager:
         ):
             yield
 
+    @routed(WRITE, creates=True)
     def create_session(
         self, name: Optional[str] = None, write_mode: Optional[str] = None
     ) -> Session:
@@ -1026,6 +1178,10 @@ class SessionManager:
                 ),
             )[0]
 
+    @routed(
+        WRITE,
+        callbacks={"authorize_staging": "authorize", "assign_access": "authorize"},
+    )
     def copy_session(
         self,
         session_id: str,
@@ -1033,16 +1189,21 @@ class SessionManager:
         authorize_staging: Optional[Callable[[], None]] = None,
         staged_by: str = "anonymous",
         assign_access: Optional[Callable[[str], None]] = None,
+        *,
+        authorize: bool = False,
     ) -> Session:
         """Copy a session: its canvas, write mode and staged graph changes.
 
         The copy is named ``name``, else "Copy of <source name>". Staged
         entries are copied into the copy's own layer, so a copy never changes
-        the graph; ``authorize_staging`` runs first when there are any, and
-        refuses by raising. The copied entries are staged by ``staged_by``,
-        the copier, at the copy time. ``assign_access`` runs with the copy's
-        id before it is saved, so access assignments exist before the copy
-        does; if it raises, nothing is saved. Synchronous callers refuse an in-flight state
+        the graph. ``authorize_staging`` runs first when there are any, and
+        refuses by raising. The copied entries are staged by ``staged_by``, the
+        copier, at the copy time. ``assign_access`` runs with the copy's id
+        before it is saved, so access assignments exist before the copy does;
+        if it raises, nothing is saved. ``authorize`` asks both of
+        ``SessionAccess`` instead (``authorize_copy_staging`` and
+        ``assign_copy_access``), as a call routed to another instance does for
+        the callbacks it cannot carry. Synchronous callers refuse an in-flight state
         batch. REST holds the same source lock, then calls the internal method
         without yielding. Like create_session, copying allocates through
         store.create without consuming an MCP rate-limit bucket; the session
@@ -1051,9 +1212,16 @@ class SessionManager:
         if self._lock(session_id).locked():
             raise LayoutBusy()
         return self._copy_session(
-            session_id, name, authorize_staging, staged_by, assign_access
+            session_id,
+            name,
+            staged_by,
+            *self._copy_checks("copy_session", session_id, authorize),
         )
 
+    @routed(
+        WRITE,
+        callbacks={"authorize_staging": "authorize", "assign_access": "authorize"},
+    )
     async def copy_session_async(
         self,
         session_id: str,
@@ -1061,18 +1229,45 @@ class SessionManager:
         authorize_staging: Optional[Callable[[], None]] = None,
         staged_by: str = "anonymous",
         assign_access: Optional[Callable[[str], None]] = None,
+        *,
+        authorize: bool = False,
     ) -> Session:
         async with self._lock(session_id):
             return self._copy_session(
-                session_id, name, authorize_staging, staged_by, assign_access
+                session_id,
+                name,
+                staged_by,
+                *self._copy_checks("copy_session_async", session_id, authorize),
             )
+
+    def _require_access(self) -> SessionAccess:
+        """The access checks a flagged operation re-derives here; refuses
+        rather than skipping them when none are installed."""
+        if self.access is None:
+            raise RuntimeError("no SessionAccess installed")
+        return self.access
+
+    def _copy_checks(
+        self, operation: str, session_id: str, authorize: bool
+    ) -> Tuple[Optional[Callable[[], None]], Optional[Callable[[str], None]]]:
+        passed = (
+            local_callback(operation, "authorize_staging"),
+            local_callback(operation, "assign_access"),
+        )
+        if not authorize or any(passed):
+            return passed
+        access = self._require_access()
+        return (
+            functools.partial(access.authorize_copy_staging, session_id),
+            functools.partial(access.assign_copy_access, session_id),
+        )
 
     def _copy_session(
         self,
         session_id: str,
         name: Optional[str],
-        authorize_staging: Optional[Callable[[], None]],
         staged_by: str,
+        authorize_staging: Optional[Callable[[], None]],
         assign_access: Optional[Callable[[str], None]],
     ) -> Session:
         source = self.get_session(session_id)
@@ -1107,6 +1302,49 @@ class SessionManager:
         if len(json.dumps(document)) > DEFAULT_MAX_SESSION_DOCUMENT_BYTES - 1024:
             raise OpBatchTooLarge()
 
+        return self.create_copy(
+            session_id,
+            name,
+            source.description,
+            state,
+            mode,
+            entries,
+            staged_by,
+            assign_access,
+        )
+
+    @routed(WRITE, creates=True, callbacks={"assign_access": "authorize"})
+    def create_copy(
+        self,
+        source_session_id: str,
+        name: str,
+        description: Optional[str],
+        state: Dict[str, Any],
+        write_mode: str,
+        entries: Optional[List[Dict[str, Any]]] = None,
+        staged_by: str = "anonymous",
+        assign_access: Optional[Callable[[str], None]] = None,
+        *,
+        authorize: bool = False,
+    ) -> Session:
+        """Create the new session a copy or saved view of
+        ``source_session_id`` prepared where its source runs: routed as a
+        session creation, so the router chooses the new session's owner.
+
+        A staged copy gets its record and ``entries``, restaged by
+        ``staged_by``, before its document. ``assign_access`` runs with the
+        new id before the document is saved; ``authorize`` asks
+        ``SessionAccess.assign_copy_access`` instead.
+        """
+        mode = write_mode
+        entries = entries or []
+        assign_access = local_callback("create_copy", "assign_access") or (
+            functools.partial(
+                self._require_access().assign_copy_access, source_session_id
+            )
+            if authorize
+            else None
+        )
         staged_copies = []
 
         def allocate(copy_id: str) -> None:
@@ -1116,7 +1354,7 @@ class SessionManager:
                 try:
                     assign_access(copy_id)
                 except BaseException:
-                    if mode == WRITE_MODE_STAGED:
+                    if mode == WRITE_MODE_STAGED and self._creation_compensates():
                         self.write_modes.retire(copy_id, require_empty=False)
                     raise
             if mode == WRITE_MODE_STAGED:
@@ -1147,7 +1385,8 @@ class SessionManager:
                     max_entries=self.write_modes.max_entries,
                 )
             except Exception:
-                self.write_modes.retire(copy_id, require_empty=False)
+                if self._creation_compensates():
+                    self.write_modes.retire(copy_id, require_empty=False)
                 raise
 
         try:
@@ -1155,7 +1394,7 @@ class SessionManager:
                 return self.store.create_with_capacity(
                     name,
                     max_sessions=self._max_sessions,
-                    description=source.description,
+                    description=description,
                     state=state,
                     write_mode=mode,
                     write_mode_source="explicit",
@@ -1164,10 +1403,12 @@ class SessionManager:
         except BaseException:
             # The document save failed after allocation: the staged record and
             # copied entries must not outlive the copy that was never published.
-            for copy_id in staged_copies:
-                self.write_modes.retire(copy_id, require_empty=False)
+            if self._creation_compensates():
+                for copy_id in staged_copies:
+                    self.write_modes.retire(copy_id, require_empty=False)
             raise
 
+    @routed(READ)
     def capture_source(
         self, session_id: str, expected_revision: int
     ) -> Tuple[Session, str]:
@@ -1245,39 +1486,27 @@ class SessionManager:
         # Fresh annotation ids and timestamps can grow the document: checked again.
         if len(json.dumps(document)) > DEFAULT_MAX_SESSION_DOCUMENT_BYTES - 1024:
             raise OpBatchTooLarge()
-        staged = []
-
-        def allocate(copy_id: str) -> None:
-            self.write_modes.record_staged(copy_id)
-            staged.append(copy_id)
-
-        try:
-            with self._creating_session():
-                session = self.store.create_with_capacity(
-                    name,
-                    max_sessions=self._max_sessions,
-                    description=source.description,
-                    state=state,
-                    write_mode=mode,
-                    write_mode_source="explicit",
-                    on_allocate=allocate if mode == WRITE_MODE_STAGED else None,
-                )[0]
-        except BaseException:
-            for copy_id in staged:
-                self.write_modes.retire(copy_id, require_empty=False)
-            raise
+        session = self.create_copy(session_id, name, source.description, state, mode)
         try:
             assign_access(session.id)
         except BaseException:
             try:
                 revoke_access(session.id)
             finally:
-                self.store.delete(session.id)
-                for copy_id in staged:
-                    self.write_modes.retire(copy_id, require_empty=False)
+                self.discard_copy(session.id, mode == WRITE_MODE_STAGED)
             raise
         return session, missing
 
+    @routed(WRITE)
+    def discard_copy(self, session_id: str, staged: bool) -> None:
+        """Remove a new copy whose access could not be assigned, where it runs:
+        its document, and its staged record when ``staged``, under one fence."""
+        with self.store.fenced(session_id):
+            self.store.delete(session_id)
+            if staged:
+                self.write_modes.retire(session_id, require_empty=False)
+
+    @routed(WRITE)
     def get_or_create(
         self, session_id: str, *, initial_op: Optional[Dict[str, Any]] = None
     ) -> Tuple[Session, bool]:
@@ -1348,6 +1577,7 @@ class SessionManager:
 
     # ---------------- write modes ----------------
 
+    @routed(WRITE)
     async def set_write_mode(
         self, session_id: str, write_mode: Any, client_id: Optional[str] = None
     ) -> Session:
@@ -1356,6 +1586,7 @@ class SessionManager:
         async with self._lock(session_id):
             return self._set_write_mode(session_id, mode, client_id or "rest")
 
+    @routed(WRITE)
     def set_write_mode_sync(
         self,
         session_id: str,
@@ -1405,21 +1636,25 @@ class SessionManager:
         if mode == WRITE_MODE_DIRECT:
             return session
         # The record first: from that moment every instance stages this
-        # session's writes. The op only mirrors and fans it out.
-        self.write_modes.record_staged(session_id)
-        try:
-            self._apply_op_sync(
-                session,
-                session_id,
-                client_id,
-                {"op": "write_mode_changed", "write_mode": WRITE_MODE_STAGED},
-                record_activity=False,
-            )
-        except Exception:
-            logger.exception(
-                "session %s is staged, but its write_mode_changed op failed",
-                session_id,
-            )
+        # session's writes. The op only mirrors and fans it out. Both under
+        # one fence, so a newer owner never sees the record without the op.
+        with self.store.fenced(session_id):
+            self.write_modes.record_staged(session_id)
+            try:
+                self._apply_op_sync(
+                    session,
+                    session_id,
+                    client_id,
+                    {"op": "write_mode_changed", "write_mode": WRITE_MODE_STAGED},
+                    record_activity=False,
+                )
+            except SessionEpochRejected:
+                raise
+            except Exception:
+                logger.exception(
+                    "session %s is staged, but its write_mode_changed op failed",
+                    session_id,
+                )
         return session
 
     def _retire_for_delete(
@@ -1432,7 +1667,8 @@ class SessionManager:
 
         Returns the write mode the session had. A layer holding entries
         without ``discard_staged`` raises ``LayerNotEmpty``, judged in the
-        unit that would retire, and nothing is deleted.
+        unit that would retire, and nothing is deleted. Callers run it and the
+        document's delete under one ``store.fenced``.
         """
         if self.write_modes.staged_status(session_id) != layer_store.STATUS_ACTIVE:
             return WRITE_MODE_DIRECT
@@ -1443,6 +1679,7 @@ class SessionManager:
 
     # ---------------- staged graph changes ----------------
 
+    @routed(READ)
     def check_session_seq(
         self, session_id: str, expected_session_seq: Optional[int]
     ) -> int:
@@ -1495,8 +1732,9 @@ class SessionManager:
             raise LayoutBusy()
         # The marker is taken before the commit point, so failing to take it
         # leaves the layer untouched; the seq check, the commit stamped with
-        # the next seq and the op that takes that seq are one live write.
-        with self.store.writing(session_id):
+        # the next seq and the op that takes that seq are one live write, the
+        # layer commit and the op's persist under one fence.
+        with self.store.writing(session_id), self.store.fenced(session_id):
             session = self.store.get(session_id)
             if session is None:
                 raise SessionNotFound()
@@ -1538,30 +1776,39 @@ class SessionManager:
         if pending is not None and pending["session_id"] == session_id:
             pending["events"].append(event)
         else:
-            self.bus.publish(session_id, event)
+            self.store.after_commit(
+                lambda: self.bus.publish(session_id, event), session_id
+            )
         return {**applied, "entry_versions": versions}
 
+    @routed(READ)
     def check_layer_op(self, session_id: str) -> None:
         """Refuse a discard or merge up front, as a staging op is refused:
         ``SessionNotFound`` without the session's document, ``LayoutBusy``
-        while an ``apply_ops`` batch holds its lock - so the op that follows
-        the layer change can always be applied."""
+        while an ``apply_ops`` batch holds its lock, ``SessionEpochRejected``
+        once a newer owner holds it - so the op that follows the layer change
+        can always be applied."""
         if not is_valid_session_id(session_id):
             raise SessionNotFound()
         if self.store.get(session_id) is None:
             raise SessionNotFound()
         if self._lock(session_id).locked():
             raise LayoutBusy()
+        self.store.check_epoch(session_id)
 
+    @routed(WRITE)
     def announce_layer_change(
         self, session_id: str, op: Dict[str, Any]
     ) -> Optional[Dict[str, Any]]:
         """Fan out a change the layer store has already made (§12, §15):
         ``graph_changes_discarded`` or ``graph_changes_merged``, carrying keys
-        only. The layer change is the commit point; this follows it, and a
-        failure here is logged, never undoes it. Records a session activity
+        only. The layer change is the commit point; this follows it, and any
+        other failure here is logged, never undoes it. Records a session activity
         entry with no inverse. Returns the applied op, or None when there was
-        no document left to apply it to or the session lock was held."""
+        no document left to apply it to or the session lock was held. Raises
+        ``SessionEpochRejected`` when a newer owner holds the session: the
+        caller runs the layer change and this under one ``store.fenced``, so
+        the change rolls back with it where the layer store joins."""
         session = (
             self.store.get(session_id) if is_valid_session_id(session_id) else None
         )
@@ -1593,11 +1840,15 @@ class SessionManager:
                 )
                 try:
                     self.store.persist(session)
+                except SessionEpochRejected:
+                    raise
                 except Exception:
                     logger.exception(
                         "layer of session %s changed; persisting its seq failed",
                         session_id,
                     )
+        except SessionEpochRejected:
+            raise
         except Exception:
             logger.exception("layer of session %s changed; its op failed", session_id)
             return None
@@ -1612,12 +1863,14 @@ class SessionManager:
         )
         return applied
 
+    @routed(READ)
     def get_session(self, session_id: str) -> Optional[Session]:
         return self.store.get(session_id)
 
     def list_sessions(self) -> List[Dict[str, Any]]:
         return self.store.list_meta()
 
+    @routed(WRITE)
     async def rename_session(
         self, session_id: str, name: Optional[str], client_id: Optional[str] = None
     ) -> Session:
@@ -1668,14 +1921,18 @@ class SessionManager:
         )
         return self.store.get(session_id)
 
+    @routed(WRITE, callbacks={"authorize_staged": "authorize_staged"})
     async def delete_session(
         self,
         session_id: str,
         deleted_by: Optional[str] = None,
         *,
         discard_staged: bool = False,
-        authorize_staged: Optional[Callable[[], None]] = None,
+        authorize_staged: Union[bool, Callable[[], None]] = False,
     ) -> bool:
+        """``authorize_staged`` runs, when the session is staged, under the
+        session lock: a callable as passed, ``True`` as
+        ``SessionAccess.authorize_staged_delete``."""
         # Same per-session lock apply_ops uses (R10): without it, an in-flight
         # apply_ops batch that already holds a `Session` reference can persist()
         # after this delete, resurrecting the file on disk.
@@ -1692,10 +1949,24 @@ class SessionManager:
         # session_id ever deleted); `max_sessions` already bounds how many
         # sessions can exist at once.
         async with self._lock(session_id):
-            write_mode = self._retire_for_delete(
-                session_id, discard_staged, authorize_staged
-            )
-            existed = self.store.delete(session_id) or write_mode == WRITE_MODE_STAGED
+            with self.store.fenced(session_id):
+                write_mode = self._retire_for_delete(
+                    session_id,
+                    discard_staged,
+                    (
+                        local_callback("delete_session", "authorize_staged")
+                        or functools.partial(
+                            self._require_access().authorize_staged_delete,
+                            session_id,
+                            discard_staged,
+                        )
+                    )
+                    if authorize_staged
+                    else None,
+                )
+                existed = (
+                    self.store.delete(session_id) or write_mode == WRITE_MODE_STAGED
+                )
         if existed:
             # Broadcast before tearing down so connected clients get the notice.
             # It carries the write mode, so a client leaving a staged session
@@ -1710,6 +1981,7 @@ class SessionManager:
             )
         return existed
 
+    @routed(WRITE)
     def rename_session_sync(
         self,
         session_id: str,
@@ -1757,6 +2029,7 @@ class SessionManager:
         self._apply_op_sync(session, session_id, actor, op)
         return session
 
+    @routed(WRITE)
     def describe_session_sync(
         self,
         session_id: str,
@@ -1793,6 +2066,7 @@ class SessionManager:
         self._apply_op_sync(session, session_id, actor, op)
         return session
 
+    @routed(WRITE)
     def delete_session_sync(
         self,
         session_id: str,
@@ -1825,8 +2099,9 @@ class SessionManager:
             raise RateLimited()
         if self._lock(session_id).locked():
             raise LayoutBusy()
-        write_mode = self._retire_for_delete(session_id, discard_staged)
-        existed = self.store.delete(session_id) or write_mode == WRITE_MODE_STAGED
+        with self.store.fenced(session_id):
+            write_mode = self._retire_for_delete(session_id, discard_staged)
+            existed = self.store.delete(session_id) or write_mode == WRITE_MODE_STAGED
         if existed:
             self.bus.publish(
                 session_id,
@@ -1838,12 +2113,20 @@ class SessionManager:
             )
         return existed
 
+    @routed(READ)
     def roster(self, session_id: str) -> List[Dict[str, Any]]:
         return self.presence.roster(session_id)
 
+    @routed(READ)
     def connected_count(self, session_id: str) -> int:
         return self.presence.count(session_id)
 
+    @routed(READ)
+    def lease_holder(self, session_id: str, annotation_id: str) -> Optional[str]:
+        """The client holding a live edit lease on ``annotation_id``, if any."""
+        return self.leases.snapshot(session_id).get(annotation_id)
+
+    @routed(READ)
     def claimed_elements(self, session_id: str) -> List[str]:
         """Element ids with a live selection claim (advisory soft-locks, D3).
 
@@ -1857,6 +2140,7 @@ class SessionManager:
 
     # ---------------- ops ----------------
 
+    @routed(WRITE, callbacks={"authorize_appearance": "authorize_appearance"})
     async def apply_ops(
         self,
         session_id: str,
@@ -1867,8 +2151,9 @@ class SessionManager:
         max_session_image_bytes: int = DEFAULT_MAX_SESSION_IMAGE_BYTES,
         max_session_document_bytes: int = DEFAULT_MAX_SESSION_DOCUMENT_BYTES,
         appearance_version: Optional[int] = None,
-        authorize_appearance: Optional[Callable[[], None]] = None,
+        authorize_appearance: Union[bool, Callable[[], None]] = False,
         precharged: bool = False,
+        acting_identity: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not is_valid_session_id(session_id):
             raise SessionNotFound()
@@ -1950,7 +2235,12 @@ class SessionManager:
                 )
             )
             if authorize_appearance and has_appearance:
-                authorize_appearance()
+                check = local_callback("apply_ops", "authorize_appearance")
+                if check is None:
+                    check = functools.partial(
+                        self._require_access().authorize_appearance, session_id
+                    )
+                check()
 
             if has_appearance and (
                 type(appearance_version) is not int or appearance_version != 1
@@ -2038,7 +2328,9 @@ class SessionManager:
                                 if holder is not None and holder != client_id:
                                     raise LeaseConflict(target, holder)
                             result = self.store.apply_state_op(
-                                session, {**op, "client_id": client_id}
+                                session,
+                                {**op, "client_id": client_id},
+                                acting_identity=acting_identity,
                             )
                             if result is None:
                                 continue  # legitimate no-op (e.g. update on deleted annotation)
@@ -2212,6 +2504,7 @@ class SessionManager:
         save.result()
         return cancelled
 
+    @routed(WRITE)
     def apply_layout(
         self,
         session_id: str,
@@ -2299,6 +2592,7 @@ class SessionManager:
         applied = self._apply_op_sync(session, session_id, client_id, op)
         return {"applied": applied, "revision": session.seq, "moved": len(target)}
 
+    @routed(WRITE)
     def add_node_refs(
         self,
         session_id: str,
@@ -2408,6 +2702,7 @@ class SessionManager:
             "node_count": len(session.state.get("node_refs", [])),
         }
 
+    @routed(WRITE)
     def remove_node_refs(
         self,
         session_id: str,
@@ -2491,6 +2786,7 @@ class SessionManager:
             "node_count": len(session.state.get("node_refs", [])),
         }
 
+    @routed(WRITE)
     def upsert_annotation(
         self,
         session_id: str,
@@ -2594,6 +2890,7 @@ class SessionManager:
             "annotation": applied.get("annotation"),
         }
 
+    @routed(WRITE)
     def upsert_image_annotation(
         self,
         session_id: str,
@@ -2741,6 +3038,7 @@ class SessionManager:
             "annotation": applied.get("annotation"),
         }
 
+    @routed(WRITE)
     def update_annotation(
         self,
         session_id: str,
@@ -2815,6 +3113,7 @@ class SessionManager:
             "annotation": applied.get("annotation"),
         }
 
+    @routed(WRITE)
     def delete_annotation(
         self,
         session_id: str,
@@ -2875,6 +3174,7 @@ class SessionManager:
         applied = self._apply_op_sync(session, session_id, client_id, op)
         return {"applied": applied, "revision": session.seq}
 
+    @routed(WRITE)
     def set_group_members(
         self,
         session_id: str,
@@ -2950,6 +3250,7 @@ class SessionManager:
         )
         return {"applied": applied, "revision": session.seq, "annotation": group}
 
+    @routed(READ)
     def list_activity(
         self, session_id: str, actor: Optional[str] = None, limit: int = 50
     ) -> List[Dict[str, Any]]:
@@ -2959,6 +3260,7 @@ class SessionManager:
             raise SessionNotFound()
         return self.store.list_activity(session, actor=actor, limit=limit)
 
+    @routed(WRITE)
     def undo_last_action(
         self,
         session_id: str,
@@ -2971,6 +3273,7 @@ class SessionManager:
             session_id, client_id, expected_revision=expected_revision
         )
 
+    @routed(WRITE)
     def redo_last_action(
         self,
         session_id: str,
@@ -3219,6 +3522,7 @@ class SessionManager:
         *,
         record_activity: bool = True,
         trusted_replay: bool = False,
+        server_created_by: bool = True,
         enforce_session_budgets: bool = False,
         before_broadcast: Optional[Callable[[], None]] = None,
     ) -> Optional[Dict[str, Any]]:
@@ -3259,6 +3563,7 @@ class SessionManager:
                     op,
                     record_activity=record_activity,
                     trusted_replay=trusted_replay,
+                    server_created_by=server_created_by,
                 )
                 if applied is not None:
                     if enforce_session_budgets:
@@ -3283,17 +3588,21 @@ class SessionManager:
         if applied is None:
             return None
 
-        if before_broadcast is not None:
-            before_broadcast()
-        self.bus.publish(
-            session_id,
-            {
-                "type": "op",
-                "client_id": client_id,
-                "op": applied,
-                "seq": applied["seq"],
-            },
-        )
+        def broadcast() -> None:
+            if before_broadcast is not None:
+                before_broadcast()
+            self.bus.publish(
+                session_id,
+                {
+                    "type": "op",
+                    "client_id": client_id,
+                    "op": applied,
+                    "seq": applied["seq"],
+                },
+            )
+
+        # Inside a caller's session transaction, only once it commits.
+        self.store.after_commit(broadcast, session_id)
         return applied
 
     @staticmethod
@@ -3308,6 +3617,10 @@ class SessionManager:
 
     # ---------------- realtime connect / catch-up ----------------
 
+    # connect and disconnect are not routed: a stream is served by the
+    # instance holding it, from the events the owner fans out over the bus.
+    # The presence, claims and leases they change are the owner's, so that
+    # part is routed (join_presence, leave_presence).
     def connect(
         self, session_id: str, client_id: str, display_name: Optional[str]
     ) -> Tuple[Subscription, Dict[str, Any]]:
@@ -3318,14 +3631,29 @@ class SessionManager:
         client's roster convergent.
         """
         subscription = self.bus.subscribe(session_id)
+        try:
+            member = self.join_presence(session_id, client_id, display_name)
+        except Exception:
+            self.bus.unsubscribe(subscription)
+            raise
+        return subscription, member
+
+    @routed(WRITE)
+    def join_presence(
+        self, session_id: str, client_id: str, display_name: Optional[str]
+    ) -> Dict[str, Any]:
         member = self.presence.join(session_id, client_id, display_name)
         self.bus.publish(session_id, {"type": "presence_joined", "member": member})
-        return subscription, member
+        return member
 
     def disconnect(
         self, session_id: str, client_id: str, subscription: Subscription
     ) -> None:
         self.bus.unsubscribe(subscription)
+        self.leave_presence(session_id, client_id)
+
+    @routed(WRITE)
+    def leave_presence(self, session_id: str, client_id: str) -> None:
         # presence.leave() returns the member only when the *last* live
         # connection for this client_id has closed.  On a fast reconnect the
         # old SSE closes while the new one is already open; in that case leave()
@@ -3379,6 +3707,7 @@ class SessionManager:
             logger.exception("shape library revision unreadable")
             return None
 
+    @routed(READ)
     def catch_up(
         self,
         session_id: str,
@@ -3435,12 +3764,26 @@ class SessionManager:
         carries the library revision instead. The event names only the entry
         and revision, never the definition or the other sessions using it.
         """
-        event = {"type": "library_invalidated", "key": key, "revision": revision}
         for session_id in session_ids:
-            self.bus.publish(session_id, dict(event))
+            # Routed per session: its subscribers are where it runs.
+            self.route(
+                "publish_library_invalidation",
+                WRITE,
+                session_id,
+                {"session_id": session_id, "key": key, "revision": revision},
+            )
+
+    def _publish_library_invalidation(
+        self, session_id: str, key: str, revision: int
+    ) -> None:
+        self.bus.publish(
+            session_id,
+            {"type": "library_invalidated", "key": key, "revision": revision},
+        )
 
     # ---------------- MCP push ----------------
 
+    @routed(WRITE)
     def materialize_command(self, session_id: str, command: Dict[str, Any]) -> bool:
         """Publish a missing session with the pushed membership already applied."""
         result = command.get("result") or {}
@@ -3488,6 +3831,7 @@ class SessionManager:
         on_published: Optional[Callable[[], None]] = None,
         *,
         membership_applied: bool = False,
+        on_withheld: Optional[Callable[[], None]] = None,
     ) -> bool:
         """Apply server-owned membership once, then broadcast the command.
 
@@ -3495,9 +3839,122 @@ class SessionManager:
         During an in-flight batch, acceptance queues delivery behind its lock;
         otherwise delivery completes inline. ``on_published`` runs only once
         the membership is applied and the command broadcast, inline or queued.
-        Returns ``False`` when the session is unknown so callers can fall back
-        to the legacy registry.
+        It is this request's own continuation, never part of the routed call:
+        when the router runs the push on another instance, it runs here once
+        that instance reports the push published, inline or, for a push it
+        queued, through the routed ``push_published``. Only when no event
+        loop here can follow a queued push does ``on_withheld`` run instead,
+        and ``on_published`` never does. Returns ``False`` when the session
+        is unknown so callers can fall back to the legacy registry.
         """
+        pending = [on_published] if on_published is not None else []
+        token = _on_published.set(pending)
+        try:
+            accepted = self.route(
+                "push_command",
+                WRITE,
+                session_id,
+                {
+                    "session_id": session_id,
+                    "command": command,
+                    "membership_applied": membership_applied,
+                    "follow": bool(pending),
+                },
+            )
+        finally:
+            _on_published.reset(token)
+        # A continuation still pending was not taken by a push executing here.
+        if pending and accepted is True:
+            pending.pop()()
+        elif pending and isinstance(accepted, str) and accepted != _PUSH_QUEUED:
+            self._follow_push(session_id, accepted, pending.pop(), on_withheld)
+        elif pending and accepted and on_withheld is not None:
+            on_withheld()
+        return bool(accepted)
+
+    # Routed by hand, to keep on_published out of the call.
+    push_command.session_route = WRITE
+
+    def _follow_push(
+        self,
+        session_id: str,
+        ticket: str,
+        on_published: Callable[[], None],
+        on_withheld: Optional[Callable[[], None]],
+    ) -> None:
+        """Run ``on_published`` once the owner that queued this push reports
+        it published."""
+
+        async def follow() -> None:
+            try:
+                if await self.route_async(
+                    "push_published",
+                    READ,
+                    session_id,
+                    {"session_id": session_id, "ticket": ticket},
+                ):
+                    on_published()
+            except Exception:
+                logger.exception("following push failed for session %s", session_id)
+            finally:
+                _release(on_published)
+
+        try:
+            running: Optional[asyncio.AbstractEventLoop] = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        loop = self._loop
+        if running is None and (loop is None or not loop.is_running()):
+            if on_withheld is not None:
+                on_withheld()
+            return
+        _hold(on_published)
+        if running is not None:
+            task = running.create_task(follow())
+            self._push_followers.add(task)
+            task.add_done_callback(self._push_followers.discard)
+        else:
+            asyncio.run_coroutine_threadsafe(follow(), loop)
+
+    async def _push_published(self, session_id: str, ticket: str) -> bool:
+        """Whether the push queued here under ``ticket`` published."""
+        with self._push_follows_lock:
+            follow = self._push_follows.pop(ticket, None)
+        if follow is None:
+            return False
+        await follow.settled.wait()
+        return bool(follow.published)
+
+    def _queue_follow(
+        self, on_published: Optional[Callable[[], None]], follow: bool
+    ) -> Tuple[Optional[Callable[[], None]], str]:
+        """The continuation a push queued here carries, and what accepting
+        it returns: a ticket when another instance follows it."""
+        if not follow:
+            _hold(on_published)
+            return on_published, _PUSH_QUEUED
+        ticket = f"{_PUSH_QUEUED}:{uuid.uuid4().hex}"
+        queued = _PushFollow()
+        _hold(queued)
+        with self._push_follows_lock:
+            self._push_follows[ticket] = queued
+            while len(self._push_follows) > _MAX_PUSH_FOLLOWS:
+                del self._push_follows[next(iter(self._push_follows))]
+        return queued, ticket
+
+    def _push_command(
+        self,
+        session_id: str,
+        command: Dict[str, Any],
+        membership_applied: bool = False,
+        follow: bool = False,
+    ) -> Union[bool, str]:
+        """``True`` once published, ``_PUSH_QUEUED`` (or a ticket for a push
+        another instance ``follow``s) when accepted for later."""
+        pending = _on_published.get()
+        on_published = pending.pop() if pending else None
+        # A follower's continuation is not here: the push came from elsewhere.
+        follow = follow and pending is None
         if self.store.get(session_id) is None:
             return False
         try:
@@ -3510,6 +3967,7 @@ class SessionManager:
             # thread) must not touch session state or the lock concurrently
             # with apply_ops: the push is accepted and applied on the loop.
             command = copy.deepcopy(command)
+            on_published, accepted = self._queue_follow(on_published, follow)
             loop.call_soon_threadsafe(
                 self._push_command_on_loop,
                 session_id,
@@ -3517,7 +3975,7 @@ class SessionManager:
                 on_published,
                 membership_applied,
             )
-            return True
+            return accepted
         queue_name = f"session-push:{session_id}"
         if self._lock(session_id).locked() or any(
             task.get_name() == queue_name for task in self._pending_pushes
@@ -3526,6 +3984,7 @@ class SessionManager:
             # the command alive and deliver it only after that batch commits or
             # rolls back, preserving op/command order for every subscriber.
             command = copy.deepcopy(command)
+            on_published, accepted = self._queue_follow(on_published, follow)
             task = asyncio.get_running_loop().create_task(
                 self._push_command_after_batch(
                     session_id, command, on_published, membership_applied
@@ -3534,7 +3993,7 @@ class SessionManager:
             )
             self._pending_pushes.add(task)
             task.add_done_callback(self._pending_pushes.discard)
-            return True
+            return accepted
         return self._publish_command(
             session_id, command, on_published, membership_applied
         )
@@ -3552,6 +4011,8 @@ class SessionManager:
             )
         except Exception:
             logger.exception("queued command failed for session %s", session_id)
+        finally:
+            _release(on_published)
 
     async def _push_command_after_batch(
         self,
@@ -3567,6 +4028,8 @@ class SessionManager:
                 )
         except Exception:
             logger.exception("queued command failed for session %s", session_id)
+        finally:
+            _release(on_published)
 
     def _publish_command(
         self,
@@ -3648,6 +4111,7 @@ class SessionManager:
 
     # ---------------- summon to viewport ----------------
 
+    @routed(WRITE)
     def summon_viewport(
         self, session_id: str, client_id: str, bounds: Any
     ) -> Dict[str, Any]:
@@ -3686,6 +4150,7 @@ class SessionManager:
             member.get("display_name") if member else None,
         )
 
+    @routed(WRITE)
     def summon_viewport_sync(
         self,
         session_id: str,

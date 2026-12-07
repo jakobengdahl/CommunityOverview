@@ -156,11 +156,16 @@ def test_a_composing_read_in_a_staged_session_answers_from_the_composed_view(
                     "type": "Actor",
                     "name": "staged-only",
                     "tags": ["staged-only"],
-                }
+                },
+                {"id": "staged-agent", "type": "Agent", "name": "staged-agent"},
             ],
             "edges": [],
         },
     )
+    modes = "/agents/modes?agent_id=staged-agent"
+    staged_agent = client.get(modes, headers={SESSION_ID_HEADER: sid})
+    assert staged_agent.json()["agent"]["agent_mode"] == "manual"
+    assert client.get(modes).status_code == 404
     # Keep semantic fallback from returning unrelated fixture nodes.
     query = {"query": "staged-only", "tags_all": ["staged-only"]}
     composed = client.post("/api/search", headers={SESSION_ID_HEADER: sid}, json=query)
@@ -331,11 +336,41 @@ def test_mcp_switches_a_session_to_staged_and_never_back(client):
         {"graph_staged_sessions": "true", "session_layer_max_entries": "+5"},
         {"graph_staged_sessions": "true", "session_layer_max_entries": "1_000"},
         {"graph_staged_sessions": "true", "session_layer_max_entries": "9" * 19},
+        {"session_backend": "sqlite"},
+        {"session_backend": "postgres", "graph_backend": "file"},
+        {"session_epoch_fencing": "maybe"},
+        {"session_epoch_fencing": "true"},
     ],
 )
 def test_unusable_staged_session_settings_fail_at_boot(app_config, changes):
     with pytest.raises(PersistenceConfigurationError):
         build_session_settings(dataclasses.replace(app_config, **changes))
+
+
+@pytest.mark.parametrize(
+    "raw, backend",
+    [(None, "file"), ("", "file"), (" File ", "file"), (" POSTGRES ", "postgres")],
+)
+def test_session_backend_is_trimmed_case_folded_and_defaults_to_file(
+    app_config, raw, backend
+):
+    config = dataclasses.replace(
+        app_config, graph_backend="postgres", session_backend=raw
+    )
+    assert build_session_settings(config).session_backend == backend
+
+
+@pytest.mark.parametrize("raw, fencing", [(None, False), (" True ", True)])
+def test_epoch_fencing_is_off_unless_configured_for_postgres_sessions(
+    app_config, raw, fencing
+):
+    config = dataclasses.replace(
+        app_config,
+        graph_backend="postgres",
+        session_backend="postgres",
+        session_epoch_fencing=raw,
+    )
+    assert build_session_settings(config).epoch_fencing is fencing
 
 
 @pytest.mark.parametrize(

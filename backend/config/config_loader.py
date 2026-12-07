@@ -36,6 +36,11 @@ from backend.runtime.request_context import (
     get_public_request_graph_selection_context,
     get_public_request_scope_context,
 )
+from backend.config.agent_modes import (
+    AgentModesConfig,
+    BuiltInAgentDefinition,
+    ExternalConnector,
+)
 from backend.config.model_profiles import ModelProfile, ModelProfilesConfig
 
 from backend.config.node_shapes import ShapeDefinition, ShapeName, sanitize_shapes
@@ -471,6 +476,9 @@ class SchemaFileConfig(BaseModel):
     # by default — that is the legacy single-provider mode (LLM_PROVIDER /
     # LLM_MODEL / OPENAI_API_KEY / ANTHROPIC_API_KEY environment variables).
     model_profiles: ModelProfilesConfig = Field(default_factory=ModelProfilesConfig)
+    # Built-in agent definitions and managed external connectors Agent nodes
+    # may reference (backend/config/agent_modes.py). Empty by default.
+    agent_modes: AgentModesConfig = Field(default_factory=AgentModesConfig)
 
     @model_validator(mode="after")
     def known_shape_references(self):
@@ -601,6 +609,7 @@ class ConfigLoader:
         self._sanitize_node_types(raw_config)
         self._sanitize_relationship_types(raw_config)
         self._sanitize_rest_interfaces(raw_config)
+        self._sanitize_agent_modes(raw_config)
         self._dropped_capability_ids = self._sanitize_capabilities(raw_config)
         self._config = SchemaFileConfig(**raw_config)
 
@@ -713,6 +722,48 @@ class ConfigLoader:
                 continue
             valid[type_name] = entry
         schema["relationship_types"] = valid
+
+    @staticmethod
+    def _sanitize_agent_modes(raw_config: Dict[str, Any]) -> None:
+        """Drop malformed ``agent_modes`` entries in place before validation,
+        so one bad entry costs only itself, not the whole profile config.
+        Agents that referenced a dropped entry read as unavailable."""
+        if "agent_modes" not in raw_config:
+            return
+        raw = raw_config["agent_modes"]
+        if not isinstance(raw, dict):
+            logger.warning("agent_modes must be an object — ignoring")
+            raw_config["agent_modes"] = {}
+            return
+        section: Dict[str, Any] = {}
+        for key, model in (
+            ("built_in", BuiltInAgentDefinition),
+            ("external_connectors", ExternalConnector),
+        ):
+            entries = raw.get(key, [])
+            if not isinstance(entries, list):
+                logger.warning("agent_modes.%s must be a list — ignoring", key)
+                entries = []
+            valid: List[Dict[str, Any]] = []
+            for index, entry in enumerate(entries):
+                try:
+                    entry_id = model(**entry).id
+                except Exception as exc:
+                    logger.warning(
+                        "Skipping invalid agent_modes.%s[%d]: %s", key, index, exc
+                    )
+                    continue
+                if any(v["id"] == entry_id for v in valid):
+                    logger.warning(
+                        "Skipping duplicate agent_modes.%s id %r", key, entry_id
+                    )
+                    continue
+                valid.append(entry)
+            section[key] = valid
+        unknown = set(raw) - set(section)
+        if unknown:
+            logger.warning("Ignoring unknown agent_modes keys %s", sorted(unknown))
+        raw_config["agent_modes"] = section
 
     @staticmethod
     def _sanitize_rest_interfaces(raw_config: Dict[str, Any]) -> None:
@@ -1310,6 +1361,17 @@ def get_model_profiles() -> List[ModelProfile]:
     """
     loader = _get_loader()
     return list(loader.config.model_profiles.profiles)
+
+
+def get_agent_modes_config() -> AgentModesConfig:
+    """Get the built-in agent definitions and external connectors.
+
+    The catalog is the loaded config's: read at startup, and replaced only
+    when the schema change coordinator (``backend/service/schema_changes.py``)
+    accepts a change. A schema file edited in place is never read here, so a
+    change the coordinator has not judged, or refused, is never adopted.
+    """
+    return _get_loader().config.agent_modes
 
 
 def get_model_profile_selection_enabled() -> bool:

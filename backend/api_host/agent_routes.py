@@ -39,6 +39,20 @@ def register_agent_routes(
         """Get available MCP integrations for agent configuration."""
         return agent_registry.get_available_mcp_integrations()
 
+    @app.get("/agents/modes")
+    async def agents_modes(request: Request, agent_id: Optional[str] = Query(None)):
+        """Agent modes, their configured choices, and one Agent's availability."""
+        with use_request_authorization(headers=request.headers):
+            result = graph_service.get_agent_modes(agent_id)
+        if result.get("error_code") == "access_denied":
+            raise HTTPException(
+                status_code=403, detail=result.get("message") or result.get("error")
+            )
+        if not result.get("success"):
+            raise HTTPException(status_code=404, detail=result.get("error"))
+        result.pop("success")
+        return result
+
     @app.get("/agents/skills")
     async def agents_skills(request: Request):
         """List Skill nodes from the graph for agent configuration."""

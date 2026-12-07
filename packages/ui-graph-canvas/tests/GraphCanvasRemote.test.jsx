@@ -1,3 +1,4 @@
+// covers: packages/ui-graph-canvas/src/components/GraphCanvas.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
@@ -51,6 +52,39 @@ function findResult(seed, predicate) {
 
 describe('GraphCanvas remote apply (design step 6)', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it('updates group attribution on membership and attribution broadcasts', () => {
+    const { rerender } = render(
+      <GraphCanvas
+        nodes={[]}
+        edges={[]}
+        remoteAnnotationOps={[
+          { action: 'membership', groupId: 'grp', members: ['a'], updated_by: 'editor' },
+        ]}
+      />
+    );
+    const seed = [
+      { id: 'grp', type: 'group', position: { x: 0, y: 0 }, data: { created_by: 'author' } },
+      { id: 'a', type: 'custom', position: { x: 1, y: 1 } },
+    ];
+    const result = findResult(
+      seed,
+      (r) => r.find((n) => n.id === 'grp')?.data.updated_by === 'editor'
+    );
+    expect(result.find((n) => n.id === 'a').parentId).toBe('grp');
+    expect(result.find((n) => n.id === 'grp').data.created_by).toBe('author');
+    hoisted.setNodes.mockClear();
+    rerender(
+      <GraphCanvas
+        nodes={[]}
+        edges={[]}
+        remoteAnnotationOps={[{ action: 'attribution', id: 'grp', updated_by: 'next' }]}
+      />
+    );
+    const next = findResult(seed, (r) => r.find((n) => n.id === 'grp')?.data.updated_by === 'next');
+    expect(next.find((n) => n.id === 'grp').data.created_by).toBe('author');
+    expect(next.find((n) => n.id === 'a').parentId).toBeUndefined();
+  });
 
   it('applies a remote absolute position to a matching node', () => {
     const onRemotePositionsApplied = vi.fn();

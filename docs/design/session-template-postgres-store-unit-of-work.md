@@ -1,6 +1,10 @@
 # Sessions and templates in PostgreSQL, part 2b: unit-of-work commit and failure semantics
 
-**Status:** Design (target state). Nothing here is implemented yet.
+**Status:** Design (target state). Build items 14-16 are implemented. Tests
+20-22 drive copy insertion's shape through `unit_of_work()` directly; the
+insertion itself, with its statement-free except block, runs in one unit
+since part 2a's item 7. The unit's undos and graph evidence are
+held by `GraphStorage` for the open unit, not on the binding.
 **Date:** 2026-12-01
 **Scope:** Open-source core only.
 **Part of:** [Sessions and templates in the graph's PostgreSQL database](session-template-postgres-store.md)

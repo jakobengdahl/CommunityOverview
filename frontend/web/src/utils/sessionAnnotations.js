@@ -116,6 +116,8 @@ export function annotationsToGroups(annotations) {
       // generic annotation's content.
       version: a.version,
       field_versions: a.field_versions,
+      created_by: a.created_by,
+      updated_by: a.updated_by,
     });
     for (const m of a.member_node_ids || []) parentIds[m] = a.id;
   }
@@ -159,6 +161,8 @@ export function groupsToAnnotations(viewGroups, parentIds) {
           rotation: g.rotation ?? 0,
           version: g.version,
           field_versions: g.field_versions,
+          created_by: g.created_by,
+          updated_by: g.updated_by,
         })
       );
     } catch (error) {
@@ -230,6 +234,8 @@ function genericAnnotationToOverlay(a) {
     // never diffs it as content — it just never received a real value.
     version: a.version,
     field_versions: a.field_versions,
+    created_by: a.created_by,
+    updated_by: a.updated_by,
   };
   if (a.type === 'text') {
     overlay.text = a.text || '';
@@ -302,6 +308,8 @@ function genericOverlayToAnnotation(o) {
     rotation: o.rotation ?? 0,
     version: o.version,
     field_versions: o.field_versions,
+    created_by: o.created_by,
+    updated_by: o.updated_by,
   };
   // `text` and `shape` (task-annotation-text-alignment-and-font) both carry
   // fontSize/font/textAlign under `style`, mirroring `text`'s pre-existing
@@ -392,6 +400,8 @@ function freehandAnnotationToOverlay(a) {
     rotation: a.geometry?.rotation ?? 0,
     version: a.version,
     field_versions: a.field_versions,
+    created_by: a.created_by,
+    updated_by: a.updated_by,
   };
 }
 
@@ -418,6 +428,8 @@ function freehandOverlayToAnnotation(o) {
     rotation: o.rotation ?? 0,
     version: o.version,
     field_versions: o.field_versions,
+    created_by: o.created_by,
+    updated_by: o.updated_by,
   };
   // Same geometry.w/h carry-through as label/line above — a stroke's shape
   // is `points`, not this field, but the stored value must still survive.
@@ -471,6 +483,8 @@ export function annotationsToOverlays(annotations) {
         rotation: a.geometry?.rotation ?? 0,
         version: a.version,
         field_versions: a.field_versions,
+        created_by: a.created_by,
+        updated_by: a.updated_by,
       });
     } else if (a?.type === 'label') {
       const overlay = {
@@ -496,6 +510,8 @@ export function annotationsToOverlays(annotations) {
         rotation: a.geometry?.rotation ?? 0,
         version: a.version,
         field_versions: a.field_versions,
+        created_by: a.created_by,
+        updated_by: a.updated_by,
       };
       const extraStyle = extraStyleOf(a.style, LABEL_STYLE_KEYS);
       if (extraStyle) overlay.extraStyle = extraStyle;
@@ -522,6 +538,8 @@ export function annotationsToOverlays(annotations) {
         rotation: a.geometry?.rotation ?? 0,
         version: a.version,
         field_versions: a.field_versions,
+        created_by: a.created_by,
+        updated_by: a.updated_by,
       };
       if (a.startAnchor) overlay.startAnchor = a.startAnchor;
       if (a.endAnchor) overlay.endAnchor = a.endAnchor;
@@ -571,6 +589,8 @@ export function overlaysToAnnotations(overlays) {
             rotation: o.rotation ?? 0,
             version: o.version,
             field_versions: o.field_versions,
+            created_by: o.created_by,
+            updated_by: o.updated_by,
           })
         );
         continue;
@@ -588,6 +608,8 @@ export function overlaysToAnnotations(overlays) {
           rotation: o.rotation ?? 0,
           version: o.version,
           field_versions: o.field_versions,
+          created_by: o.created_by,
+          updated_by: o.updated_by,
         };
         // Carry the overlay's geometry.w/h through (mirrors
         // genericOverlayToAnnotation's `if (o.size) input.size = o.size`) —
@@ -629,6 +651,8 @@ export function overlaysToAnnotations(overlays) {
         rotation: o.rotation ?? 0,
         version: o.version,
         field_versions: o.field_versions,
+        created_by: o.created_by,
+        updated_by: o.updated_by,
       };
       if (o.startAnchor) ann.startAnchor = o.startAnchor;
       if (o.endAnchor) ann.endAnchor = o.endAnchor;

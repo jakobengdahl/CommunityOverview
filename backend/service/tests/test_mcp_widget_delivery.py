@@ -1,3 +1,4 @@
+# covers: backend/service/mcp_tools.py, backend/service/mcp_widget.py
 """Protocol shape of the interactive graph widget delivered over MCP.
 
 The widget reaches ChatGPT and Claude through one mechanism, the MCP Apps
@@ -112,6 +113,42 @@ async def test_render_tool_returns_nodes_and_edges_as_structured_content(server)
     assert payload["query"] == "Alpha"
     assert {n["id"] for n in payload["nodes"]} == {"a1", "i1"}
     assert [(e["source"], e["target"]) for e in payload["edges"]] == [("a1", "i1")]
+
+
+@pytest.mark.asyncio
+async def test_render_tool_limits_payload_to_canvas_fields(widget_dist):
+    fields = {
+        "type": "Task",
+        "name": "Task",
+        "summary": "Summary",
+        "tags": ["tag"],
+        "subtypes": ["kind"],
+    }
+    nodes = [
+        {
+            "id": str(i),
+            **fields,
+            "metadata": {"large": "x" * 5000},
+            "description": "x" * 2000,
+        }
+        for i in range(50)
+    ]
+    nodes[0]["summary"] = ""
+    del nodes[1]["description"]
+    edges = [{"id": "edge", "source": "0", "target": "1", "type": "RELATES_TO"}]
+    service = Mock()
+    service.search_graph.return_value = {"nodes": nodes, "edges": edges}
+    mcp = MCPServer("widget-size")
+    register_mcp_tools(mcp, service, widget_dist_path=widget_dist)
+    async with await _session(mcp) as client:
+        result = await client.call_tool("show_graph_widget", {"query": "Task"})
+    payload = result.structured_content["result"]
+    expected = [{"id": str(i), **fields, "description": "x" * 2000} for i in range(50)]
+    expected[0]["summary"] = "x" * 100
+    del expected[1]["description"]
+    assert payload["nodes"] == expected
+    assert payload["edges"] == edges
+    assert len(result.model_dump_json()) < 250000
 
 
 @pytest.mark.asyncio

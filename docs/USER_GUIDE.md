@@ -626,7 +626,7 @@ Create an agent by right-clicking the canvas background → **Create Agent**, or
 dragging the Agent icon from the toolbar.
 
 ![Create Agent dialog](images/create-agent.png)
-*The Create Agent dialog. Agent configuration, MCP integrations, and event trigger settings are defined in a single form.*
+*The Create Agent dialog. Agent configuration, MCP integrations, and event trigger settings are defined in a single form. Screenshot note: this image predates the agent mode selector.*
 
 **Agent configuration:**
 
@@ -635,6 +635,19 @@ dragging the Agent icon from the toolbar.
 | **Enabled** | When checked, the agent begins listening to events immediately |
 | **Name / Description** | Identification — the agent appears as a node in the graph |
 | **Task Prompt** | Instructions added to the agent's base system prompt to define its behaviour |
+
+Choose an **Agent mode** when creating or editing an agent. **Manual** uses the task
+prompt and MCP integrations entered in the dialog. **Built-in** uses an enabled
+agent definition configured by the operator. **External** runs outside the core
+and requires a configured connector ID and a secret reference, not a credential.
+Use `secret://<connector-id>/<name>`: each segment has one to six hyphen-separated
+words, each word containing 1–12 lowercase letters followed by up to two digits.
+The connector segment must match the connector ID, and the name may not start
+with a reserved credential-format prefix. The dialog accepts exactly the
+references the server accepts and shows its validation errors. An agent's
+availability, and the reason when it is unavailable, appears in the agent's
+node details and in the edit dialog. An existing agent can become unavailable if its definition or connector is removed
+or disabled; choose an available configuration or ask the operator to restore it.
 
 **MCP Integrations** — which tool sets the agent may use:
 
@@ -1561,8 +1574,8 @@ connections. In the canvas you can search again and expand a node's neighbours;
 those calls go through the same MCP connection, so they see exactly what your
 account may see.
 
-Clients without interactive UI support get the same nodes and edges as a normal
-search result.
+Clients without interactive UI support get the matching nodes and edges with
+canvas fields. Use node details for the full record.
 
 ---
 

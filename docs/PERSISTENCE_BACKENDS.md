@@ -835,13 +835,18 @@ construction site to drift from that one.
 | `GRAPH_BACKEND` | `file` | `file` or `postgres` |
 | `GRAPH_POSTGRES_DSN` | *(unset)* | libpq connection string; required for `postgres` |
 | `GRAPH_POSTGRES_SCHEMA` | `public` | One database can hold several graphs, one per schema |
-| `GRAPH_POSTGRES_POOL_SIZE` | *(backend default)* | Connections this instance may hold; at least 1 |
+| `GRAPH_POSTGRES_POOL_SIZE` | *(backend default)* | Connections this instance may hold; at least 1, or at least 2 with `SESSION_BACKEND=postgres` |
 | `GRAPH_POSTGRES_SCOPE` | *(unset)* | An opaque identifier tagging this instance's rows; see *Keeping scopes apart*. Set-but-empty is refused, not read as unset |
+| `SESSION_BACKEND` | `file` | Where sessions and templates live: `file` (under `SESSIONS_DIR`) or `postgres` (the graph's schema; needs `GRAPH_BACKEND=postgres` and, when set, a `GRAPH_POSTGRES_POOL_SIZE` of at least 2). See *Sessions and templates in PostgreSQL* |
+| `SESSION_EPOCH_FENCING` | `false` | Reject session writes made under a superseded ownership epoch; needs `SESSION_BACKEND=postgres`. See *Ownership epoch fencing* |
 
-Six ways to get it wrong fail at boot rather than later, in
+Seven ways to get it wrong fail at boot rather than later, in
 `backend/api_host/persistence.py`: an unrecognised `GRAPH_BACKEND`, `postgres`
 with no DSN (unset, empty or whitespace), `postgres` without the psycopg extra
-installed, a `GRAPH_POSTGRES_POOL_SIZE` below 1, a `GRAPH_POSTGRES_SCOPE` set
+installed, a `GRAPH_POSTGRES_POOL_SIZE` below 1, a pool size below 2 with
+`SESSION_BACKEND=postgres` (sessions, templates and graph writes share the
+pool, so with one connection a graph writer queues behind a whole session
+transaction), a `GRAPH_POSTGRES_SCOPE` set
 to an empty value, and a `GRAPH_POSTGRES_SCOPE` set while `GRAPH_BACKEND` is
 not `postgres`. The last two are the ones where silence would be worst — a
 scope that is dropped leaves the instance with no isolation while the
@@ -857,11 +862,12 @@ where it is, and stops one more.** The vectors travel inline, as an
 `embedding` key on each node,
 rather than in the binary sidecar the file backend keeps beside `graph.json`.
 
-Sessions do not move. They stay file-backed in the directory `SESSIONS_DIR`
-names, or one derived from the graph path when it is unset, so two instances
-sharing a database but not that directory share a graph and not their
-sessions — see [CAPACITY.md](CAPACITY.md) for what that condition costs in
-practice.
+Sessions do not move unless `SESSION_BACKEND=postgres` asks them to. By
+default they stay file-backed in the directory `SESSIONS_DIR` names, or one
+derived from the graph path when it is unset, so two instances sharing a
+database but not that directory share a graph and not their sessions — see
+[CAPACITY.md](CAPACITY.md) for what that condition costs in practice. Moving
+them is an offline migration, below.
 
 Mutation history stops. `GraphStorage` builds its history sidecar only for a
 file-backed store, so under `postgres` the `/api/history` endpoints return
@@ -1288,16 +1294,146 @@ CREATE TABLE <schema>.session_store_state (
 `backend/core/postgres_session_store.py` stores session documents and mutable
 templates in the graph's schema, behind the same `SessionPersistenceBackend`
 protocol as the file backend
-([design](design/session-template-postgres-store.md)). It exists and is tested,
-but **no setting selects it yet**: sessions and templates stay file-backed in
-every deployment, and the server never constructs it. Its tables are created
-only by a `PostgresGraphPersistenceBackend` constructed with
-`session_store=True`, inside the boot migration and behind the same catalog
+([design](design/session-template-postgres-store.md)). `SESSION_BACKEND=postgres`
+selects it; the default, `file`, keeps sessions and templates in
+`SESSIONS_DIR` exactly as before. The value is trimmed and case-folded, empty
+is `file`, and any other value, or `postgres` without `GRAPH_BACKEND=postgres`,
+is refused at boot. `postgres` reuses the graph's DSN, schema, scope and pool.
+Its tables are created only by a `PostgresGraphPersistenceBackend` constructed
+with `session_store=True` (the server does so only for `SESSION_BACKEND=postgres`), inside the boot migration and behind the same catalog
 guard as the layer tables; a graph-only deployment gets neither table, and a
 role that may not create them is refused at boot with the statements above to
 provision. Rows are keyed by scope and id, so each scope sharing a schema holds
 its own session and template ids. With a scope configured, both tables get the
 same row-level policy as the graph tables.
+
+Session, template and layer statements share the graph's pool
+([locking design](design/session-template-postgres-store-locking.md)). A
+session or template transaction takes the store's in-process lock and checks
+out one connection at its first statement; every nested transaction and
+layer call on that thread joins it, so session work holds at most one pooled
+connection per instance. A unit of work is entered before any statement binds
+a connection and checks out the one the thread's statements then join;
+entering it after a statement has bound one raises `RuntimeError`. With `session_store=True` the backend's
+default pool is **5** (the graph keeps its 4) and a pool below **2** is
+refused; the server-wide bound stays `instance_count × (pool_size + 1)`. A
+graph-only backend keeps its default of 4. Peer instances evict cached
+sessions on a notification channel of their own, `co_sess_` plus the schema
+digest, never the graph's.
+
+A unit of work commits or rolls back as one
+([unit-of-work design](design/session-template-postgres-store-unit-of-work.md)).
+Graph events from inside it are held until it commits. Any failed graph
+batch inside it makes it roll back, even when the caller caught the error,
+and the unit then raises `GraphWriteFailed`. A `COMMIT` counts as rolled back
+only on an `ERROR`-severity answer with SQLSTATE `40001`, `40P01` or a
+refusal class, on a usable connection. Any other failed `COMMIT` drops the
+connection and is decided on the session rows the unit saved (else on its
+graph writes' tokens): landed completes the unit, not landed undoes it
+(`GraphWriteFailed`), and anything unproven re-reads the graph
+(`GraphWriteOutcomeUnknown`).
+
+##### Ownership epoch fencing
+
+An embedder that elects one owner instance per session binds the owner's
+epoch around each session operation it runs (`fencing_epoch` in
+`backend/core/session_routing.py`; see
+[`SESSION_WRITE_PATH_INVENTORY.md`](SESSION_WRITE_PATH_INVENTORY.md) §10).
+`SESSION_EPOCH_FENCING=true` (trimmed, case-folded; `postgres` session backend
+only, else refused at boot) makes the PostgreSQL session store check it: a
+session backend constructed with `fencing=True` creates
+`session_owner_epochs` (`record_id`, `epoch bigint`, `scope_id`, keyed by scope
+and id) behind the same catalog guard, and before each write made under an
+epoch it upserts that session's row to the epoch unless the row holds a
+higher one, in which case the write is refused with `SessionEpochRejected`.
+The row stays locked until the write's transaction ends and outlives a
+deleted session, so a deposed owner cannot bring one back. A staged-session
+merge runs the same upsert first inside its own merge transaction, so the
+row stays locked until the merge commits. Epochs are
+integers here; a write with no epoch bound is not fenced. A role that may
+not create the table must be granted SELECT, INSERT and UPDATE on one
+provisioned as above. Off, no table is created and every epoch is accepted;
+the file backend never checks.
+
+##### Which store serves a scope: the authority marker and boot guard
+
+Per scope, PostgreSQL serves sessions and templates while the scope's
+`authority` row exists in `session_store_state`; otherwise the files do
+([authority design](design/session-template-postgres-store-authority.md)).
+Two marker files, `<SESSIONS_DIR>/.session-authority` and
+`<SESSIONS_DIR>/templates/.session-authority`, say the same to what does not
+read the database. Each holds `{"store": "postgres", "scope_digest": ...}`,
+the SHA-256 of the schema, a NUL byte and the scope (empty when unscoped), so
+a marker from another scope is told apart (`foreign`) from this scope's, and
+a file that is neither is `damaged`. **One `SESSIONS_DIR` per scope**, shared
+by all of that scope's instances and by no other scope: a record file carries
+no scope, so a directory two scopes share cannot be migrated.
+
+At boot, before any session backend is built, `check_session_authority`
+(`backend/core/session_authority.py`) holds both directories'
+`.sessions.lock`, reads the markers, whether the directories hold records,
+and (on a PostgreSQL graph) the scope's `authority` and `migration` rows,
+and either boots or refuses with `SessionAuthorityRefused`, a
+`PersistenceConfigurationError` carrying `rule` and `remedy`. A `file` boot
+on a PostgreSQL graph only reads the catalog and creates no session table.
+A `postgres` boot of an empty scope with no files claims it: it writes both
+markers and inserts the `authority` row (`origin: fresh`) and a `synced`
+`migration` row, serialised against other booting instances; a later
+`postgres` boot over an emptied `SESSIONS_DIR` writes the markers again.
+The startup log names the session backend, the rule, whether
+`cross_store_transactions` is active, and whether this boot claimed the
+scope or restored a marker.
+
+| `remedy` | Meaning | What to run |
+|---|---|---|
+| `migrate` | the files hold the scope's records, or a migration has not cut over | `scripts/migrate_sessions_to_postgres.py` |
+| `export` | the rows are served, or an export or fresh claim stopped part-way | `scripts/migrate_sessions_to_postgres.py --export` |
+| `backups` | a replica changed outside the script (a restored copy, a write behind the cut-over) | restore the replica to drop from the backup taken before the last run, then run the script again |
+| `foreign_marker` | the marker belongs to another scope or schema | `--export` under that scope's settings, or correct this scope's `SESSIONS_DIR` |
+| `damaged_marker` | the marker is not one this build wrote | inspect and remove it by hand, then boot again |
+| `postgres_settings` | a file graph found a marker | boot or run the script with the PostgreSQL graph's settings it belongs to |
+
+##### Migration, export and rollback
+
+`scripts/migrate_sessions_to_postgres.py` moves one scope between the files
+and the rows, **with every instance of the scope stopped**
+([migration design](design/session-template-postgres-store-migration.md)).
+It reads `GRAPH_POSTGRES_DSN`, `GRAPH_POSTGRES_SCHEMA` and
+`GRAPH_POSTGRES_SCOPE` from the environment (never the DSN from argv) and
+`--sessions-dir`, else the server's `SESSIONS_DIR`. It holds both
+directories' locks from start to exit. Exit 0: done or nothing to do; 2:
+refused, nothing changed; 1: failed after a write, re-run to resume.
+
+- **Migration** (no flag). Refuses a foreign or damaged marker before it
+  creates any table, then creates the session tables, preflights every file
+  (strict UTF-8, JSON, id equal to the file name, a valid session with its
+  `created_at` and `updated_at` or a valid template record or tombstone, no id
+  both a session and a template) and syncs the
+  rows to the files in batches of 100: rows whose `(kind, id)` has no file are
+  deleted, changed or missing ones written, byte for byte. It then writes both
+  markers, re-reads both replicas, and in one transaction records the sync
+  point and inserts the `authority` row. Re-running resumes; a run that
+  cannot cut over removes its markers, and the files stay served.
+- **Export** (`--export`) is the rollback. It deletes the `authority` row,
+  writes every row back to its file (binary, so the file holds exactly the
+  row's bytes), removes files the rows no longer hold, verifies, records the
+  sync point and removes the markers. The rows stay as the unserved replica.
+  With the session tables absent it creates nothing.
+- Each run starts only while the replica it overwrites still equals the last
+  sync point (or already equals the source); otherwise it refuses with
+  `backups`, since it never merges two replicas. The shape library, user
+  preferences, the conversation taint registry and `.sessions.lock` stay in
+  `SESSIONS_DIR` in both modes and are never touched.
+- Back up both replicas before each run, with every instance stopped: a
+  filesystem copy of the whole `SESSIONS_DIR` and a dump of the graph schema.
+  Take them again after the run. The operator steps are in
+  [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md#moving-sessions-to-postgresql-offline-cut-over).
+- Downgrading to a build without this guard: run `--export` first; such a
+  build reads neither the markers nor the `authority` row.
+
+The write-time fences of part 3a (refusing a missed, still-running instance's
+writes after a cut-over) are not built: the cut-over is offline, and the boot
+guard is the enforcement.
 
 #### Keeping scopes apart
 

@@ -2540,6 +2540,26 @@ class TestGraphStorageConcurrency:
 
         assert len(errors) == 0, f"Errors: {errors}"
 
+    def test_reload_keeps_a_write_still_queued_for_the_store(
+        self, temp_storage, monkeypatch
+    ):
+        """reload() reads the store only after this instance's queued writes."""
+        import time
+
+        temp_storage.add_nodes([Node(id="n", type=NodeType.ACTOR, name="N")], [])
+        temp_storage.flush()
+        backend = temp_storage._persistence_backend
+        upsert = backend.upsert_node
+
+        def slow_upsert(node):
+            time.sleep(0.2)
+            upsert(node)
+
+        monkeypatch.setattr(backend, "upsert_node", slow_upsert)
+        temp_storage.set_nodes_archived(["n"], True)
+        temp_storage.reload()
+        assert temp_storage.get_node("n").archived is True
+
 
 class TestGraphStorageIncidentEdges:
     """Tests for get_incident_edges"""

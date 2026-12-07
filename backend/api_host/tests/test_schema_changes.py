@@ -124,7 +124,8 @@ def test_accepted_change_recomputes_and_announces_with_standard_events(live):
     assert config_loader.get_schema()["node_types"]["Dataset"]["description"] == (
         "Published tables"
     )
-    assert discover(live.client) == build_mcp_instructions() != instructions
+    assert 'get_skill(uri, file="SKILL.md")' in instructions
+    assert discover(live.client) == build_mcp_instructions(True) != instructions
     expected = SkillsExtension(
         [
             GraphSemanticsProvider(
@@ -138,7 +139,7 @@ def test_accepted_change_recomputes_and_announces_with_standard_events(live):
     assert [(e.event_type, e.entity.kind) for e in live.dispatched] == [
         (EventType.SCHEMA_UPDATE, EntityKind.SCHEMA)
     ]
-    assert live.seen == [(build_mcp_instructions(), expected)]
+    assert live.seen == [(build_mcp_instructions(True), expected)]
     assert live.events == [ResourcesListChanged(), ResourceUpdated(uri=SKILL_URI)]
 
     assert live.apply(lambda raw: None) == {"accepted": True, "changed": False}

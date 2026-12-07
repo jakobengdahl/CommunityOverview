@@ -226,6 +226,46 @@ class TestStateOps:
         assert "a" not in s.state["positions"]
         assert s.state["annotations"][0]["member_node_ids"] == ["b"]
 
+    @pytest.mark.parametrize("include_annotations", [False, True])
+    @pytest.mark.parametrize("actor", [None, "editor"])
+    def test_replace_node_removal_attributes_group(
+        self, tmp_path, include_annotations, actor
+    ):
+        from backend.core.session_manager import SessionManager
+        import asyncio
+
+        async def run():
+            store = _store(tmp_path)
+            mgr = SessionManager(store)
+            sid = mgr.create_session(name="group").id
+            group = {"id": "group", "type": "group", "member_node_ids": ["a", "b"]}
+            untouched = {"id": "other", "type": "group", "member_node_ids": ["b"]}
+            await mgr.apply_ops(
+                sid,
+                "client",
+                0,
+                [
+                    {"op": "nodes_added", "node_ids": ["a", "b"]},
+                    {"op": "annotation_created", "annotation": group},
+                    {"op": "annotation_created", "annotation": untouched},
+                ],
+            )
+            op = {"op": "nodes_replaced", "node_ids": ["b"]}
+            if include_annotations:
+                op["annotations"] = [group, untouched]
+            await mgr.apply_ops(sid, "client", 0, [op], acting_identity=actor)
+            changed, other = mgr.get_session(sid).state["annotations"]
+            assert changed["member_node_ids"] == ["b"]
+            assert changed["created_by"] == "client"
+            assert changed.get("updated_by") == actor
+            assert "updated_by" not in changed["field_versions"]
+            assert other.get("updated_by") is None
+            if actor is not None:
+                applied = store.ops_since(sid, mgr.get_session(sid).seq - 1)[0]
+                assert applied["annotations"][0]["updated_by"] == actor
+
+        asyncio.run(run())
+
     def test_session_described_persists_and_outlives_clearing_the_canvas(
         self, tmp_path
     ):
@@ -458,6 +498,45 @@ class TestStateOps:
         # base_version check would read 'text' as unchanged since that update.
         assert restored["version"] == update_version + 1
         assert restored["field_versions"].get("text") == restored["version"]
+
+    @pytest.mark.parametrize("undo_actor", [None, "undoer"])
+    def test_undo_redo_restores_snapshot_attribution(self, tmp_path, undo_actor):
+        """Undo and redo of an attributed edit restore each snapshot's
+        created_by/updated_by, whatever identity performs the replay."""
+        store = _store(tmp_path)
+        s = store.create()
+        store.apply_state_op(
+            s,
+            {
+                "op": "annotation_created",
+                "annotation": {"id": "note-1", "kind": "note"},
+                "client_id": "author",
+            },
+        )
+        store.apply_state_op(
+            s,
+            {
+                "op": "annotation_updated",
+                "annotation": {"id": "note-1", "kind": "note", "text": "hi"},
+                "client_id": "author",
+            },
+            acting_identity="editor",
+        )
+        record = store.find_latest_undoable(s, "author")
+
+        for replay, created_by, updated_by in (
+            (record["inverse_op"], "author", None),
+            (record["forward_op"], "author", "editor"),
+        ):
+            restored = store.apply_state_op(
+                s,
+                copy.deepcopy(replay),
+                record_activity=False,
+                trusted_replay=True,
+                acting_identity=undo_actor,
+            )["annotation"]
+            assert restored["created_by"] == created_by
+            assert restored.get("updated_by") == updated_by
 
     def test_stale_patch_to_a_field_undo_removed_conflicts(self, tmp_path):
         """The consequence of the field-version bump above: a writer still on
@@ -1221,3 +1300,31 @@ async def test_failed_implicit_creation_does_not_publish_or_delete(
     assert _store(tmp_path).get(sid) is None
     assert store.session_count() == 0
     assert manager.create_session()
+
+
+@pytest.mark.parametrize("backend_kind", ["file", "memory"])
+def test_implicit_creation_publish_failure_leaves_saved_session(
+    tmp_path, monkeypatch, backend_kind
+):
+    from backend.core.session_manager import SessionManager
+
+    backend = (
+        FileSessionPersistenceBackend(tmp_path / "sessions")
+        if backend_kind == "file"
+        else InMemorySessionPersistenceBackend()
+    )
+    store = SessionStore(backend)
+    manager = SessionManager(store)
+
+    def fail_publish(*args, **kwargs):
+        raise RuntimeError("publish failed")
+
+    monkeypatch.setattr(manager.bus, "publish", fail_publish)
+    with pytest.raises(RuntimeError, match="publish failed"):
+        manager.get_or_create(
+            "1234-5678",
+            initial_op={"op": "session_renamed", "name": "named", "client_id": "test"},
+        )
+    saved = SessionStore(backend).get("1234-5678")
+    assert saved is not None
+    assert saved.name == "named" and saved.seq == 1

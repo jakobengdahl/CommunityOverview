@@ -219,7 +219,7 @@ class AgentRegistry:
 
         started_count = 0
         for agent_config in agents:
-            if agent_config.enabled:
+            if agent_config.enabled and agent_config.runs_in_core:
                 try:
                     self._start_worker(agent_config)
                     started_count += 1
@@ -396,7 +396,7 @@ class AgentRegistry:
 
         try:
             config = AgentConfig.from_node(node)
-            if config.enabled:
+            if config.enabled and config.runs_in_core:
                 # Ensure runtime is initialized (handles dynamic creation
                 # when AGENTS_ENABLED was not set at startup)
                 if not self._ensure_initialized():
@@ -440,7 +440,9 @@ class AgentRegistry:
             with self._lock:
                 existing_worker = self._workers.get(node_id)
 
-                if config.enabled:
+                # An external (or invalid) mode runs no core worker; switching
+                # to one stops the worker like disabling does.
+                if config.enabled and config.runs_in_core:
                     if existing_worker:
                         existing_worker.reload_config(config)
 

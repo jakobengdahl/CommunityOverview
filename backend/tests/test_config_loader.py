@@ -1,11 +1,15 @@
 # covers: backend/config/config_loader.py
 """Loading and validation of schema configuration from JSON files."""
 
+import asyncio
 import os
 import json
 import tempfile
 import pytest
 from pathlib import Path
+from types import SimpleNamespace
+
+from backend.service.schema_changes import SchemaChangeCoordinator
 
 
 class TestConfigLoader:
@@ -1879,3 +1883,81 @@ class TestRestInterfacesNull:
 
         assert "Good" in schema["node_types"]
         assert not any("rest_interfaces" in r.getMessage() for r in caplog.records)
+
+
+def test_a_malformed_agent_modes_entry_drops_only_itself(tmp_path, monkeypatch):
+    from backend.config import config_loader
+
+    config_file = tmp_path / "schema_config.json"
+    full = {
+        "schema": {"node_types": {"Good": {"fields": ["name"]}}},
+        "agent_modes": {
+            "built_in": [
+                {"id": "ok", "name": "Ok", "task_prompt": "Review"},
+                {"id": "ok", "name": "Twin", "task_prompt": "Review"},
+                {"id": "no-prompt", "name": "Broken"},
+            ],
+            "external_connectors": [{"id": "c", "name": "C", "token": "x"}],
+        },
+    }
+    config_file.write_text(json.dumps(full), encoding="utf-8")
+    monkeypatch.setenv("SCHEMA_FILE", str(config_file))
+    config_loader.reset_loader()
+    try:
+        assert "Good" in config_loader.get_schema()["node_types"]
+        modes = config_loader.get_agent_modes_config()
+        assert [d.name for d in modes.built_in] == ["Ok"]
+        assert modes.external_connectors == []
+    finally:
+        monkeypatch.delenv("SCHEMA_FILE")
+        config_loader.reset_loader()
+
+
+def test_an_edited_agent_catalog_is_adopted_only_once_the_coordinator_accepts_it(
+    tmp_path, monkeypatch
+):
+    from backend.config import config_loader
+
+    config_file = tmp_path / "schema_config.json"
+
+    def write(built_in_ids):
+        config_file.write_text(
+            json.dumps(
+                {
+                    "agent_modes": {
+                        "built_in": [
+                            {"id": i, "name": i, "task_prompt": "Review"}
+                            for i in built_in_ids
+                        ]
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    def catalog():
+        return [d.id for d in config_loader.get_agent_modes_config().built_in]
+
+    write(["ok"])
+    monkeypatch.setenv("SCHEMA_FILE", str(config_file))
+    config_loader.reset_loader()
+    storage = SimpleNamespace(get_all_nodes=list, get_all_edges=list)
+    try:
+        assert catalog() == ["ok"]
+        write(["edited"])
+        assert catalog() == ["ok"]
+
+        coordinator = SchemaChangeCoordinator(storage)
+
+        def refuse(config):
+            raise RuntimeError("refused")
+
+        coordinator.add_listener(refuse)
+        assert asyncio.run(coordinator.apply())["error_code"] == "schema_rejected"
+        assert catalog() == ["ok"]
+
+        assert asyncio.run(SchemaChangeCoordinator(storage).apply())["accepted"]
+        assert catalog() == ["edited"]
+    finally:
+        monkeypatch.delenv("SCHEMA_FILE")
+        config_loader.reset_loader()

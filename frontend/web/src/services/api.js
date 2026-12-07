@@ -961,6 +961,17 @@ export async function decideAgentProposal(proposalId, action) {
 }
 
 /**
+ * The agent mode choices and, with an agent id, that Agent's availability.
+ * Sent in the active staged session, so a staged Agent reports its own.
+ * @param {string|null} agentId
+ * @returns {Promise<Object>}
+ */
+export async function getAgentModes(agentId) {
+  const query = agentId ? `?agent_id=${encodeURIComponent(agentId)}` : '';
+  return apiFetch(`${getPathRoot()}/agents/modes${query}`);
+}
+
+/**
  * Get chat service info
  * @returns {Promise<{llm_provider: string, supported_formats: string[]}>}
  */

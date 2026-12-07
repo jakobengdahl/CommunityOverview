@@ -101,12 +101,11 @@ from backend.runtime import session_context
 from backend.runtime.authorization import (
     GRAPH_ACTION_MUTATE,
     GRAPH_ACTION_READ,
-    GRAPH_OPERATION_STAGE,
     use_request_authorization,
 )
 from . import access, graph_merge_plan, session_capture, templates
 from .service import GraphService
-from .staging import outside_storage, refusal_result, session_storage_error
+from .staging import refusal_result, session_storage_error
 from .system_nodes import SYSTEM_CREATE_MODELS, make_system_create_tools
 
 logger = logging.getLogger(__name__)
@@ -143,15 +142,6 @@ _MCP_SESSION_CLIENT_ID = "mcp-agent"
 # SESSION_ID_RE also accepts the older two-group form, which is what the tools'
 # own docstring examples use, so the message must not name only the long one.
 _INVALID_SESSION_ID_ERROR = session_capture.INVALID_SESSION_ID_MESSAGE
-
-
-class _CopyDenied(Exception):
-    """The hook refused staging the source's changes into a copy, or the
-    copy's access assignments."""
-
-    def __init__(self, result: Dict[str, Any]):
-        super().__init__(result.get("message"))
-        self.result = result
 
 
 # Server-assigned default when an assistant creates a session without a name
@@ -975,7 +965,7 @@ def register_mcp_tools(
         Show matching nodes as an interactive graph the user can explore in the
         chat (search, expand neighbours). Use when the user asks to see,
         visualize or explore the graph. Hosts without interactive UI support
-        receive the same nodes and edges as ``search_graph``.
+        receive the matching nodes and edges with fields used by the canvas.
 
         Args:
             query: Search text, as for search_graph ("" or "*" lists nodes)
@@ -992,7 +982,25 @@ def register_mcp_tools(
             return result
         return {
             "query": query,
-            "nodes": result.get("nodes", []),
+            "nodes": [
+                {
+                    **{
+                        key: node[key]
+                        for key in (
+                            "id",
+                            "type",
+                            "name",
+                            "description",
+                            "tags",
+                            "subtypes",
+                        )
+                        if key in node
+                    },
+                    "summary": node.get("summary")
+                    or (node.get("description") or "")[:100],
+                }
+                for node in result.get("nodes", [])
+            ],
             "edges": result.get("edges", []),
         }
 
@@ -1150,6 +1158,29 @@ def register_mcp_tools(
 
     for create_tool in make_system_create_tools(service, event_origin="mcp").values():
         register_tool(create_tool)
+
+    @register_tool
+    def get_agent_modes(agent_id: Optional[str] = None) -> Dict[str, Any]:
+        """
+        List the agent modes and the configured choices for them, and with
+        agent_id report that Agent's availability.
+
+        Modes: manual (task prompt in the node), built_in (built_in_id names
+        one of `built_in`), external (external.connector_id names one of
+        `external_connectors`; external.secret_ref is a
+        secret://<connector-id>/<name> identifier, never a credential). Set
+        agent_mode and those fields with create_agent or update_node on the
+        Agent node's metadata.
+
+        Args:
+            agent_id: Optional Agent node id to report on
+
+        Returns:
+            Dict with modes, built_in, external_connectors and, with agent_id,
+            agent: {agent_mode, runtime, availability (available | disabled |
+            unavailable), error: {code, message} or null, capabilities}
+        """
+        return service.get_agent_modes(agent_id)
 
     @register_tool
     def add_nodes(
@@ -3322,38 +3353,17 @@ def register_mcp_tools(
         if denied:
             return denied
 
-        def authorize_staging() -> None:
-            denied = access.authorize_graph_access(
-                service.authorization_hook,
-                action=GRAPH_ACTION_MUTATE,
-                target="copy_visualization_session",
-                graph_operation=GRAPH_OPERATION_STAGE,
-                session_id=session_id,
-            )
-            if denied:
-                raise _CopyDenied(denied)
-
-        def assign_access(copy_id: str) -> None:
-            denied = access.assign_copied_session_access(
-                service.authorization_hook,
-                source_session_id=session_id,
-                copy_session_id=copy_id,
-            )
-            if denied:
-                raise _CopyDenied(denied)
-
         try:
             session = session_manager.copy_session(
                 session_id,
-                authorize_staging=outside_storage(authorize_staging),
-                assign_access=outside_storage(assign_access),
                 staged_by=access.build_mutation_actor_id(
                     target="copy_visualization_session"
                 ),
+                authorize=True,
             )
         except OSError:
             return session_storage_error()
-        except _CopyDenied as exc:
+        except access.SessionAccessDenied as exc:
             return exc.result
         except layer_store.LayerFull as exc:
             # The source holds more staged entries than the current cap.
@@ -6747,6 +6757,12 @@ def _push_to_session(
         except Exception:
             logger.exception("legacy push failed for session %s", session_id)
 
+    def _withhold_legacy() -> None:
+        # The owner instance queued the push and no event loop here can
+        # follow its publish, so the gated legacy render never comes after it.
+        nonlocal legacy_withheld
+        legacy_withheld = True
+
     if session_manager is not None:
         membership_applied = False
         if (
@@ -6795,6 +6811,7 @@ def _push_to_session(
                             command,
                             on_published=_send_legacy_after_apply,
                             membership_applied=membership_applied,
+                            on_withheld=_withhold_legacy,
                         )
                     )
                 else:
@@ -6808,7 +6825,7 @@ def _push_to_session(
                 # Applying the membership may be what failed (and rolled back),
                 # so a gated push is not sent to a legacy browser either.
                 legacy_withheld = legacy_gated and not legacy["sent"]
-    if hub_published and legacy_gated and not legacy["sent"]:
+    if hub_published and legacy_gated and not legacy["sent"] and not legacy_withheld:
         # Queued behind an in-flight batch: the legacy send follows the apply.
         # Like the queued hub publish, acceptance stands in for delivery.
         legacy["enqueued"] = bool(

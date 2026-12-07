@@ -71,13 +71,15 @@ import logging
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import psycopg
 from psycopg import sql
 from psycopg_pool import ConnectionPool
 
-from backend.core import layer_store
+from backend.core import layer_store, lock_order
+from backend.core.session_store import SessionStoreError
 from backend.core.actor_attribution import validate_erasure
 from backend.core.storage_backends import (
     BackendCapabilities,
@@ -86,7 +88,9 @@ from backend.core.storage_backends import (
     EntityRevisionConflict,
     ExternalChange,
     ExternalChangeRefused,
+    GraphWriteOutsideUnit,
     NodeTypeChanged,
+    REFUSAL_SQLSTATE_CLASSES,
     WriteRefusedByStore,
 )
 
@@ -184,6 +188,18 @@ _SESSION_TABLE_COLUMNS = {
     ),
 }
 
+# The ownership epoch fence (docs/PERSISTENCE_BACKENDS.md), created only when
+# a session backend is constructed with ``fencing=True``: the highest epoch
+# that has written each session, kept after the session's record is deleted.
+SESSION_EPOCH_TABLE = "session_owner_epochs"
+_SESSION_EPOCH_COLUMNS = (
+    "record_id text NOT NULL,"
+    " epoch bigint NOT NULL,"
+    " scope_id text,"
+    " scope_key text GENERATED ALWAYS AS (COALESCE(scope_id, '')) STORED,"
+    " PRIMARY KEY (scope_key, record_id)"
+)
+
 # Merges of one merge id are serialised on this advisory lock (two-argument
 # form, keyed per merge id), so two instances retrying one merge cannot both
 # apply it: the second finds the first's record.
@@ -210,6 +226,11 @@ WRITE_TOKEN_KEY = "_write_token"
 # not hold it for the pool's whole default wait, twice.
 EVIDENCE_CONNECT_TIMEOUT_SECONDS = 5.0
 
+# A COMMIT answered with one of these, or with a refusal class (a deferred
+# constraint), at ERROR severity on a usable connection, rolled back. Not
+# class 40 as a whole: 40003 (statement completion unknown) may have landed.
+KNOWN_ROLLBACK_SQLSTATES = frozenset({"40001", "40P01"})
+
 # Connections are the resource that scales with instance count, and the
 # server's ceiling is shared by every instance at once: stock PostgreSQL
 # allows 100, three of them reserved for superusers. Ten instances at ten
@@ -227,6 +248,22 @@ EVIDENCE_CONNECT_TIMEOUT_SECONDS = 5.0
 # default that is a quarter of the instance's write capacity; at pool_size=1
 # it is all of it.
 DEFAULT_POOL_SIZE = 4
+
+# With the session store on, session, template and layer statements share the
+# graph's pool, one connection at a time per instance (the store-lock holder),
+# so the default grows by one and graph writers keep their four. Two is a
+# liveness floor, not a deadlock bound: below it a graph writer queues behind
+# the session holder's whole transaction
+# (docs/design/session-template-postgres-store-locking.md, "Pool sizing").
+DEFAULT_SESSION_STORE_POOL_SIZE = 5
+MIN_SESSION_STORE_POOL_SIZE = 2
+
+# The exclusive lock of one scope and kind, two-argument form (int4, int4),
+# beside SAVE_LOCK_KEY and MERGE_LOCK_KEY. The second half is
+# hashtext(schema:scope:kind); a collision between two scopes only makes them
+# wait for each other.
+SESSION_LOCK_KEY = 1_872_015_735
+SESSION_KINDS = ("session", "template")
 
 # Whole-graph saves are serialised per store. Two of them running at once do
 # not merely race for last place: PostgreSQL's default isolation takes each
@@ -327,6 +364,12 @@ def _channel_for(schema: str) -> str:
     return "co_graph_" + hashlib.sha256(schema.encode("utf-8")).hexdigest()[:32]
 
 
+def _session_channel_for(schema: str) -> str:
+    """The session store's channel: never the graph's, whose listener reloads
+    the whole graph on any payload it cannot read."""
+    return "co_sess_" + hashlib.sha256(schema.encode("utf-8")).hexdigest()[:32]
+
+
 def _without_token(doc: Dict[str, Any]) -> Dict[str, Any]:
     """An entity as a read returns it: the write token is the store's own."""
     if WRITE_TOKEN_KEY in doc:
@@ -338,6 +381,77 @@ def _without_token(doc: Dict[str, Any]) -> Dict[str, Any]:
 def _stored_revision(doc: Dict[str, Any]) -> int:
     value = doc.get("revision") if isinstance(doc, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+class ConnectionAlreadyBound(RuntimeError):
+    """A checkout on a thread whose binding already holds a connection, by a
+    method that does not join it: refused at once rather than waiting on the
+    pool for a connection the thread itself may be what holds."""
+
+
+class StoreTransactionAborted(SessionStoreError):
+    """The thread's session-store transaction is rollback-only: a joined
+    statement failed, so nothing more runs and its owner rolls back."""
+
+
+class StoreCommitUnknown(SessionStoreError):
+    """The owner's COMMIT failed without an answer: it may have landed."""
+
+
+def commit_rolled_back(exc: BaseException, conn) -> bool:
+    """Whether a failed COMMIT provably rolled back: an ERROR-severity answer
+    with a known-rollback SQLSTATE, the connection still usable. Anything
+    else - no answer, FATAL or PANIC (which can follow a local commit), a
+    broken connection, no SQLSTATE - leaves the outcome unknown."""
+    if not isinstance(exc, psycopg.Error) or conn.closed or conn.broken:
+        return False
+    sqlstate = exc.sqlstate
+    if not isinstance(sqlstate, str):
+        return False
+    if (exc.diag.severity_nonlocalized or exc.diag.severity) != "ERROR":
+        return False
+    return (
+        sqlstate in KNOWN_ROLLBACK_SQLSTATES or sqlstate[:2] in REFUSAL_SQLSTATE_CLASSES
+    )
+
+
+# What a transaction's owner reports when it ends.
+COMMITTED = "committed"
+ROLLED_BACK = "rolled_back"
+UNKNOWN = "unknown"
+
+
+class StoreBinding:
+    """The thread's session-store transaction: its connection, once a
+    statement checked one out, and what commits or rolls back with it
+    (docs/design/session-template-postgres-store-locking.md, "The binding").
+
+    Per thread and never handed to another. ``depth`` counts the open
+    ``transaction()`` contexts on it and ``kinds`` their kinds; ``unit`` is
+    set while a ``unit_of_work()`` owns it. Once its owner commits or rolls
+    back it is ``spent`` until the contexts around it exit: they own nothing
+    then, and a context opened meanwhile gets a fresh binding of its own.
+    """
+
+    def __init__(self) -> None:
+        self.thread = threading.get_ident()
+        self.conn: Optional[psycopg.Connection] = None
+        self.keys: set = set()
+        self.kinds: List[str] = []
+        self.depth = 0
+        self.unit = False
+        self.spent = False
+        # Why every later statement must fail and the owner roll back.
+        self.rollback_only: Optional[str] = None
+        # (callback, session id of a bus publish, else None).
+        self.callbacks: List[Tuple[Callable[[], None], Optional[str]]] = []
+        # Session backend -> its part of the transaction (its _TxState).
+        self.states: Dict[Any, Any] = {}
+
+    @property
+    def open(self) -> bool:
+        """A database transaction is open on the binding."""
+        return self.conn is not None and not self.spent
 
 
 class ScopeIsolationUnavailable(RuntimeError):
@@ -394,14 +508,23 @@ class PostgresGraphPersistenceBackend:
         conninfo: str,
         *,
         schema: str = "public",
-        pool_size: int = DEFAULT_POOL_SIZE,
+        pool_size: Optional[int] = None,
         graph_name: str = "graph",
         scope: Optional[str] = None,
         staged_sessions: bool = False,
         session_store: bool = False,
     ):
+        if pool_size is None:
+            pool_size = (
+                DEFAULT_SESSION_STORE_POOL_SIZE if session_store else DEFAULT_POOL_SIZE
+            )
         if pool_size < 1:
             raise ValueError("pool_size must be at least 1")
+        if session_store and pool_size < MIN_SESSION_STORE_POOL_SIZE:
+            raise ValueError(
+                f"pool_size must be at least {MIN_SESSION_STORE_POOL_SIZE} with "
+                f"the session store on"
+            )
         # An empty scope is not an unscoped one. A host that templated the
         # value out of its environment sends "" where it meant to send an
         # identifier, and reading that as "no isolation wanted" is how a
@@ -445,6 +568,19 @@ class PostgresGraphPersistenceBackend:
         # the tests rely on exactly that.
         self._origin = uuid.uuid4().hex
         self._channel = _channel_for(schema)
+        self._session_channel = _session_channel_for(schema)
+        # The session and template backends on this instance, by kind; their
+        # transactions share the store lock and the thread's binding.
+        self._session_backends: Dict[str, Any] = {}
+        # A backend registered while listening asks the listener thread, the
+        # only user of the listening connection, to LISTEN on its channel.
+        self._sessions_requested = threading.Event()
+        self._sessions_subscribed = threading.Event()
+        self.store_lock = lock_order.OrderedRLock(lock_order.STORE, "store lock")
+        # Evictions after a rollback take SessionStore._lock, ordered before
+        # the store lock: held back until the thread's last hold is released.
+        self.store_lock.on_released = self._flush_reports
+        self._bindings = threading.local()
         self._listener: Optional[Callable[[ExternalChange], None]] = None
         self._listen_conn: Optional[psycopg.Connection] = None
         self._listen_thread: Optional[threading.Thread] = None
@@ -520,7 +656,7 @@ class PostgresGraphPersistenceBackend:
         with self._migrate_lock:
             if self._migrated:
                 return
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     conn.execute(
                         "SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK_KEY,)
@@ -626,7 +762,7 @@ class PostgresGraphPersistenceBackend:
                 ("graph_edges_target_idx", "((doc->>'target'))"),
             ):
                 try:
-                    with self._pool.connection() as conn:
+                    with self._connection() as conn:
                         state = self._index_state(conn, name)
                         if state == "valid":
                             continue
@@ -708,7 +844,7 @@ class PostgresGraphPersistenceBackend:
             # the indexes are: it may legitimately fail, and a failure inside
             # that transaction would take the tables down with it.
             self._ensure_scope_isolation()
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     self._claim_or_check_graph_identity(conn)
             self._migrated = True
@@ -780,6 +916,21 @@ class PostgresGraphPersistenceBackend:
                 f"grant SELECT, INSERT, UPDATE, DELETE on the tables and USAGE "
                 f"on the sequence - see docs/PERSISTENCE_BACKENDS.md"
             ) from exc
+
+    def ensure_session_epoch_table(self) -> None:
+        """Create the epoch fence table, under the migration lock and the
+        same catalog guard as the session tables."""
+        with self._connection() as conn, conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK_KEY,))
+            try:
+                self._create_missing(conn, SESSION_EPOCH_TABLE, _SESSION_EPOCH_COLUMNS)
+            except psycopg.errors.InsufficientPrivilege as exc:
+                raise RuntimeError(
+                    f"session epoch fencing is enabled, and its table "
+                    f"{self.schema}.{SESSION_EPOCH_TABLE} does not exist and this "
+                    f"role may not create it; provision it and grant SELECT, "
+                    f"INSERT, UPDATE on it - see docs/PERSISTENCE_BACKENDS.md"
+                ) from exc
 
     def _metadata_without_graph_identity(
         self, metadata: Dict[str, Any]
@@ -861,7 +1012,7 @@ class PostgresGraphPersistenceBackend:
             if conn is not None:
                 row = conn.execute(self._INDEX_STATE, (self.schema, name)).fetchone()
             else:
-                with self._pool.connection() as fresh:
+                with self._connection() as fresh:
                     row = fresh.execute(
                         self._INDEX_STATE, (self.schema, name)
                     ).fetchone()
@@ -911,7 +1062,7 @@ class PostgresGraphPersistenceBackend:
         return (bool(row[0]), bool(row[1]), bool(row[2]))
 
     def _try_provision_scope_isolation(self, table: str) -> None:
-        with self._pool.connection() as conn:
+        with self._connection() as conn:
             with conn.transaction():
                 if not self._column_present(conn, table):
                     conn.execute(
@@ -970,7 +1121,7 @@ class PostgresGraphPersistenceBackend:
 
     def _scope_isolation_state(self, table: str) -> Tuple[bool, bool]:
         """(column missing, server policy incomplete) after provisioning tried."""
-        with self._pool.connection() as conn:
+        with self._connection() as conn:
             if not self._column_present(conn, table):
                 return (True, False)
             if self._scope is None:
@@ -1167,6 +1318,362 @@ class PostgresGraphPersistenceBackend:
             return
         conn.execute("SELECT set_config(%s, %s, true)", (SCOPE_SETTING, self._scope))
 
+    # -- the session store's binding ------------------------------------------
+    #
+    # docs/design/session-template-postgres-store-locking.md. One binding per
+    # thread, shared by both session backends, the layer store and
+    # unit_of_work(). A statement issued while a transaction() or unit is open
+    # checks out one connection and binds it; joined calls then run on it and
+    # never set up a transaction of their own.
+
+    def _binding_stack(self) -> List[StoreBinding]:
+        stack = getattr(self._bindings, "stack", None)
+        if stack is None:
+            stack = self._bindings.stack = [StoreBinding()]
+            self._bindings.reports = []
+        return stack
+
+    def binding(self) -> StoreBinding:
+        return self._binding_stack()[-1]
+
+    @contextmanager
+    def _connection(self, timeout: Optional[float] = None) -> Iterator[Any]:
+        """Every pooled checkout that does not join the thread's binding."""
+        if self.binding().conn is not None:
+            recorder = lock_order.recorder()
+            if recorder is not None:
+                recorder.note("checked out beside a bound connection")
+            raise ConnectionAlreadyBound(
+                "this thread's session-store transaction holds a connection"
+            )
+        recorder = lock_order.recorder()
+        if recorder is not None:
+            recorder.checkout()
+        try:
+            if timeout is None:
+                with self._pool.connection() as conn:
+                    yield conn
+            else:
+                with self._pool.connection(timeout=timeout) as conn:
+                    yield conn
+        finally:
+            if recorder is not None:
+                recorder.checkin()
+
+    def bound_connection(self) -> Optional[Any]:
+        """The thread's bound connection, checked out and set up at the first
+        statement of an open transaction() or unit; None when nothing is open
+        or the binding is spent, so the caller runs on its own connection."""
+        binding = self.binding()
+        if binding.spent or not (binding.depth or binding.unit):
+            return None
+        if binding.rollback_only is not None:
+            raise StoreTransactionAborted(binding.rollback_only)
+        if binding.conn is not None:
+            return binding.conn
+        if not self._migrated:
+            recorder = lock_order.recorder()
+            if recorder is not None:
+                recorder.note("a joined call reached the migration")
+        recorder = lock_order.recorder()
+        if recorder is not None:
+            recorder.checkout()
+        try:
+            conn = self._pool.getconn()
+        except BaseException:
+            if recorder is not None:
+                recorder.checkin()
+            raise
+        binding.conn = conn
+        # Only the opener issues these, as the transaction's first two
+        # statements: PostgreSQL refuses SET TRANSACTION after any query.
+        self._bound_execute(binding, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        if self._scope is not None:
+            self._bound_execute(
+                binding,
+                "SELECT set_config(%s, %s, true)",
+                (SCOPE_SETTING, self._scope),
+            )
+        for kind in list(binding.kinds):
+            self.take_session_keys(binding, kind)
+        return conn
+
+    def _bound_execute(self, binding: StoreBinding, query, params=()):
+        if binding.rollback_only is not None:
+            raise StoreTransactionAborted(binding.rollback_only)
+        try:
+            return binding.conn.execute(query, params)
+        except psycopg.Error as exc:
+            binding.rollback_only = f"a statement failed: {exc}"
+            raise
+
+    def _lock_name(self, kind: str) -> str:
+        return f"{self.schema}:{self._scope or ''}:{kind}"
+
+    def take_session_keys(self, binding: StoreBinding, kind: str) -> None:
+        """Lock 4, and lock 5 for a template transaction, on the bound
+        connection. A template transaction takes the session key first, so
+        every transaction that can insert a record of the scope holds it."""
+        wanted = ["session"] if kind == "session" else list(SESSION_KINDS)
+        for name in wanted:
+            if name in binding.keys:
+                continue
+            self._bound_execute(
+                binding,
+                "SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
+                (SESSION_LOCK_KEY, self._lock_name(name)),
+            )
+            binding.keys.add(name)
+        recorder = lock_order.recorder()
+        if recorder is not None:
+            recorder.keys_taken(binding.keys)
+
+    @contextmanager
+    def store_transaction(self, kind: str) -> Iterator[StoreBinding]:
+        """A session or template ``transaction()``: the store lock, and the
+        thread's database transaction, opened lazily and committed by its
+        owner (the open unit, else the outermost context) at exit."""
+        self.store_lock.acquire()
+        stack = self._binding_stack()
+        binding = stack[-1]
+        pushed = binding.spent
+        if pushed:
+            binding = StoreBinding()
+            stack.append(binding)
+        binding.depth += 1
+        binding.kinds.append(kind)
+        self._note_kinds(binding)
+        failed = False
+        try:
+            if binding.conn is not None:
+                self.take_session_keys(binding, kind)
+            yield binding
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            binding.depth -= 1
+            binding.kinds.pop()
+            self._note_kinds(binding)
+            try:
+                if not binding.depth and not binding.unit:
+                    if binding.open:
+                        self._end_transaction(binding, raising=not failed)
+            finally:
+                if not binding.depth and not binding.unit:
+                    self._reset(binding)
+                    if pushed:
+                        stack.pop()
+                self.store_lock.release()
+
+    @contextmanager
+    def unit_of_work(self, resolve=None) -> Iterator[StoreBinding]:
+        """A database transaction graph writes may join, owned by this unit
+        whatever transaction() contexts are open around it. Entered with no
+        connection bound; it checks out and takes the keys of the open kinds
+        at entry, and commits or rolls back at its exit.
+
+        ``resolve(outcome, body_returned, commit_error, saved)`` decides the
+        unit's exit once the binding is spent and before any callback runs
+        (docs/design/session-template-postgres-store-unit-of-work.md): it
+        returns whether the unit landed and the error to raise, if any.
+        ``saved`` lists the session rows the unit saved, for an unknown
+        outcome's evidence."""
+        self.refuse_late_unit()
+        binding = self.binding()
+        self._ensure_schema()
+        binding.unit = True
+        failed = False
+        try:
+            self.bound_connection()
+            yield binding
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            try:
+                if binding.open:
+                    self._end_transaction(binding, raising=not failed, resolve=resolve)
+            finally:
+                binding.unit = False
+                if binding.depth:
+                    binding.spent = True
+                else:
+                    self._reset(binding)
+                if not self.store_lock.held_by_me():
+                    self._flush_reports()
+
+    def refuse_late_unit(self) -> None:
+        """Raise when this thread may not enter ``unit_of_work()``: without the
+        capability, or once a statement bound a connection or a unit ran."""
+        if not self.capabilities().cross_store_transactions:
+            raise RuntimeError("this backend does not declare cross_store_transactions")
+        binding = self.binding()
+        if binding.conn is not None or binding.unit or binding.spent:
+            raise RuntimeError(
+                "unit_of_work() entered after a statement bound a connection"
+            )
+
+    def in_unit(self) -> bool:
+        """A unit owns the thread's open transaction. False once it commits
+        or rolls back, so after-commit callbacks write as calls outside it."""
+        binding = self.binding()
+        return binding.unit and not binding.spent
+
+    def holds_bound_connection(self) -> bool:
+        binding = self.binding()
+        return binding.open
+
+    def after_commit(
+        self, callback: Callable[[], None], session_id: Optional[str] = None
+    ) -> bool:
+        """Hold ``callback`` until the thread's open database transaction
+        commits; False, without holding it, when none is open. ``session_id``
+        marks a publish on that session's bus, which a unit whose unknown
+        outcome landed replaces with the session's eviction."""
+        binding = self.binding()
+        if not binding.open:
+            return False
+        binding.callbacks.append((callback, session_id))
+        return True
+
+    def is_rollback_only(self) -> bool:
+        binding = self.binding()
+        return binding.open and binding.rollback_only is not None
+
+    def mark_rollback_only(self, reason: str) -> None:
+        binding = self.binding()
+        if binding.open and binding.rollback_only is None:
+            binding.rollback_only = reason
+
+    def _note_kinds(self, binding: StoreBinding) -> None:
+        recorder = lock_order.recorder()
+        if recorder is not None:
+            recorder.kinds_open(binding.kinds)
+
+    def _reset(self, binding: StoreBinding) -> None:
+        binding.spent = False
+        binding.rollback_only = None
+        binding.callbacks = []
+        binding.states = {}
+        binding.keys = set()
+
+    def _end_transaction(
+        self, binding: StoreBinding, raising: bool, resolve=None
+    ) -> None:
+        """Commit, or roll back when the body raised (``raising`` False) or
+        the binding is rollback-only; then return the connection (discarded
+        on an unknown outcome), mark the binding spent, let a unit's
+        ``resolve`` decide its exit, and run or drop the callbacks."""
+        conn = binding.conn
+        aborted = binding.rollback_only
+        outcome = ROLLED_BACK
+        error: Optional[BaseException] = None
+        if raising and aborted is None:
+            try:
+                conn.commit()
+                outcome = COMMITTED
+            except Exception as exc:
+                error = exc
+                outcome = ROLLED_BACK if commit_rolled_back(exc, conn) else UNKNOWN
+        if outcome == UNKNOWN:
+            # The pool discards a closed connection and opens another.
+            try:
+                conn.close()
+            except Exception:
+                logger.debug(
+                    "closing a connection of unknown state failed", exc_info=True
+                )
+        elif outcome != COMMITTED and not conn.closed:
+            try:
+                conn.rollback()
+            except Exception:
+                logger.debug("session store rollback failed", exc_info=True)
+        saved = []
+        reports = []
+        for backend, state in binding.states.items():
+            for record_id in sorted(state.saved):
+                saved.append(
+                    (
+                        backend,
+                        record_id,
+                        state.bases.get(record_id),
+                        state.loaded.get(record_id),
+                    )
+                )
+            report = backend._finish(state, outcome)
+            if report is not None:
+                reports.append((backend, outcome, report))
+        callbacks = binding.callbacks
+        binding.conn = None
+        binding.spent = True
+        binding.rollback_only = None
+        binding.callbacks = []
+        binding.states = {}
+        binding.keys = set()
+        self._pool.putconn(conn)
+        recorder = lock_order.recorder()
+        if recorder is not None:
+            recorder.checkin()
+            recorder.keys_taken(set())
+        self._bindings.reports.extend(reports)
+        landed, raised = outcome == COMMITTED, None
+        if resolve is not None:
+            landed, raised = resolve(outcome, raising, error, saved)
+        if outcome == COMMITTED:
+            for callback, _ in callbacks:
+                callback()
+        elif landed:
+            # Each session the unit wrote is evicted; its subscribers get
+            # resync in place of the publishes.
+            for callback, session_id in callbacks:
+                if session_id is None:
+                    callback()
+        # Eviction takes SessionStore._lock, which is ordered before the store
+        # lock: it runs now only where the thread already holds the former or
+        # no longer holds the latter, else once the store lock is released.
+        if not self.store_lock.held_by_me() or any(
+            backend.report_lock_held() for backend, _, _ in reports
+        ):
+            self._flush_reports()
+        if raised is not None:
+            raise raised
+        if outcome == UNKNOWN and not landed:
+            raise StoreCommitUnknown(f"commit outcome unknown: {error}") from error
+        if raising and error is not None and outcome == ROLLED_BACK:
+            raise StoreTransactionAborted(f"commit refused: {error}") from error
+        if raising and aborted is not None:
+            raise StoreTransactionAborted(aborted)
+
+    def _flush_reports(self) -> None:
+        reports = getattr(self._bindings, "reports", None)
+        if not reports:
+            return
+        pending = list(reports)
+        reports.clear()
+        for backend, outcome, report in pending:
+            backend._report(outcome, report)
+
+    def run_joined(self, work, *, label: str):
+        """Run ``work(conn)`` in a savepoint on the bound connection: no setup
+        statements and no retry. A deadlock or serialization failure leaves
+        the transaction rollback-only, since a retry inside the savepoint
+        would wait again on the locks taken before it."""
+        binding = self.binding()
+        conn = self.bound_connection()
+        try:
+            with conn.transaction():
+                return work(conn)
+        except (
+            psycopg.errors.DeadlockDetected,
+            psycopg.errors.SerializationFailure,
+        ) as exc:
+            binding.rollback_only = f"{label}: {type(exc).__name__}"
+            raise StoreTransactionAborted(binding.rollback_only) from exc
+        except psycopg.OperationalError as exc:
+            binding.rollback_only = f"{label}: {exc}"
+            raise
+
     # -- snapshot contract ---------------------------------------------------
 
     def capabilities(self) -> BackendCapabilities:
@@ -1178,6 +1685,9 @@ class PostgresGraphPersistenceBackend:
             revision_enforcement=True,
             staged_sessions=self._staged_sessions,
             batch_conditions=True,
+            # Only once the PostgreSQL session backend sits on this instance,
+            # and so on this pool.
+            cross_store_transactions="session" in self._session_backends,
         )
 
     # -- traversal contract --------------------------------------------------
@@ -1283,7 +1793,7 @@ class PostgresGraphPersistenceBackend:
             },
         )
         anchor_scope, anchor_params = self._and_scope()
-        with self._pool.connection() as conn, conn.transaction():
+        with self._connection() as conn, conn.transaction():
             # One moment, like the load, and for the same reason. A traversal
             # is N+1 statements on one connection, and PostgreSQL's default
             # isolation takes its snapshot per STATEMENT: without this, level 2
@@ -1364,7 +1874,7 @@ class PostgresGraphPersistenceBackend:
 
     def exists(self) -> bool:
         self._ensure_schema()
-        with self._pool.connection() as conn:
+        with self._connection() as conn:
             with conn.transaction():
                 self._claim_or_check_graph_identity(conn)
                 row = conn.execute(
@@ -1399,7 +1909,7 @@ class PostgresGraphPersistenceBackend:
         is left on the connection when it goes back to the pool.
         """
         self._ensure_schema()
-        with self._pool.connection() as conn:
+        with self._connection() as conn:
             with conn.transaction():
                 # Must be the transaction's first statement.
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -1451,7 +1961,7 @@ class PostgresGraphPersistenceBackend:
         edges = list(data.get("edges") or [])
         metadata = self._metadata_without_graph_identity(data.get("metadata") or {})
         metadata[GRAPH_IDENTITY_KEY] = self._graph_name
-        with self._pool.connection() as conn:
+        with self._connection() as conn:
             with conn.transaction():
                 # Stated rather than inherited. The lock below only delivers
                 # what it promises because the DELETE that follows takes a
@@ -1567,7 +2077,7 @@ class PostgresGraphPersistenceBackend:
             )
 
         try:
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 conn.add_notice_handler(_report)
                 try:
                     for table in ("graph_nodes", "graph_edges"):
@@ -1665,6 +2175,15 @@ class PostgresGraphPersistenceBackend:
         verified first, in the same transaction - see `_verify_conditions`.
         """
         self._ensure_schema()
+        binding = self.binding()
+        if self.in_unit():
+            return self._apply_batch_joined(
+                binding, operations, write_token, conditions
+            )
+        if binding.open:
+            raise GraphWriteOutsideUnit(
+                "a graph batch on a thread with a bound session-store connection"
+            )
         for attempt in range(self.DEADLOCK_RETRIES + 1):
             try:
                 if conditions is None:
@@ -1697,7 +2216,7 @@ class PostgresGraphPersistenceBackend:
         write_token: Optional[str],
         conditions: Optional[BatchConditions] = None,
     ) -> List[Optional[int]]:
-        with self._pool.connection() as conn:
+        with self._connection() as conn:
             with conn.transaction():
                 # Same reason as the save: last-writer-wins on a contended
                 # row is a READ COMMITTED behaviour. Under a REPEATABLE READ
@@ -1705,43 +2224,82 @@ class PostgresGraphPersistenceBackend:
                 # failure instead of waiting and winning.
                 conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
                 self._bind_scope(conn)
-                conn.execute(
-                    "SELECT pg_advisory_xact_lock_shared(%s, hashtext(%s))",
-                    (SAVE_LOCK_KEY, self.schema),
+                return self._apply_batch_in(conn, operations, write_token, conditions)
+
+    def _apply_batch_joined(
+        self,
+        binding: StoreBinding,
+        operations: Sequence[EntityOperation],
+        write_token: Optional[str],
+        conditions: Optional[BatchConditions],
+    ) -> List[Optional[int]]:
+        """A batch inside the unit, on its connection: no setup statements,
+        no savepoint and no retry. Any failure leaves the unit rollback-only,
+        since the batch may have written rows before it raised."""
+        if binding.thread != threading.get_ident():  # pragma: no cover - guard
+            raise RuntimeError("a joined batch ran off the binding's thread")
+        conn = self.bound_connection()
+        try:
+            return self._apply_batch_in(conn, operations, write_token, conditions)
+        except BaseException as exc:
+            if binding.rollback_only is None:
+                binding.rollback_only = f"a graph batch failed: {type(exc).__name__}"
+            if (
+                isinstance(
+                    exc,
+                    (psycopg.DataError, psycopg.ProgrammingError, UnicodeEncodeError),
                 )
-                self._claim_or_check_graph_identity(conn)
-                if conditions is not None:
-                    self._verify_conditions(conn, conditions)
-                checks = [
-                    layer_store.MergeCheck.incident_edges(
-                        op.entity_id,
-                        [eid for eid, _ in op.incident_edge_revisions],
-                        revisions=dict(op.incident_edge_revisions),
-                    )
-                    for op in operations
-                    if op.incident_edge_revisions is not None
-                ]
-                try:
-                    self._verify_incident_edges(conn, checks)
-                except layer_store.MergeRaced as exc:
-                    # Refuse atomically without exposing stored incident edges.
-                    raise EntityRevisionConflict(
-                        "node", checks[0].entity_id, None, None
-                    ) from exc
-                self._hold_endpoints(conn, operations)
-                created_nodes = []
-                revisions = [
-                    self._apply_one(conn, operation, write_token, created_nodes)
-                    for operation in operations
-                ]
-                self._refuse_dangling_edges_on_create(conn, created_nodes, operations)
-                # Inside the transaction, so the announcement is atomic with
-                # what it announces: the server holds it until commit and
-                # discards it on rollback. A batch that deadlocks and retries
-                # therefore announces once, from the attempt that committed,
-                # and a batch that fails announces nothing at all.
-                self._announce(conn, operations)
-                return revisions
+                and getattr(exc, "sqlstate", None) is None
+            ):
+                raise WriteRefusedByStore(
+                    f"the driver refused a value in the batch: {exc}"
+                ) from exc
+            raise
+
+    def _apply_batch_in(
+        self,
+        conn,
+        operations: Sequence[EntityOperation],
+        write_token: Optional[str],
+        conditions: Optional[BatchConditions],
+    ) -> List[Optional[int]]:
+        conn.execute(
+            "SELECT pg_advisory_xact_lock_shared(%s, hashtext(%s))",
+            (SAVE_LOCK_KEY, self.schema),
+        )
+        self._claim_or_check_graph_identity(conn)
+        if conditions is not None:
+            self._verify_conditions(conn, conditions)
+        checks = [
+            layer_store.MergeCheck.incident_edges(
+                op.entity_id,
+                [eid for eid, _ in op.incident_edge_revisions],
+                revisions=dict(op.incident_edge_revisions),
+            )
+            for op in operations
+            if op.incident_edge_revisions is not None
+        ]
+        try:
+            self._verify_incident_edges(conn, checks)
+        except layer_store.MergeRaced as exc:
+            # Refuse atomically without exposing stored incident edges.
+            raise EntityRevisionConflict(
+                "node", checks[0].entity_id, None, None
+            ) from exc
+        self._hold_endpoints(conn, operations)
+        created_nodes = []
+        revisions = [
+            self._apply_one(conn, operation, write_token, created_nodes)
+            for operation in operations
+        ]
+        self._refuse_dangling_edges_on_create(conn, created_nodes, operations)
+        # Inside the transaction, so the announcement is atomic with
+        # what it announces: the server holds it until commit and
+        # discards it on rollback. A batch that deadlocks and retries
+        # therefore announces once, from the attempt that committed,
+        # and a batch that fails announces nothing at all.
+        self._announce(conn, operations)
+        return revisions
 
     def _verify_conditions(self, conn, conditions: BatchConditions) -> None:
         """Refuse the batch unless what its decision read still holds.
@@ -2157,7 +2715,7 @@ class PostgresGraphPersistenceBackend:
         found: Dict[Tuple[str, str], Optional[Tuple[int, Optional[str]]]] = {
             (kind, entity_id): None for kind, entity_id in keys
         }
-        with self._pool.connection(timeout=EVIDENCE_CONNECT_TIMEOUT_SECONDS) as conn:
+        with self._connection(timeout=EVIDENCE_CONNECT_TIMEOUT_SECONDS) as conn:
             with conn.transaction():
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
                 self._bind_scope(conn)
@@ -2206,28 +2764,29 @@ class PostgresGraphPersistenceBackend:
         False. An instance must not run with staged sessions off over a store
         that has them, or it would write those sessions as direct.
         """
-        with self._pool.connection() as conn:
+        if self.bound_connection() is not None:
+            return self.run_joined(self._holds_staged_sessions, label="staged check")
+        with self._connection() as conn:
             with conn.transaction():
                 self._bind_scope(conn)
-                exists = conn.execute(
-                    "SELECT to_regclass(%s)",
-                    (
-                        sql.Identifier(self.schema, "graph_staged_sessions").as_string(
-                            conn
-                        ),
-                    ),
-                ).fetchone()[0]
-                if exists is None:
-                    return False
-                scope, params = self._layer_scope()
-                return bool(
-                    conn.execute(
-                        sql.SQL("SELECT EXISTS (SELECT 1 FROM {} WHERE true{})").format(
-                            self._table("graph_staged_sessions"), scope
-                        ),
-                        params,
-                    ).fetchone()[0]
-                )
+                return self._holds_staged_sessions(conn)
+
+    def _holds_staged_sessions(self, conn) -> bool:
+        exists = conn.execute(
+            "SELECT to_regclass(%s)",
+            (sql.Identifier(self.schema, "graph_staged_sessions").as_string(conn),),
+        ).fetchone()[0]
+        if exists is None:
+            return False
+        scope, params = self._layer_scope()
+        return bool(
+            conn.execute(
+                sql.SQL("SELECT EXISTS (SELECT 1 FROM {} WHERE true{})").format(
+                    self._table("graph_staged_sessions"), scope
+                ),
+                params,
+            ).fetchone()[0]
+        )
 
     def _layer_scope(self) -> Tuple[sql.Composed, Tuple]:
         """` AND <predicate>` for a layer table: this instance's scope, exactly.
@@ -2320,11 +2879,14 @@ class PostgresGraphPersistenceBackend:
         return removed
 
     def _run_layer(self, work):
-        """Run `work(conn)` in one transaction, retrying a deadlock."""
+        """Run `work(conn)` in one transaction, retrying a deadlock; on the
+        thread's bound connection, in a savepoint without a retry."""
         self._require_staged_sessions()
+        if self.bound_connection() is not None:
+            return self.run_joined(work, label="layer call")
         for attempt in range(self.DEADLOCK_RETRIES + 1):
             try:
-                with self._pool.connection() as conn:
+                with self._connection() as conn:
                     with conn.transaction():
                         self._layer_transaction(conn)
                         return work(conn)
@@ -2627,10 +3189,12 @@ class PostgresGraphPersistenceBackend:
         checks: Sequence[Any],
         removals: Sequence[Any],
         record: Any,
+        fence: Optional[Callable[[Any], None]] = None,
     ) -> "layer_store.MergeResult":
         """The merge unit of §7, as one transaction.
 
-        In order: the merge id's advisory lock, then its record (a recorded
+        In order: ``fence`` on the unit's connection, so an ownership fence
+        it raises is held until the merge commits; the merge id's advisory lock, then its record (a recorded
         id returns that record and does nothing else); the session's record,
         locked; the layer's entries, locked, with the removals and
         `entry_unchanged` checks verified on them; the nodes whose incident
@@ -2664,6 +3228,7 @@ class PostgresGraphPersistenceBackend:
                     removed,
                     caller_record,
                     write_token,
+                    fence,
                 )
             except psycopg.errors.DeadlockDetected:
                 if attempt == self.DEADLOCK_RETRIES:
@@ -2696,10 +3261,13 @@ class PostgresGraphPersistenceBackend:
         removed: List[Tuple[str, str]],
         caller_record: Dict[str, Any],
         write_token: str,
+        fence: Optional[Callable[[Any], None]] = None,
     ) -> "layer_store.MergeResult":
-        with self._pool.connection() as conn:
+        with self._connection() as conn:
             with conn.transaction():
                 self._layer_transaction(conn)
+                if fence is not None:
+                    fence(conn)
                 conn.execute(
                     "SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
                     (MERGE_LOCK_KEY, f"{self.schema}\x1f{merge_id}"),
@@ -2957,7 +3525,7 @@ class PostgresGraphPersistenceBackend:
                     else "change notification was not stopped cleanly"
                 )
             self._ensure_schema()
-            with self._pool.connection() as conn:
+            with self._connection() as conn:
                 with conn.transaction():
                     self._claim_or_check_graph_identity(conn)
             self._listener = listener
@@ -3060,6 +3628,17 @@ class PostgresGraphPersistenceBackend:
                     connect_timeout=_LISTEN_CONNECT_TIMEOUT,
                 )
                 conn.execute(sql.SQL("LISTEN {}").format(sql.Identifier(self._channel)))
+                # Cleared before the backends are read: one registered after
+                # this is picked up by _read_until_stopped.
+                self._sessions_requested.clear()
+                listens_sessions = self._session_listening()
+                if listens_sessions:
+                    conn.execute(
+                        sql.SQL("LISTEN {}").format(
+                            sql.Identifier(self._session_channel)
+                        )
+                    )
+                    self._sessions_subscribed.set()
             except Exception as exc:
                 # Closed here rather than left to the interpreter: LISTEN
                 # can fail on a connection that opened, and a connection is
@@ -3093,6 +3672,8 @@ class PostgresGraphPersistenceBackend:
                 # backoff below is not optional, because this is the cost
                 # every reconnect puts on this instance.
                 self._deliver(ExternalChange.unknown())
+                if listens_sessions:
+                    self._sessions_unknown()
 
             listening_since = time.monotonic()
             try:
@@ -3129,8 +3710,22 @@ class PostgresGraphPersistenceBackend:
         reported to nobody.
         """
         while not self._listen_stop.is_set():
+            if self._sessions_requested.is_set():
+                self._sessions_requested.clear()
+                conn.execute(
+                    sql.SQL("LISTEN {}").format(sql.Identifier(self._session_channel))
+                )
+                # What was cached before the LISTEN took effect may have
+                # missed a peer's write.
+                self._sessions_unknown()
+                self._sessions_subscribed.set()
             for note in conn.notifies(timeout=NOTIFY_POLL_SECONDS):
-                self._handle(note.payload)
+                # Routed by channel first: the graph's handler reloads the
+                # whole graph on a payload it cannot read.
+                if note.channel == self._session_channel:
+                    self._handle_session(note.payload)
+                else:
+                    self._handle(note.payload)
                 if self._listen_stop.is_set():
                     return
 
@@ -3196,6 +3791,87 @@ class PostgresGraphPersistenceBackend:
             ExternalChange.entities_read_on_demand(lambda: self._resolve(pairs))
         )
 
+    # -- session store notifications -----------------------------------------
+
+    def register_session_backend(self, kind: str, backend: Any) -> None:
+        """Attach the session or template backend of this instance; while
+        notification runs, returns once its channel is listened on."""
+        self._session_backends[kind] = backend
+        self._sessions_subscribed.clear()
+        self._sessions_requested.set()
+        with self._listen_lock:
+            listening = self._listen_conn is not None
+            thread = self._listen_thread
+        if listening and thread is not threading.current_thread():
+            # Bounded: a connection lost meanwhile reconnects, listens on
+            # both channels and evicts every cached session.
+            self._sessions_subscribed.wait(_LISTEN_START_TIMEOUT)
+
+    def _session_listening(self) -> bool:
+        # An instance with the session store listens; one without never
+        # receives these payloads.
+        return bool(self._session_backends)
+
+    def session_notify(self, conn, payload: Dict[str, Any]) -> None:
+        """Announce a session or template write on its own channel, in the
+        writing transaction: delivered on commit, discarded on rollback."""
+        conn.execute(
+            "SELECT pg_notify(%s, %s)",
+            (
+                self._session_channel,
+                json.dumps(
+                    {"o": self._origin, "scope": self._scope, **payload},
+                    separators=(",", ":"),
+                ),
+            ),
+        )
+
+    def _handle_session(self, payload: str) -> None:
+        """A peer's session or template write, or one this build cannot read,
+        which evicts every cached session and never touches the graph."""
+        try:
+            note = json.loads(payload)
+            origin = note["o"]
+            scope = note["scope"]
+            kind = note["kind"]
+            record_id = note["record_id"]
+            version = note["row_version"]
+            deleted = note["deleted"]
+            if (
+                kind not in SESSION_KINDS
+                or not isinstance(record_id, str)
+                or not isinstance(version, int)
+                or isinstance(version, bool)
+                or not isinstance(deleted, bool)
+            ):
+                raise ValueError(payload)
+        except Exception:
+            logger.warning(
+                "unreadable session notification on %s", self._session_channel
+            )
+            self._sessions_unknown()
+            return
+        if origin == self._origin or scope != self._scope:
+            return
+        backend = self._session_backends.get(kind)
+        listener = getattr(backend, "on_peer_change", None)
+        if listener is None:
+            return
+        try:
+            listener(record_id, version, deleted)
+        except Exception:
+            logger.exception("session notification listener failed")
+
+    def _sessions_unknown(self) -> None:
+        for backend in list(self._session_backends.values()):
+            listener = getattr(backend, "on_peers_unknown", None)
+            if listener is None:
+                continue
+            try:
+                listener()
+            except Exception:
+                logger.exception("session notification listener failed")
+
     def _resolve(self, pairs: Sequence[Tuple[str, str]]) -> List[EntityOperation]:
         """Turn named identifiers into operations, reading content from the store.
 
@@ -3217,7 +3893,7 @@ class PostgresGraphPersistenceBackend:
         # the one read path here whose correctness rests on an ordering rather
         # than on its own first line.
         scope, scope_params = self._and_scope()
-        with self._pool.connection() as conn, conn.transaction():
+        with self._connection() as conn, conn.transaction():
             # In a transaction of its own, because the scope is bound to one
             # and this read is otherwise the only path here that has none.
             self._bind_scope(conn)
@@ -3330,7 +4006,7 @@ class PostgresMergeRecords:
 
     def exists(self) -> bool:
         backend = self._backend
-        with backend._pool.connection() as conn:
+        with backend._connection() as conn:
             return (
                 conn.execute(
                     "SELECT to_regclass(%s)",
@@ -3366,7 +4042,7 @@ class PostgresMergeRecords:
 
     def _update(self, actor_id: str, replacement_token: str, *, dry_run: bool) -> int:
         backend = self._backend
-        with backend._pool.connection() as conn:
+        with backend._connection() as conn:
             with conn.transaction():
                 backend._layer_transaction(conn)
                 # The predicate as well as the policy: a role that bypasses

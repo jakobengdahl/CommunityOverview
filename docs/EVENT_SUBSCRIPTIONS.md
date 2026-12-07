@@ -25,7 +25,7 @@ Subscriptions are stored as nodes in the graph itself (type: `EventSubscription`
 
 ### Agent Nodes
 
-Agent nodes (type: `Agent`) define AI agents that react to graph events. An Agent links to an EventSubscription that defines which mutations trigger it. Agents can also be triggered on a time-based schedule — see `docs/AGENT_SCHEDULING.md`.
+Agent nodes (type: `Agent`) define AI agents that react to graph events. An Agent links to an EventSubscription that defines which mutations trigger it. Agents can also be triggered on a time-based schedule — see `docs/AGENT_SCHEDULING.md`. Each Agent has a mode — manual, built-in or external — that decides where its definition comes from and whether this application runs it; see [Agent modes](#agent-modes).
 
 ### Event Context
 
@@ -312,7 +312,9 @@ session/correlation IDs. Dedicated create tools also attribute writes to "mcp".
 creates an enabled Agent, its EventSubscription, and their relationship in one
 write. The server sets `subscription_id`, `internal://agent/<agent-id>`, and the
 matching `ignore_origins` entry using the exact Agent ID. Set `enabled` to false
-in `config` to create it disabled. Agent execution still requires the runtime
+in `config` to create it disabled. `agent_mode` defaults to `manual`, which
+requires `task_prompt`; `built_in` requires `built_in_id` and `external` requires
+`external: {connector_id, secret_ref}` (see [Agent modes](#agent-modes)). Agent execution still requires the runtime
 and chosen integrations to be configured, as for agents created in the UI.
 
 The agent status and integration endpoints omit configured integration URLs and
@@ -354,6 +356,149 @@ In the server configuration (`backend/api_host/server.py`), add:
 ```python
 storage.setup_events(enabled=True)
 ```
+
+## Agent modes
+
+`metadata.agent_mode` on an Agent node is one of three stable values. A node
+without the field — every Agent written before it existed — is treated as
+`manual` by validation and the agent worker, while generic graph reads (REST,
+MCP) show no `agent_mode` until the migration below stores it; a new Agent
+created without it is stored with `manual`;
+`scripts/migrate_agent_modes.py <graph.json> --journal-path <journal> [--write]` stores the
+value explicitly in a graph file, and `scripts/migrate_agent_modes.py --store
+[--write]` in the store the environment's `GRAPH_BACKEND` selects, PostgreSQL
+included. Both report an unrecognised value, or an Agent node whose metadata
+is not an object, and leave it unchanged. For file mode, stop the service
+before running the script and supply the actual journal path used by the service,
+including a custom path or the default derived from the graph path spelling the
+service uses. Symlink aliases can produce different default journal paths; check
+and drain every journal used for the graph. The script refuses non-empty journals
+at the supplied path and at the default paths derived from the supplied and
+resolved graph paths, including in a dry run. Drain them through the file store
+before retrying. `--store` writes only the nodes it
+migrates, in one batch; in PostgreSQL a node changed since the script read it
+fails the batch, nothing is written, and the script can be run again.
+
+| Mode | Definition comes from | Runs in this application | Mode fields |
+|------|-----------------------|--------------------------|-------------|
+| `manual` | The node: `prompts.task_prompt`, `mcp_integration_ids` | Yes | — |
+| `built_in` | A built-in definition in the profile configuration | Yes, with the definition's task prompt and integrations | `built_in_id` |
+| `external` | A managed connector in the profile configuration | No | `external: {connector_id, secret_ref}` |
+
+Triggers (the linked EventSubscription and `schedule`), `enabled`,
+`autonomy_level`, `tool_allowlist` and `attachment_access` apply in every mode
+that runs here. The core does not deliver events to an external agent: the
+dispatcher skips its `internal://agent/...` subscription, as for a stopped
+agent. Binding an external agent to a runtime belongs to a hosting layer.
+
+### Configuration
+
+Built-in definitions and external connectors are the optional `agent_modes`
+section of the profile's `schema_config.json` (see
+[PROFILES.md](PROFILES.md#agent-modes)). Each entry has an `id`, a `name`, an
+optional `description`, `capabilities` and `enabled` (default `true`); a
+built-in definition also has a `task_prompt` and `mcp_integration_ids` (default
+`["GRAPH"]`). The section is loaded at startup and replaced only when a live
+schema change is accepted; every check reads the section so loaded, so a
+removed or disabled entry takes effect without a restart once its change is
+accepted. A schema file edited in place is not read until then, and content a
+live change refused is never adopted.
+
+### Credentials
+
+An external agent stores two references and nothing else:
+`external.connector_id` names a configured connector and `external.secret_ref`
+names a secret that the connector's secret store resolves. Graph data must
+never hold a secret, as for every node type; the core does not screen Agent
+metadata for credentials. Only `secret_ref` is checked, against one allowed
+format:
+
+```
+secret-ref = "secret://" connector "/" name
+connector  = segment, equal to external.connector_id
+name       = segment, not opening with sk- pk- rk- glpat- gldt- glrt- glptt- xox?-
+segment    = word *5("-" word)                ; one to six words
+word       = 1*12(%x61-7A) *2(%x30-39)         ; 1-12 of a-z, then up to 2 of 0-9
+```
+
+For example `secret://hosted/openai-api-key`. Everything else is refused —
+uppercase, `_`, `.`, a word of more than twelve letters, a digit before a
+letter, or a token-format prefix — which refuses the common token formats
+(`sk-…`, `glpat-…`, `xoxc-…`, a JWT, mixed-case base64). The grammar is a
+naming rule, not a credential detector: a short lowercase string such as a hex
+fragment still fits it, so putting a real secret in the name remains the
+writer's error, as for every node type. A connector whose id does
+not fit the segment grammar cannot be used by external agents. An `external`
+object with any other key is refused in every mode, and the core never resolves `secret_ref`.
+
+### Validation
+
+Every add and update of an Agent node — REST, MCP, the assistant and the UI,
+direct or staged in a session — is checked against the current configuration.
+Only what the write changes is judged, so an Agent whose definition or
+connector has since left the configuration can still be renamed, disabled or
+switched to another mode; a write that sets or changes a mode field must be
+valid now. A write that drops a stored `agent_mode` (by replacing or deleting
+metadata) is refused with `invalid_agent_mode`; set another mode instead. A
+refusal is a validation error whose `agent_mode_error` field holds
+one of:
+
+| Code | Meaning |
+|------|---------|
+| `invalid_agent_mode` | `agent_mode` is not one of the three modes, or a stored one is removed |
+| `built_in_id_missing` | `built_in` without a `built_in_id` |
+| `built_in_not_found` / `built_in_disabled` | `built_in_id` names no configured definition, or a disabled one |
+| `external_config_invalid` | `external` is not exactly a connector id and a `secret://<connector-id>/<name>` reference for it |
+| `connector_not_found` / `connector_disabled` | `connector_id` names no configured connector, or a disabled one |
+
+A graph import that replaces the graph or merges into it judges each Agent
+the same way, as an update of the live node it replaces or a create where
+there is none, and refuses the document with a validation error naming each
+invalid node; the graph is not changed. An Agent that was valid when it was
+written and whose definition or connector has since left the configuration
+reads as unavailable and never runs.
+
+### Availability and capabilities
+
+`GET /agents/modes` (MCP: `get_agent_modes`) lists the modes and the enabled
+built-in definitions and connectors — id, name, description and capabilities;
+never a task prompt. With `agent_id` it also reports that Agent, read as
+`get_node_details` reads it (a node the caller cannot see, or a node that is
+not an Agent, is not found). The route takes the session header, so in a
+staged session it reports the Agent as staged there:
+
+```json
+{
+  "agent_id": "a1",
+  "agent_mode": "built_in",
+  "runtime": "core",
+  "availability": "unavailable",
+  "error": {"code": "built_in_not_found", "message": "built-in agent is not configured"},
+  "capabilities": [],
+  "built_in_id": "graph-reviewer"
+}
+```
+
+`availability` is `available`, `disabled` (`enabled` is false) or
+`unavailable` (an error code above; it takes precedence over `disabled`).
+`runtime` is `core` or `external` (`null` for an invalid mode). An external
+Agent's `available` means its references resolve in the configuration; whether a
+hosting layer is running it is not reported here. `capabilities` are the
+configured entry's for `built_in` and `external`; a `manual` Agent's are derived
+from the node: `trigger:event` with a subscription, `trigger:schedule` with a
+schedule, and `integration:<ID>` per MCP integration.
+
+### When a referenced definition disappears
+
+The node is never rewritten or deleted. When a built-in definition or connector
+is removed from the configuration or disabled, the Agent reads as
+`unavailable` with the matching code. A running built-in agent resolves its
+definition at the start of every run, so the next run fails with that code in
+its run history and makes no model call. The core starts no worker for an
+`external` or invalid mode, and an update that switches a running Agent to one
+stops its worker as disabling does. Deleting an Agent node stops its worker;
+its run history and proposals are kept, and its EventSubscription stays in the
+graph but routes nowhere.
 
 ## AgentRun History
 
