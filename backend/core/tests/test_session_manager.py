@@ -5827,9 +5827,9 @@ async def test_copy_session_carries_staged_changes_into_its_own_layer(
 
 
 async def test_copy_session_refused_staging_creates_nothing():
-    """A refused staging authorization, or a failed layer write, leaves no
-    session and no active staged record behind; a source with no staged
-    entries never asks it."""
+    """A refused staging authorization, passed as a flag or as a callback,
+    or a failed layer write, leaves no session and no active staged record
+    behind; a source with no staged entries never asks it."""
     from backend.core.tests.layer_store_contract import entry
     from backend.core.tests.persistence_contract import InMemoryGraphPersistenceBackend
     from backend.core.write_modes import WriteModes
@@ -5849,6 +5849,10 @@ async def test_copy_session_refused_staging_creates_nothing():
     mgr._max_sessions = 100
     with pytest.raises(PermissionError):
         mgr.copy_session(source.id, authorize=True)
+    refuse = Mock(side_effect=PermissionError)
+    with pytest.raises(PermissionError):
+        mgr.copy_session(source.id, None, refuse, "copier", Mock())
+    refuse.assert_called_once_with()
     assert mgr.store.session_count() == 1
 
     backend.stage = Mock(side_effect=RuntimeError)

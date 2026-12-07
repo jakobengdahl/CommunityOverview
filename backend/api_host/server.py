@@ -789,7 +789,9 @@ def _create_app(
     # the additive _push_to_session path). Deterministic, no LLM, no graph
     # mutation — so it needs no loop prevention. The push seam keeps this wiring,
     # not core, responsible for transport.
-    auto_add_registry = SessionAutoAddRegistry()
+    auto_add_registry = runtime_extensions.auto_add_registry
+    if auto_add_registry is None:
+        auto_add_registry = SessionAutoAddRegistry()
     app.state.auto_add_registry = auto_add_registry
 
     def _auto_add_push(session_id: str, node_payload: dict, agent_id: str) -> None:

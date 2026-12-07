@@ -405,13 +405,18 @@ used to receive as callbacks are flags in its arguments (`copy_session`'s
 `access.RequestSessionAccess`): the authorization hook judges the request
 authorization bound where the call runs - the request's own on the local
 path, the one the embedder binds from `SessionCall.caller` on the owner.
+A direct caller may still pass those checks as callables, as before the
+seam: the call then carries the flag, and the callable runs when the call
+executes in the caller's own context; on another instance the flag's
+`SessionAccess` check runs instead.
 Operations whose callbacks need more than a flag are routed whole and build
 them inside: `save_session_view` (the capture, relink and access callbacks)
 and every graph write that reaches `stage_graph_change` (its `commit`). The
 only callback that stays out of the call by design is `push_command`'s
-`on_published`, the pushing request's gated legacy send: it runs only when
-the push executes on the instance that received it, as the legacy channel is
-local (§9.2). `test_session_routing.py` round-trips the call of every
+`on_published`, the pushing request's gated legacy send, as the legacy
+channel is local (§9.2): when the push executes here it runs once the
+command is published, and when it executes on the owner it runs here once
+the owner has accepted the push. `test_session_routing.py` round-trips the call of every
 entry-point class through `json.dumps`/`json.loads` and executes it with
 `execute`, with the same outcome as the local call.
 
@@ -430,7 +435,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 |---|---|
 | REST session routes (§3) | each `SessionManager` method the handler calls: `create_session`, `copy_session(_async)`, `capture_source`, `get_session`, `roster`, `get_or_create`, `set_write_mode`, `rename_session`, `delete_session`, `apply_ops`, `summon_viewport`, `list_activity`, `lease_holder` (the image-ingest lease pre-check) |
 | MCP tools (§4) | the same methods' sync forms (`apply_layout`, `add_node_refs`, `remove_node_refs`, `upsert_annotation`, `upsert_image_annotation`, `update_annotation`, `delete_annotation`, `set_group_members`, `rename_session_sync`, `describe_session_sync`, `set_write_mode_sync`, `delete_session_sync`, `summon_viewport_sync`), and the reads `get_session`, `connected_count`, `claimed_elements` |
-| Stream (§5) | `get_or_create`, `catch_up`; `connect` and `disconnect` stay local (§9.2) |
+| Stream (§5) | `get_or_create`, `catch_up`, and `join_presence` and `leave_presence`: the presence, claims and leases `connect` and `disconnect` change, which are the owner's; the subscription itself stays local (§9.2) |
 | Auto-add reactor and queued pushes (§6) | `materialize_command`, `push_command` |
 | Undo and redo (§7) | `undo_last_action`, `redo_last_action` |
 | Image ingest | `upsert_image_annotation`; fetch and optimise touch no session state |
@@ -447,7 +452,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 | Path | Why it stays on the instance that received it |
 |---|---|
 | `route`, `route_async`, `execute`, `execute_async`, `set_event_loop` | the seam itself and its wiring |
-| `connect`, `disconnect` and the stream's subscription queue | a stream subscription is a live queue on the instance holding the connection, not a forwardable object: every instance serves its own subscribers from the events the owner fans out over the event bus, so joining, leaving and draining the queue happen where the stream is |
+| `connect`, `disconnect` and the stream's subscription queue | a stream subscription is a live queue on the instance holding the connection, not a forwardable object: every instance serves its own subscribers from the events the owner fans out over the event bus, so subscribing, unsubscribing and draining the queue happen where the stream is. The presence, claims and leases they change go through the routed `join_presence` and `leave_presence`, so they are the owner's, which routed reads and writes consult |
 | `SessionManager.save_session_view`, `stage_graph_change` | steps that take request-local callbacks; they run only inside the routed operation that builds them (the saved view, the graph write), which the bypass test below holds every caller to |
 | `consume_mcp_rate_budget`, `check_lookup_rate`, the token buckets | rate limits are per instance and keyed by caller, not session (§8.1) |
 | `max_op_batch_bytes` and the other limit properties | configuration |
@@ -457,7 +462,8 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 | `library_revision` | the instance-wide shape library's revision |
 | `publish_library_invalidation` | the method fans out over several sessions; each per-session publish inside it is routed |
 | Template save, update and delete (`templates.save_template`, `update_template`, `delete_template`) | write the template store only; save reads its source session through the routed `capture_source` |
-| Legacy push channel (`SessionRegistry`, `session_stream.py`) and auto-add rules (`SessionAutoAddRegistry`) | a separate, unsequenced transport whose queue, consumers and trigger tokens live with the stream that drains them; the session write a push makes is routed (`materialize_command`, `push_command`) |
+| Legacy push channel (`SessionRegistry`, `session_stream.py`) | a separate, unsequenced transport whose queue, consumers and trigger tokens live with the stream that drains them; the session write a push makes is routed (`materialize_command`, `push_command`) |
+| Auto-add rules (`SessionAutoAddRegistry`) | not session state: a graph write's `node.create` is matched against them on the instance where the write runs, which for a write bound to a session is its owner. The default registry is in-process; an embedder whose router runs writes on another instance installs one every instance reads with `RuntimeExtensions(auto_add_registry=...)`, so a rule matches wherever the write lands. Its `prune_to_sessions` receives this instance's live legacy channels |
 | Actor erasure (`SessionStore.erase_actor`) | spans every session and writes the persistence backend directly; it is a persistence concern for the fencing slice |
 | Backup restore and backup (offline scripts) | run with no instance serving the scope |
 | `ShapeLibrary._mutate` with `session=` | no production caller |

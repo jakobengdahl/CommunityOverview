@@ -1,8 +1,9 @@
-# covers: backend/core/session_routing.py
+# covers: backend/core/session_routing.py, backend/core/session_manager.py
 """The owner-routing seam: every session entry point reaches the router."""
 
 import ast
 import base64
+import contextvars
 import io
 import json
 from collections import Counter
@@ -13,6 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from backend.api_host.server import create_app
+from backend.core.session_auto_add import SessionAutoAddRegistry
 from backend.core.session_manager import SessionManager
 from backend.core.session_store import InMemorySessionPersistenceBackend, SessionStore
 from backend.core.session_routing import (
@@ -22,6 +25,7 @@ from backend.core.session_routing import (
     caller_context,
     current_caller,
 )
+from backend.runtime.extensions import RuntimeExtensions
 from backend.runtime.session_context import SESSION_ID_HEADER
 
 REPO = Path(__file__).resolve().parents[3]
@@ -69,7 +73,8 @@ Forwarded = type("Forwarded", (Exception,), {})
 
 class Router:
     """Records each call and checks it survives JSON. ``forward`` reads here and
-    refuses writes; ``wire`` runs the received call as its owner would."""
+    refuses writes; ``wire`` runs the received call as its owner would, and
+    ``remote`` does so outside this context, as another process does."""
 
     def __init__(self, mode="local", manager=None):
         self.mode, self.manager, self.calls, self.mismatched = mode, manager, [], []
@@ -88,6 +93,8 @@ class Router:
 
     def run(self, call, local):
         received = self._receive(call)
+        if self.mode == "remote":
+            return contextvars.Context().run(self.manager.execute, received)
         return self.manager.execute(received) if self.mode == "wire" else local()
 
     async def run_async(self, call, local):
@@ -270,6 +277,46 @@ def test_default_router_runs_locally_and_passes_the_caller_through():
         ("outer", "1111-2222", None),
         ("get_session", "3333-4444", None),
     ]
+
+
+def test_presence_push_continuation_and_passed_checks_follow_the_owner():
+    owner = SessionManager(SessionStore(InMemorySessionPersistenceBackend()))
+    router = Router("remote", owner)
+    here = SessionManager(
+        SessionStore(InMemorySessionPersistenceBackend()), router=router
+    )
+    sid = owner.get_or_create("1234-5678")[0].id
+    subscription, member = here.connect(sid, "c", "Ann")
+    assert owner.roster(sid) == [member] and here.presence.roster(sid) == []
+    published = []
+    assert here.push_command(sid, {"tool": "t"}, lambda: published.append(sid))
+    assert published == [sid]
+    here.disconnect(sid, "c", subscription)
+    assert owner.roster(sid) == []
+    # A passed check is not sent; the owner re-derives it, and has none here.
+    with pytest.raises(RuntimeError):
+        here.copy_session(sid, None, lambda: None)
+    assert router.calls[-1].arguments == {
+        "session_id": sid,
+        "name": None,
+        "authorize": True,
+    }
+    assert [c.operation for c in router.calls] == [
+        "join_presence",
+        "push_command",
+        "leave_presence",
+        "copy_session",
+    ]
+    assert router.mismatched == []
+
+
+def test_an_installed_auto_add_registry_holds_the_rules(app_config):
+    registry = SessionAutoAddRegistry()
+    extensions = RuntimeExtensions(auto_add_registry=registry)
+    client = TestClient(create_app(app_config, runtime_extensions=extensions))
+    sid = client.post("/api/sessions", json={}).json()["id"]
+    client.post(f"/sessions/{sid}/auto-add-agents", json={"node_types": ["Actor"]})
+    assert [rule.node_types for rule in registry.list_rules(sid)] == [["Actor"]]
 
 
 def test_every_public_session_manager_method_is_routed_or_documented_local():

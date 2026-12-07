@@ -16,7 +16,10 @@ A descriptor holds no request-local callable. A check the request needs
 a flag in the arguments, and the executing side re-derives it through the
 manager's ``SessionAccess`` from the request context bound where it runs:
 the request's own on the local path, the one the embedder binds from
-``SessionCall.caller`` on the owner.
+``SessionCall.caller`` on the owner. A direct caller may still pass such a
+check as a callable: the descriptor then carries the flag, and the callable
+is used only when the call executes in the context that made it
+(``local_callback``); elsewhere the flag's ``SessionAccess`` check runs.
 
 The router decides once per session and operation: a routed call for a
 session made while a call for the same session runs locally is part of that
@@ -36,6 +39,7 @@ import inspect
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Awaitable, Callable, Dict, Iterator, Mapping, Optional
 from typing import Protocol
 
@@ -46,6 +50,11 @@ _caller: ContextVar[Any] = ContextVar("session_caller", default=None)
 # Sessions whose routed call is running locally in this context.
 _running_locally: ContextVar[frozenset] = ContextVar(
     "sessions_running_locally", default=frozenset()
+)
+# Callables a direct caller passed to a routed operation, by (operation,
+# parameter), for the call executing in the caller's own context.
+_local_callbacks: ContextVar[Mapping] = ContextVar(
+    "session_local_callbacks", default=MappingProxyType({})
 )
 
 
@@ -173,10 +182,33 @@ def call_arguments(signature: inspect.Signature, *args, **kwargs) -> Dict[str, A
     return dict(arguments)
 
 
-def routed(kind: str, *, creates: bool = False):
+def local_callback(operation: str, parameter: str) -> Optional[Callable[..., Any]]:
+    """The callable passed for ``parameter`` of ``operation``, when the call
+    executes in the context that made it; otherwise None."""
+    return _local_callbacks.get().get((operation, parameter))
+
+
+@contextmanager
+def _holding(callbacks: Mapping) -> Iterator[None]:
+    token = _local_callbacks.set(
+        MappingProxyType({**_local_callbacks.get(), **callbacks})
+    )
+    try:
+        yield
+    finally:
+        _local_callbacks.reset(token)
+
+
+def routed(
+    kind: str,
+    *,
+    creates: bool = False,
+    callbacks: Mapping[str, str] = MappingProxyType({}),
+):
     """Route a ``SessionManager`` method through ``self.route``, registered
     under its own name; the session is its ``session_id`` argument, or none
-    when ``creates`` is set."""
+    when ``creates`` is set. ``callbacks`` maps each parameter that may take a
+    request-local callable to the flag the descriptor carries instead."""
 
     def wrap(method):
         name = method.__name__
@@ -184,20 +216,30 @@ def routed(kind: str, *, creates: bool = False):
 
         def call_of(self, args, kwargs):
             arguments = call_arguments(signature, self, *args, **kwargs)
-            return name, kind, None if creates else arguments["session_id"], arguments
+            held = {}
+            for parameter, flag in callbacks.items():
+                if callable(arguments.get(parameter)):
+                    held[(name, parameter)] = arguments.pop(parameter)
+                    arguments[flag] = True
+            session_id = None if creates else arguments["session_id"]
+            return (name, kind, session_id, arguments), held
 
         if inspect.iscoroutinefunction(method):
 
             @functools.wraps(method)
             async def call_async(self, *args, **kwargs):
-                return await self.route_async(*call_of(self, args, kwargs))
+                call, held = call_of(self, args, kwargs)
+                with _holding(held):
+                    return await self.route_async(*call)
 
             call_async.session_route = kind
             return call_async
 
         @functools.wraps(method)
         def call(self, *args, **kwargs):
-            return self.route(*call_of(self, args, kwargs))
+            call, held = call_of(self, args, kwargs)
+            with _holding(held):
+                return self.route(*call)
 
         call.session_route = kind
         return call

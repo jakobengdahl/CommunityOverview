@@ -267,6 +267,7 @@ class RuntimeExtensions:
         subscription_bus=None,
         discovery_provider=None,
         session_router=None,
+        auto_add_registry=None,
     ):
         self.mutation_policy = mutation_policy or DefaultMutationPolicyHook()
         self.execution_admission = (
@@ -292,6 +293,11 @@ class RuntimeExtensions:
         # Where each collaboration session's operations run; None runs every
         # one here. See backend/core/session_routing.py.
         self.session_router = session_router
+        # The session auto-add rules (backend/core/session_auto_add.py), read
+        # where a graph write runs; None holds them in this process. A router
+        # that runs writes on another instance needs one every instance reads;
+        # its prune_to_sessions gets only this instance's live push channels.
+        self.auto_add_registry = auto_add_registry
 
     def evaluate_mutation(self, context, changes):
         changes = tuple(changes)
