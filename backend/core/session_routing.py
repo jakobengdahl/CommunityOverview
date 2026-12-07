@@ -22,9 +22,9 @@ is used only when the call executes in the context that made it
 (``local_callback``); elsewhere the flag's ``SessionAccess`` check runs.
 
 The router decides once per session and operation: a routed call for a
-session made while a call for the same session runs locally is part of that
-operation and runs locally without asking again; one for another session is
-asked. ``caller_context`` binds an opaque value - what the embedder needs to
+session made while a call for the same session runs locally on the same
+manager is part of that operation and runs locally without asking again; one
+for another session, or through another manager, is asked. ``caller_context`` binds an opaque value - what the embedder needs to
 forward a call on the caller's behalf - which core never reads and hands to
 the router as ``SessionCall.caller``.
 
@@ -47,7 +47,9 @@ WRITE = "write"
 READ = "read"
 
 _caller: ContextVar[Any] = ContextVar("session_caller", default=None)
-# Sessions whose routed call is running locally in this context.
+# (operation registry, session) pairs whose routed call is running locally in
+# this context: keyed by the manager's registry, so another manager's call for
+# the same session still asks its own router.
 _running_locally: ContextVar[frozenset] = ContextVar(
     "sessions_running_locally", default=frozenset()
 )
@@ -130,9 +132,11 @@ def current_caller() -> Any:
 
 
 @contextmanager
-def _executing(call: SessionCall) -> Iterator[None]:
+def _executing(operations: Mapping, call: SessionCall) -> Iterator[None]:
     caller = _caller.set(call.caller)
-    running = _running_locally.set(_running_locally.get() | {call.session_id})
+    running = _running_locally.set(
+        _running_locally.get() | {(id(operations), call.session_id)}
+    )
     try:
         yield
     finally:
@@ -142,14 +146,14 @@ def _executing(call: SessionCall) -> Iterator[None]:
 
 def execute(operations: Mapping[str, Callable[..., Any]], call: SessionCall) -> Any:
     """Run ``call`` here, as its owner."""
-    with _executing(call):
+    with _executing(operations, call):
         return operations[call.operation](**call.arguments)
 
 
 async def execute_async(
     operations: Mapping[str, Callable[..., Any]], call: SessionCall
 ) -> Any:
-    with _executing(call):
+    with _executing(operations, call):
         return await operations[call.operation](**call.arguments)
 
 
@@ -158,7 +162,7 @@ def dispatch(
     operations: Mapping[str, Callable[..., Any]],
     call: SessionCall,
 ) -> Any:
-    if call.session_id in _running_locally.get():
+    if (id(operations), call.session_id) in _running_locally.get():
         return execute(operations, call)
     return router.run(call, functools.partial(execute, operations, call))
 
@@ -168,7 +172,7 @@ async def dispatch_async(
     operations: Mapping[str, Callable[..., Any]],
     call: SessionCall,
 ) -> Any:
-    if call.session_id in _running_locally.get():
+    if (id(operations), call.session_id) in _running_locally.get():
         return await execute_async(operations, call)
     return await router.run_async(
         call, functools.partial(execute_async, operations, call)

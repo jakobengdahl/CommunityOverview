@@ -1292,6 +1292,49 @@ class SessionManager:
         if len(json.dumps(document)) > DEFAULT_MAX_SESSION_DOCUMENT_BYTES - 1024:
             raise OpBatchTooLarge()
 
+        return self.create_copy(
+            session_id,
+            name,
+            source.description,
+            state,
+            mode,
+            entries,
+            staged_by,
+            assign_access,
+        )
+
+    @routed(WRITE, creates=True, callbacks={"assign_access": "authorize"})
+    def create_copy(
+        self,
+        source_session_id: str,
+        name: str,
+        description: Optional[str],
+        state: Dict[str, Any],
+        write_mode: str,
+        entries: Optional[List[Dict[str, Any]]] = None,
+        staged_by: str = "anonymous",
+        assign_access: Optional[Callable[[str], None]] = None,
+        *,
+        authorize: bool = False,
+    ) -> Session:
+        """Create the new session a copy or saved view of
+        ``source_session_id`` prepared where its source runs: routed as a
+        session creation, so the router chooses the new session's owner.
+
+        A staged copy gets its record and ``entries``, restaged by
+        ``staged_by``, before its document. ``assign_access`` runs with the
+        new id before the document is saved; ``authorize`` asks
+        ``SessionAccess.assign_copy_access`` instead.
+        """
+        mode = write_mode
+        entries = entries or []
+        assign_access = local_callback("create_copy", "assign_access") or (
+            functools.partial(
+                self._require_access().assign_copy_access, source_session_id
+            )
+            if authorize
+            else None
+        )
         staged_copies = []
 
         def allocate(copy_id: str) -> None:
@@ -1341,7 +1384,7 @@ class SessionManager:
                 return self.store.create_with_capacity(
                     name,
                     max_sessions=self._max_sessions,
-                    description=source.description,
+                    description=description,
                     state=state,
                     write_mode=mode,
                     write_mode_source="explicit",
@@ -1433,39 +1476,24 @@ class SessionManager:
         # Fresh annotation ids and timestamps can grow the document: checked again.
         if len(json.dumps(document)) > DEFAULT_MAX_SESSION_DOCUMENT_BYTES - 1024:
             raise OpBatchTooLarge()
-        staged = []
-
-        def allocate(copy_id: str) -> None:
-            self.write_modes.record_staged(copy_id)
-            staged.append(copy_id)
-
-        try:
-            with self._creating_session():
-                session = self.store.create_with_capacity(
-                    name,
-                    max_sessions=self._max_sessions,
-                    description=source.description,
-                    state=state,
-                    write_mode=mode,
-                    write_mode_source="explicit",
-                    on_allocate=allocate if mode == WRITE_MODE_STAGED else None,
-                )[0]
-        except BaseException:
-            if self._creation_compensates():
-                for copy_id in staged:
-                    self.write_modes.retire(copy_id, require_empty=False)
-            raise
+        session = self.create_copy(session_id, name, source.description, state, mode)
         try:
             assign_access(session.id)
         except BaseException:
             try:
                 revoke_access(session.id)
             finally:
-                self.store.delete(session.id)
-                for copy_id in staged:
-                    self.write_modes.retire(copy_id, require_empty=False)
+                self.discard_copy(session.id, mode == WRITE_MODE_STAGED)
             raise
         return session, missing
+
+    @routed(WRITE)
+    def discard_copy(self, session_id: str, staged: bool) -> None:
+        """Remove a new copy whose access could not be assigned, where it runs:
+        its document, and its staged record when ``staged``."""
+        self.store.delete(session_id)
+        if staged:
+            self.write_modes.retire(session_id, require_empty=False)
 
     @routed(WRITE)
     def get_or_create(

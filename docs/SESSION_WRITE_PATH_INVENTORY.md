@@ -429,12 +429,17 @@ rendered ahead of the membership. `test_session_routing.py` round-trips the call
 entry-point class through `json.dumps`/`json.loads` and executes it with
 `execute`, with the same outcome as the local call.
 
-The router decides once per session, at the outermost routed call for it.
-Routed calls for the same session made while one runs locally
+The router decides once per session, at the outermost routed call for it on
+each manager.
+Routed calls for the same session made while one runs locally on that manager
 (`rename_session` materialising through `get_or_create`, a staged graph write
 reaching `check_session_seq`, a push task spawned by `push_command`) are part
 of it and run locally without asking again; a call for another session inside
-it, such as an auto-add push a bound graph write triggers, is asked.
+it, such as an auto-add push a bound graph write triggers, or for the same
+session through another manager in the same context, is asked. A copy or saved
+view is decided twice: by its source, where the copy is prepared, and as a new
+session (`create_copy`, with no session id), so the router chooses the copy's
+owner as it does for `create_session`.
 
 Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 
@@ -453,6 +458,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 | Merge and discard | `merge_staged_changes`, `discard_staged_changes`, routed whole: `check_layer_op`, the layer commit and `announce_layer_change` run inside |
 | Template insert | `insert_template`, routed whole (it calls `_apply_op_sync` directly) |
 | Saved views (REST and MCP) | `save_session_view`, routed whole: its capture, relink and access callbacks are built inside, and `SessionManager.save_session_view` and `capture_source` run within it |
+| Copy and saved-view destinations | `create_copy`, routed as a new session: the copy's document, staged record and copied entries, and the copy's access assignment (`authorize`, re-derived as `SessionAccess.assign_copy_access`); `discard_copy`, routed by the new session, when a saved view's access assignment fails |
 | Graph reads in a bound session | the session-mode resolution reads `get_session`; the layer store is shared and read where the call runs |
 | Library invalidation | `publish_library_invalidation`, routed per referencing session |
 
@@ -473,8 +479,7 @@ Fencing persistence against a deposed owner (§8.2) is not part of this seam.
 | Template save, update and delete (`templates.save_template`, `update_template`, `delete_template`) | write the template store only; save reads its source session through the routed `capture_source` |
 | Legacy push channel (`SessionRegistry`, `session_stream.py`) | a separate, unsequenced transport whose queue, consumers and trigger tokens live with the stream that drains them; the session write a push makes is routed (`materialize_command`, `push_command`) |
 | Auto-add rules (`SessionAutoAddRegistry`) | not session state: a graph write's `node.create` is matched against them on the instance where the write runs, which for a write bound to a session is its owner. The default registry is in-process; an embedder whose router runs writes on another instance installs one every instance reads with `RuntimeExtensions(auto_add_registry=...)`, so a rule matches wherever the write lands. Only the default registry is pruned to this instance's live legacy channels; an installed one is shared, so dropping the rules of ended sessions is the embedder's |
-| Actor erasure (`SessionStore.erase_actor`) | spans every session and writes the persistence backend directly; it is a persistence concern for the fencing slice |
-| Backup restore and backup (offline scripts) | run with no instance serving the scope |
+| Actor erasure (`SessionStore.erase_actor`) and backup restore and backup (offline scripts) | run as operator commands with every writer stopped (`service/actor_erasure.py`), so no instance serves or caches the sessions they change. Erasure changes cached activity as well as the persisted records, but only in the store the command opened itself; the bypass test holds its only caller to that command |
 | `ShapeLibrary._mutate` with `session=` | no production caller |
 | Peer-change eviction | drops this instance's own cache |
 | Graph replacement imports, staged-entry embedding, merge-record retention | write no session state |

@@ -252,6 +252,10 @@ def test_every_routed_call_round_trips_as_json_and_executes_as_the_local_call(
         calls = Counter(c.operation for c in router.calls)
         outcomes.append((response.status_code, calls, seq_change))
         assert router.mismatched == []
+        if entry in ("copy", "save_view"):
+            # The copy is a new session: the router chooses its owner.
+            creates = [c for c in router.calls if c.operation == "create_copy"]
+            assert [c.session_id for c in creates] == [None]
     assert outcomes[0] == outcomes[1]
     assert ENTRY_POINTS[entry][2] in outcomes[0][1]
 
@@ -282,6 +286,15 @@ def test_default_router_runs_locally_and_passes_the_caller_through():
         ("outer", "1111-2222", None),
         ("outer", "1111-2222", None),
         ("get_session", "3333-4444", None),
+    ]
+    # Another manager's call for the same session asks its own router.
+    second = Router()
+    manager.operations["across"] = lambda session_id: SessionManager(
+        store, router=second
+    ).get_session(session_id)
+    manager.route("across", READ, "1111-2222", {"session_id": "1111-2222"})
+    assert [(c.operation, c.session_id) for c in second.calls] == [
+        ("get_session", "1111-2222")
     ]
 
 
@@ -437,4 +450,13 @@ def test_no_code_outside_the_session_core_bypasses_the_routed_methods():
                     and "manager" in ast.unparse(node.value).lower()
                 ):
                     found.add((rel, func.name))
-    assert found == ALLOWED_INTERNAL_ACCESS
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "erase_actor"
+                ):
+                    found.add((rel, "erase_actor"))
+    # Actor erasure runs only as the offline operator command (§9.2).
+    assert found == ALLOWED_INTERNAL_ACCESS | {
+        ("backend/service/actor_erasure.py", "erase_actor")
+    }
