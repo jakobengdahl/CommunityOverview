@@ -9,6 +9,7 @@ see test_persistence_contract_postgres.py.
 from __future__ import annotations
 
 import asyncio
+import json
 import copy
 import secrets
 import threading
@@ -33,9 +34,11 @@ from backend.core.postgres_session_store import (  # noqa: E402
     PostgresSessionPersistenceBackend,
 )
 from backend.core.session_manager import SessionManager  # noqa: E402
+from backend.core.session_routing import fencing_epoch  # noqa: E402
 from backend.core.session_store import (  # noqa: E402
     FileSessionPersistenceBackend,
     Session,
+    SessionEpochRejected,
     SessionRetired,
     SessionStore,
     SessionStoreError,
@@ -70,13 +73,13 @@ def instance(schema):
     """``instance(scope)``: one instance's (sessions, templates) backends."""
     made = []
 
-    def build(scope=None):
+    def build(scope=None, fencing=False):
         graph = PostgresGraphPersistenceBackend(
             DSN, schema=schema, scope=scope, session_store=True
         )
         made.append(graph)
         return (
-            PostgresSessionPersistenceBackend(graph, "session"),
+            PostgresSessionPersistenceBackend(graph, "session", fencing=fencing),
             PostgresSessionPersistenceBackend(graph, "template"),
         )
 
@@ -332,6 +335,23 @@ def test_a_stale_save_or_delete_is_refused_and_never_resurrects(instance):
     b.get_or_create(recreated.id)
     with pytest.raises(SessionWriteConflict):
         a.persist(recreated)
+
+
+def test_with_fencing_a_superseded_epoch_is_refused_and_the_record_kept(
+    schema, instance
+):
+    instance()[0].check_epoch(A_ID, 1)
+    assert "session_owner_epochs" not in tables_in(schema)
+    old = SessionStore(instance(fencing=True)[0])
+    new = SessionStore(instance(fencing=True)[0])
+    created = old.create()
+    with fencing_epoch(created.id, 1):
+        old.rename(created.id, "old")
+    with fencing_epoch(created.id, 2):
+        new.rename(created.id, "new")
+    with fencing_epoch(created.id, 1), pytest.raises(SessionEpochRejected):
+        old.delete(created.id)
+    assert json.loads(row_doc(schema, created.id))["name"] == "new"
 
 
 # 5. Versions after rollback ---------------------------------------------------

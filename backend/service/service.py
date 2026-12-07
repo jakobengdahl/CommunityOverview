@@ -236,6 +236,11 @@ class GraphService:
                 raise
             return refused
         if staging is None:
+            session_id = session_context.current_session_id()
+            if session_id is not None:
+                # A deposed owner's direct write must not land in the graph
+                # after a newer owner staged the session or moved its seq on.
+                self._session_gate.session_manager.store.check_epoch(session_id)
             return run(None)
         for attempt in range(self.STAGING_ATTEMPTS):
             try:

@@ -838,6 +838,7 @@ construction site to drift from that one.
 | `GRAPH_POSTGRES_POOL_SIZE` | *(backend default)* | Connections this instance may hold; at least 1, or at least 2 with `SESSION_BACKEND=postgres` |
 | `GRAPH_POSTGRES_SCOPE` | *(unset)* | An opaque identifier tagging this instance's rows; see *Keeping scopes apart*. Set-but-empty is refused, not read as unset |
 | `SESSION_BACKEND` | `file` | Where sessions and templates live: `file` (under `SESSIONS_DIR`) or `postgres` (the graph's schema; needs `GRAPH_BACKEND=postgres` and, when set, a `GRAPH_POSTGRES_POOL_SIZE` of at least 2). See *Sessions and templates in PostgreSQL* |
+| `SESSION_EPOCH_FENCING` | `false` | Reject session writes made under a superseded ownership epoch; needs `SESSION_BACKEND=postgres`. See *Ownership epoch fencing* |
 
 Seven ways to get it wrong fail at boot rather than later, in
 `backend/api_host/persistence.py`: an unrecognised `GRAPH_BACKEND`, `postgres`
@@ -1331,6 +1332,26 @@ connection and is decided on the session rows the unit saved (else on its
 graph writes' tokens): landed completes the unit, not landed undoes it
 (`GraphWriteFailed`), and anything unproven re-reads the graph
 (`GraphWriteOutcomeUnknown`).
+
+##### Ownership epoch fencing
+
+An embedder that elects one owner instance per session binds the owner's
+epoch around each session operation it runs (`fencing_epoch` in
+`backend/core/session_routing.py`; see
+[`SESSION_WRITE_PATH_INVENTORY.md`](SESSION_WRITE_PATH_INVENTORY.md) §10).
+`SESSION_EPOCH_FENCING=true` (trimmed, case-folded; `postgres` session backend
+only, else refused at boot) makes the PostgreSQL session store check it: a
+session backend constructed with `fencing=True` creates
+`session_owner_epochs` (`record_id`, `epoch bigint`, `scope_id`, keyed by scope
+and id) behind the same catalog guard, and before each write made under an
+epoch it upserts that session's row to the epoch unless the row holds a
+higher one, in which case the write is refused with `SessionEpochRejected`.
+The row stays locked until the write's transaction ends and outlives a
+deleted session, so a deposed owner cannot bring one back. Epochs are
+integers here; a write with no epoch bound is not fenced. A role that may
+not create the table must be granted SELECT, INSERT and UPDATE on one
+provisioned as above. Off, no table is created and every epoch is accepted;
+the file backend never checks.
 
 ##### Which store serves a scope: the authority marker and boot guard
 

@@ -58,6 +58,7 @@ from .actor_attribution import (
     validate_erasure,
 )
 from .lock_order import SESSION_STORE, OrderedRLock
+from .session_routing import current_epoch
 from .session_activity import (
     DEFAULT_ACTIVITY_MAX_AGE_DAYS,
     DEFAULT_MAX_ACTIVITY_RECORDS,
@@ -414,6 +415,14 @@ class SessionPersistenceBackend(Protocol):
         """
         ...
 
+    def check_epoch(self, session_id: str, epoch: Any) -> None:
+        """Optional: raise ``SessionEpochRejected`` when a newer owner than
+        ``epoch`` holds ``session_id``. Called inside a ``transaction()``
+        before each write made under a bound epoch (session_routing.py), so
+        a backend that holds the fence in the same store commits or refuses
+        both together. A backend without it accepts every epoch."""
+        ...
+
 
 # Cross-platform file locking mirrors storage_backends.py so session writes get
 # the same guarantees as graph writes. msvcrt has no shared mode, so every
@@ -501,6 +510,16 @@ class SessionStoreError(OSError):
 
 class SessionWriteConflict(SessionStoreError):
     """The record changed or was deleted since this instance last saw it."""
+
+
+class SessionEpochRejected(SessionWriteConflict):
+    """A write carried an ownership epoch a newer owner of the session has
+    superseded: this instance no longer owns it."""
+
+    def __init__(self, session_id: str, epoch: Any) -> None:
+        super().__init__(f"session {session_id}: epoch {epoch!r} was superseded")
+        self.session_id = session_id
+        self.epoch = epoch
 
 
 class SessionIdTaken(SessionStoreError):
@@ -1017,6 +1036,9 @@ class SessionStore:
         # Called with a session id whose after-commit publish raised, so its
         # subscribers re-snapshot instead of missing an op.
         self.on_resync: Optional[Callable[[str], None]] = None
+        # Called with a session id whose write the backend refused for a
+        # superseded epoch, once its cached copy is evicted.
+        self.on_epoch_rejected: Optional[Callable[[str], None]] = None
         # A backend with conditional writes (PostgreSQL) remembers the row
         # version of each cached document and refuses a stale write; the
         # cache then evicts. The file backend has neither, and nothing below
@@ -1112,7 +1134,12 @@ class SessionStore:
             try:
                 if prepare is not None:
                     prepare(session)
+                self._check_epoch(session.id)
                 self._backend.save(session.to_dict())
+            except SessionEpochRejected:
+                self._rings.pop(session.id, None)
+                self._rejected(session.id)
+                raise
             except SessionIdTaken as exc:
                 self._rings.pop(session.id, None)
                 # A generated id is never redrawn: a create that reached
@@ -1231,9 +1258,12 @@ class SessionStore:
                         session_id in self._sessions
                         or self._backend.load(session_id) is not None
                     )
+                    self._check_epoch(session_id)
                     self._backend.delete(session_id)
-            except SessionWriteConflict:
+            except SessionWriteConflict as exc:
                 self._evict(session_id)
+                if isinstance(exc, SessionEpochRejected):
+                    self._rejected(session_id)
                 raise
             # Only once the delete committed: a failed one keeps the cached
             # session, matching the unchanged record.
@@ -1249,11 +1279,50 @@ class SessionStore:
 
     def _save(self, session_id: str, document: Dict[str, Any]) -> None:
         try:
-            self._backend.save(document)
-        except SessionWriteConflict:
+            with self._backend.transaction():
+                self._check_epoch(session_id)
+                self._backend.save(document)
+        except SessionWriteConflict as exc:
             self._evict(session_id)
+            if isinstance(exc, SessionEpochRejected):
+                self._rejected(session_id)
             raise
         self._meta_cache = None
+
+    def _check_epoch(self, session_id: str) -> None:
+        """Ask the backend whether the epoch bound for ``session_id`` is
+        still its owner's; inside the caller's backend transaction."""
+        epoch = current_epoch(session_id)
+        check = getattr(self._backend, "check_epoch", None)
+        if epoch is not None and check is not None:
+            check(session_id, epoch)
+
+    def check_epoch(self, session_id: str) -> None:
+        """Refuse a side effect made on ``session_id``'s behalf (a layer,
+        write-mode or graph write) before it runs, as its document write
+        would be refused: ``SessionEpochRejected``, the session evicted. In
+        the caller's backend transaction when one is open, so a side effect
+        in a store that joins it commits under the same fence. Takes no lock
+        when nothing is fenced."""
+        if current_epoch(session_id) is None or not hasattr(
+            self._backend, "check_epoch"
+        ):
+            return
+        with self._lock:
+            try:
+                with self._backend.transaction():
+                    self._check_epoch(session_id)
+            except SessionEpochRejected:
+                self._evict(session_id)
+                self._rejected(session_id)
+                raise
+
+    def _rejected(self, session_id: str) -> None:
+        if self.on_epoch_rejected is not None:
+            try:
+                self.on_epoch_rejected(session_id)
+            except Exception:
+                logger.exception("epoch rejection hook failed for %s", session_id)
 
     def _remember(self, session_id: str) -> None:
         if self._evicting:
@@ -2473,6 +2542,7 @@ class SessionStore:
             )
             if changed_ids:
                 raw["activity_log"] = cleaned
+                self._check_epoch(session_id)
                 try:
                     self._backend.save(raw)
                 except SessionWriteConflict:

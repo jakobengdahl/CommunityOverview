@@ -5,7 +5,7 @@
 every read whose answer depends on data held only in one process. It is
 groundwork for running several server instances against one session, and it
 describes the code as it is now. §1-§8 describe the paths; §9 records how the
-owner-routing seam intercepts them.
+owner-routing seam intercepts them, and §10 how their writes are fenced.
 Parent design: [`MULTI_USER_SESSIONS_DESIGN.md`](MULTI_USER_SESSIONS_DESIGN.md)
 (§9 catalogues the extension seams).
 
@@ -340,7 +340,8 @@ seq, or reads or writes that data, needs one place to route it:
 
 A deposed owner can still be running a write when ownership moves. Every
 durable write and every external side effect it can issue would need to be
-checked against the current epoch, in the same operation that commits it:
+checked against the current epoch, in the same operation that commits it
+(§10 records which of these the epoch check now covers):
 
 - **Session document writes:** `SessionStore._save` (from `persist` and
   `persist_snapshot`), `SessionStore.delete`, `create_with_capacity`'s
@@ -441,7 +442,7 @@ view is decided twice: by its source, where the copy is prepared, and as a new
 session (`create_copy`, with no session id), so the router chooses the copy's
 owner as it does for `create_session`.
 
-Fencing persistence against a deposed owner (§8.2) is not part of this seam.
+Fencing persistence against a deposed owner (§8.2) is §10.
 
 ### 9.1 Routed
 
@@ -491,3 +492,46 @@ bus, presence, claims, leases, lock or callback-taking steps except inside a
 routed operation, and one request per entry-point class reaches the router
 before the session changes, carrying the caller its middleware bound, as a
 call that survives a JSON round trip.
+
+## 10. Ownership epoch fencing
+
+A router that elects one owner per session binds that owner's epoch with
+`session_routing.fencing_epoch(session_id, epoch)` around `local` (or around
+`execute` on the owner). The epoch is opaque to core and lives in a context
+variable, so the routed operation, the nested calls that run locally inside
+it, the push tasks it spawns and the executor thread `apply_ops` persists on
+all carry it. Without a bound epoch nothing is checked.
+
+`SessionPersistenceBackend.check_epoch(session_id, epoch)` is optional: a
+backend without it accepts every epoch, so the file and in-memory backends
+behave as before. `SessionStore` calls it inside the backend transaction,
+before the write, on every document write of §8.2: `_save` (from `persist`,
+`persist_snapshot` and `rename`, so `apply_ops`, `_apply_op_sync`,
+`stage_graph_change`, `announce_layer_change`, the template insert and the
+shape library seam), `delete`, the `backend.save` of `create_with_capacity`
+(`get_or_create` and its `initial_op`), and `_erase_actor_in`.
+`SessionStore.check_epoch(session_id)` runs the same check before a side
+effect made on the session's behalf: `_set_write_mode` before
+`record_staged`, `_retire_for_delete` before `retire`, `stage_graph_change`
+before its layer commit, `check_layer_op` before a merge's graph writes or a
+discard's layer change, `GraphService._write` before a direct graph write
+bound to the session, and `templates.insert_template` before a copy's graph
+and layer writes. Where the side effect's store joins the session store's
+transaction (`SessionStore.joins`), the check and the write commit together;
+otherwise the check refuses the side effect before it starts.
+
+A refused epoch raises `SessionEpochRejected`, a `SessionWriteConflict`.
+The store evicts the session (its cached document and ring, with `resync`
+to its subscribers) and calls `on_epoch_rejected`, where `SessionManager`
+drops the session's presence, claims and leases. The rolled-back write leaves
+nothing behind: `apply_ops` and `_apply_op_sync` publish only after a
+successful persist, `announce_layer_change` withholds its op, and a refused
+side effect never starts. The next access reloads the document from storage.
+
+Not fenced: creating a session without an id (`create_session`,
+`create_copy`, and so the copy's staged record and entries), which no owner
+can hold before it exists; bus publishes of ephemeral events; the
+authorization hook's access assignment; and the offline backup restore. The
+PostgreSQL session store's check is described in
+[`PERSISTENCE_BACKENDS.md`](PERSISTENCE_BACKENDS.md), *Ownership epoch
+fencing*.

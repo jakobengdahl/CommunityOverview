@@ -188,6 +188,18 @@ _SESSION_TABLE_COLUMNS = {
     ),
 }
 
+# The ownership epoch fence (docs/PERSISTENCE_BACKENDS.md), created only when
+# a session backend is constructed with ``fencing=True``: the highest epoch
+# that has written each session, kept after the session's record is deleted.
+SESSION_EPOCH_TABLE = "session_owner_epochs"
+_SESSION_EPOCH_COLUMNS = (
+    "record_id text NOT NULL,"
+    " epoch bigint NOT NULL,"
+    " scope_id text,"
+    " scope_key text GENERATED ALWAYS AS (COALESCE(scope_id, '')) STORED,"
+    " PRIMARY KEY (scope_key, record_id)"
+)
+
 # Merges of one merge id are serialised on this advisory lock (two-argument
 # form, keyed per merge id), so two instances retrying one merge cannot both
 # apply it: the second finds the first's record.
@@ -904,6 +916,21 @@ class PostgresGraphPersistenceBackend:
                 f"grant SELECT, INSERT, UPDATE, DELETE on the tables and USAGE "
                 f"on the sequence - see docs/PERSISTENCE_BACKENDS.md"
             ) from exc
+
+    def ensure_session_epoch_table(self) -> None:
+        """Create the epoch fence table, under the migration lock and the
+        same catalog guard as the session tables."""
+        with self._connection() as conn, conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK_KEY,))
+            try:
+                self._create_missing(conn, SESSION_EPOCH_TABLE, _SESSION_EPOCH_COLUMNS)
+            except psycopg.errors.InsufficientPrivilege as exc:
+                raise RuntimeError(
+                    f"session epoch fencing is enabled, and its table "
+                    f"{self.schema}.{SESSION_EPOCH_TABLE} does not exist and this "
+                    f"role may not create it; provision it and grant SELECT, "
+                    f"INSERT, UPDATE on it - see docs/PERSISTENCE_BACKENDS.md"
+                ) from exc
 
     def _metadata_without_graph_identity(
         self, metadata: Dict[str, Any]

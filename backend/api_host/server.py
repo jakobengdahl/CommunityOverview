@@ -333,7 +333,11 @@ def _build_runtime(config, graph_storage, authorization_hook, runtime_extensions
 
 
 def _build_session_backends(
-    session_backend: str, sessions_dir: str, graph_storage, on_postgres: bool
+    session_backend: str,
+    sessions_dir: str,
+    graph_storage,
+    on_postgres: bool,
+    epoch_fencing: bool = False,
 ):
     """The session and template persistence backends ``SESSION_BACKEND``
     selects, once the session authority guard has allowed this boot
@@ -352,7 +356,9 @@ def _build_session_backends(
         )
 
         backends = (
-            PostgresSessionPersistenceBackend(graph_backend, "session"),
+            PostgresSessionPersistenceBackend(
+                graph_backend, "session", fencing=epoch_fencing
+            ),
             PostgresSessionPersistenceBackend(graph_backend, "template"),
         )
     else:
@@ -602,6 +608,7 @@ def _create_app(
         # holds no authority row; the guard then reads only the markers.
         on_postgres=config.graph_backend == "postgres"
         and hasattr(graph_storage.persistence_backend, "_connection"),
+        epoch_fencing=session_settings.epoch_fencing,
     )
     session_store = SessionStore(
         session_backend,

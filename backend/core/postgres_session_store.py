@@ -21,6 +21,12 @@ every insert and update, so a stale instance can neither overwrite a newer
 row nor bring back one another instance deleted. ``SessionStore`` asks the
 backend to ``remember`` the version of each document it caches; a version is
 promoted only when the transaction that read or wrote it commits.
+
+With ``fencing=True`` the backend also checks ownership epochs
+(``check_epoch``): integers, one row per session in ``session_owner_epochs``
+holding the highest epoch that has written it. A write under a lower epoch is
+rejected; one under an equal or higher epoch raises the fence in the same
+transaction as the write.
 """
 
 from __future__ import annotations
@@ -40,6 +46,7 @@ from backend.core.postgres_backend import (
     EVIDENCE_CONNECT_TIMEOUT_SECONDS,
     ROLLED_BACK,
     SCOPE_COLUMN,
+    SESSION_EPOCH_TABLE,
     SESSION_LOCK_KEY,
     SESSION_RECORD_SEQUENCE,
     UNKNOWN,
@@ -49,6 +56,7 @@ from backend.core.postgres_backend import (
 from backend.core.session_store import (
     OpError,
     Session,
+    SessionEpochRejected,
     SessionIdTaken,
     SessionStoreError,
     SessionWriteConflict,
@@ -110,7 +118,13 @@ class PostgresSessionPersistenceBackend:
     """Sessions (``kind="session"``) or templates (``kind="template"``) as
     rows of the graph schema's ``session_records`` table."""
 
-    def __init__(self, graph_backend: PostgresGraphPersistenceBackend, kind: str):
+    def __init__(
+        self,
+        graph_backend: PostgresGraphPersistenceBackend,
+        kind: str,
+        *,
+        fencing: bool = False,
+    ):
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
         if not graph_backend._session_store:
@@ -121,6 +135,9 @@ class PostgresSessionPersistenceBackend:
         # At construction, during boot: a joined call never reaches the
         # migration.
         graph_backend._ensure_schema()
+        if fencing:
+            graph_backend.ensure_session_epoch_table()
+        self._fencing = fencing
         self.kind = kind
         self._graph = graph_backend
         self._scope = graph_backend._scope
@@ -425,6 +442,29 @@ class PostgresSessionPersistenceBackend:
             if self._entry(state, session_id) is not None:
                 state.pending[session_id] = _FORGET
             state.written.add(session_id)
+
+    def check_epoch(self, session_id: str, epoch: Any) -> None:
+        """Without ``fencing``, accept. Otherwise refuse ``epoch`` below the
+        highest one that has written ``session_id``, and raise the fence to
+        it, holding the fence row until the caller's transaction ends."""
+        if not self._fencing:
+            return
+        self._check_id(session_id)
+        if type(epoch) is not int:
+            raise OpError(f"a fencing epoch is an integer, not {epoch!r}")
+        with self.transaction():
+            table = self._graph._table(SESSION_EPOCH_TABLE)
+            row = self._run(
+                sql.SQL(
+                    "INSERT INTO {} AS f (record_id, epoch, {}) VALUES (%s, %s, %s)"
+                    " ON CONFLICT (scope_key, record_id) DO UPDATE"
+                    " SET epoch = EXCLUDED.epoch WHERE f.epoch <= EXCLUDED.epoch"
+                    " RETURNING epoch"
+                ).format(table, sql.Identifier(SCOPE_COLUMN)),
+                (session_id, epoch, self._scope),
+            ).fetchone()
+            if row is None:
+                raise SessionEpochRejected(session_id, epoch)
 
     def read_evidence(self, record_ids: List[str]) -> Dict[str, Optional[int]]:
         """Each record's stored version, or None when absent, read by key
