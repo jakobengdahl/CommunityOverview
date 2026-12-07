@@ -104,6 +104,16 @@ def _graph_write(world, sid):
     return write
 
 
+def _copy_cleanup(world, sid):
+    world.manager.set_write_mode_sync(sid, "staged", "setup")
+    return lambda: world.manager.discard_copy(sid, True)
+
+
+def _erase_actor(world, sid):
+    world.manager.add_node_refs(sid, "member-1", ["a"])
+    return lambda: world.manager.store.erase_actor("member-1", "erased")
+
+
 # Each case prepares unfenced and returns the write to run under the epoch.
 CASES = {
     "materialise": lambda w, sid: lambda: w.manager.get_or_create(NEW_ID),
@@ -124,6 +134,8 @@ CASES = {
         _staged(w, sid) or (lambda: w.service.discard_staged_changes(sid))
     ),
     "template insert": _template_insert,
+    "copy cleanup": _copy_cleanup,
+    "erase actor": _erase_actor,
     "announce": lambda w, sid: (
         _staged(w, sid)
         or (
@@ -160,7 +172,7 @@ def test_without_a_bound_epoch_or_a_checking_backend_nothing_is_fenced(world):
 
 
 @pytest.mark.parametrize(
-    "case", ["apply_ops", "sync op", "staged graph write", "announce"]
+    "case", ["apply_ops", "sync op", "staged graph write", "announce", "erase actor"]
 )
 def test_a_superseded_epoch_is_rejected_and_the_session_resyncs_from_storage(
     world, case
@@ -195,7 +207,8 @@ def test_a_superseded_epoch_is_rejected_and_the_session_resyncs_from_storage(
 
 
 @pytest.mark.parametrize(
-    "case", ["write mode", "delete", "direct graph write", "discard"]
+    "case",
+    ["write mode", "delete", "direct graph write", "discard", "copy cleanup"],
 )
 def test_a_side_effect_holds_the_fence_until_it_is_done(world, case):
     sid = world.manager.create_session("s").id

@@ -517,18 +517,26 @@ fence, which a fencing backend holds until it ends - kept open until the side
 effect is done. A newer owner raises the fence before the side effect starts
 or after it ends, never in between. Fenced so: `_set_write_mode`'s
 `record_staged` and its `write_mode_changed` op; a delete's `retire` and
-document delete; `stage_graph_change`'s layer commit and op; a discard's
+document delete; `discard_copy`'s document delete and `retire`, when a
+copy's access cannot be assigned; `stage_graph_change`'s layer commit and op; a discard's
 `check_layer_op`, layer change and `announce_layer_change`; and
 `GraphService._write`'s direct graph write bound to the session, inside a unit
 of work (graph locks, then `unit_of_work`) where the graph store joins the
 session store's transaction (`SessionStore.joins`). `templates.insert_template`
 already holds the session store's lock and transaction across a copy and calls
-`SessionStore.check_epoch` inside it. Where the side effect's store joins that
+`SessionStore.check_epoch` inside it, and its compensation on failure runs
+inside that same lock and transaction. Where the side effect's store joins that
 transaction, the check and the writes commit or roll back together. A merge
 cannot be held so: `storage.apply_session_merge` writes on the I/O worker,
 which a thread holding a session-store connection may not wait on. It is
 checked by `check_layer_op` before the merge, and the op that follows it by
-`announce_layer_change`'s persist.
+`announce_layer_change`'s persist. A newer owner that raises the fence
+between the two sees the merge's graph and layer changes committed, the
+deposed owner's `graph_changes_merged` op refused and its subscribers
+resynced. Closing that gap needs the check inside the layer store's own merge
+transaction. The attachment quarantine and delete that follow a merge reflect
+graph changes already committed, not a further session write, and are not
+fenced.
 
 A refused epoch raises `SessionEpochRejected`, a `SessionWriteConflict`.
 The store evicts the session (its cached document and ring, with `resync`
@@ -537,13 +545,17 @@ drops the session's presence, claims and leases. The rolled-back write leaves
 nothing behind: `apply_ops` and `_apply_op_sync` publish only after a
 successful persist, `announce_layer_change` raises instead of publishing (so
 a discard or merge never reports success with an unsequenced op), and a
-refused side effect never starts. The next access reloads the document from
+refused side effect never starts. `erase_actor` treats a refusal of one
+session's scrub the same way (eviction and `on_epoch_rejected`) and stops
+there. The next access reloads the document from
 storage.
 
 Not fenced: creating a session without an id (`create_session`,
 `create_copy`, and so the copy's staged record and entries), which no owner
 can hold before it exists; bus publishes of ephemeral events; the
-authorization hook's access assignment; and the offline backup restore. The
+authorization hook's access assignment; template-store writes
+(`save_template`, `update_template`, `delete_template`), keyed by template
+and not written on any session's behalf; and the offline backup restore. The
 PostgreSQL session store's check is described in
 [`PERSISTENCE_BACKENDS.md`](PERSISTENCE_BACKENDS.md), *Ownership epoch
 fencing*.

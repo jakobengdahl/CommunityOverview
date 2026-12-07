@@ -1500,10 +1500,11 @@ class SessionManager:
     @routed(WRITE)
     def discard_copy(self, session_id: str, staged: bool) -> None:
         """Remove a new copy whose access could not be assigned, where it runs:
-        its document, and its staged record when ``staged``."""
-        self.store.delete(session_id)
-        if staged:
-            self.write_modes.retire(session_id, require_empty=False)
+        its document, and its staged record when ``staged``, under one fence."""
+        with self.store.fenced(session_id):
+            self.store.delete(session_id)
+            if staged:
+                self.write_modes.retire(session_id, require_empty=False)
 
     @routed(WRITE)
     def get_or_create(

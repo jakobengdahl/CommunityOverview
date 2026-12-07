@@ -2535,10 +2535,15 @@ class SessionStore:
             ids = set(self._backend.list_ids())
             ids.update(self._sessions)
             for session_id in ids:
-                with self._backend.transaction():
-                    count += self._erase_actor_in(
-                        session_id, actor_id, replacement_token
-                    )
+                try:
+                    with self._backend.transaction():
+                        count += self._erase_actor_in(
+                            session_id, actor_id, replacement_token
+                        )
+                except SessionEpochRejected:
+                    self._evict(session_id)
+                    self._rejected(session_id)
+                    raise
         return count
 
     def _erase_actor_in(
