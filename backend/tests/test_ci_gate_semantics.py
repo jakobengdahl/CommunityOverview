@@ -497,6 +497,7 @@ class TestRequiredChecksInstallFromTheLockfile:
             ("frontend-lint", "run"),
             ("frontend-tests-run", "ci"),
             ("frontend-tests-run", "run"),
+            ("frontend-tests-run", "run"),
         ]
 
     @pytest.mark.parametrize(
