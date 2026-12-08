@@ -574,6 +574,42 @@ def test_webhook_version_and_write_switch_use_bound_actor(host):
     assert not context.grant_enabled("graph:write")
 
 
+def test_webhook_read_only_policy_denies_host_tool(host):
+    from backend.functions.broker import HostToolRegistry
+
+    service, execute, manifest, directory = host
+    handler = Mock(return_value={"ok": True})
+    registry = HostToolRegistry()
+    registry.register("sample.write", handler)
+    service.host_tools = registry
+    service.enabled["example"] = ["host:sample.write"]
+    manifest.update(
+        contract_version="8",
+        grants=["host:sample.write"],
+        triggers=[{"kind": "webhook"}],
+    )
+    (directory / "function.json").write_text(json.dumps(manifest))
+    service.webhook_policy = Mock()
+    service.webhook_policy.get.return_value = (True, False)
+    binding = {
+        "actor_id": "example",
+        "actor_type": "function_webhook",
+        "graph_id": "graph-a",
+    }
+    result = service.invoke("example", {}, trigger="webhook", actor_binding=binding)
+    assert result.state == ExecutionState.SUCCEEDED
+    broker = execute.call_args.args[2]
+    request = {"id": 1, "params": {"name": "sample.write", "arguments": {}}}
+    assert broker.handle_request(request)["error"]["data"]["code"] == "grant_denied"
+    handler.assert_not_called()
+    service.webhook_policy.get.return_value = (True, True)
+    assert broker.handle_request(request)["result"] == {"ok": True}
+    handler.assert_called_once()
+    service.webhook_policy.get.return_value = (False, True)
+    assert broker.handle_request(request)["error"]["data"]["code"] == "grant_denied"
+    handler.assert_called_once()
+
+
 def test_session_binding_stages_and_replay_requires_the_same_target_and_session(
     host, tmp_path
 ):

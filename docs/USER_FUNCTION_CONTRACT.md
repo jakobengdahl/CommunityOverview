@@ -403,6 +403,7 @@ receives no authorization headers or process environment. The usual message and
 call limits and tool-call records apply; handler exceptions are not exposed or
 logged. Host tools do not enable raw network access or secret bindings for the
 function; those capabilities remain reserved in §13.
+Host handlers must bound their own execution time.
 
 ## 7. Grants and scope
 

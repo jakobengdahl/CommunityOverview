@@ -867,7 +867,10 @@ class FunctionInvocationService:
                         or (
                             self.webhook_policy.get(function_id, binding["graph_id"])[0]
                             and (
-                                grant != "graph:write"
+                                (
+                                    grant != "graph:write"
+                                    and not grant.startswith("host:")
+                                )
                                 or self.webhook_policy.get(
                                     function_id, binding["graph_id"]
                                 )[1]
