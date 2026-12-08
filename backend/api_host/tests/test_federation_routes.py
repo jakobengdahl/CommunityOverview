@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from backend.api_host import federation_routes
 from backend.api_host.server import create_app
 from backend.api_host.tests.test_auth_middleware import _make_config
+from backend.core.models import Edge, Node
 from backend.federation import publish
 from backend.federation.publish import FEDERATION_GRAPH_PATH, FederationAuthResult
 from backend.runtime.extensions import RuntimeExtensions
@@ -144,6 +145,47 @@ def test_a_graph_read_failure_after_a_matched_key_is_logged_as_error(
         (r.federation_fetch["consumer_id"], r.federation_fetch["outcome"])
         for r in records
     ] == [("partner", publish.OUTCOME_ERROR)]
+
+
+@pytest.mark.parametrize("subscription_type_in_schema", [True, False])
+def test_published_graph_withholds_system_nodes_and_declared_sensitive_fields(
+    monkeypatch, subscription_type_in_schema
+):
+    schema = {
+        "Actor": {"category": "domain", "sensitive_fields": ["metadata.contact"]},
+    }
+    if subscription_type_in_schema:
+        schema["EventSubscription"] = {
+            "category": "system",
+            "sensitive_fields": ["metadata.delivery.webhook_url"],
+        }
+    monkeypatch.setattr(federation_routes, "get_schema", lambda: {"node_types": schema})
+    actor = Node(
+        type="Actor", name="A", metadata={"contact": {"email": "x"}, "kept": 1}
+    )
+    peer = Node(type="Actor", name="B", metadata={"contact": "flat"})
+    subscription = Node(
+        type="EventSubscription",
+        name="S",
+        metadata={"delivery": {"webhook_url": "https://hook.invalid/x"}},
+    )
+    shared = Edge(source=actor.id, target=peer.id)
+    hidden = Edge(source=subscription.id, target=actor.id)
+
+    class Storage:
+        def get_all_nodes(self):
+            return [actor, peer, subscription]
+
+        def get_all_edges(self):
+            return [shared, hidden]
+
+    payload = federation_routes.published_graph(Storage())
+
+    assert {n["id"]: n["metadata"] for n in payload["nodes"]} == {
+        actor.id: {"kept": 1},
+        peer.id: {},
+    }
+    assert [e["id"] for e in payload["edges"]] == [shared.id]
 
 
 class _AsyncProvider:
