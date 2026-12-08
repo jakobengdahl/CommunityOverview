@@ -2953,9 +2953,9 @@ function App() {
         capabilities?.staged_sessions === true &&
         capabilities?.session_write_mode_default === 'staged';
       // A link that fills the canvas (?view=, ?node=) loads into the session
-      // it was opened in, rather than racing the create; a collection kiosk
-      // (?collect=, ?akc=) keeps writing its responses as before.
-      const linkedStart = ['view', 'node', 'collect', 'akc'].some((key) => _urlParams.get(key));
+      // it was opened in, rather than racing the create; an ?akc= kiosk
+      // keeps writing its responses as before.
+      const linkedStart = ['view', 'node', 'akc'].some((key) => _urlParams.get(key));
       if (!stagesByDefault || linkedStart) {
         settleDirect();
         return;
