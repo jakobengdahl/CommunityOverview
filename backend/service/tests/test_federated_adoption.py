@@ -711,3 +711,22 @@ def test_adopt_federated_node_refuses_an_agent_external_block_beyond_references(
     assert result["agent_mode_error"] == agent_modes.ERR_EXTERNAL_INVALID
     assert result["added_node_ids"] == []
     assert service.storage.get_all_nodes() == []
+
+
+def test_adoption_quarantines_attachments_of_reused_reference_id(tmp_path):
+    from backend.core.attachment_store import FileAttachmentStore, hashed_key
+    from backend.core.tests.test_attachment_store import NS, _upload
+    from backend.service.attachments import AttachmentSettings
+
+    service = _service_with_cached_federated_node(tmp_path)
+    store = FileAttachmentStore(tmp_path / "attachments")
+    service._attachment_settings = AttachmentSettings(store=store, namespace=NS)
+    node_id = "federated::esam-main::remote-1"
+    orphan = _upload(store, node_id)
+
+    result = service.adopt_federated_node(node_id)
+
+    assert result["success"]
+    assert store.list(NS, node_id) == []
+    (target,) = (store.root / hashed_key(NS) / ".quarantine").iterdir()
+    assert (target / "blobs" / orphan.id).read_bytes() == b"hello"

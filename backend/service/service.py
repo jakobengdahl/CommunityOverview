@@ -1148,10 +1148,23 @@ class GraphService:
         event_correlation_id: Optional[str] = None,
         expected_session_seq: Optional[int] = None,
     ) -> Dict[str, Any]:
-        return self._write(
-            "adopt_federated_node",
-            expected_session_seq,
-            lambda staging: mutations.adopt_federated_node(
+        def adopt(staging):
+            if staging is not None:
+                return run(staging)
+            with self._storage.node_lifecycle_lock:
+                return run(None)
+
+        leftovers = {}
+
+        def snapshot(node_ids):
+            leftovers.update(
+                attachments.leftover_attachments_of_absent_nodes(
+                    self._storage, self._attachment_settings, node_ids
+                )
+            )
+
+        def run(staging):
+            return mutations.adopt_federated_node(
                 self._storage,
                 self._federation_manager,
                 self._authorization_hook,
@@ -1163,7 +1176,18 @@ class GraphService:
                 event_session_id=event_session_id,
                 event_correlation_id=event_correlation_id,
                 staging=staging,
-            ),
+                before_nodes_added=snapshot,
+                on_nodes_landed=lambda landed: (
+                    attachments.quarantine_leftover_attachments(
+                        self._attachment_settings, leftovers, landed
+                    )
+                ),
+            )
+
+        return self._write(
+            "adopt_federated_node",
+            expected_session_seq,
+            adopt,
             added_node_ids=[],
             added_edge_ids=[],
         )
