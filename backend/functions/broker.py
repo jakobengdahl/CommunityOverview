@@ -473,15 +473,13 @@ class FunctionBroker:
                 ctx.authorization_inputs.get("actor_type"),
                 ctx.chain_depth,
             )
-            # Host handlers get only the identity already present in their scope.
+            # Host handlers keep the run's identity and scope but never its headers.
+            identity = _authorization_kwargs(ctx.authorization_inputs)
+            identity.pop("headers", None)
+            identity.pop("authenticated_principal", None)
             with (
                 self._run_context(),
-                use_request_authorization(
-                    actor_id=scope.actor_id,
-                    actor_type=scope.actor_type,
-                    workspace_id=scope.workspace_id,
-                    graph_id=scope.graph_id,
-                ),
+                use_request_authorization(**identity),
             ):
                 try:
                     result = tool.handler(scope, dict(arguments))

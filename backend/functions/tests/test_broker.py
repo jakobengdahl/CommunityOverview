@@ -1332,7 +1332,8 @@ def test_host_write_uses_run_authorization(service, hook):
         and context["workspace_id"] == "ws-1"
         and context["headers"] is None
         and context["authenticated_principal"] is None
-        and context["workspace_kind"] is None
+        and context["workspace_kind"] == "team"
+        and context["auth_source"] == inputs["auth_source"]
         for context in seen
     )
     registry.register(
