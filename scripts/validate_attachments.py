@@ -40,6 +40,7 @@ def read_index(node_dir):
         not isinstance(data, dict)
         or type(data.get("schema_version")) is not int
         or data["schema_version"] != INDEX_SCHEMA_VERSION
+        or not isinstance(data.get("namespace"), str)
         or not isinstance(data.get("node_id"), str)
         or not isinstance(data.get("attachments"), list)
     ):

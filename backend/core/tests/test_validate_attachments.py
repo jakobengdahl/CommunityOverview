@@ -83,6 +83,25 @@ def test_invalid_index_and_mismatched_node_key(world, capsys):
     assert index.is_symlink() and index.parent.exists()
 
 
+@pytest.mark.parametrize(
+    "present,namespace",
+    [(False, None), (True, None), (True, 42), (True, False), (True, []), (True, {})],
+)
+def test_invalid_index_namespace(world, capsys, present, namespace):
+    store, _ = world
+    _upload(store, "live")
+    index = store._index_path(NS, "live")
+    data = json.loads(index.read_text())
+    if not present:
+        del data["namespace"]
+    else:
+        data["namespace"] = namespace
+    index.write_text(json.dumps(data))
+    assert run(world, "--prune") == 1
+    assert "invalid index" in capsys.readouterr().out
+    assert index.exists()
+
+
 def test_pruning_requires_age_and_export_date(world, tmp_path):
     store, graph = world
     _upload(store, "orphan")
