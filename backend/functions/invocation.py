@@ -27,7 +27,7 @@ from backend.agents.execution import (
     SqliteExecutionStore,
     utcnow,
 )
-from backend.functions.broker import BrokerContext, FunctionBroker, KNOWN_GRANTS
+from backend.functions.broker import BrokerContext, FunctionBroker, valid_grant
 from backend.functions.runner import (
     HardenedSubprocessRunner,
     RunSpec,
@@ -167,7 +167,7 @@ def _valid_input(manifest, input):
 def _valid_schedule_retry(manifest):
     retry = manifest.get("retry")
     if (
-        manifest.get("contract_version") not in {"5", "6", "7"}
+        manifest.get("contract_version") not in {"5", "6", "7", "8"}
         or not isinstance(retry, dict)
         or set(retry) != {"max_attempts", "base_seconds", "factor", "max_seconds"}
         or not any(
@@ -199,9 +199,9 @@ def _valid_triggers(manifest):
             from backend.functions.graph_change import valid_trigger
 
             return (
-                manifest.get("contract_version") in {"6", "7"}
+                manifest.get("contract_version") in {"6", "7", "8"}
                 and (
-                    manifest.get("contract_version") == "7"
+                    manifest.get("contract_version") in {"7", "8"}
                     or "debounce_seconds" not in item
                     and "batch_size" not in item
                 )
@@ -209,7 +209,7 @@ def _valid_triggers(manifest):
                 and valid_trigger(item)
             )
         return (
-            manifest.get("contract_version") in {"5", "6", "7"}
+            manifest.get("contract_version") in {"5", "6", "7", "8"}
             and isinstance(item, dict)
             and set(item) == {"kind", "interval_seconds"}
             and item["kind"] == "schedule"
@@ -266,7 +266,7 @@ def load_manifest(root, function_id):
     ):
         raise ValueError("Invalid semantic version")
     if (
-        manifest["contract_version"] not in {"1", "2", "3", "4", "5", "6", "7"}
+        manifest["contract_version"] not in {"1", "2", "3", "4", "5", "6", "7", "8"}
         or manifest["id"] != function_id
         or not _VERSION.fullmatch(manifest["version"])
         or manifest["runtime"] != "python"
@@ -280,7 +280,7 @@ def load_manifest(root, function_id):
         or manifest.get("write_target", "graph")
         not in (
             ("graph", "session")
-            if manifest["contract_version"] in {"4", "5", "6", "7"}
+            if manifest["contract_version"] in {"4", "5", "6", "7", "8"}
             else ("graph",)
         )
         or any(key in manifest for key in ("secrets", "egress"))
@@ -290,7 +290,9 @@ def load_manifest(root, function_id):
         raise ValueError("Unsupported manifest")
     grants = manifest.get("grants")
     if not isinstance(grants, list) or any(
-        not isinstance(grant, str) or grant not in KNOWN_GRANTS for grant in grants
+        not isinstance(grant, str)
+        or not valid_grant(grant, manifest["contract_version"])
+        for grant in grants
     ):
         raise ValueError("Invalid grants")
     limits = manifest.get("limits", {})
@@ -354,6 +356,7 @@ class FunctionInvocationService:
         runner=None,
         isolation_minimum="degraded",
         chain_depth_limit=3,
+        host_tools=None,
     ):
         if type(chain_depth_limit) is not int or chain_depth_limit < 0:
             raise ValueError("Invalid chain depth limit")
@@ -372,7 +375,7 @@ class FunctionInvocationService:
             or not _ID.fullmatch(key)
             or not isinstance(grants, list)
             or any(
-                not isinstance(grant, str) or grant not in KNOWN_GRANTS
+                not isinstance(grant, str) or not valid_grant(grant, "8")
                 for grant in grants
             )
             for key, grants in self.enabled.items()
@@ -382,6 +385,7 @@ class FunctionInvocationService:
             self._require_durable_history()
         self.runner = runner or HardenedSubprocessRunner()
         self.isolation_minimum = isolation_minimum
+        self.host_tools = host_tools
         # Functions held by an unclaimed webhook upload, by function id.
         self._reserved = {}
 
@@ -876,6 +880,7 @@ class FunctionInvocationService:
                 contract_version=manifest["contract_version"],
                 session_id=job.payload.get("session_id"),
                 chain_depth=job.payload["chain_depth"],
+                isolation_level=probe.level,
             )
             envelope = {
                 "schema_version": "1.0",
@@ -904,7 +909,10 @@ class FunctionInvocationService:
                 },
             }
             outcome = run_function(
-                self.runner, spec, FunctionBroker(self.graph_service, context), envelope
+                self.runner,
+                spec,
+                FunctionBroker(self.graph_service, context, self.host_tools),
+                envelope,
             )
             if outcome.status == "succeeded" and "output_schema" in manifest:
                 try:

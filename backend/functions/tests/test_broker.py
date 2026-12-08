@@ -1272,3 +1272,59 @@ def test_function_writes_carry_run_causation_depth(service, storage):
     assert events[-1].origin.event_origin == function_origin("recompute", "1.2.0")
     assert events[-1].origin.event_correlation_id == "corr-1"
     assert events[-1].origin.event_causation_depth == 2
+
+
+def test_host_tool_grants_scope_and_revocation(service):
+    from backend.functions.broker import HostToolRegistry
+
+    registry = HostToolRegistry()
+    received = []
+    registry.register(
+        "sample.inspect",
+        lambda scope, args: received.append((scope, args)) or {"ok": True},
+    )
+    enabled = {"host:sample.inspect"}
+    broker = make_broker(
+        service,
+        grants=enabled,
+        contract_version="8",
+        grant_enabled=lambda grant: grant in enabled,
+    )
+    broker._host_tools = registry
+    assert call(broker, "sample.inspect", {"value": 4})["result"] == {"ok": True}
+    scope, arguments = received[0]
+    assert scope.function_id == "recompute" and scope.actor_id == "user-42"
+    assert arguments == {"value": 4}
+    assert not hasattr(scope, "authorization_inputs")
+    enabled.clear()
+    assert error_code(call(broker, "sample.inspect")) == "grant_denied"
+    assert len(received) == 1
+    assert error_code(call(broker, "sample.missing")) == "unknown_tool"
+    undeclared = make_broker(service, grants=(), contract_version="8")
+    undeclared._host_tools = registry
+    assert error_code(call(undeclared, "sample.inspect")) == "grant_denied"
+
+
+def test_host_tool_isolation_and_registration(service):
+    from backend.functions.broker import HostToolRegistry
+
+    registry = HostToolRegistry()
+    for name in ("graph.search", "graph.delete", "run_files.read", "run_files.other"):
+        with pytest.raises(ValueError):
+            registry.register(name, lambda scope, args: None)
+    registry.register(
+        "sample.inspect", lambda scope, args: {}, isolation_minimum="full"
+    )
+    with pytest.raises(ValueError):
+        registry.register("sample.inspect", lambda scope, args: None)
+    broker = make_broker(service, grants=("host:sample.inspect",), contract_version="8")
+    broker._host_tools = registry
+    assert error_code(call(broker, "sample.inspect")) == "isolation_below_minimum"
+    full = make_broker(
+        service,
+        grants=("host:sample.inspect",),
+        contract_version="8",
+        isolation_level="full",
+    )
+    full._host_tools = registry
+    assert call(full, "sample.inspect")["result"] == {}

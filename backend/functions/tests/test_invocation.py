@@ -314,7 +314,7 @@ def test_crashed_run_is_never_claimed_or_executed_again(host):
         ("version", "1.1٢.0"),
         ("version", "1.0.1٢"),
         ("entry_point", "../outside.py"),
-        ("contract_version", "8"),
+        ("contract_version", "9"),
         ("limits", {"timeout_seconds": 121}),
         ("limits", {"memory_mib": True}),
         ("triggers", [{"kind": "webhook"}]),
@@ -1034,6 +1034,29 @@ def test_graph_change_requires_read_grant(host):
         grants=[],
         triggers=[{"kind": "graph_change", "node_types": ["Task"], "fields": ["name"]}],
     )
+    (directory / "function.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError):
+        invocation.load_manifest(service.root, "example")
+
+
+def test_version_eight_host_grant_admission_and_broker_binding(host):
+    from backend.functions.broker import HostToolRegistry
+
+    service, execute, manifest, directory = host
+    registry = HostToolRegistry()
+    registry.register("sample.inspect", lambda scope, args: {"run": scope.run_id})
+    service.host_tools = registry
+    service.enabled["example"] = ["host:sample.inspect"]
+    manifest.update(contract_version="8", grants=["host:sample.inspect"])
+    (directory / "function.json").write_text(json.dumps(manifest))
+    job = invoke(service)
+    assert job.state == ExecutionState.SUCCEEDED
+    broker = execute.call_args.args[2]
+    response = broker.handle_request(
+        {"id": 1, "params": {"name": "sample.inspect", "arguments": {}}}
+    )
+    assert response["result"] == {"run": job.id}
+    manifest["contract_version"] = "7"
     (directory / "function.json").write_text(json.dumps(manifest))
     with pytest.raises(ValueError):
         invocation.load_manifest(service.root, "example")
