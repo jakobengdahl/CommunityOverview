@@ -206,6 +206,7 @@ class HostToolScope:
     graph_id: str | None
     actor_id: str | None
     actor_type: str | None
+    chain_depth: int = 0
 
 
 @dataclass(frozen=True)
@@ -427,11 +428,18 @@ class FunctionBroker:
                 ctx.authorization_inputs.get("graph_id"),
                 ctx.authorization_inputs.get("actor_id"),
                 ctx.authorization_inputs.get("actor_type"),
+                ctx.chain_depth,
             )
+            from backend.core.events.causation import function_mutation_context
+
             try:
-                return json.loads(
-                    json.dumps(tool.handler(scope, dict(arguments)), default=str)
-                )
+                with function_mutation_context(
+                    function_origin(ctx.function_id, ctx.function_version),
+                    ctx.correlation_id,
+                    ctx.chain_depth,
+                ):
+                    result = tool.handler(scope, dict(arguments))
+                return json.loads(json.dumps(result, default=str))
             except Exception:
                 # Handler exceptions may contain arguments or credentials.
                 raise BrokerError(ERR_TOOL_FAILED, "The operation failed.") from None

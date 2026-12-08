@@ -395,8 +395,10 @@ return `grant_denied` on every call. Earlier contract versions cannot use them.
 
 The host supplies a handler and may require `full` isolation (the default is
 `degraded`). A handler receives only its call arguments and a bound scope with
-run, function, correlation, workspace, graph and actor identifiers; it must
-apply any additional authorization and attribution its effects require. It
+run, function, correlation, workspace, graph and actor identifiers, and the
+run's chain depth. The broker binds function causation context while the handler
+runs; the handler must apply any additional authorization and attribution its
+effects require. It
 receives no authorization headers or process environment. The usual message and
 call limits and tool-call records apply; handler exceptions are not exposed or
 logged. Host tools do not enable raw network access or secret bindings for the
