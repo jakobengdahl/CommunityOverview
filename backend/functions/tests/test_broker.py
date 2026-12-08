@@ -1312,18 +1312,34 @@ def test_host_write_uses_run_authorization(service, hook):
             nodes=[{"name": "Host", "type": "Actor"}], edges=[]
         ),
     )
-    inputs = {**INVOKER, "workspace_id": "ws-1", "workspace_kind": "team"}
+    inputs = {
+        **INVOKER,
+        "workspace_id": "ws-1",
+        "workspace_kind": "team",
+        "headers": {"authorization": "Bearer secret"},
+        "authenticated_principal": {"token": "secret"},
+    }
     broker = make_broker(
         service,
-        grants=("host:sample.write",),
+        grants=("host:sample.write", "host:sample.inspect"),
         contract_version="8",
         authorization_inputs=inputs,
     )
     broker._host_tools = registry
     assert "result" in call(broker, "sample.write")
     assert seen and all(
-        all(context[key] == value for key, value in inputs.items()) for context in seen
+        context["actor_id"] == inputs["actor_id"]
+        and context["workspace_id"] == "ws-1"
+        and context["headers"] is None
+        and context["authenticated_principal"] is None
+        and context["workspace_kind"] is None
+        for context in seen
     )
+    registry.register(
+        "sample.inspect", lambda scope, args: get_current_request_authorization_inputs()
+    )
+    result = call(broker, "sample.inspect")["result"]
+    assert result["headers"] is None and result["authenticated_principal"] is None
 
 
 def test_host_write_uses_staged_session_and_function_origin(tmp_path):

@@ -473,7 +473,16 @@ class FunctionBroker:
                 ctx.authorization_inputs.get("actor_type"),
                 ctx.chain_depth,
             )
-            with self._run_context():
+            # Host handlers get only the identity already present in their scope.
+            with (
+                self._run_context(),
+                use_request_authorization(
+                    actor_id=scope.actor_id,
+                    actor_type=scope.actor_type,
+                    workspace_id=scope.workspace_id,
+                    graph_id=scope.graph_id,
+                ),
+            ):
                 try:
                     result = tool.handler(scope, dict(arguments))
                     return json.loads(json.dumps(result, default=str))
