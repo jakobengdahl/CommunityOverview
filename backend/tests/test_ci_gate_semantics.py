@@ -426,9 +426,20 @@ class TestTheWorkerGateWiringItself:
 NPM_SUBCOMMANDS_ALLOWED = frozenset({"ci", "run"})
 
 
+class _ShellLexer(shlex.shlex):
+    @property
+    def commenters(self):
+        # Shell comments start at a word boundary, not within a word.
+        return "" if getattr(self, "state", None) == "a" else self._commenters
+
+    @commenters.setter
+    def commenters(self, value):
+        self._commenters = value
+
+
 def package_manager_calls(body):
     """Read package-manager calls, ignoring shell comments and line continuations."""
-    lexer = shlex.shlex(body.replace("\\\n", ""), posix=True, punctuation_chars=";&|()")
+    lexer = _ShellLexer(body.replace("\\\n", ""), posix=True, punctuation_chars=";&|()")
     lexer.whitespace_split = True
     lexer.commenters = "#"
     words = list(lexer)
@@ -544,6 +555,10 @@ class TestRequiredChecksInstallFromTheLockfile:
             ("npm clean-install", ["clean-install"]),
             ("npm run lint\nnpm ci", ["run", "ci"]),
             ("# npm install\nnpm ci # npm install", ["ci"]),
+            ("echo x#y; npm install", ["install"]),
+            ("echo x#y # npm ci\nnpm install", ["install"]),
+            ("echo x;# npm ci\nnpm install", ["install"]),
+            ("echo \"# npm ci\"; npm install", ["install"]),
             ("npm \\\n ci", ["ci"]),
             ("npm --prefix frontend ci", ["ci"]),
             ("pnpm install && yarn add x", ["install", "add"]),

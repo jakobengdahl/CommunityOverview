@@ -1319,9 +1319,17 @@ class TestShortSigningKeyWarning(unittest.TestCase):
         length = len(self.SHORT_KEY.encode("utf-8", "surrogateescape"))
         assert length == 20  # The word below must track the fixture's byte length.
         for representation in (str(length), hex(length), oct(length), "twenty"):
-            assert not re.search(rf"\b{representation}\b", chosen, re.IGNORECASE), chosen
+            assert not re.search(rf"(?<!\d){representation}(?!\d)", chosen, re.IGNORECASE), chosen
         self._assert_key_absent(result.stdout, self.SHORT_KEY)
         self._assert_key_absent(result.stderr, self.SHORT_KEY)
+
+    def test_short_key_output_rejects_length_adjacent_to_letters(self):
+        for leaked in ("20bytes", "length20", "0x14bytes", "0o24bytes", "twentybytes"):
+            with self.subTest(leaked=leaked), self.assertRaises(AssertionError):
+                self._assert_short_key_output(
+                    subprocess.CompletedProcess([], 0, "", leaked)
+                )
+        self._assert_short_key_output(subprocess.CompletedProcess([], 0, "", "1200"))
 
     def test_issuing_a_token_with_a_short_key_never_prints_its_length(self):
         # The startup warning omits the length; PyJWT's own InsecureKeyLengthWarning
