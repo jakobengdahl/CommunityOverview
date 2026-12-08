@@ -2227,6 +2227,7 @@ resource, following the MCP Apps extension (`io.modelcontextprotocol/ui`, spec
   `ui://community-graph/graph-widget.html` (MIME `text/html;profile=mcp-app`)
   by inlining `frontend/widget/dist` (`npm run build:widget`; `WIDGET_STATIC_PATH`
   overrides the directory). Without a build the resource is a placeholder page.
+  The build also supplies the host page and assets served at `/widget/`.
 - The `show_graph_widget` tool links to it with `_meta.ui.resourceUri`, plus the
   deprecated flat `ui/resourceUri` and ChatGPT's `openai/outputTemplate` alias.
 - In the iframe, `frontend/widget/src/mcpClient.js` uses `window.openai` when
