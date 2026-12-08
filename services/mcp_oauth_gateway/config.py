@@ -26,6 +26,10 @@ GOOGLE_OAUTH_CLIENT_SECRET: str = _required("GOOGLE_OAUTH_CLIENT_SECRET")
 
 # Key used to sign gateway-issued JWTs (HMAC-SHA256)
 GW_JWT_SIGNING_KEY: str = _required("GW_JWT_SIGNING_KEY")
+try:
+    GW_JWT_SIGNING_KEY.encode("utf-8")
+except UnicodeEncodeError:
+    raise RuntimeError("GW_JWT_SIGNING_KEY must be valid UTF-8") from None
 
 # Optional static bearer token for non-OAuth clients. When absent, gateway remains OAuth-only.
 GATEWAY_API_KEY: Optional[str] = _optional("GATEWAY_API_KEY") or None
