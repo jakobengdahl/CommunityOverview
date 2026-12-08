@@ -249,7 +249,7 @@ The script will:
 | Endpoint | Description |
 |----------|-------------|
 | http://localhost:8000/web/ | Web application |
-| http://localhost:8000/widget/ | ChatGPT widget |
+| http://localhost:8000/widget/ | Widget host page (requires the widget build) |
 | http://localhost:8000/api/ | REST API |
 | http://localhost:8000/ui/ | Chat API |
 | http://localhost:8000/mcp | MCP endpoint |
@@ -462,18 +462,10 @@ npm run test:all
 
 ## ChatGPT Widget Integration
 
-The widget can be embedded in ChatGPT or other platforms:
-
-```html
-<script src="https://your-server/widget/widget.iife.js"></script>
-<link rel="stylesheet" href="https://your-server/widget/style.css">
-<community-graph-widget api-url="https://your-server"></community-graph-widget>
-```
-
-The widget provides:
-- Graph visualization
-- Chat interface
-- MCP tool execution
+The graph widget is delivered to ChatGPT and other MCP Apps hosts as an MCP UI
+resource. Build it with `npm run build:widget`; the server inlines the built
+assets into the resource. The built host page and assets are also available at
+`/widget/`. The widget uses its host to call graph tools.
 
 ## Event Subscriptions & Webhooks
 

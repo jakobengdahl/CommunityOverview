@@ -1,3 +1,4 @@
+# covers: backend/api_host/server.py
 """
 Tests for static file serving in app_host.
 
@@ -33,6 +34,25 @@ class TestStaticFileServing:
         response = test_app.get("/widget/")
         assert response.status_code == 200
         assert "text/html" in response.headers.get("content-type", "")
+
+    def test_built_widget_host_page_is_served(self, tmp_path: Path):
+        """The widget mount serves the host page shipped with the build."""
+        widget_dir = tmp_path / "widget"
+        widget_dir.mkdir()
+        host_page = (
+            Path(__file__).resolve().parents[3] / "frontend/widget/public/index.html"
+        )
+        (widget_dir / "index.html").write_bytes(host_page.read_bytes())
+        app = create_app(
+            AppConfig(
+                widget_static_path=str(widget_dir),
+                sessions_dir=str(tmp_path / "sessions"),
+            )
+        )
+        response = TestClient(app).get("/widget")
+        assert response.status_code == 200
+        assert response.content == host_page.read_bytes()
+        assert response.headers["content-type"].startswith("text/html")
 
     def test_widget_index_html_served(self, test_app: TestClient):
         """Widget index.html is served at /widget/index.html."""
