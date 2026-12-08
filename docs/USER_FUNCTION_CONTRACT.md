@@ -1,6 +1,6 @@
 # User Function Contract
 
-**Contract versions:** 1, 2, 3, 4, 5 and 6
+**Contract versions:** 1 through 8
 **Status:** Draft contract, adopted by
 [ADR 0011](adr/0011-sandboxed-user-functions.md). It is normative for the first
 implementation slices. Implemented so far, in `backend/functions/`: the broker
@@ -9,8 +9,8 @@ limits of §8), and the default hardened-subprocess runner of ADR 0012 with the
 Python helper library (§3.1, the time, memory, disk and log limits of §8, §10). Also implemented: manifest validation, manual REST and CLI invocation through a
 shared admission service, graph-bound inbound webhooks, and function run records in the existing history store.
 **Scope:** Open-source core. These versions cover manual, webhook, scheduled and graph-change invocation of functions that
-read and write the graph through a broker. Other triggers, tools and bindings
-is out of scope (see [§13](#13-reserved-for-later-versions)); the fields they
+read and write the graph through a broker, and version 8 permits host-registered
+tools. Other triggers, tools and bindings are out of scope (see [§13](#13-reserved-for-later-versions)); the fields they
 will need are reserved here so that adding them is not a breaking change.
 
 **Related:**
@@ -182,7 +182,7 @@ of a function that is enabled (§4.4).
 
 | Field | Required | Meaning |
 |---|---|---|
-| `contract_version` | yes | The version of this contract the manifest targets: `"1"` through `"5"`. |
+| `contract_version` | yes | The version of this contract the manifest targets: `"1"` through `"8"`. |
 | `id` | yes | Stable identifier: lowercase letters, digits and `-`, 3–64 characters. Equals the directory name. |
 | `version` | yes | Semantic version of the function. Recorded on every run. |
 | `name` | yes | Human-readable name. |
@@ -379,8 +379,31 @@ A tool call the broker refuses returns a JSON-RPC error with the numeric
 | `limit_exceeded` | The run has used its tool-call budget (§8). |
 | `concurrent_call` | A request arrived while an earlier one was unanswered (§6.2). |
 | `tool_failed` | The underlying operation failed; `message` carries a sanitized reason. |
+| `isolation_below_minimum` | The run does not meet a host tool’s minimum isolation level (version 8). |
 
 A refused tool call does not end the run; the function decides how to react.
+
+### 6.5 Host-registered tools (version 8)
+
+A host may register named tools with `HostToolRegistry` and pass the registry to
+`FunctionInvocationService`. Core registers none. Names consist of lowercase
+identifier components separated by dots; the `graph` and `run_files` namespaces
+are reserved. Duplicate registrations are refused. Each tool has the grant
+`host:<tool-name>`, which the version 8 manifest must declare and the operator
+must enable. Unregistered tools return `unknown_tool`; missing or revoked grants
+return `grant_denied` on every call. Earlier contract versions cannot use them.
+
+The host supplies a handler and may require `full` isolation (the default is
+`degraded`). A handler receives only its call arguments and a bound scope with
+run, function, correlation, workspace, graph and actor identifiers, and the
+run's chain depth. The broker binds function causation context while the handler
+runs; the handler must apply any additional authorization and attribution its
+effects require. It
+receives no authorization headers or process environment. The usual message and
+call limits and tool-call records apply; handler exceptions are not exposed or
+logged. Host tools do not enable raw network access or secret bindings for the
+function; those capabilities remain reserved in §13.
+Host handlers must bound their own execution time.
 
 ## 7. Grants and scope
 

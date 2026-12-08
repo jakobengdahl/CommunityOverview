@@ -314,7 +314,7 @@ def test_crashed_run_is_never_claimed_or_executed_again(host):
         ("version", "1.1٢.0"),
         ("version", "1.0.1٢"),
         ("entry_point", "../outside.py"),
-        ("contract_version", "8"),
+        ("contract_version", "9"),
         ("limits", {"timeout_seconds": 121}),
         ("limits", {"memory_mib": True}),
         ("triggers", [{"kind": "webhook"}]),
@@ -572,6 +572,42 @@ def test_webhook_version_and_write_switch_use_bound_actor(host):
     assert context.grant_enabled("graph:write")
     service.webhook_policy.get.return_value = (False, True)
     assert not context.grant_enabled("graph:write")
+
+
+def test_webhook_read_only_policy_denies_host_tool(host):
+    from backend.functions.broker import HostToolRegistry
+
+    service, execute, manifest, directory = host
+    handler = Mock(return_value={"ok": True})
+    registry = HostToolRegistry()
+    registry.register("sample.write", handler)
+    service.host_tools = registry
+    service.enabled["example"] = ["host:sample.write"]
+    manifest.update(
+        contract_version="8",
+        grants=["host:sample.write"],
+        triggers=[{"kind": "webhook"}],
+    )
+    (directory / "function.json").write_text(json.dumps(manifest))
+    service.webhook_policy = Mock()
+    service.webhook_policy.get.return_value = (True, False)
+    binding = {
+        "actor_id": "example",
+        "actor_type": "function_webhook",
+        "graph_id": "graph-a",
+    }
+    result = service.invoke("example", {}, trigger="webhook", actor_binding=binding)
+    assert result.state == ExecutionState.SUCCEEDED
+    broker = execute.call_args.args[2]
+    request = {"id": 1, "params": {"name": "sample.write", "arguments": {}}}
+    assert broker.handle_request(request)["error"]["data"]["code"] == "grant_denied"
+    handler.assert_not_called()
+    service.webhook_policy.get.return_value = (True, True)
+    assert broker.handle_request(request)["result"] == {"ok": True}
+    handler.assert_called_once()
+    service.webhook_policy.get.return_value = (False, True)
+    assert broker.handle_request(request)["error"]["data"]["code"] == "grant_denied"
+    handler.assert_called_once()
 
 
 def test_session_binding_stages_and_replay_requires_the_same_target_and_session(
@@ -1034,6 +1070,29 @@ def test_graph_change_requires_read_grant(host):
         grants=[],
         triggers=[{"kind": "graph_change", "node_types": ["Task"], "fields": ["name"]}],
     )
+    (directory / "function.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError):
+        invocation.load_manifest(service.root, "example")
+
+
+def test_version_eight_host_grant_admission_and_broker_binding(host):
+    from backend.functions.broker import HostToolRegistry
+
+    service, execute, manifest, directory = host
+    registry = HostToolRegistry()
+    registry.register("sample.inspect", lambda scope, args: {"run": scope.run_id})
+    service.host_tools = registry
+    service.enabled["example"] = ["host:sample.inspect"]
+    manifest.update(contract_version="8", grants=["host:sample.inspect"])
+    (directory / "function.json").write_text(json.dumps(manifest))
+    job = invoke(service)
+    assert job.state == ExecutionState.SUCCEEDED
+    broker = execute.call_args.args[2]
+    response = broker.handle_request(
+        {"id": 1, "params": {"name": "sample.inspect", "arguments": {}}}
+    )
+    assert response["result"] == {"run": job.id}
+    manifest["contract_version"] = "7"
     (directory / "function.json").write_text(json.dumps(manifest))
     with pytest.raises(ValueError):
         invocation.load_manifest(service.root, "example")

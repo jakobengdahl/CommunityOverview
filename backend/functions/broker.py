@@ -25,8 +25,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping
 
@@ -56,6 +57,7 @@ ERR_INVALID_ARGUMENTS = "invalid_arguments"
 ERR_LIMIT_EXCEEDED = "limit_exceeded"
 ERR_TOOL_FAILED = "tool_failed"
 ERR_CONCURRENT_CALL = "concurrent_call"
+ERR_ISOLATION_BELOW_MINIMUM = "isolation_below_minimum"
 
 # Contract maximums (§8).
 MAX_TOOL_CALLS = 200
@@ -169,6 +171,71 @@ TOOLS: Dict[str, ToolSpec] = {
 }
 
 
+_HOST_NAME = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\Z")
+
+
+def host_grant(name: str) -> str:
+    return "host:" + name
+
+
+def valid_host_name(name: Any) -> bool:
+    return (
+        isinstance(name, str)
+        and len(name) <= 100
+        and bool(_HOST_NAME.fullmatch(name))
+        and name.split(".", 1)[0] not in {"graph", "run_files"}
+    )
+
+
+def valid_grant(grant: Any, version: str) -> bool:
+    return grant in KNOWN_GRANTS or (
+        version == "8"
+        and isinstance(grant, str)
+        and grant.startswith("host:")
+        and valid_host_name(grant[5:])
+    )
+
+
+@dataclass(frozen=True)
+class HostToolScope:
+    run_id: str
+    function_id: str
+    function_version: str
+    correlation_id: str
+    workspace_id: str | None
+    graph_id: str | None
+    actor_id: str | None
+    actor_type: str | None
+    chain_depth: int = 0
+
+
+@dataclass(frozen=True)
+class HostTool:
+    handler: Callable[[HostToolScope, Mapping[str, Any]], Any]
+    isolation_minimum: str = "degraded"
+
+
+class HostToolRegistry:
+    """Host-owned registrations; function packages cannot modify this registry."""
+
+    def __init__(self):
+        self._tools: Dict[str, HostTool] = {}
+
+    def register(self, name: str, handler: Callable, *, isolation_minimum="degraded"):
+        if (
+            not valid_host_name(name)
+            or name in TOOLS
+            or name in self._tools
+            or not callable(handler)
+            or isolation_minimum not in {"degraded", "full"}
+        ):
+            raise ValueError("Invalid host tool registration")
+        self._tools[name] = HostTool(handler, isolation_minimum)
+
+    def get(self, name: str) -> HostTool | None:
+        return self._tools.get(name)
+
+
 def function_origin(function_id: str, function_version: str) -> str:
     """The event origin every write of a run carries (§9)."""
     return f"function:{function_id}@{function_version}"
@@ -197,6 +264,7 @@ class BrokerContext:
     contract_version: str = "1"
     session_id: str | None = None
     chain_depth: int = 0
+    isolation_level: str = "degraded"
 
 
 @dataclass
@@ -240,8 +308,14 @@ def _sanitize(message: Any) -> str:
 class FunctionBroker:
     """Answers the tool calls of one function run."""
 
-    def __init__(self, graph_service: Any, context: BrokerContext):
+    def __init__(
+        self,
+        graph_service: Any,
+        context: BrokerContext,
+        host_tools: HostToolRegistry | None = None,
+    ):
         self._service = graph_service
+        self._host_tools = host_tools
         self._context = context
         self._calls_made = 0
         self.tool_calls: List[ToolCallRecord] = []
@@ -300,11 +374,62 @@ class FunctionBroker:
         self.tool_calls.append(
             ToolCallRecord(
                 # Only names the contract defines: the function chose this text.
-                tool=name if isinstance(name, str) and name in TOOLS else "",
+                tool=(
+                    name
+                    if isinstance(name, str)
+                    and (
+                        name in TOOLS
+                        or (self._host_tools and self._host_tools.get(name))
+                    )
+                    else ""
+                ),
                 outcome=outcome,
                 duration_ms=int((time.monotonic() - started) * 1000),
             )
         )
+
+    @contextmanager
+    def _run_context(self):
+        """Bind the run's authorization, staging, and mutation context."""
+        from backend.core.events.causation import function_mutation_context
+        from backend.runtime.session_context import bind_function_origin, bind_session
+
+        ctx = self._context
+        scope = (
+            access.restrict_function_graph(
+                ctx.authorization_inputs.get("graph_id") or ""
+            )
+            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS
+            else nullcontext()
+        )
+        with (
+            bind_session(ctx.session_id),
+            bind_function_origin(
+                {
+                    "function_id": ctx.function_id,
+                    "function_version": ctx.function_version,
+                    "run_id": ctx.run_id,
+                    "correlation_id": ctx.correlation_id,
+                }
+                if ctx.session_id
+                else None
+            ),
+            use_request_authorization(
+                **_authorization_kwargs(ctx.authorization_inputs)
+            ),
+            scope,
+            function_mutation_context(
+                function_origin(ctx.function_id, ctx.function_version),
+                ctx.correlation_id,
+                ctx.chain_depth,
+            ),
+        ):
+            if (
+                ctx.session_id
+                and self._service.session_gate.named_mode(ctx.session_id) != "staged"
+            ):
+                raise BrokerError(ERR_ACCESS_DENIED, "Staged session required.")
+            yield
 
     def _dispatch(self, params: Any) -> Any:
         ctx = self._context
@@ -324,7 +449,46 @@ class FunctionBroker:
 
         spec = TOOLS.get(name)
         if spec is None:
-            raise BrokerError(ERR_UNKNOWN_TOOL, f"Unknown tool: {name[:100]}")
+            tool = self._host_tools.get(name) if self._host_tools else None
+            if tool is None or ctx.contract_version != "8":
+                raise BrokerError(ERR_UNKNOWN_TOOL, "Unknown tool.")
+            grant = host_grant(name)
+            if grant not in ctx.declared_grants or not ctx.grant_enabled(grant):
+                raise BrokerError(
+                    ERR_GRANT_DENIED, "The function's grants do not cover this tool."
+                )
+            if tool.isolation_minimum == "full" and ctx.isolation_level != "full":
+                raise BrokerError(
+                    ERR_ISOLATION_BELOW_MINIMUM,
+                    "The run's isolation is below the tool minimum.",
+                )
+            scope = HostToolScope(
+                ctx.run_id,
+                ctx.function_id,
+                ctx.function_version,
+                ctx.correlation_id,
+                ctx.authorization_inputs.get("workspace_id"),
+                ctx.authorization_inputs.get("graph_id"),
+                ctx.authorization_inputs.get("actor_id"),
+                ctx.authorization_inputs.get("actor_type"),
+                ctx.chain_depth,
+            )
+            # Host handlers keep the run's identity and scope but never its headers.
+            identity = _authorization_kwargs(ctx.authorization_inputs)
+            identity.pop("headers", None)
+            identity.pop("authenticated_principal", None)
+            with (
+                self._run_context(),
+                use_request_authorization(**identity),
+            ):
+                try:
+                    result = tool.handler(scope, dict(arguments))
+                    return json.loads(json.dumps(result, default=str))
+                except Exception:
+                    # Handler exceptions may contain arguments or credentials.
+                    raise BrokerError(
+                        ERR_TOOL_FAILED, "The operation failed."
+                    ) from None
         if name == "graph.attach_run_file" and ctx.session_id:
             raise BrokerError(ERR_ACCESS_DENIED, "Attachments cannot be staged.")
         if name == "graph.attach_run_file" and ctx.contract_version not in {
@@ -333,6 +497,7 @@ class FunctionBroker:
             "5",
             "6",
             "7",
+            "8",
         }:
             raise BrokerError(ERR_UNKNOWN_TOOL, "Unknown tool.")
 
@@ -366,37 +531,7 @@ class FunctionBroker:
                     for node in call_args["nodes"]
                 ]
 
-        scope = (
-            access.restrict_function_graph(
-                ctx.authorization_inputs.get("graph_id") or ""
-            )
-            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS
-            else nullcontext()
-        )
-        from backend.runtime.session_context import bind_function_origin, bind_session
-
-        with (
-            bind_session(ctx.session_id),
-            bind_function_origin(
-                {
-                    "function_id": ctx.function_id,
-                    "function_version": ctx.function_version,
-                    "run_id": ctx.run_id,
-                    "correlation_id": ctx.correlation_id,
-                }
-                if ctx.session_id
-                else None
-            ),
-            use_request_authorization(
-                **_authorization_kwargs(ctx.authorization_inputs)
-            ),
-            scope,
-        ):
-            if (
-                ctx.session_id
-                and self._service.session_gate.named_mode(ctx.session_id) != "staged"
-            ):
-                raise BrokerError(ERR_ACCESS_DENIED, "Staged session required.")
+        with self._run_context():
             decision = access.evaluate_graph_access(
                 self._service.authorization_hook,
                 action=spec.action,
@@ -429,15 +564,8 @@ class FunctionBroker:
                 ):
                     result = attach_run_file(self._service, ctx.run_files, **call_args)
             else:
-                from backend.core.events.causation import function_mutation_context
-
                 try:
-                    with function_mutation_context(
-                        function_origin(ctx.function_id, ctx.function_version),
-                        ctx.correlation_id,
-                        ctx.chain_depth,
-                    ):
-                        result = getattr(self._service, spec.method)(**call_args)
+                    result = getattr(self._service, spec.method)(**call_args)
                 except Exception:
                     # Never forward internal exception text to function code.
                     logger.exception(

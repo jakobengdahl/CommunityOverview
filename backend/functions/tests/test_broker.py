@@ -1265,10 +1265,174 @@ def test_attach_run_file_uses_upload_authorization_and_audits(
         config_loader.reset_loader()
 
 
-def test_function_writes_carry_run_causation_depth(service, storage):
+@pytest.mark.parametrize("host_tool", [False, True])
+def test_function_writes_carry_run_causation_depth(service, storage, host_tool):
     events = []
     storage.add_system_listener(events.append)
-    add_node(make_broker(service, chain_depth=2))
+    if host_tool:
+        from backend.functions.broker import HostToolRegistry
+
+        registry = HostToolRegistry()
+
+        def write(scope, args):
+            assert scope.chain_depth == 2
+            return service.add_nodes(
+                nodes=[{"name": "Host", "type": "Actor"}], edges=[]
+            )
+
+        registry.register("sample.write", write)
+        broker = make_broker(
+            service, chain_depth=2, contract_version="8", grants=("host:sample.write",)
+        )
+        broker._host_tools = registry
+        assert "result" in call(broker, "sample.write")
+    else:
+        add_node(make_broker(service, chain_depth=2))
     assert events[-1].origin.event_origin == function_origin("recompute", "1.2.0")
     assert events[-1].origin.event_correlation_id == "corr-1"
     assert events[-1].origin.event_causation_depth == 2
+
+
+def test_host_write_uses_run_authorization(service, hook):
+    from backend.functions.broker import HostToolRegistry
+    from backend.runtime.authorization import get_current_request_authorization_inputs
+
+    seen = []
+    original_evaluate = hook.evaluate
+
+    def evaluate(context):
+        seen.append(get_current_request_authorization_inputs())
+        return original_evaluate(context)
+
+    hook.evaluate = evaluate
+    registry = HostToolRegistry()
+    registry.register(
+        "sample.write",
+        lambda scope, args: service.add_nodes(
+            nodes=[{"name": "Host", "type": "Actor"}], edges=[]
+        ),
+    )
+    inputs = {
+        **INVOKER,
+        "workspace_id": "ws-1",
+        "workspace_kind": "team",
+        "headers": {"authorization": "Bearer secret"},
+        "authenticated_principal": {"token": "secret"},
+    }
+    broker = make_broker(
+        service,
+        grants=("host:sample.write", "host:sample.inspect"),
+        contract_version="8",
+        authorization_inputs=inputs,
+    )
+    broker._host_tools = registry
+    assert "result" in call(broker, "sample.write")
+    assert seen and all(
+        context["actor_id"] == inputs["actor_id"]
+        and context["workspace_id"] == "ws-1"
+        and context["headers"] is None
+        and context["authenticated_principal"] is None
+        and context["workspace_kind"] == "team"
+        and context["auth_source"] == inputs["auth_source"]
+        for context in seen
+    )
+    registry.register(
+        "sample.inspect", lambda scope, args: get_current_request_authorization_inputs()
+    )
+    result = call(broker, "sample.inspect")["result"]
+    assert result["headers"] is None and result["authenticated_principal"] is None
+
+
+def test_host_write_uses_staged_session_and_function_origin(tmp_path):
+    from backend.core import GraphStorage
+    from backend.core.storage_backends import FileGraphPersistenceBackend
+    from backend.functions.broker import HostToolRegistry
+    from backend.service.tests.test_staged_writes import World, _seed
+
+    path = tmp_path / "graph.json"
+    storage = GraphStorage(
+        str(path),
+        persistence_backend=FileGraphPersistenceBackend(path, staged_sessions=True),
+    )
+    try:
+        _seed(storage)
+        world = World(storage)
+        sid = world.staged_session()
+        registry = HostToolRegistry()
+        registry.register(
+            "sample.write",
+            lambda scope, args: world.service.update_node("a", {"name": "Staged"}),
+        )
+        broker = make_broker(
+            world.service,
+            grants=("host:sample.write",),
+            contract_version="8",
+            session_id=sid,
+        )
+        broker._host_tools = registry
+        assert call(broker, "sample.write")["result"]["staged"]
+        assert storage.get_node("a").name == "Alpha"
+        assert world.layer(sid)[("node", "a")]["function_origin"] == {
+            "function_id": "recompute",
+            "function_version": "1.2.0",
+            "run_id": "job-test",
+            "correlation_id": "corr-1",
+        }
+    finally:
+        storage.shutdown_events()
+
+
+def test_host_tool_grants_scope_and_revocation(service):
+    from backend.functions.broker import HostToolRegistry
+
+    registry = HostToolRegistry()
+    received = []
+    registry.register(
+        "sample.inspect",
+        lambda scope, args: received.append((scope, args)) or {"ok": True},
+    )
+    enabled = {"host:sample.inspect"}
+    broker = make_broker(
+        service,
+        grants=enabled,
+        contract_version="8",
+        grant_enabled=lambda grant: grant in enabled,
+    )
+    broker._host_tools = registry
+    assert call(broker, "sample.inspect", {"value": 4})["result"] == {"ok": True}
+    scope, arguments = received[0]
+    assert scope.function_id == "recompute" and scope.actor_id == "user-42"
+    assert arguments == {"value": 4}
+    assert not hasattr(scope, "authorization_inputs")
+    enabled.clear()
+    assert error_code(call(broker, "sample.inspect")) == "grant_denied"
+    assert len(received) == 1
+    assert error_code(call(broker, "sample.missing")) == "unknown_tool"
+    undeclared = make_broker(service, grants=(), contract_version="8")
+    undeclared._host_tools = registry
+    assert error_code(call(undeclared, "sample.inspect")) == "grant_denied"
+
+
+def test_host_tool_isolation_and_registration(service):
+    from backend.functions.broker import HostToolRegistry
+
+    registry = HostToolRegistry()
+    for name in ("graph.search", "graph.delete", "run_files.read", "run_files.other"):
+        with pytest.raises(ValueError):
+            registry.register(name, lambda scope, args: None)
+    registry.register(
+        "sample.inspect", lambda scope, args: {}, isolation_minimum="full"
+    )
+    with pytest.raises(ValueError):
+        registry.register("sample.inspect", lambda scope, args: None)
+    broker = make_broker(service, grants=("host:sample.inspect",), contract_version="8")
+    broker._host_tools = registry
+    assert error_code(call(broker, "sample.inspect")) == "isolation_below_minimum"
+    full = make_broker(
+        service,
+        grants=("host:sample.inspect",),
+        contract_version="8",
+        isolation_level="full",
+    )
+    full._host_tools = registry
+    assert call(full, "sample.inspect")["result"] == {}
