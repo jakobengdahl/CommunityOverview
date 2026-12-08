@@ -1,3 +1,4 @@
+# covers: backend/api_host/server.py
 """
 Tests for static file serving in app_host.
 
