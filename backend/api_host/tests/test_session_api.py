@@ -105,11 +105,15 @@ class TestSessionCrud:
         assert resp.status_code == 200
         assert resp.json()["name"] == "renamed"
 
-    def test_rename_missing_session_returns_404(self, test_app: TestClient, monkeypatch):
+    def test_rename_missing_session_returns_404(
+        self, test_app: TestClient, monkeypatch
+    ):
         async def missing(*args, **kwargs):
             raise SessionNotFound()
 
-        monkeypatch.setattr(test_app.app.state.session_manager, "rename_session", missing)
+        monkeypatch.setattr(
+            test_app.app.state.session_manager, "rename_session", missing
+        )
         resp = test_app.patch("/api/sessions/9999-9997", json={"name": "renamed"})
         assert resp.status_code == 404
         assert resp.json()["detail"] == "session not found"
