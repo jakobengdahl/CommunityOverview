@@ -1,3 +1,4 @@
+# covers: scripts/validate_attachments.py
 """Restore validator findings and conservative pruning."""
 
 import json
@@ -74,6 +75,12 @@ def test_invalid_index_and_mismatched_node_key(world, capsys):
     index.write_text("{")
     assert run(world, "--prune") == 1
     assert index.exists()
+    index.unlink()
+    index.symlink_to("missing")
+    assert run(world) == 1
+    assert run(world, "--prune") == 1
+    assert "invalid index" in capsys.readouterr().out
+    assert index.is_symlink() and index.parent.exists()
 
 
 def test_pruning_requires_age_and_export_date(world, tmp_path):
@@ -139,6 +146,20 @@ def test_prune_rechecks_index_under_node_lock(world, monkeypatch):
     monkeypatch.setattr(validate_attachments, "node_lock", changed_before_lock)
     assert run(world, "--prune") == 0
     assert extra.exists()
+
+    unindexed = store.root / hashed_key(NS) / "unindexed"
+    unindexed.mkdir()
+
+    @contextmanager
+    def index_appears_before_lock(namespace, key):
+        with actual_lock(namespace, key):
+            if key == "unindexed":
+                (unindexed / "index.json").symlink_to("missing")
+            yield
+
+    monkeypatch.setattr(validate_attachments, "node_lock", index_appears_before_lock)
+    assert run(world, "--prune") == 0
+    assert (unindexed / "index.json").is_symlink()
 
 
 def test_prune_orphans_uses_earliest_export_date(world, tmp_path):

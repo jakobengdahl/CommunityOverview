@@ -89,13 +89,14 @@ def validate(namespace_dir, graph_ids, prune, orphan_cutoff):
             continue
         key = node_dir.name
         index = node_dir / "index.json"
-        if not index.exists():
+        if not index.exists() and not index.is_symlink():
             finding("WARNING", f"unindexed node directory {key}")
             if prune:
                 with node_lock(namespace_dir, key):
                     if (
                         node_dir.exists()
                         and not index.exists()
+                        and not index.is_symlink()
                         and old_files(node_dir, time.time() - 3600)
                     ):
                         shutil.rmtree(node_dir)
