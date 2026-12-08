@@ -32,6 +32,7 @@ Two properties keep it from rotting into a green rubber stamp:
 import json
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -423,7 +424,28 @@ class TestTheWorkerGateWiringItself:
 # `npm ci || npm install` installs from the lockfile, and on the lockfile `npm ci`
 # rejects it falls back to rewriting it.
 NPM_SUBCOMMANDS_ALLOWED = frozenset({"ci", "run"})
-NPM_CALL = re.compile(r"\bnpm\s+(\S+)")
+
+
+def package_manager_calls(body):
+    """Read package-manager calls, ignoring shell comments and line continuations."""
+    lexer = shlex.shlex(body.replace("\\\n", ""), posix=True, punctuation_chars=";&|()")
+    lexer.whitespace_split = True
+    lexer.commenters = "#"
+    words = list(lexer)
+    calls = []
+    for i, word in enumerate(words):
+        if word not in ("npm", "pnpm", "yarn"):
+            continue
+        j = i + 1
+        while j < len(words) and words[j].startswith("-"):
+            option = words[j]
+            j += 1
+            if option in ("--prefix", "-C"):
+                j += 1
+        if j < len(words):
+            calls.append((word, words[j]))
+    return calls
+
 
 # The install step's whole run body, per required-check job. Pinned ENTIRE, not
 # just the subcommand, because every way of defeating the gate keeps a compliant
@@ -479,8 +501,8 @@ class TestRequiredChecksInstallFromTheLockfile:
         calls = []
         for job_id in sorted(required_check_jobs(workflow)):
             for step in workflow["jobs"][job_id].get("steps", []):
-                for match in NPM_CALL.finditer(step.get("run", "")):
-                    subcommand = match.group(1)
+                for manager, subcommand in package_manager_calls(step.get("run", "")):
+                    assert manager == "npm", f"{job_id} runs {manager} {subcommand}"
                     calls.append((job_id, subcommand))
                     assert subcommand in NPM_SUBCOMMANDS_ALLOWED, (
                         f"{job_id}:{step.get('name')} runs `npm {subcommand}`; a "
@@ -521,10 +543,14 @@ class TestRequiredChecksInstallFromTheLockfile:
             ("npm ic", ["ic"]),
             ("npm clean-install", ["clean-install"]),
             ("npm run lint\nnpm ci", ["run", "ci"]),
+            ("# npm install\nnpm ci # npm install", ["ci"]),
+            ("npm \\\n ci", ["ci"]),
+            ("npm --prefix frontend ci", ["ci"]),
+            ("pnpm install && yarn add x", ["install", "add"]),
         ],
     )
     def test_every_npm_subcommand_in_a_body_is_read(self, body, subcommands):
-        assert [m.group(1) for m in NPM_CALL.finditer(body)] == subcommands
+        assert [command for _, command in package_manager_calls(body)] == subcommands
 
     @pytest.mark.parametrize(
         "subcommand",
@@ -532,6 +558,42 @@ class TestRequiredChecksInstallFromTheLockfile:
     )
     def test_the_allowlist_admits_no_installing_subcommand(self, subcommand):
         assert subcommand not in NPM_SUBCOMMANDS_ALLOWED
+
+    def test_required_script_calls_and_their_scripts_are_pinned(self, workflow):
+        calls = []
+        for job_id in sorted(required_check_jobs(workflow)):
+            for step in workflow["jobs"][job_id].get("steps", []):
+                body = step.get("run", "").strip()
+                if ("npm", "run") in package_manager_calls(body):
+                    calls.append((job_id, body))
+        assert sorted(calls) == [
+            ("frontend-lint", "npm run format:check"),
+            ("frontend-lint", "npm run lint"),
+            ("frontend-tests-run", "npm run test:e2e -w @community-graph/widget"),
+            ("frontend-tests-run", "npm run test:unit"),
+        ]
+        scripts = {
+            "package.json": {
+                "test:unit": "npm run test --workspaces --if-present",
+                "lint": 'eslint "frontend/**/*.{js,jsx}" "packages/**/*.{js,jsx}"',
+                "format:check": 'prettier --check "frontend/**/*.{js,jsx,css}" "packages/**/*.{js,jsx,css}"',
+                "build:web": "npm run build -w @community-graph/web",
+            },
+            "frontend/web/package.json": {"test": "vitest run", "build": "vite build"},
+            "frontend/widget/package.json": {
+                "test": "vitest run",
+                "build": "vite build",
+                "test:e2e": "npm run build && npm run build:web --prefix ../.. && node e2e/widget.mjs",
+            },
+            "frontend/xr/package.json": {"test": "vitest run"},
+            "packages/ui-graph-canvas/package.json": {"test": "vitest run"},
+        }
+        for path, expected in scripts.items():
+            actual = json.loads((REPO_ROOT / path).read_text())["scripts"]
+            for name, body in expected.items():
+                assert actual[name] == body
+                assert "pre" + name not in actual
+                assert "post" + name not in actual
 
     def test_each_install_step_body_is_pinned_whole_and_can_fail_the_job(
         self, workflow
@@ -551,7 +613,7 @@ class TestRequiredChecksInstallFromTheLockfile:
             )
             for step in workflow["jobs"][job_id].get("steps", []):
                 body = step.get("run", "")
-                if not any(m.group(1) == "ci" for m in NPM_CALL.finditer(body)):
+                if ("npm", "ci") not in package_manager_calls(body):
                     continue
                 installs.append((job_id, body.strip()))
                 where = f"{job_id}:{step.get('name')}"

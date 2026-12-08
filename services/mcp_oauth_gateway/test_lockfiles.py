@@ -548,6 +548,13 @@ def _audit_step(job, step_id):
     return step
 
 
+def _assert_no_fixture_keys(step_env, keys, prefixes=()):
+    for key in step_env:
+        assert key not in keys and not key.startswith(prefixes), (
+            f"workflow env sets {key}"
+        )
+
+
 def _run_audit_step(job, step, files, extra_env=None):
     """Run step ``step`` of gateway-deps-audit.yml job ``job`` in a temp dir holding ``files``.
 
@@ -559,8 +566,7 @@ def _run_audit_step(job, step, files, extra_env=None):
     step_env = _step_env(workflow, job_def, step)
     # These are what the callers observe; an env key that redirected one would
     # leave nothing real to assert on.
-    for key in ("PATH", "GITHUB_OUTPUT", "RUNNER_TEMP"):
-        assert key not in step_env, f"workflow env sets {key}"
+    _assert_no_fixture_keys(step_env, ("PATH", "GITHUB_OUTPUT", "RUNNER_TEMP"))
     _assert_expanded(step_env)
     tmp = tempfile.mkdtemp()
     work = Path(tmp, "work")
@@ -987,10 +993,7 @@ class TestLockChangedStep(unittest.TestCase):
         workflow = _audit_workflow()
         step_env = _step_env(workflow, workflow["jobs"]["lock-freshness"], self.step)
         _assert_expanded(step_env)
-        for key in step_env:
-            assert key not in ("PATH", "HOME") and not key.startswith("GIT_"), (
-                f"workflow env sets {key}"
-            )
+        _assert_no_fixture_keys(step_env, ("PATH", "HOME"), ("GIT_",))
         return {**step_env, **(workflow_env or {})}
 
     def _run(self, change, workflow_env=None):
@@ -1077,19 +1080,22 @@ class TestLockChangedStep(unittest.TestCase):
                 job = workflow["jobs"]["lock-freshness"]
                 step_env = _step_env(workflow, job, self.step)
                 with self.assertRaises(AssertionError):
-                    for name in step_env:
-                        assert name not in ("PATH", "HOME") and not name.startswith(
-                            "GIT_"
-                        ), f"workflow env sets {name}"
+                    _assert_no_fixture_keys(step_env, ("PATH", "HOME"), ("GIT_",))
 
     def test_the_step_looks_at_the_whole_directory(self):
         # `-- .` and nothing narrower. An exclude pathspec is the one-line edit
         # that keeps every assertion above green while hiding a real change.
         run = self.step["run"]
         self.assertIn("-- .", run)
-        for narrowing in (":(exclude)", ":!", "--exclude", ":(glob)"):
+        for narrowing in (":(exclude)", ":!", ":^", "--exclude", ":(glob)"):
             self.assertNotIn(narrowing, run)
         self.assertIn("--ignored", run)
+        commands = "\n".join(line for line in run.splitlines() if not line.lstrip().startswith("#"))
+        statuses = re.findall(r"git status\s+[^\n]*", commands)
+        self.assertTrue(statuses)
+        for status in statuses:
+            self.assertRegex(status, r"--ignored\b")
+            self.assertRegex(status, r"--\s+\.(?=\s*(?:\)|;|$))")
         # And no pipe. `git status --porcelain --ignored -- . | grep -v
         # requirements-dev` satisfies every assertion above - the pathspec is
         # untouched - while hiding a change to the dev lock. grep exiting 1 on no
