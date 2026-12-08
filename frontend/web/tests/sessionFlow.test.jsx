@@ -3343,6 +3343,7 @@ describe('Server-backed session lifecycle', () => {
       await waitFor(() =>
         expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('9999-0001')
       );
+      expect(screen.queryByText(UNREACHABLE_NOTICE)).toBeNull();
       // Writes naming the retired id were refused until the replacement existed.
       expect(api.setSessionStaged).toHaveBeenCalledWith('7777-8888', true);
       expect(

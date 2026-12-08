@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from starlette.requests import Request
 
-from backend.core.session_manager import RateLimited, SessionManager
+from backend.core.session_manager import RateLimited, SessionManager, SessionNotFound
 from backend.service import rest_api as rest_api_module
 from backend.service.rest_api import _MAX_IMAGE_INGEST_BODY_BYTES
 
@@ -104,6 +104,15 @@ class TestSessionCrud:
         resp = test_app.patch(f"/api/sessions/{sid}", json={"name": "renamed"})
         assert resp.status_code == 200
         assert resp.json()["name"] == "renamed"
+
+    def test_rename_missing_session_returns_404(self, test_app: TestClient, monkeypatch):
+        async def missing(*args, **kwargs):
+            raise SessionNotFound()
+
+        monkeypatch.setattr(test_app.app.state.session_manager, "rename_session", missing)
+        resp = test_app.patch("/api/sessions/9999-9997", json={"name": "renamed"})
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "session not found"
 
     def test_rename_materialises_a_session_that_was_never_created(
         self, test_app: TestClient
