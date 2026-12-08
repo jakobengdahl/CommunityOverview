@@ -147,16 +147,18 @@ def test_a_graph_read_failure_after_a_matched_key_is_logged_as_error(
     ] == [("partner", publish.OUTCOME_ERROR)]
 
 
+@pytest.mark.parametrize("subscription_type_in_schema", [True, False])
 def test_published_graph_withholds_system_nodes_and_declared_sensitive_fields(
-    monkeypatch,
+    monkeypatch, subscription_type_in_schema
 ):
     schema = {
         "Actor": {"category": "domain", "sensitive_fields": ["metadata.contact"]},
-        "EventSubscription": {
+    }
+    if subscription_type_in_schema:
+        schema["EventSubscription"] = {
             "category": "system",
             "sensitive_fields": ["metadata.delivery.webhook_url"],
-        },
-    }
+        }
     monkeypatch.setattr(federation_routes, "get_schema", lambda: {"node_types": schema})
     actor = Node(
         type="Actor", name="A", metadata={"contact": {"email": "x"}, "kept": 1}

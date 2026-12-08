@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
-from backend.config.config_loader import get_schema
+from backend.config.config_loader import SYSTEM_NODE_TYPES, get_schema
 from backend.federation.config import FederationSettings
 from backend.federation.publish import (
     FEDERATION_GRAPH_PATH,
@@ -47,9 +47,15 @@ def published_graph(graph_storage) -> Dict[str, Any]:
     from every node that is served.
     """
     node_types = get_schema()["node_types"]
-    system = {
+    # A system type disabled in config is absent from the live schema, but its
+    # stored nodes remain; the code-defined set keeps them withheld too.
+    system = set(SYSTEM_NODE_TYPES) | {
         name for name, cfg in node_types.items() if cfg.get("category") == "system"
     }
+    sensitive: Dict[str, set] = {}
+    for types in (SYSTEM_NODE_TYPES, node_types):
+        for name, cfg in types.items():
+            sensitive.setdefault(name, set()).update(cfg.get("sensitive_fields", []))
     nodes, withheld = [], set()
     for node in graph_storage.get_all_nodes():
         if node.type_str in system:
@@ -63,7 +69,7 @@ def published_graph(graph_storage) -> Dict[str, Any]:
     ]
     serialized = serialize_nodes(nodes)
     for data in serialized:
-        for path in node_types.get(data.get("type"), {}).get("sensitive_fields", []):
+        for path in sensitive.get(data.get("type"), ()):
             _strip_path(data, path.split("."))
     return {"nodes": serialized, "edges": serialize_edges(edges)}
 
