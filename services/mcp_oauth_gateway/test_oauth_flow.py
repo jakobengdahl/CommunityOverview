@@ -1283,16 +1283,14 @@ class TestShortSigningKeyWarning(unittest.TestCase):
         # 16 characters, 31 bytes: too short.
         assert len(self._warnings_for("\u00e9" * 15 + "a")) == 1
 
-    def test_non_utf8_key_warns_instead_of_raising(self):
-        # A non-UTF-8 env value arrives as lone surrogates (surrogateescape).
-        assert len(self._warnings_for("abc\udcff")) == 1
-        assert self._warnings_for("k" * 31 + "\udcff") == []
-
-    def test_gateway_starts_with_a_non_utf8_key(self):
-        result = self._start_gateway("abc\udcff")
-        assert result.returncode == 0, result.stderr
-        assert result.stderr.count("GW_JWT_SIGNING_KEY") == 1, result.stderr
-        self._assert_key_absent(result.stdout + result.stderr, "abc\udcff")
+    def test_gateway_rejects_non_utf8_key_without_disclosing_it(self):
+        key = chr(0xDCFF) * 7
+        result = self._start_gateway(key)
+        assert result.returncode != 0
+        output = result.stdout + result.stderr
+        assert "GW_JWT_SIGNING_KEY must be valid UTF-8" in output
+        self._assert_key_absent(output, key)
+        assert not re.search(r"(?<!\d)7(?!\d)", self._chosen_text(output))
 
     def test_gateway_startup_warns_on_short_key_and_still_starts(self):
         result = self._start_gateway(self.SHORT_KEY)
