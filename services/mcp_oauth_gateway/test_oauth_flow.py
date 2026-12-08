@@ -1304,6 +1304,7 @@ class TestShortSigningKeyWarning(unittest.TestCase):
         ]
         assert len(warning_lines) == 1, output
         self._assert_key_absent(output, self.SHORT_KEY)
+        self._assert_short_key_output(result)
 
     def test_gateway_startup_is_quiet_with_a_32_byte_key(self):
         result = self._start_gateway("test-jwt-key-at-least-32-chars!!")
@@ -1311,6 +1312,26 @@ class TestShortSigningKeyWarning(unittest.TestCase):
         output = result.stdout + result.stderr
         assert "GW_JWT_SIGNING_KEY" not in output
         assert "WARNING" not in output, output
+
+    def _assert_short_key_output(self, result):
+        assert result.stdout == "", result.stdout
+        chosen = self._chosen_text(result.stderr)
+        length = len(self.SHORT_KEY.encode("utf-8", "surrogateescape"))
+        assert length == 20  # The word below must track the fixture's byte length.
+        for representation in (str(length), hex(length), oct(length), "twenty"):
+            assert not re.search(
+                rf"(?<!\d){representation}(?!\d)", chosen, re.IGNORECASE
+            ), chosen
+        self._assert_key_absent(result.stdout, self.SHORT_KEY)
+        self._assert_key_absent(result.stderr, self.SHORT_KEY)
+
+    def test_short_key_output_rejects_length_adjacent_to_letters(self):
+        for leaked in ("20bytes", "length20", "0x14bytes", "0o24bytes", "twentybytes"):
+            with self.subTest(leaked=leaked), self.assertRaises(AssertionError):
+                self._assert_short_key_output(
+                    subprocess.CompletedProcess([], 0, "", leaked)
+                )
+        self._assert_short_key_output(subprocess.CompletedProcess([], 0, "", "1200"))
 
     def test_issuing_a_token_with_a_short_key_never_prints_its_length(self):
         # The startup warning omits the length; PyJWT's own InsecureKeyLengthWarning
@@ -1329,7 +1350,8 @@ class TestShortSigningKeyWarning(unittest.TestCase):
         # legitimate warning carries are 32 and 256, so this cannot collide with
         # it - a SHORT_KEY of length 32 or 256 would make the check vacuous.
         assert length not in (32, 256), "SHORT_KEY length collides with the warning"
-        chosen = self._chosen_text(output)
+        chosen = self._chosen_text(result.stderr)
+        self._assert_short_key_output(result)
         assert not re.search(rf"\b{length}\b", chosen), chosen
         self._assert_key_absent(output, self.SHORT_KEY)
         # The gateway's own warning is still the one and only report.
