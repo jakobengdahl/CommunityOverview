@@ -27,7 +27,7 @@ import json
 import logging
 import re
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping
 
@@ -388,6 +388,49 @@ class FunctionBroker:
             )
         )
 
+    @contextmanager
+    def _run_context(self):
+        """Bind the run's authorization, staging, and mutation context."""
+        from backend.core.events.causation import function_mutation_context
+        from backend.runtime.session_context import bind_function_origin, bind_session
+
+        ctx = self._context
+        scope = (
+            access.restrict_function_graph(
+                ctx.authorization_inputs.get("graph_id") or ""
+            )
+            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS
+            else nullcontext()
+        )
+        with (
+            bind_session(ctx.session_id),
+            bind_function_origin(
+                {
+                    "function_id": ctx.function_id,
+                    "function_version": ctx.function_version,
+                    "run_id": ctx.run_id,
+                    "correlation_id": ctx.correlation_id,
+                }
+                if ctx.session_id
+                else None
+            ),
+            use_request_authorization(
+                **_authorization_kwargs(ctx.authorization_inputs)
+            ),
+            scope,
+            function_mutation_context(
+                function_origin(ctx.function_id, ctx.function_version),
+                ctx.correlation_id,
+                ctx.chain_depth,
+            ),
+        ):
+            if (
+                ctx.session_id
+                and self._service.session_gate.named_mode(ctx.session_id) != "staged"
+            ):
+                raise BrokerError(ERR_ACCESS_DENIED, "Staged session required.")
+            yield
+
     def _dispatch(self, params: Any) -> Any:
         ctx = self._context
         if self._calls_made > ctx.max_tool_calls:
@@ -430,19 +473,15 @@ class FunctionBroker:
                 ctx.authorization_inputs.get("actor_type"),
                 ctx.chain_depth,
             )
-            from backend.core.events.causation import function_mutation_context
-
-            try:
-                with function_mutation_context(
-                    function_origin(ctx.function_id, ctx.function_version),
-                    ctx.correlation_id,
-                    ctx.chain_depth,
-                ):
+            with self._run_context():
+                try:
                     result = tool.handler(scope, dict(arguments))
-                return json.loads(json.dumps(result, default=str))
-            except Exception:
-                # Handler exceptions may contain arguments or credentials.
-                raise BrokerError(ERR_TOOL_FAILED, "The operation failed.") from None
+                    return json.loads(json.dumps(result, default=str))
+                except Exception:
+                    # Handler exceptions may contain arguments or credentials.
+                    raise BrokerError(
+                        ERR_TOOL_FAILED, "The operation failed."
+                    ) from None
         if name == "graph.attach_run_file" and ctx.session_id:
             raise BrokerError(ERR_ACCESS_DENIED, "Attachments cannot be staged.")
         if name == "graph.attach_run_file" and ctx.contract_version not in {
@@ -485,37 +524,7 @@ class FunctionBroker:
                     for node in call_args["nodes"]
                 ]
 
-        scope = (
-            access.restrict_function_graph(
-                ctx.authorization_inputs.get("graph_id") or ""
-            )
-            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS
-            else nullcontext()
-        )
-        from backend.runtime.session_context import bind_function_origin, bind_session
-
-        with (
-            bind_session(ctx.session_id),
-            bind_function_origin(
-                {
-                    "function_id": ctx.function_id,
-                    "function_version": ctx.function_version,
-                    "run_id": ctx.run_id,
-                    "correlation_id": ctx.correlation_id,
-                }
-                if ctx.session_id
-                else None
-            ),
-            use_request_authorization(
-                **_authorization_kwargs(ctx.authorization_inputs)
-            ),
-            scope,
-        ):
-            if (
-                ctx.session_id
-                and self._service.session_gate.named_mode(ctx.session_id) != "staged"
-            ):
-                raise BrokerError(ERR_ACCESS_DENIED, "Staged session required.")
+        with self._run_context():
             decision = access.evaluate_graph_access(
                 self._service.authorization_hook,
                 action=spec.action,
@@ -548,15 +557,8 @@ class FunctionBroker:
                 ):
                     result = attach_run_file(self._service, ctx.run_files, **call_args)
             else:
-                from backend.core.events.causation import function_mutation_context
-
                 try:
-                    with function_mutation_context(
-                        function_origin(ctx.function_id, ctx.function_version),
-                        ctx.correlation_id,
-                        ctx.chain_depth,
-                    ):
-                        result = getattr(self._service, spec.method)(**call_args)
+                    result = getattr(self._service, spec.method)(**call_args)
                 except Exception:
                     # Never forward internal exception text to function code.
                     logger.exception(

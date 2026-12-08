@@ -1293,6 +1293,78 @@ def test_function_writes_carry_run_causation_depth(service, storage, host_tool):
     assert events[-1].origin.event_causation_depth == 2
 
 
+def test_host_write_uses_run_authorization(service, hook):
+    from backend.functions.broker import HostToolRegistry
+    from backend.runtime.authorization import get_current_request_authorization_inputs
+
+    seen = []
+    original_evaluate = hook.evaluate
+
+    def evaluate(context):
+        seen.append(get_current_request_authorization_inputs())
+        return original_evaluate(context)
+
+    hook.evaluate = evaluate
+    registry = HostToolRegistry()
+    registry.register(
+        "sample.write",
+        lambda scope, args: service.add_nodes(
+            nodes=[{"name": "Host", "type": "Actor"}], edges=[]
+        ),
+    )
+    inputs = {**INVOKER, "workspace_id": "ws-1", "workspace_kind": "team"}
+    broker = make_broker(
+        service,
+        grants=("host:sample.write",),
+        contract_version="8",
+        authorization_inputs=inputs,
+    )
+    broker._host_tools = registry
+    assert "result" in call(broker, "sample.write")
+    assert seen and all(
+        all(context[key] == value for key, value in inputs.items()) for context in seen
+    )
+
+
+def test_host_write_uses_staged_session_and_function_origin(tmp_path):
+    from backend.core import GraphStorage
+    from backend.core.storage_backends import FileGraphPersistenceBackend
+    from backend.functions.broker import HostToolRegistry
+    from backend.service.tests.test_staged_writes import World, _seed
+
+    path = tmp_path / "graph.json"
+    storage = GraphStorage(
+        str(path),
+        persistence_backend=FileGraphPersistenceBackend(path, staged_sessions=True),
+    )
+    try:
+        _seed(storage)
+        world = World(storage)
+        sid = world.staged_session()
+        registry = HostToolRegistry()
+        registry.register(
+            "sample.write",
+            lambda scope, args: world.service.update_node("a", {"name": "Staged"}),
+        )
+        broker = make_broker(
+            world.service,
+            grants=("host:sample.write",),
+            contract_version="8",
+            session_id=sid,
+        )
+        broker._host_tools = registry
+        assert call(broker, "sample.write")["result"]["staged"]
+        assert storage.get_node("a").name == "Alpha"
+        assert world.layer(sid)[("node", "a")]["function_origin"] == {
+            "function_id": "recompute",
+            "function_version": "1.2.0",
+            "run_id": "job-test",
+            "correlation_id": "corr-1",
+        }
+    finally:
+        storage.shutdown_events()
+
+
 def test_host_tool_grants_scope_and_revocation(service):
     from backend.functions.broker import HostToolRegistry
 
