@@ -1163,6 +1163,8 @@ def adopt_federated_node(
     event_session_id: Optional[str] = None,
     event_correlation_id: Optional[str] = None,
     staging: Optional["StagedWrite"] = None,
+    before_nodes_added: Optional[Callable[[List[str]], None]] = None,
+    on_nodes_landed: Optional[Callable[[List[str]], None]] = None,
 ) -> Dict[str, Any]:
     decision = access.evaluate_graph_access(
         hook,
@@ -1365,6 +1367,8 @@ def adopt_federated_node(
     if storage.get_node(source_reference.id) is None:
         nodes_to_add.append(source_reference)
 
+    if before_nodes_added is not None:
+        before_nodes_added([node.id for node in nodes_to_add])
     try:
         result = storage.add_nodes(
             nodes_to_add, [lineage_edge], event_context=event_context
@@ -1374,6 +1378,10 @@ def adopt_federated_node(
     except _WRITE_ERRORS as e:
         return write_error_result(e, added_node_ids=[], added_edge_ids=[])
 
+    if on_nodes_landed is not None:
+        on_nodes_landed(
+            result.added_node_ids if result.success else result.landed_node_ids
+        )
     if not result.success:
         return serialize_add_result(result)
 
