@@ -126,20 +126,6 @@ def validate(namespace_dir, graph_ids, prune, orphan_cutoff):
                 finding("ERROR", f"blob {key}/{record.id}: {exc}")
         if node_id not in graph_ids:
             finding("WARNING", f"orphan node {node_id} ({key})")
-            if orphan_cutoff is not None and not node_error:
-                with node_lock(namespace_dir, key):
-                    try:
-                        current_id, current_records = read_index(node_dir)
-                        if (
-                            current_id == node_id
-                            and current_records == records
-                            and valid_blobs(node_dir, current_records)
-                            and index.stat().st_mtime < orphan_cutoff
-                        ):
-                            shutil.rmtree(node_dir)
-                            continue
-                    except (OSError, ValueError, UnicodeError, AttachmentIndexCorrupt):
-                        pass
         if blobs.is_dir():
             indexed = {r.id for r in records}
             for blob in sorted(blobs.iterdir()):
@@ -163,6 +149,20 @@ def validate(namespace_dir, graph_ids, prune, orphan_cutoff):
                             AttachmentIndexCorrupt,
                         ):
                             pass
+        if node_id not in graph_ids and orphan_cutoff is not None and not node_error:
+            with node_lock(namespace_dir, key):
+                try:
+                    current_id, current_records = read_index(node_dir)
+                    if (
+                        current_id == node_id
+                        and current_records == records
+                        and valid_blobs(node_dir, current_records)
+                        and index.stat().st_mtime < orphan_cutoff
+                    ):
+                        shutil.rmtree(node_dir)
+                        continue
+                except (OSError, ValueError, UnicodeError, AttachmentIndexCorrupt):
+                    pass
     return errors, warnings
 
 

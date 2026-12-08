@@ -108,6 +108,29 @@ def test_pruning_requires_age_and_export_date(world, tmp_path):
     assert not node_dir.exists()
 
 
+def test_pruned_orphan_reports_unindexed_blobs(world, capsys):
+    store, graph = world
+    _upload(store, "orphan")
+    node_dir = store._node_dir(NS, "orphan")
+    old_blob = node_dir / "blobs" / "old-extra"
+    old_blob.write_bytes(b"old")
+    (node_dir / "blobs" / "recent-extra").write_bytes(b"recent")
+    old = time.time() - 7200
+    for path in (old_blob, node_dir / "index.json"):
+        os.utime(path, (old, old))
+    graph.write_text(
+        json.dumps({"nodes": [], "exportDate": datetime.now(timezone.utc).isoformat()})
+    )
+
+    assert run(world, "--prune-orphan-nodes") == 0
+    output = capsys.readouterr().out
+    assert f"orphan node orphan ({node_dir.name})" in output
+    assert f"unindexed blob {node_dir.name}/old-extra" in output
+    assert f"unindexed blob {node_dir.name}/recent-extra" in output
+    assert "Summary: 0 error(s), 3 warning(s)" in output
+    assert not node_dir.exists()
+
+
 def test_graph_union_and_errors_never_pruned(world, tmp_path):
     store, graph = world
     record = _upload(store, "orphan")
