@@ -2,12 +2,13 @@
 
 import inspect
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
+from backend.config.config_loader import SYSTEM_NODE_TYPES, get_schema
 from backend.federation.config import FederationSettings
 from backend.federation.publish import (
     FEDERATION_GRAPH_PATH,
@@ -27,12 +28,50 @@ logger = logging.getLogger(__name__)
 _REFUSED_BODY = {"detail": "Federation access refused"}
 
 
+def _strip_path(data: Dict[str, Any], path: List[str]) -> None:
+    """Remove ``path`` from ``data``; a non-dict on the way is removed whole."""
+    head, rest = path[0], path[1:]
+    if head not in data:
+        return
+    if rest and isinstance(data[head], dict):
+        _strip_path(data[head], rest)
+    else:
+        data.pop(head)
+
+
 def published_graph(graph_storage) -> Dict[str, Any]:
-    """The graph as an external reader sees it; the one place a filter belongs."""
-    return {
-        "nodes": serialize_nodes(graph_storage.get_all_nodes()),
-        "edges": serialize_edges(graph_storage.get_all_edges()),
+    """The graph as an external reader sees it; the one place a filter belongs.
+
+    System-category nodes are instance configuration, not shared content, so
+    they and their edges are withheld; declared sensitive fields are stripped
+    from every node that is served.
+    """
+    node_types = get_schema()["node_types"]
+    # A system type disabled in config is absent from the live schema, but its
+    # stored nodes remain; the code-defined set keeps them withheld too.
+    system = set(SYSTEM_NODE_TYPES) | {
+        name for name, cfg in node_types.items() if cfg.get("category") == "system"
     }
+    sensitive: Dict[str, set] = {}
+    for types in (SYSTEM_NODE_TYPES, node_types):
+        for name, cfg in types.items():
+            sensitive.setdefault(name, set()).update(cfg.get("sensitive_fields", []))
+    nodes, withheld = [], set()
+    for node in graph_storage.get_all_nodes():
+        if node.type_str in system:
+            withheld.add(node.id)
+        else:
+            nodes.append(node)
+    edges = [
+        e
+        for e in graph_storage.get_all_edges()
+        if e.source not in withheld and e.target not in withheld
+    ]
+    serialized = serialize_nodes(nodes)
+    for data in serialized:
+        for path in sensitive.get(data.get("type"), ()):
+            _strip_path(data, path.split("."))
+    return {"nodes": serialized, "edges": serialize_edges(edges)}
 
 
 def register_federation_routes(

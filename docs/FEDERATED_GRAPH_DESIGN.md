@@ -153,7 +153,10 @@ credential can write to this one:
   warning naming the graph; the rest of the config still loads.
 
 **Publishing side.** While both switches are on, the instance serves its graph at
-`GET /federation/v1/graph` as `{"nodes": [...], "edges": [...]}`. A consumer puts
+`GET /federation/v1/graph` as `{"nodes": [...], "edges": [...]}`. Nodes of
+system-category types (subscriptions, agents, saved views and other instance
+configuration) and every edge touching one are withheld, and each served node has
+its type's schema-declared `sensitive_fields` paths removed. A consumer puts
 this URL in its `graph_json_url`; do not hand out `/export_graph` with the
 instance's own bearer token, which also opens the write routes and MCP.
 `federation.publish.access` selects who may read it. Key values never appear in
@@ -558,7 +561,8 @@ actions in the two places.
   `capabilities.allow_write: true` disables that graph; publishing route
   `GET /federation/v1/graph` with `open`, `shared_token`, `per_consumer` and
   `external` access modes, constant-time key checks and one `federation.fetch` log
-  record per request; outbound `bearer`/`api_key` headers from `env_token`, with a
+  record per request; system-category nodes and declared sensitive fields are
+  withheld from the published graph; outbound `bearer`/`api_key` headers from `env_token`, with a
   graph whose key is missing skipped without a request
 
 ### Remaining / future work
