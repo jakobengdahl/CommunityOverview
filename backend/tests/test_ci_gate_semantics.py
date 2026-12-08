@@ -558,7 +558,7 @@ class TestRequiredChecksInstallFromTheLockfile:
             ("echo x#y; npm install", ["install"]),
             ("echo x#y # npm ci\nnpm install", ["install"]),
             ("echo x;# npm ci\nnpm install", ["install"]),
-            ("echo \"# npm ci\"; npm install", ["install"]),
+            ('echo "# npm ci"; npm install', ["install"]),
             ("npm \\\n ci", ["ci"]),
             ("npm --prefix frontend ci", ["ci"]),
             ("pnpm install && yarn add x", ["install", "add"]),

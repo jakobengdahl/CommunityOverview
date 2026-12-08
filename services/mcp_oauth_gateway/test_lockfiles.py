@@ -1090,7 +1090,9 @@ class TestLockChangedStep(unittest.TestCase):
         for narrowing in (":(exclude)", ":!", ":^", "--exclude", ":(glob)"):
             self.assertNotIn(narrowing, run)
         self.assertIn("--ignored", run)
-        commands = "\n".join(line for line in run.splitlines() if not line.lstrip().startswith("#"))
+        commands = "\n".join(
+            line for line in run.splitlines() if not line.lstrip().startswith("#")
+        )
         statuses = re.findall(r"git status\s+[^\n]*", commands)
         self.assertTrue(statuses)
         for status in statuses:

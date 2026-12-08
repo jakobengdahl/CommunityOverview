@@ -1319,7 +1319,9 @@ class TestShortSigningKeyWarning(unittest.TestCase):
         length = len(self.SHORT_KEY.encode("utf-8", "surrogateescape"))
         assert length == 20  # The word below must track the fixture's byte length.
         for representation in (str(length), hex(length), oct(length), "twenty"):
-            assert not re.search(rf"(?<!\d){representation}(?!\d)", chosen, re.IGNORECASE), chosen
+            assert not re.search(
+                rf"(?<!\d){representation}(?!\d)", chosen, re.IGNORECASE
+            ), chosen
         self._assert_key_absent(result.stdout, self.SHORT_KEY)
         self._assert_key_absent(result.stderr, self.SHORT_KEY)
 
