@@ -365,6 +365,7 @@ function MobileShell({
       <SessionDrawer
         open={surface.isOpen('menu')}
         onClose={surface.close}
+        graphName={graphName}
         sessions={sessions}
         currentSessionId={currentSessionId}
         onNewSession={onNewSession}

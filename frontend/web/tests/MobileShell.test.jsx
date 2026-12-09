@@ -25,7 +25,8 @@ vi.mock('../src/components/FloatingToolbar', () => ({
 }));
 
 vi.mock('../src/components/SessionDrawer', () => ({
-  default: ({ open }) => (open ? <div data-testid="session-drawer" /> : null),
+  default: ({ open, graphName }) =>
+    open ? <div data-testid="session-drawer" data-graph-name={graphName} /> : null,
 }));
 
 vi.mock('../src/components/ChatPanel', () => ({
@@ -88,6 +89,10 @@ describe('MobileShell', () => {
     expect(bar).toContainElement(screen.getByLabelText('nav_history.title'));
     fireEvent.click(screen.getByLabelText('mobile_nav.menu'));
     expect(screen.getByTestId('session-drawer')).toBeInTheDocument();
+    expect(screen.getByTestId('session-drawer')).toHaveAttribute(
+      'data-graph-name',
+      'Example graph'
+    );
     expect(screen.getByTestId('write-mode-staged')).toBeVisible();
     const drawerCss = readFileSync('src/components/SessionDrawer.css', 'utf8');
     expect(drawerCss).toMatch(
