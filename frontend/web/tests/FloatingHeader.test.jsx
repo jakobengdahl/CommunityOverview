@@ -42,6 +42,12 @@ describe('FloatingHeader', () => {
     expect(css).toMatch(
       /session-drawer-open[^}]*max-width:\s*calc\(\s*100vw - var\(--session-drawer-width/
     );
+    expect(css).toMatch(
+      /\.floating-header-title\.is-expanded\s*\{[^}]*overflow-x:\s*auto;[^}]*text-overflow:\s*clip/
+    );
+    expect(css).toMatch(
+      /session-drawer-open[^}]*\.floating-header-session-id\s*\{[^}]*flex:\s*0 1/
+    );
   });
 
   it('falls back to the i18n default title when no title prop is given', () => {

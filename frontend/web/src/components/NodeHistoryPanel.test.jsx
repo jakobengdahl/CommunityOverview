@@ -61,6 +61,15 @@ describe('NodeHistoryPanel', () => {
     render(<NodeHistoryPanel />);
     fireEvent.click(screen.getByRole('button', { name: 'Recent nodes' }));
     expect(screen.getByRole('dialog').style.transform).toBe('translateX(48px)');
+    const app = document.createElement('div');
+    app.className = 'app session-drawer-open';
+    app.innerHTML = '<div class="session-drawer open"></div>';
+    app.firstChild.getBoundingClientRect = () => ({ right: 280 });
+    document.body.appendChild(app);
+    fireEvent(window, new Event('resize'));
+    expect(screen.getByRole('dialog').style.transform).toBe('translateX(328px)');
+    expect(screen.getByRole('dialog').style.maxWidth).toBe(`${window.innerWidth - 296}px`);
+    app.remove();
     rect.mockRestore();
     expect(screen.getByText('Alpha')).toBeDefined();
     expect(screen.getByText('Beta')).toBeDefined();

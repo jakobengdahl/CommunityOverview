@@ -69,7 +69,20 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       const shouldCollapse = !stacked && availableInlineWidth < 260;
       setCollapsed(shouldCollapse);
 
-      const collapsedWidth = expanded ? Math.max(44, width) : 44;
+      const drawer = document.querySelector(
+        '.app.session-drawer-open:not(.is-mobile) .session-drawer.open'
+      );
+      const drawerRight = drawer?.getBoundingClientRect().right || 0;
+      const expandedInDrawer = expanded && shouldCollapse && drawerRight - leftEdge >= 260;
+      const collapsedWidth = expanded
+        ? Math.min(
+            maximumWidth,
+            (expandedInDrawer ? drawerRight - chromeGap : rightEdge) - leftEdge
+          )
+        : 44;
+      const collapsedLeft = expandedInDrawer
+        ? leftEdge
+        : Math.max(leftEdge, rightEdge - collapsedWidth);
       const phoneStack = stacked && viewportWidth <= 600;
       const stackedWidth = phoneStack
         ? rightEdge - leftEdge
@@ -81,13 +94,14 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       search.dataset.stacked = String(stacked);
       search.style.setProperty(
         '--floating-search-left',
-        `${Math.round(stacked ? stackedLeft : shouldCollapse ? Math.max(leftEdge, rightEdge - collapsedWidth) : left)}px`
+        `${Math.round(stacked ? stackedLeft : shouldCollapse ? collapsedLeft : left)}px`
       );
       search.style.setProperty(
         '--floating-search-width',
         `${Math.round(stacked ? stackedWidth : shouldCollapse ? collapsedWidth : width)}px`
       );
       search.style.setProperty('--floating-search-transform', 'translateX(0)');
+      search.style.zIndex = expandedInDrawer ? '301' : '';
       search.style.setProperty('--floating-header-bottom', `${Math.ceil(headerRect.bottom)}px`);
     };
     const measure = () => {

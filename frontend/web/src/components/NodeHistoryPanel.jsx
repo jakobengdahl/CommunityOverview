@@ -35,8 +35,14 @@ function NodeHistoryPanel() {
     const panel = panelRef.current;
     const fitPanel = () => {
       panel.style.transform = '';
+      panel.style.maxWidth = '';
+      const drawer = document.querySelector(
+        '.app.session-drawer-open:not(.is-mobile) .session-drawer.open'
+      );
+      const leftEdge = Math.max(8, (drawer?.getBoundingClientRect().right || 0) + 8);
+      panel.style.maxWidth = `${Math.max(0, window.innerWidth - 8 - leftEdge)}px`;
       const rect = panel.getBoundingClientRect();
-      panel.style.transform = `translateX(${Math.max(0, 8 - rect.left)}px)`;
+      panel.style.transform = `translateX(${Math.max(0, leftEdge - rect.left)}px)`;
     };
     fitPanel();
     window.addEventListener('resize', fitPanel);

@@ -159,8 +159,30 @@ describe('FloatingSearch federation labels', () => {
       expect(search.style.getPropertyValue('--floating-search-width')).toBe('44px');
       fireEvent.click(search.querySelector('.floating-search-expand'));
       expect(search).toHaveClass('is-expanded');
+      expect(
+        parseInt(search.style.getPropertyValue('--floating-search-width'), 10)
+      ).toBeGreaterThanOrEqual(260);
     });
     header.remove();
+  });
+
+  it('expands over the open drawer without covering the header', () => {
+    const app = document.createElement('div');
+    app.className = 'app session-drawer-open';
+    app.innerHTML = '<div class="session-drawer open"></div><div class="floating-header"></div>';
+    app.querySelector('.session-drawer').getBoundingClientRect = () => ({ right: 280 });
+    app.querySelector('.floating-header').getBoundingClientRect = () => ({
+      right: 800,
+      bottom: 58,
+    });
+    document.body.appendChild(app);
+    render(<FloatingSearch />);
+    const search = document.querySelector('.floating-search');
+    fireEvent.click(search.querySelector('.floating-search-expand'));
+    expect(search.style.getPropertyValue('--floating-search-left')).toBe('16px');
+    expect(search.style.getPropertyValue('--floating-search-width')).toBe('252px');
+    expect(search.style.zIndex).toBe('301');
+    app.remove();
   });
 
   it('shrinks on the header row when the full search control does not fit', async () => {
