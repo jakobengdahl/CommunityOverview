@@ -75,7 +75,8 @@ describe('SessionDrawer mobile overlay', () => {
     expect(container.querySelector('.session-drawer')).toHaveClass('session-drawer--mobile');
 
     // Both topbar dropdowns inherit this stacking context, even below the bar.
-    const styles = (file) => readFileSync(join(process.cwd(), `src/components/${file}.css`), 'utf8');
+    const styles = (file) =>
+      readFileSync(join(process.cwd(), `src/components/${file}.css`), 'utf8');
     const zIndex = (css, selector) =>
       Number(css.match(new RegExp(`\\.${selector}\\s*\\{[^}]*z-index:\\s*(\\d+)`))[1]);
     const topbar = zIndex(styles('MobileShell'), 'mobile-shell-topbar');
