@@ -159,6 +159,7 @@ describe('FloatingSearch federation labels', () => {
       expect(search.style.getPropertyValue('--floating-search-width')).toBe('44px');
       fireEvent.click(search.querySelector('.floating-search-expand'));
       expect(search).toHaveClass('is-expanded');
+      expect(search.style.zIndex).toBe('301');
       expect(
         parseInt(search.style.getPropertyValue('--floating-search-width'), 10)
       ).toBeGreaterThanOrEqual(260);

@@ -43,7 +43,7 @@ describe('FloatingHeader', () => {
       /session-drawer-open[^}]*max-width:\s*calc\(\s*100vw - var\(--session-drawer-width/
     );
     expect(css).toMatch(
-      /\.floating-header-title\.is-expanded\s*\{[^}]*overflow-x:\s*auto;[^}]*text-overflow:\s*clip/
+      /\.floating-header-title\.is-expanded\s*\{[^}]*flex-shrink:\s*0;[^}]*overflow:\s*visible/
     );
     expect(css).toMatch(
       /session-drawer-open[^}]*\.floating-header-session-id\s*\{[^}]*flex:\s*0 1/

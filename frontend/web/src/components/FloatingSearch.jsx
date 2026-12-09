@@ -101,7 +101,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         `${Math.round(stacked ? stackedWidth : shouldCollapse ? collapsedWidth : width)}px`
       );
       search.style.setProperty('--floating-search-transform', 'translateX(0)');
-      search.style.zIndex = expandedInDrawer ? '301' : '';
+      search.style.zIndex = expanded && shouldCollapse ? '301' : '';
       search.style.setProperty('--floating-header-bottom', `${Math.ceil(headerRect.bottom)}px`);
     };
     const measure = () => {
