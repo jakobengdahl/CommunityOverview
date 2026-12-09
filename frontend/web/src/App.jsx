@@ -14,7 +14,6 @@ import MobileShell from './components/MobileShell';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
 import ActivityDrawer from './components/ActivityDrawer';
-import NodeHistoryPanel from './components/NodeHistoryPanel';
 import AppDialogs from './components/AppDialogs';
 import NodeAppearanceDialog, { appearanceOperation } from './components/NodeAppearanceDialog';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -36,7 +35,6 @@ import {
 } from './services/sessionSyncClient';
 import { useSyncConnection } from './hooks/useSyncConnection';
 import { useStagedSession } from './hooks/useStagedSession';
-import WriteModeBar from './components/WriteModeBar';
 import NewSessionDialog from './components/NewSessionDialog';
 import StagedReviewDialog from './components/StagedReviewDialog';
 import { useToolResultCommands } from './hooks/useToolResultCommands';
@@ -4041,6 +4039,19 @@ function App() {
   const shellProps = {
     flushBeforeCapture,
     getCaptureState,
+    graphName: stats?.federation?.local_graph_name,
+    writeModeProps:
+      sessionId !== settlingStartId
+        ? {
+            writeMode: sessionWriteMode,
+            stagedAvailable,
+            pendingCount: stagedPendingCount,
+            diffUnavailable: !!stagedDiffError,
+            onReview: () => setStagedReviewOpen(true),
+            onSwitchToStaged: () => setSwitchToStagedConfirm(true),
+            onRetryMode: () => switchToSession(sessionId, { register: false, eagerConnect: true }),
+          }
+        : null,
     sessionId,
     onSaveView: handleToolbarSaveView,
     onTeleportToSourceGraph: handleTeleportToSourceGraph,
@@ -4487,7 +4498,6 @@ function App() {
           }}
         />
       )}
-      <NodeHistoryPanel />
 
       {notification && (
         <div
@@ -4507,22 +4517,6 @@ function App() {
             ×
           </button>
         </div>
-      )}
-      {sessionId !== settlingStartId && (
-        <WriteModeBar
-          writeMode={sessionWriteMode}
-          stagedAvailable={stagedAvailable}
-          pendingCount={stagedPendingCount}
-          diffUnavailable={!!stagedDiffError}
-          onReview={() => setStagedReviewOpen(true)}
-          onSwitchToStaged={() => setSwitchToStagedConfirm(true)}
-          onRetryMode={() =>
-            // As a switch to this session: a load that answers after the user
-            // moved on then moves the user back, consistently, rather than
-            // leaving canvas, stream and requests on different sessions.
-            switchToSession(sessionId, { register: false, eagerConnect: true })
-          }
-        />
       )}
       {newSessionDialogOpen && (
         <NewSessionDialog

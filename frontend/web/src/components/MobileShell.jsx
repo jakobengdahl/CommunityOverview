@@ -17,6 +17,8 @@ import FloatingToolbar from './FloatingToolbar';
 import ChatPanel from './ChatPanel';
 import SessionDrawer from './SessionDrawer';
 import './MobileShell.css';
+import WriteModeBar from './WriteModeBar';
+import NodeHistoryPanel from './NodeHistoryPanel';
 
 /**
  * MobileShell — the phone/narrow-viewport chrome (WAVE 1 of the mobile-gui
@@ -85,6 +87,8 @@ import './MobileShell.css';
  */
 function MobileShell({
   sessionId,
+  graphName,
+  writeModeProps,
   onClear,
   sessions,
   currentSessionId,
@@ -252,8 +256,14 @@ function MobileShell({
 
   return (
     <>
-      <div className="mobile-shell-topbar">
-        <span className="mobile-shell-topbar-title">{sessionId ? t('header.title') : ''}</span>
+      <div
+        className={`mobile-shell-topbar${writeModeProps?.writeMode === 'staged' ? ' is-staged' : ''}`}
+      >
+        <span className="mobile-shell-topbar-title" title={graphName || t('header.title')}>
+          {sessionId ? graphName?.trim() || t('header.title') : ''}
+        </span>
+        {writeModeProps && <WriteModeBar {...writeModeProps} />}
+        <NodeHistoryPanel />
         <button
           className="mobile-shell-topbar-clear"
           onClick={onClear}
@@ -355,6 +365,7 @@ function MobileShell({
       <SessionDrawer
         open={surface.isOpen('menu')}
         onClose={surface.close}
+        graphName={graphName}
         sessions={sessions}
         currentSessionId={currentSessionId}
         onNewSession={onNewSession}

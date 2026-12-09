@@ -1,5 +1,7 @@
+// covers: frontend/web/src/components/FloatingSearch.jsx
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import FloatingSearch from '../src/components/FloatingSearch';
 import useGraphStore from '../src/store/graphStore';
@@ -12,6 +14,13 @@ vi.mock('../src/services/api', () => ({
 import * as api from '../src/services/api';
 
 describe('FloatingSearch federation labels', () => {
+  it('keeps expanded search within its measured row space', () => {
+    const css = readFileSync('src/components/FloatingSearch.css', 'utf8');
+    expect(css).not.toMatch(/\.floating-search\.is-collapsed\.is-expanded\s*\{[^}]*width:/);
+    expect(css).toMatch(/\.floating-search-input\s*\{[^}]*min-width:\s*0/);
+    expect(css).not.toMatch(/data-below-header/);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     useGraphStore.setState({
@@ -137,25 +146,63 @@ describe('FloatingSearch federation labels', () => {
     header.remove();
   });
 
-  it('stacks below the header rather than collapsing in constrained desktop space', async () => {
-    const header = document.createElement('div');
-    header.className = 'floating-header';
-    header.getBoundingClientRect = () => ({ right: 800, bottom: 58 });
-    document.body.appendChild(header);
+  it.each([
+    ['without a staged indicator', 0],
+    ['after the staged indicator', 700],
+  ])(
+    'collapses to an expandable icon in constrained desktop space, expanding %s',
+    async (_, stagedRight) => {
+      const header = document.createElement('div');
+      header.className = 'floating-header';
+      header.getBoundingClientRect = () => ({ right: 800, bottom: 58 });
+      if (stagedRight) {
+        const staged = document.createElement('button');
+        staged.dataset.testid = 'write-mode-staged';
+        staged.getBoundingClientRect = () => ({ right: stagedRight });
+        header.appendChild(staged);
+      }
+      document.body.appendChild(header);
 
-    render(<FloatingSearch />);
+      render(<FloatingSearch />);
 
-    await waitFor(() => {
-      const search = document.querySelector('.floating-search');
-      expect(search.dataset.stacked).toBe('true');
-      expect(Number.parseInt(search.style.getPropertyValue('--floating-search-width'), 10)).toBe(
-        400
-      );
+      await waitFor(() => {
+        const search = document.querySelector('.floating-search');
+        expect(search.dataset.stacked).toBe('false');
+        expect(search.style.getPropertyValue('--floating-search-width')).toBe('44px');
+        fireEvent.click(search.querySelector('.floating-search-expand'));
+        expect(search).toHaveClass('is-expanded');
+        expect(search.style.zIndex).toBe('301');
+        // Stays on the header row, right-aligned to the viewport edge, never dropped below it.
+        expect(search.dataset.belowHeader).toBeUndefined();
+        const width = parseInt(search.style.getPropertyValue('--floating-search-width'), 10);
+        const left = parseInt(search.style.getPropertyValue('--floating-search-left'), 10);
+        expect(width).toBeGreaterThanOrEqual(260);
+        expect(left + width).toBe(window.innerWidth - 16);
+        // Never covers the staged indicator (G1).
+        expect(left).toBe(Math.max(stagedRight + 12, window.innerWidth - 16 - 400));
+      });
+      header.remove();
+    }
+  );
+
+  it('keeps search expanded with the desktop drawer open even in constrained space', () => {
+    const app = document.createElement('div');
+    app.className = 'app session-drawer-open';
+    app.innerHTML = '<div class="session-drawer open"></div><div class="floating-header"></div>';
+    app.querySelector('.floating-header').getBoundingClientRect = () => ({
+      right: 800,
+      bottom: 58,
     });
-    header.remove();
+    document.body.appendChild(app);
+    render(<FloatingSearch />);
+    const search = document.querySelector('.floating-search');
+    expect(search).not.toHaveClass('is-collapsed');
+    expect(search.querySelector('.floating-search-input')).toBeVisible();
+    expect(search.style.getPropertyValue('--floating-search-left')).toBe('812px');
+    app.remove();
   });
 
-  it('stacks at intermediate widths when the full search control would not fit beside the header', async () => {
+  it('shrinks on the header row when the full search control does not fit', async () => {
     const originalInnerWidth = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 760 });
     Object.defineProperty(document.documentElement, 'clientWidth', {
@@ -173,9 +220,9 @@ describe('FloatingSearch federation labels', () => {
 
       await waitFor(() => {
         const search = document.querySelector('.floating-search');
-        expect(search.dataset.stacked).toBe('true');
-        expect(search.style.getPropertyValue('--floating-search-left')).toBe('180px');
-        expect(search.style.getPropertyValue('--floating-search-width')).toBe('400px');
+        expect(search.dataset.stacked).toBe('false');
+        expect(search.style.getPropertyValue('--floating-search-left')).toBe('362px');
+        expect(search.style.getPropertyValue('--floating-search-width')).toBe('382px');
         expect(search.style.getPropertyValue('--floating-header-bottom')).toBe('58px');
       });
     } finally {

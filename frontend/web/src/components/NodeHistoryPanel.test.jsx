@@ -1,9 +1,10 @@
+// covers: frontend/web/src/components/NodeHistoryPanel.jsx
 /**
  * @vitest-environment jsdom
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import NodeHistoryPanel from './NodeHistoryPanel';
 import useGraphStore from '../store/graphStore';
@@ -41,30 +42,12 @@ describe('NodeHistoryPanel', () => {
     expect(screen.queryByText('Alpha')).toBeNull();
   });
 
-  it('keeps the history toolbar above the bottom-center annotation toolbox lane', () => {
+  it('anchors the dropdown under the header trigger above other chrome', () => {
     const css = readStylesheet();
-    const baseRule = css.match(/\.node-history \{([^}]*)\}/);
-    expect(baseRule).toBeTruthy();
-    expect(baseRule[1]).toMatch(/bottom:\s*calc\(86px \+ env\(safe-area-inset-bottom\)\)/);
-    expect(baseRule[1]).toMatch(/left:\s*50%/);
-    expect(baseRule[1]).toMatch(/transform:\s*translateX\(-50%\)/);
-    expect(baseRule[1]).toMatch(/z-index:\s*6/);
-    expect(baseRule[1]).not.toMatch(/bottom:\s*16px/);
-    expect(baseRule[1]).not.toMatch(/top:\s*80px/);
-    expect(baseRule[1]).not.toMatch(/right:\s*16px/);
-    expect(css).not.toMatch(/\.app\.session-drawer-open:not\(\.is-mobile\) \.node-history/);
-
-    const mobileBlock = css.match(/@media \(max-width: 768px\) \{((?:[^{}]|\{[^{}]*\})*)\}/);
-    expect(mobileBlock).toBeTruthy();
-    expect(mobileBlock[1]).toMatch(
-      /\.node-history \{[^}]*top:\s*calc\(56px \+ env\(safe-area-inset-top\)\)/
-    );
-    expect(mobileBlock[1]).toMatch(/\.node-history \{[^}]*bottom:\s*auto/);
-    expect(mobileBlock[1]).toMatch(/\.node-history \{[^}]*left:\s*auto/);
-    expect(mobileBlock[1]).toMatch(/\.node-history \{[^}]*transform:\s*none/);
-    expect(mobileBlock[1]).toMatch(
-      /\.node-history \{[^}]*right:\s*calc\(12px \+ env\(safe-area-inset-right\)\)/
-    );
+    expect(css).toMatch(/\.node-history\s*\{[^}]*position:\s*relative/);
+    expect(css).toMatch(/\.node-history-panel\s*\{[^}]*position:\s*absolute/);
+    expect(css).toMatch(/\.node-history-panel\s*\{[^}]*z-index:\s*102/);
+    expect(css).toMatch(/max-width:\s*calc\(100vw - 16px\)/);
   });
 
   it('opens the panel and lists entries with their action labels', () => {
@@ -72,8 +55,26 @@ describe('NodeHistoryPanel', () => {
       { id: 'a', name: 'Alpha', type: 'Goal', action: 'added', at: nowIso() },
       { id: 'b', name: 'Beta', type: 'Actor', action: 'visited', at: nowIso() },
     ]);
-    render(<NodeHistoryPanel />);
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ left: -40 });
+    const header = document.body.appendChild(document.createElement('div'));
+    header.className = 'floating-header';
+    render(<NodeHistoryPanel />, { container: header });
     fireEvent.click(screen.getByRole('button', { name: 'Recent nodes' }));
+    expect(screen.getByRole('dialog').style.transform).toBe('translateX(48px)');
+    const app = document.createElement('div');
+    app.className = 'app session-drawer-open';
+    app.innerHTML = '<div class="session-drawer open"></div>';
+    app.firstChild.getBoundingClientRect = () => ({ right: 280 });
+    document.body.appendChild(app);
+    fireEvent(window, new Event('resize'));
+    expect(screen.getByRole('dialog').style.transform).toBe('translateX(328px)');
+    expect(screen.getByRole('dialog').style.maxWidth).toBe(`${window.innerWidth - 296}px`);
+    app.remove();
+    fireEvent(header, new Event('transitionend'));
+    expect(screen.getByRole('dialog').style.transform).toBe('translateX(48px)');
+    rect.mockRestore();
     expect(screen.getByText('Alpha')).toBeDefined();
     expect(screen.getByText('Beta')).toBeDefined();
     expect(screen.getByText('Added')).toBeDefined();

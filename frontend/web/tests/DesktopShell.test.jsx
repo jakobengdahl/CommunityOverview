@@ -5,9 +5,11 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import DesktopShell from '../src/components/DesktopShell';
 
 vi.mock('../src/components/FloatingHeader', () => ({
-  default: ({ sessionId, onToggleDrawer, onClear }) => (
+  default: ({ sessionId, graphName, writeModeProps, onToggleDrawer, onClear }) => (
     <div data-testid="floating-header">
       <span>{sessionId}</span>
+      <span>{graphName}</span>
+      <span>{writeModeProps?.writeMode}</span>
       <button onClick={onToggleDrawer}>toggle-drawer</button>
       <button onClick={onClear}>clear</button>
     </div>
@@ -71,8 +73,14 @@ function baseProps(overrides = {}) {
 
 describe('DesktopShell', () => {
   it('renders the floating overlay chrome unconditionally, matching pre-split App.jsx', () => {
-    render(<DesktopShell {...baseProps()} />);
+    render(
+      <DesktopShell
+        {...baseProps({ graphName: 'Example graph', writeModeProps: { writeMode: 'staged' } })}
+      />
+    );
 
+    expect(screen.getByText('Example graph')).toBeInTheDocument();
+    expect(screen.getByText('staged')).toBeInTheDocument();
     expect(screen.getByTestId('floating-header')).toBeInTheDocument();
     expect(screen.getByTestId('floating-search')).toBeInTheDocument();
     expect(screen.getByTestId('floating-toolbar')).toBeInTheDocument();

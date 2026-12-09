@@ -1,41 +1,19 @@
 .node-history {
-  position: fixed;
-  /* Keep recent-node history above the bottom annotation toolbox lane. */
-  bottom: 86px;
-  bottom: calc(86px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
+  position: relative;
+  flex-shrink: 0;
 }
-
-.node-history > * {
-  pointer-events: auto;
-}
-
 .node-history-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid #333;
-  border-radius: 20px;
-  background: rgba(26, 26, 26, 0.95);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  gap: 2px;
+  padding: 2px 4px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: #e2e2e2;
-  font-size: 13px;
   cursor: pointer;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
 }
-
 .node-history-toggle:hover,
 .node-history-toggle.active {
   background: rgba(40, 40, 40, 0.97);
@@ -59,8 +37,13 @@
 }
 
 .node-history-panel {
+  position: absolute;
+  top: calc(100% + 14px);
+  right: 0;
+  z-index: 102;
   width: 340px;
-  max-width: 92vw;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
   max-height: min(50vh, 420px);
   display: flex;
   flex-direction: column;
@@ -193,15 +176,14 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 768px) {
-  .node-history {
-    top: calc(56px + env(safe-area-inset-top));
-    right: 12px;
-    right: calc(12px + env(safe-area-inset-right));
-    bottom: auto;
-    left: auto;
-    transform: none;
-    flex-direction: column-reverse;
-    align-items: flex-end;
+@media (pointer: coarse) {
+  .node-history-toggle::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
   }
 }

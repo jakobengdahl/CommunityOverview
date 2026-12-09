@@ -1,85 +1,84 @@
-.write-mode-bar {
-  position: fixed;
-  bottom: 64px;
-  left: 56px;
-  z-index: 90;
-  display: flex;
+.write-mode-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+.write-mode-chip {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  max-width: min(560px, calc(100vw - 32px));
-  padding: 6px 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 1.4;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  gap: 4px;
+  height: 24px;
+  padding: 2px 6px;
+  border: 1px solid #555;
+  border-radius: 5px;
+  background: #222;
+  color: #ddd;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
 }
-
-.write-mode-bar--staged {
+.write-mode-chip--staged {
+  border: 1px dashed #f0b429;
   background: #4a3500;
-  border: 2px dashed #f0b429;
   color: #ffe8b0;
-}
-
-.write-mode-bar--direct {
-  background: rgba(30, 30, 30, 0.85);
-  border: 1px solid #444;
-  color: #bbb;
-  font-size: 12px;
-  padding: 4px 10px;
-}
-
-.write-mode-bar-label {
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
-
-.write-mode-bar--staged .write-mode-bar-label {
-  color: #f0b429;
+.write-mode-chip--unknown {
+  border-style: dashed;
 }
-
-.write-mode-bar-count {
-  font-weight: 600;
-}
-
-.write-mode-bar-button {
-  background: #f0b429;
-  color: #2a1d00;
-  border: none;
+.write-mode-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 102;
+  background: #222;
+  border: 1px solid #555;
   border-radius: 6px;
-  padding: 4px 10px;
-  font-weight: 600;
-  cursor: pointer;
+  padding: 8px;
+  white-space: nowrap;
 }
-
-.write-mode-bar-link {
-  background: none;
-  border: none;
-  color: #8ab4f8;
-  cursor: pointer;
-  padding: 0;
-  text-decoration: underline;
-  font-size: inherit;
-}
-
-.app.is-mobile .write-mode-bar {
-  bottom: auto;
-  top: 60px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 12px;
-  padding: 4px 8px;
-}
-
-/* The docked session drawer covers the left of the canvas while open; the
-   bar must stay visible beside it. */
-.app.session-drawer-open:not(.is-mobile) .write-mode-bar {
-  left: calc(280px + 56px);
-}
-
-.write-mode-bar--unknown {
-  background: rgba(30, 30, 30, 0.92);
-  border: 1px dashed #888;
+.write-mode-menu button {
   color: #ddd;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .write-mode-chip {
+    position: relative;
+  }
+  .write-mode-chip::after {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
+
+.mobile-shell-topbar .write-mode-chip.write-mode-chip--staged,
+.mobile-shell-topbar .write-mode-chip.write-mode-chip--unknown {
+  min-width: 0;
+  max-width: 40vw;
+  flex-shrink: 1;
+}
+.mobile-shell-topbar .write-mode-chip--unknown span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The staged status wraps within the 44px topbar instead of being cut off, so an
+   unreadable pending count stays legible rather than tooltip-only. */
+.mobile-shell-topbar .write-mode-chip.write-mode-chip--staged {
+  max-width: 55vw;
+  white-space: normal;
+  line-height: 1.1;
+  text-align: left;
+}
+.mobile-shell-topbar .write-mode-menu {
+  left: auto;
+  right: 0;
+  max-width: calc(100vw - 32px);
+  white-space: normal;
 }

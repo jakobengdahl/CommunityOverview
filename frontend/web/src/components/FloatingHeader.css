@@ -15,7 +15,11 @@
    the override is scoped off .is-mobile defensively so this rule can never
    offset mobile chrome even if that ever changes. */
 .app.session-drawer-open:not(.is-mobile) .floating-header {
-  left: calc(var(--session-drawer-width, 280px) + 16px);
+  left: calc(var(--session-drawer-width, 280px) + 16px + env(safe-area-inset-left));
+  max-width: calc(
+    100vw - var(--session-drawer-width, 280px) - 288px - env(safe-area-inset-left) -
+      env(safe-area-inset-right)
+  );
 }
 
 .floating-header-app-icon {
@@ -205,5 +209,64 @@
     width: 44px;
     height: 44px;
     transform: translate(-50%, -50%);
+  }
+}
+
+.floating-header-title {
+  max-width: 14ch;
+}
+/* The name yields space to the search and write-mode control. */
+.floating-header-title.is-expanded {
+  max-width: none;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.floating-header-bar.is-staged,
+.mobile-shell-topbar.is-staged {
+  border: 1px dashed #f0b429;
+}
+.floating-header {
+  z-index: 101;
+}
+
+@media (min-width: 601px) {
+  .floating-header {
+    max-width: calc(100vw - 92px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+  .floating-header-bar {
+    max-width: 100%;
+  }
+  .floating-header-title {
+    min-width: 0;
+  }
+}
+
+/* Preserve the controls and the search slot as the docked drawer narrows the row. */
+@media (max-width: 1000px) {
+  .app.session-drawer-open:not(.is-mobile) .floating-header-bar {
+    gap: 2px;
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+  .app.session-drawer-open:not(.is-mobile) .floating-header-app-icon {
+    display: none;
+  }
+  .app.session-drawer-open:not(.is-mobile) .floating-header-session-id {
+    min-width: 0;
+    flex: 0 1 4rem;
+  }
+  .app.session-drawer-open:not(.is-mobile)
+    .floating-header-presence-dot
+    + .floating-header-presence-dot {
+    margin-left: -12px;
+  }
+  .app.session-drawer-open:not(.is-mobile) .floating-header-presence {
+    min-width: 0;
+    flex-shrink: 1;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .app.session-drawer-open:not(.is-mobile) .floating-header-presence-dot {
+    flex-shrink: 0;
   }
 }

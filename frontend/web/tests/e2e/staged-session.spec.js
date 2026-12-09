@@ -1,3 +1,4 @@
+// covers: frontend/web/src/components/WriteModeBar.jsx
 import { test, expect } from '@playwright/test';
 import { addNodeViaSearch, canvasNode, seedNode, uniqueToken } from './helpers';
 
@@ -39,6 +40,80 @@ async function editDescription(page, name, description) {
   await expect(dialog).toBeHidden();
 }
 
+test('session controls stay on one row across desktop and mobile', async ({ page, request }) => {
+  const token = uniqueToken();
+  const node = await seedNode(request, { name: `Layout ${token}` });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/');
+  await addNodeViaSearch(page, token, node.name);
+  const header = page.locator('.floating-header-bar');
+  const search = page.locator('.floating-search');
+  const history = page.locator('.node-history-toggle');
+  await expect(history).toBeVisible();
+  const assertRow = async () => {
+    const h = await header.boundingBox();
+    const s = await search.boundingBox();
+    expect(Math.abs(h.y - s.y)).toBeLessThan(4);
+    expect(s.x).toBeGreaterThanOrEqual(h.x + h.width);
+  };
+  await assertRow();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.floating-header-hamburger').click();
+  await expect(page.locator('.floating-header-title')).toHaveClass(/is-expanded/);
+  await expect.poll(async () => (await header.boundingBox()).x).toBeGreaterThan(200);
+  await assertRow();
+  await history.click();
+  await expect(page.getByRole('dialog', { name: 'Recent nodes' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Recent nodes' })).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const topbar = page.locator('.mobile-shell-topbar');
+  await expect(topbar.locator('.node-history-toggle')).toBeVisible();
+  await expect(topbar.getByTestId('write-mode-direct')).toBeVisible();
+  const bar = await topbar.boundingBox();
+  for (const selector of [
+    '.mobile-shell-topbar-title',
+    '.node-history-toggle',
+    '.mobile-shell-topbar-clear',
+  ]) {
+    const box = await topbar.locator(selector).boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(bar.y - 1);
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y + bar.height + 1);
+  }
+});
+
+test('open desktop drawer keeps search and staged status visible beside a long graph name', async ({
+  page,
+}) => {
+  const graphName = 'A very long graph name that cannot fit in the remaining header space '.repeat(
+    3
+  );
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.route('**/api/stats**', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.federation = { ...body.federation, local_graph_name: graphName };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/');
+  await page.locator('.floating-header-hamburger').click();
+  await page.locator('.session-drawer-item', { hasText: 'Start new session' }).click();
+  await page.getByTestId('new-session-staged').click();
+  const title = page.locator('.floating-header-title');
+  const search = page.locator('.floating-search');
+  const staged = page.getByTestId('write-mode-staged');
+  await expect(title).toHaveAttribute('title', graphName.trim());
+  await expect(page.locator('.session-drawer-graph-name')).toHaveText(graphName.trim());
+  await expect(staged).toBeVisible();
+  await expect(search.locator('.floating-search-input')).toBeVisible();
+  await expect(search).not.toHaveClass(/is-collapsed/);
+  await expect.poll(() => title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await title.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  const indicatorBox = await staged.boundingBox();
+  const searchBox = await search.boundingBox();
+  expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(searchBox.x);
+});
+
 test('staged session: edit, review a conflict, merge, discard', async ({ page, request }) => {
   const token = uniqueToken();
   const seeded = await seedNode(request, {
@@ -56,13 +131,13 @@ test('staged session: edit, review a conflict, merge, discard', async ({ page, r
   await page.locator('.session-drawer-item', { hasText: 'Start new session' }).click();
   await page.getByTestId('new-session-staged').click();
   await expect(page.getByTestId('write-mode-staged')).toBeVisible();
-  await expect(page.getByTestId('staged-pending-count')).toHaveText('0 pending change(s)');
+  await expect(page.getByTestId('staged-pending-count')).toHaveText('0');
 
   // Edit a node in it: the canvas marks it, the count goes up, the graph keeps
   // what it had.
   await addNodeViaSearch(page, token, seeded.name);
   await editDescription(page, seeded.name, 'as the session wants it');
-  await expect(page.getByTestId('staged-pending-count')).toHaveText('1 pending change(s)');
+  await expect(page.getByTestId('staged-pending-count')).toHaveText('1');
   await expect(canvasNode(page, seeded.name).locator('.graph-custom-node')).toHaveClass(
     /staged-updated/
   );
@@ -75,7 +150,7 @@ test('staged session: edit, review a conflict, merge, discard', async ({ page, r
   expect(direct.ok()).toBe(true);
 
   // Review: the conflict shows all three values and needs a decision.
-  await page.getByText('Review changes').click();
+  await page.getByTestId('write-mode-staged').click();
   const review = page.getByTestId('staged-review-dialog');
   await review.getByText('Refresh').click();
   const item = review.getByTestId(`staged-item-node:${seeded.id}`);
@@ -93,12 +168,12 @@ test('staged session: edit, review a conflict, merge, discard', async ({ page, r
   await expect(review).toContainText('Nothing is pending');
   expect((await readMainNode(request, seeded.id)).description).toBe('as the session wants it');
   await review.getByText('Close').click();
-  await expect(page.getByTestId('staged-pending-count')).toHaveText('0 pending change(s)');
+  await expect(page.getByTestId('staged-pending-count')).toHaveText('0');
 
   // Stage another edit, then discard it: the graph does not change.
   await editDescription(page, seeded.name, 'a thought better dropped');
-  await expect(page.getByTestId('staged-pending-count')).toHaveText('1 pending change(s)');
-  await page.getByText('Review changes').click();
+  await expect(page.getByTestId('staged-pending-count')).toHaveText('1');
+  await page.getByTestId('write-mode-staged').click();
   await review
     .getByTestId(`staged-item-node:${seeded.id}`)
     .locator('input[type="checkbox"]')
@@ -107,7 +182,7 @@ test('staged session: edit, review a conflict, merge, discard', async ({ page, r
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(review).toContainText('Discarded 1 change(s)');
   await review.getByText('Close').click();
-  await expect(page.getByTestId('staged-pending-count')).toHaveText('0 pending change(s)');
+  await expect(page.getByTestId('staged-pending-count')).toHaveText('0');
   expect((await readMainNode(request, seeded.id)).description).toBe('as the session wants it');
   await expect(canvasNode(page, seeded.name)).toContainText(seeded.name);
 });
@@ -143,7 +218,7 @@ test('staged session: live for every participant, replaced staged when deleted',
 
   // A's staged edit reaches B: the count, the marker and the composed content.
   await editDescription(a, seeded.name, 'staged by A');
-  await expect(b.getByTestId('staged-pending-count')).toHaveText('1 pending change(s)', {
+  await expect(b.getByTestId('staged-pending-count')).toHaveText('1', {
     timeout: 15000,
   });
   await expect(canvasNode(b, seeded.name).locator('.graph-custom-node')).toHaveClass(
@@ -180,13 +255,14 @@ test('switching a direct session to staged asks first, then stages', async ({ pa
   await expect(page.getByTestId('write-mode-direct')).toBeVisible();
   await addNodeViaSearch(page, token, seeded.name);
 
+  await page.getByTestId('write-mode-direct').click();
   await page.getByText('Switch to staged…').click();
   await expect(page.getByText(/This cannot be undone/)).toBeVisible();
   await page.getByRole('button', { name: 'Switch to staged', exact: true }).click();
   await expect(page.getByTestId('write-mode-staged')).toBeVisible();
 
   await editDescription(page, seeded.name, 'held back');
-  await expect(page.getByTestId('staged-pending-count')).toHaveText('1 pending change(s)');
+  await expect(page.getByTestId('staged-pending-count')).toHaveText('1');
   expect((await readMainNode(request, seeded.id)).description).toBe('before');
 });
 
@@ -233,7 +309,7 @@ test('two staged sessions stay apart; a selective merge takes an edge with its n
       },
     });
     expect(probe.ok()).toBe(true);
-    await expect(b.getByTestId('staged-pending-count')).toHaveText(`${probes} pending change(s)`, {
+    await expect(b.getByTestId('staged-pending-count')).toHaveText(`${probes}`, {
       timeout: 15000,
     });
   }
@@ -249,7 +325,7 @@ test('two staged sessions stay apart; a selective merge takes an edge with its n
   });
   expect(staged.ok()).toBe(true);
   expect((await staged.json()).staged).toBe(true);
-  await expect(a.getByTestId('staged-pending-count')).toHaveText('3 pending change(s)', {
+  await expect(a.getByTestId('staged-pending-count')).toHaveText('3', {
     timeout: 15000,
   });
   await expectBHoldsOnlyItsOwnWork();
@@ -264,7 +340,7 @@ test('two staged sessions stay apart; a selective merge takes an edge with its n
   expect((await mainSearch.json()).nodes.map((n) => n.id)).toEqual([hub.id]);
 
   // Ticking the edge alone ticks the node it needs, and only that.
-  await a.getByText('Review changes').click();
+  await a.getByTestId('write-mode-staged').click();
   const review = a.getByTestId('staged-review-dialog');
   const box = (key) => review.getByTestId(`staged-item-${key}`).locator('input[type="checkbox"]');
   await box(`edge:${linkId}`).check();
@@ -273,7 +349,7 @@ test('two staged sessions stay apart; a selective merge takes an edge with its n
   await review.getByTestId('staged-merge').click();
   await expect(review).toContainText('Merged 2 change(s) into the graph');
   await review.getByText('Close').click();
-  await expect(a.getByTestId('staged-pending-count')).toHaveText('1 pending change(s)');
+  await expect(a.getByTestId('staged-pending-count')).toHaveText('1');
 
   // The merged pair is in the graph with its edge; the rest is still staged.
   expect((await request.get(`/api/nodes/${kelp.id}`)).ok()).toBe(true);
