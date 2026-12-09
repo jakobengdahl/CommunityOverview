@@ -289,3 +289,19 @@
     flex-shrink: 0;
   }
 }
+
+@media (min-width: 601px) and (max-width: 1000px) {
+  .app.session-drawer-open:not(.is-mobile) .floating-header-bar > .write-mode-chip {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  .app.session-drawer-open:not(.is-mobile) .write-mode-chip--staged > span:first-child {
+    flex-shrink: 0;
+  }
+  .app.session-drawer-open:not(.is-mobile) .write-mode-chip--staged > span:last-child,
+  .app.session-drawer-open:not(.is-mobile) .write-mode-chip--unknown > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+}
