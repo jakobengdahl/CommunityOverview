@@ -42,9 +42,11 @@ describe('FloatingHeader', () => {
     expect(css).toMatch(
       /session-drawer-open[^}]*max-width:\s*calc\(\s*100vw - var\(--session-drawer-width/
     );
-    expect(css).toMatch(
-      /\.floating-header-title\.is-expanded\s*\{[^}]*flex-shrink:\s*0;[^}]*text-overflow:\s*clip/
-    );
+    // Expanded, the name still yields to the staged status and history rather than overflowing.
+    const expandedRule = css.match(/\.floating-header-title\.is-expanded\s*\{([^}]*)\}/)[1];
+    expect(expandedRule).toMatch(/flex:\s*0 1 auto;/);
+    expect(expandedRule).toMatch(/min-width:\s*0;/);
+    expect(expandedRule).not.toMatch(/flex-shrink:\s*0|overflow:\s*visible/);
     expect(css).toMatch(
       /session-drawer-open[^}]*\.floating-header-session-id\s*\{[^}]*flex:\s*0 1/
     );

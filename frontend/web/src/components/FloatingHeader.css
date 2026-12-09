@@ -215,12 +215,12 @@
 .floating-header-title {
   max-width: 14ch;
 }
-/* With the drawer open the full name is shown; the other controls shrink instead. */
+/* With the drawer open the full name is shown when the row has room; otherwise it
+   shrinks (full name in its tooltip) so the staged status and history stay in view. */
 .floating-header-title.is-expanded {
   max-width: none;
-  flex-shrink: 0;
-  overflow: visible;
-  text-overflow: clip;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .floating-header-bar.is-staged,
 .mobile-shell-topbar.is-staged {

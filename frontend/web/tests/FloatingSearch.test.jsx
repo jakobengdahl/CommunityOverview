@@ -146,31 +146,44 @@ describe('FloatingSearch federation labels', () => {
     header.remove();
   });
 
-  it('collapses to an expandable icon in constrained desktop space', async () => {
-    const header = document.createElement('div');
-    header.className = 'floating-header';
-    header.getBoundingClientRect = () => ({ right: 800, bottom: 58 });
-    document.body.appendChild(header);
+  it.each([
+    ['without a staged indicator', 0],
+    ['after the staged indicator', 700],
+  ])(
+    'collapses to an expandable icon in constrained desktop space, expanding %s',
+    async (_, stagedRight) => {
+      const header = document.createElement('div');
+      header.className = 'floating-header';
+      header.getBoundingClientRect = () => ({ right: 800, bottom: 58 });
+      if (stagedRight) {
+        const staged = document.createElement('button');
+        staged.dataset.testid = 'write-mode-staged';
+        staged.getBoundingClientRect = () => ({ right: stagedRight });
+        header.appendChild(staged);
+      }
+      document.body.appendChild(header);
 
-    render(<FloatingSearch />);
+      render(<FloatingSearch />);
 
-    await waitFor(() => {
-      const search = document.querySelector('.floating-search');
-      expect(search.dataset.stacked).toBe('false');
-      expect(search.style.getPropertyValue('--floating-search-width')).toBe('44px');
-      fireEvent.click(search.querySelector('.floating-search-expand'));
-      expect(search).toHaveClass('is-expanded');
-      expect(search.style.zIndex).toBe('301');
-      // Stays on the header row, right-aligned to the viewport edge, never dropped below it.
-      expect(search.dataset.belowHeader).toBeUndefined();
-      const width = parseInt(search.style.getPropertyValue('--floating-search-width'), 10);
-      expect(width).toBeGreaterThanOrEqual(260);
-      expect(parseInt(search.style.getPropertyValue('--floating-search-left'), 10) + width).toBe(
-        window.innerWidth - 16
-      );
-    });
-    header.remove();
-  });
+      await waitFor(() => {
+        const search = document.querySelector('.floating-search');
+        expect(search.dataset.stacked).toBe('false');
+        expect(search.style.getPropertyValue('--floating-search-width')).toBe('44px');
+        fireEvent.click(search.querySelector('.floating-search-expand'));
+        expect(search).toHaveClass('is-expanded');
+        expect(search.style.zIndex).toBe('301');
+        // Stays on the header row, right-aligned to the viewport edge, never dropped below it.
+        expect(search.dataset.belowHeader).toBeUndefined();
+        const width = parseInt(search.style.getPropertyValue('--floating-search-width'), 10);
+        const left = parseInt(search.style.getPropertyValue('--floating-search-left'), 10);
+        expect(width).toBeGreaterThanOrEqual(260);
+        expect(left + width).toBe(window.innerWidth - 16);
+        // Never covers the staged indicator (G1).
+        expect(left).toBe(Math.max(stagedRight + 12, window.innerWidth - 16 - 400));
+      });
+      header.remove();
+    }
+  );
 
   it('expands over the open drawer without covering the header', () => {
     const app = document.createElement('div');

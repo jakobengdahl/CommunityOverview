@@ -74,15 +74,26 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       );
       const drawerRight = drawer?.getBoundingClientRect().right || 0;
       const expandedInDrawer = expanded && shouldCollapse && drawerRight - leftEdge >= 260;
+      // Expanded over the header row it starts after the staged indicator, which must
+      // stay visible for as long as the session is staged.
+      const stagedRight =
+        header.querySelector('[data-testid="write-mode-staged"]')?.getBoundingClientRect().right ||
+        0;
+      const expandedLeftEdge = expandedInDrawer
+        ? leftEdge
+        : Math.max(leftEdge, stagedRight ? stagedRight + chromeGap : 0);
       const collapsedWidth = expanded
-        ? Math.min(
-            maximumWidth,
-            (expandedInDrawer ? drawerRight - chromeGap : rightEdge) - leftEdge
+        ? Math.max(
+            0,
+            Math.min(
+              maximumWidth,
+              (expandedInDrawer ? drawerRight - chromeGap : rightEdge) - expandedLeftEdge
+            )
           )
         : 44;
       const collapsedLeft = expandedInDrawer
         ? leftEdge
-        : Math.max(leftEdge, rightEdge - collapsedWidth);
+        : Math.max(expandedLeftEdge, rightEdge - collapsedWidth);
       const phoneStack = stacked && viewportWidth <= 600;
       const stackedWidth = phoneStack
         ? rightEdge - leftEdge
@@ -102,7 +113,8 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       );
       search.style.setProperty('--floating-search-transform', 'translateX(0)');
       // Expanded from the icon, it stays on the header row and briefly covers the controls
-      // there (above the open drawer when that has room) rather than dropping below the row.
+      // after the staged indicator (or sits above the open drawer when that has room)
+      // rather than dropping below the row.
       search.style.zIndex = expanded && shouldCollapse ? '301' : '';
       search.style.setProperty('--floating-header-bottom', `${Math.ceil(headerRect.bottom)}px`);
     };
