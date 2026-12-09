@@ -43,7 +43,10 @@ describe('WriteModeBar', () => {
     expect(screen.getByTestId('staged-pending-count').title).toBe('staged.pending_unknown');
     const css = readFileSync('src/components/WriteModeBar.css', 'utf8');
     expect(css).toMatch(/write-mode-chip--staged,[\s\S]*?max-width:\s*40vw/);
-    expect(css).toMatch(/write-mode-chip--staged span\s*\{[^}]*text-overflow:\s*ellipsis/);
+    expect(css).not.toMatch(/write-mode-chip--staged span\s*\{[^}]*text-overflow:\s*ellipsis/);
+    expect(css).toMatch(
+      /topbar \.write-mode-chip\.write-mode-chip--staged\s*\{[^}]*white-space:\s*normal/
+    );
     expect(css).not.toMatch(/staged-pending-count'\]\s*\{[^}]*white-space:\s*normal/);
     expect(css).toMatch(/write-mode-menu\s*\{[^}]*right:\s*0/);
   });

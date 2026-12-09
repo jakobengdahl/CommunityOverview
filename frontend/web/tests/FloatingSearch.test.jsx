@@ -18,6 +18,7 @@ describe('FloatingSearch federation labels', () => {
     const css = readFileSync('src/components/FloatingSearch.css', 'utf8');
     expect(css).not.toMatch(/\.floating-search\.is-collapsed\.is-expanded\s*\{[^}]*width:/);
     expect(css).toMatch(/\.floating-search-input\s*\{[^}]*min-width:\s*0/);
+    expect(css).not.toMatch(/data-below-header/);
   });
 
   beforeEach(() => {
@@ -160,10 +161,13 @@ describe('FloatingSearch federation labels', () => {
       fireEvent.click(search.querySelector('.floating-search-expand'));
       expect(search).toHaveClass('is-expanded');
       expect(search.style.zIndex).toBe('301');
-      expect(search.dataset.belowHeader).toBe('true');
-      expect(
-        parseInt(search.style.getPropertyValue('--floating-search-width'), 10)
-      ).toBeGreaterThanOrEqual(260);
+      // Stays on the header row, right-aligned to the viewport edge, never dropped below it.
+      expect(search.dataset.belowHeader).toBeUndefined();
+      const width = parseInt(search.style.getPropertyValue('--floating-search-width'), 10);
+      expect(width).toBeGreaterThanOrEqual(260);
+      expect(parseInt(search.style.getPropertyValue('--floating-search-left'), 10) + width).toBe(
+        window.innerWidth - 16
+      );
     });
     header.remove();
   });
@@ -183,7 +187,6 @@ describe('FloatingSearch federation labels', () => {
     fireEvent.click(search.querySelector('.floating-search-expand'));
     expect(search.style.getPropertyValue('--floating-search-left')).toBe('16px');
     expect(search.style.getPropertyValue('--floating-search-width')).toBe('252px');
-    expect(search.dataset.belowHeader).toBe('false');
     expect(search.style.zIndex).toBe('301');
     app.remove();
   });

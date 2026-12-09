@@ -92,8 +92,6 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         : Math.max(leftEdge, (viewportWidth - stackedWidth) / 2);
 
       search.dataset.stacked = String(stacked);
-      // Expanded beside a full header row it would cover the controls, so it drops below.
-      search.dataset.belowHeader = String(expanded && shouldCollapse && !expandedInDrawer);
       search.style.setProperty(
         '--floating-search-left',
         `${Math.round(stacked ? stackedLeft : shouldCollapse ? collapsedLeft : left)}px`
@@ -103,6 +101,8 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         `${Math.round(stacked ? stackedWidth : shouldCollapse ? collapsedWidth : width)}px`
       );
       search.style.setProperty('--floating-search-transform', 'translateX(0)');
+      // Expanded from the icon, it stays on the header row and briefly covers the controls
+      // there (above the open drawer when that has room) rather than dropping below the row.
       search.style.zIndex = expanded && shouldCollapse ? '301' : '';
       search.style.setProperty('--floating-header-bottom', `${Math.ceil(headerRect.bottom)}px`);
     };
