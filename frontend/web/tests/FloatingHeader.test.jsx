@@ -29,24 +29,35 @@ describe('FloatingHeader', () => {
     );
     const name = screen.getByTitle('A long graph name');
     expect(name).not.toHaveClass('is-expanded');
+    expect(name).not.toHaveAttribute('tabindex');
     expect(screen.getByTestId('write-mode-staged').closest('.floating-header-bar')).toHaveClass(
       'is-staged'
     );
     rerender(
       <I18nProvider>
-        <FloatingHeader graphName="A long graph name" drawerOpen />
+        <FloatingHeader
+          graphName="A long graph name"
+          drawerOpen
+          writeModeProps={{ writeMode: 'staged', diffUnavailable: true }}
+        />
       </I18nProvider>
     );
     expect(screen.getByTitle('A long graph name')).toHaveClass('is-expanded');
+    expect(screen.getByTestId('staged-pending-count')).toBeVisible();
     const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
     expect(css).toMatch(
       /session-drawer-open[^}]*max-width:\s*calc\(\s*100vw - var\(--session-drawer-width/
     );
-    // Expanded, the name still yields to the staged status and history rather than overflowing.
+    // The full name remains scrollable while the status keeps its natural width.
     const expandedRule = css.match(/\.floating-header-title\.is-expanded\s*\{([^}]*)\}/)[1];
     expect(expandedRule).toMatch(/flex:\s*0 1 auto;/);
     expect(expandedRule).toMatch(/min-width:\s*0;/);
-    expect(expandedRule).not.toMatch(/flex-shrink:\s*0|overflow:\s*visible/);
+    expect(expandedRule).toMatch(/overflow-x:\s*auto;/);
+    expect(expandedRule).toMatch(/text-overflow:\s*clip;/);
+    expect(screen.getByTitle('A long graph name')).toHaveAttribute('tabindex', '0');
+    expect(css).not.toMatch(/session-drawer-open[^}]*\.write-mode-(?:wrap|chip)/);
+    const modeCss = readFileSync('src/components/WriteModeBar.css', 'utf8');
+    expect(modeCss).toMatch(/\.write-mode-wrap\s*\{[^}]*flex-shrink:\s*0/);
     expect(css).toMatch(
       /session-drawer-open[^}]*\.floating-header-session-id\s*\{[^}]*flex:\s*0 1/
     );
