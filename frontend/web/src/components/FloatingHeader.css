@@ -15,7 +15,11 @@
    the override is scoped off .is-mobile defensively so this rule can never
    offset mobile chrome even if that ever changes. */
 .app.session-drawer-open:not(.is-mobile) .floating-header {
-  left: calc(var(--session-drawer-width, 280px) + 16px);
+  left: calc(var(--session-drawer-width, 280px) + 16px + env(safe-area-inset-left));
+  max-width: calc(
+    100vw - var(--session-drawer-width, 280px) - 92px - env(safe-area-inset-left) -
+      env(safe-area-inset-right)
+  );
 }
 
 .floating-header-app-icon {

@@ -22,7 +22,7 @@ function WriteModeBar({
         title={t('staged.mode_unknown')}
         onClick={onRetryMode}
       >
-        {t('staged.mode_retry')}
+        <span>{t('staged.mode_loading')}</span> · {t('staged.mode_retry')}
       </button>
     );
   if (writeMode === 'staged')
@@ -33,7 +33,7 @@ function WriteModeBar({
         title={t('staged.mode_staged_hint')}
         onClick={onReview}
       >
-        {t('staged.mode_staged')} –{' '}
+        <span>{t('staged.mode_staged')} –</span>{' '}
         <span data-testid="staged-pending-count">
           {diffUnavailable ? t('staged.pending_unknown') : pendingCount}
         </span>

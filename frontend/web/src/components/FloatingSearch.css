@@ -39,6 +39,7 @@
 
 .floating-search-input {
   flex: 1;
+  min-width: 0;
   background: transparent;
   border: none;
   color: #ddd;
@@ -234,11 +235,9 @@
 .floating-search.is-collapsed:not(.is-expanded) .floating-search-depth-indicator {
   display: none;
 }
-.floating-search.is-collapsed.is-expanded {
-  left: auto !important;
-  right: calc(16px + env(safe-area-inset-right));
-  width: min(400px, calc(100vw - 32px)) !important;
-  z-index: 103;
+.floating-search.is-collapsed.is-expanded .floating-search-bar {
+  gap: 2px;
+  padding: 8px 4px;
 }
 .floating-search-expand {
   width: 44px;

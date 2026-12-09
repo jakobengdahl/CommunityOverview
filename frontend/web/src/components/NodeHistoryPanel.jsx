@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { ClockHistory, X, Trash, BoxArrowInUpRight, Eye } from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import useGraphStore from '../store/graphStore';
@@ -28,6 +28,20 @@ function NodeHistoryPanel() {
   const clearNavHistory = useGraphStore((s) => s.clearNavHistory);
   const getNodeColor = useGraphStore((s) => s.getNodeColor);
   const [open, setOpen] = useState(false);
+  const panelRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!open || !navHistory.length) return undefined;
+    const panel = panelRef.current;
+    const fitPanel = () => {
+      panel.style.transform = '';
+      const rect = panel.getBoundingClientRect();
+      panel.style.transform = `translateX(${Math.max(0, 8 - rect.left)}px)`;
+    };
+    fitPanel();
+    window.addEventListener('resize', fitPanel);
+    return () => window.removeEventListener('resize', fitPanel);
+  }, [open, navHistory.length]);
 
   // While the panel is open, Escape closes it (and is consumed so it does not
   // also trigger the canvas's clear-board / other Escape handlers).
@@ -55,7 +69,12 @@ function NodeHistoryPanel() {
   return (
     <div className="node-history">
       {open && (
-        <div className="node-history-panel" role="dialog" aria-label={t('nav_history.title')}>
+        <div
+          ref={panelRef}
+          className="node-history-panel"
+          role="dialog"
+          aria-label={t('nav_history.title')}
+        >
           <div className="node-history-header">
             <ClockHistory size={15} className="node-history-header-icon" />
             <span className="node-history-title">{t('nav_history.title')}</span>

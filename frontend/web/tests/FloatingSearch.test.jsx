@@ -1,4 +1,5 @@
 // covers: frontend/web/src/components/FloatingSearch.jsx
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -13,6 +14,12 @@ vi.mock('../src/services/api', () => ({
 import * as api from '../src/services/api';
 
 describe('FloatingSearch federation labels', () => {
+  it('keeps expanded search within its measured row space', () => {
+    const css = readFileSync('src/components/FloatingSearch.css', 'utf8');
+    expect(css).not.toMatch(/\.floating-search\.is-collapsed\.is-expanded\s*\{[^}]*width:/);
+    expect(css).toMatch(/\.floating-search-input\s*\{[^}]*min-width:\s*0/);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     useGraphStore.setState({

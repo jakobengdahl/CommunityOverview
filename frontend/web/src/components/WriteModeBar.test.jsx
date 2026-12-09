@@ -1,4 +1,5 @@
 // covers: frontend/web/src/components/WriteModeBar.jsx
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -39,13 +40,16 @@ describe('WriteModeBar', () => {
   it('says the count is unknown when the diff could not be read', () => {
     render(<WriteModeBar writeMode="staged" pendingCount={0} diffUnavailable />);
     expect(screen.getByTestId('staged-pending-count').textContent).toBe('staged.pending_unknown');
+    const css = readFileSync('src/components/WriteModeBar.css', 'utf8');
+    expect(css).toMatch(/write-mode-chip--staged,[\s\S]*?max-width:\s*40vw/);
+    expect(css).toMatch(/write-mode-menu\s*\{[^}]*right:\s*0/);
   });
 
   it('says a linked session is still loading, with a retry, wherever writes are held', () => {
     const onRetry = vi.fn();
     render(<WriteModeBar writeMode="unknown" stagedAvailable={false} onRetryMode={onRetry} />);
-    expect(screen.getByTestId('write-mode-unknown')).toBeTruthy();
-    fireEvent.click(screen.getByText('staged.mode_retry'));
+    expect(screen.getByTestId('write-mode-unknown')).toHaveTextContent('staged.mode_loading');
+    fireEvent.click(screen.getByTestId('write-mode-unknown'));
     expect(onRetry).toHaveBeenCalled();
   });
 });

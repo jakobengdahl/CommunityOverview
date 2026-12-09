@@ -69,6 +69,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       const shouldCollapse = !stacked && availableInlineWidth < 260;
       setCollapsed(shouldCollapse);
 
+      const collapsedWidth = expanded ? Math.max(44, width) : 44;
       const phoneStack = stacked && viewportWidth <= 600;
       const stackedWidth = phoneStack
         ? rightEdge - leftEdge
@@ -80,11 +81,11 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       search.dataset.stacked = String(stacked);
       search.style.setProperty(
         '--floating-search-left',
-        `${Math.round(stacked ? stackedLeft : shouldCollapse ? Math.max(leftEdge, rightEdge - 44) : left)}px`
+        `${Math.round(stacked ? stackedLeft : shouldCollapse ? Math.max(leftEdge, rightEdge - collapsedWidth) : left)}px`
       );
       search.style.setProperty(
         '--floating-search-width',
-        `${Math.round(stacked ? stackedWidth : shouldCollapse ? 44 : width)}px`
+        `${Math.round(stacked ? stackedWidth : shouldCollapse ? collapsedWidth : width)}px`
       );
       search.style.setProperty('--floating-search-transform', 'translateX(0)');
       search.style.setProperty('--floating-header-bottom', `${Math.ceil(headerRect.bottom)}px`);
@@ -139,7 +140,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       header.removeEventListener('transitionend', handleTransitionEnd);
       header.removeEventListener('transitioncancel', handleTransitionCancel);
     };
-  }, []);
+  }, [expanded]);
 
   const getTypeLabel = useCallback(
     (nodeType) => {

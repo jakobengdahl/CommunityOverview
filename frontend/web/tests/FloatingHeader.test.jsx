@@ -1,4 +1,5 @@
 // covers: frontend/web/src/components/FloatingHeader.jsx
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -37,6 +38,10 @@ describe('FloatingHeader', () => {
       </I18nProvider>
     );
     expect(screen.getByTitle('A long graph name')).toHaveClass('is-expanded');
+    const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
+    expect(css).toMatch(
+      /session-drawer-open[^}]*max-width:\s*calc\(\s*100vw - var\(--session-drawer-width/
+    );
   });
 
   it('falls back to the i18n default title when no title prop is given', () => {

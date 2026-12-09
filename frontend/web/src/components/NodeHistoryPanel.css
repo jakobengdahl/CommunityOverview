@@ -42,7 +42,8 @@
   right: 0;
   z-index: 102;
   width: 340px;
-  max-width: 92vw;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
   max-height: min(50vh, 420px);
   display: flex;
   flex-direction: column;

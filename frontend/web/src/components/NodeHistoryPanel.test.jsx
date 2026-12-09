@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import NodeHistoryPanel from './NodeHistoryPanel';
 import useGraphStore from '../store/graphStore';
@@ -47,6 +47,7 @@ describe('NodeHistoryPanel', () => {
     expect(css).toMatch(/\.node-history\s*\{[^}]*position:\s*relative/);
     expect(css).toMatch(/\.node-history-panel\s*\{[^}]*position:\s*absolute/);
     expect(css).toMatch(/\.node-history-panel\s*\{[^}]*z-index:\s*102/);
+    expect(css).toMatch(/max-width:\s*calc\(100vw - 16px\)/);
   });
 
   it('opens the panel and lists entries with their action labels', () => {
@@ -54,8 +55,13 @@ describe('NodeHistoryPanel', () => {
       { id: 'a', name: 'Alpha', type: 'Goal', action: 'added', at: nowIso() },
       { id: 'b', name: 'Beta', type: 'Actor', action: 'visited', at: nowIso() },
     ]);
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ left: -40 });
     render(<NodeHistoryPanel />);
     fireEvent.click(screen.getByRole('button', { name: 'Recent nodes' }));
+    expect(screen.getByRole('dialog').style.transform).toBe('translateX(48px)');
+    rect.mockRestore();
     expect(screen.getByText('Alpha')).toBeDefined();
     expect(screen.getByText('Beta')).toBeDefined();
     expect(screen.getByText('Added')).toBeDefined();

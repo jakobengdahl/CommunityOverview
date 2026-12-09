@@ -57,3 +57,21 @@
     transform: translate(-50%, -50%);
   }
 }
+
+.mobile-shell-topbar .write-mode-chip.write-mode-chip--staged,
+.mobile-shell-topbar .write-mode-chip.write-mode-chip--unknown {
+  min-width: 0;
+  max-width: 40vw;
+  flex-shrink: 1;
+}
+.mobile-shell-topbar .write-mode-chip [data-testid='staged-pending-count'],
+.mobile-shell-topbar .write-mode-chip--unknown span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mobile-shell-topbar .write-mode-menu {
+  left: auto;
+  right: 0;
+  max-width: calc(100vw - 32px);
+  white-space: normal;
+}
