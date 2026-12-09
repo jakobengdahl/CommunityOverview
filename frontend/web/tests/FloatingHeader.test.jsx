@@ -46,21 +46,35 @@ describe('FloatingHeader', () => {
     expect(screen.getByTestId('staged-pending-count')).toBeVisible();
     const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
     expect(css).toMatch(
-      /session-drawer-open[^}]*max-width:\s*calc\(\s*100vw - var\(--session-drawer-width/
+      /session-drawer-open[^}]*max-width:\s*min\(\s*calc\(\s*100vw - var\(--session-drawer-width/
     );
-    // The full name remains in the tooltip while the status keeps its natural width.
+    // The name yields first; the count can then truncate without hiding the status.
     const expandedRule = css.match(/\.floating-header-title\.is-expanded\s*\{([^}]*)\}/)[1];
-    expect(expandedRule).toMatch(/flex:\s*0 1 auto;/);
+    expect(expandedRule).toMatch(/flex:\s*1 1 0;/);
     expect(expandedRule).toMatch(/min-width:\s*0;/);
     expect(css).toMatch(
       /\.floating-header-title\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/
     );
     expect(screen.getByTestId('write-mode-staged')).toBeVisible();
-    expect(css).not.toMatch(/session-drawer-open[^}]*\.write-mode-(?:wrap|chip)/);
     const modeCss = readFileSync('src/components/WriteModeBar.css', 'utf8');
     expect(modeCss).toMatch(/\.write-mode-wrap\s*\{[^}]*flex-shrink:\s*0/);
     expect(css).toMatch(
       /session-drawer-open[^}]*\.floating-header-session-id\s*\{[^}]*flex:\s*0 1/
+    );
+    expect(css).toMatch(
+      /@media \(min-width: 601px\)\s*\{\s*\.app\.session-drawer-open:not\(\.is-mobile\) \.floating-header-bar > \.write-mode-chip\s*\{[^}]*min-width:\s*0;[^}]*flex-shrink:\s*1;/
+    );
+    expect(css).toMatch(
+      /\/\* Preserve the controls[^]*?\*\/\s*\.app\.session-drawer-open:not\(\.is-mobile\) \.floating-header-bar\s*\{[^}]*gap:\s*2px/
+    );
+    expect(css).toMatch(/\.floating-header-presence\s*\{[^}]*flex-shrink:\s*1/);
+    expect(css).toMatch(/\.write-mode-chip--staged > span:first-child\s*\{[^}]*flex-shrink:\s*0/);
+    expect(css).toMatch(
+      /\.write-mode-chip--staged > span:last-child[\s\S]*?text-overflow:\s*ellipsis/
+    );
+    expect(screen.getByTestId('staged-pending-count')).toHaveAttribute(
+      'title',
+      'Pending changes unavailable'
     );
   });
 

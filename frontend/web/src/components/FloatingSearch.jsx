@@ -65,10 +65,10 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       const left = Math.max(leftEdge, centeredLeft, headerRect.right + chromeGap);
       const availableInlineWidth = rightEdge - left;
       const width = Math.max(0, Math.min(maximumWidth, availableInlineWidth));
-      const stacked = viewportWidth <= 600;
       const drawer = document.querySelector(
         '.app.session-drawer-open:not(.is-mobile) .session-drawer.open'
       );
+      const stacked = viewportWidth <= 600 || Boolean(drawer && availableInlineWidth < 260);
       const shouldCollapse = !stacked && !drawer && availableInlineWidth < 260;
       setCollapsed(shouldCollapse);
       // Expanded search never covers the staged indicator.
@@ -80,13 +80,11 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         ? Math.max(0, Math.min(maximumWidth, rightEdge - expandedLeftEdge))
         : 44;
       const collapsedLeft = Math.max(expandedLeftEdge, rightEdge - collapsedWidth);
-      const phoneStack = stacked && viewportWidth <= 600;
-      const stackedWidth = phoneStack
-        ? rightEdge - leftEdge
-        : Math.min(maximumWidth, rightEdge - leftEdge);
-      const stackedLeft = phoneStack
-        ? leftEdge
-        : Math.max(leftEdge, (viewportWidth - stackedWidth) / 2);
+      const stackedLeft =
+        viewportWidth > 600 && drawer
+          ? Math.max(leftEdge, drawer.getBoundingClientRect().right + edgeGap)
+          : leftEdge;
+      const stackedWidth = Math.max(0, rightEdge - stackedLeft);
 
       search.dataset.stacked = String(stacked);
       search.style.setProperty(

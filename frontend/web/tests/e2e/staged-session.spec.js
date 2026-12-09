@@ -111,7 +111,11 @@ test('open desktop drawer keeps search and staged status visible beside a long g
   expect(await title.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
   const indicatorBox = await staged.boundingBox();
   const searchBox = await search.boundingBox();
+  const headerBox = await page.locator('.floating-header-bar').boundingBox();
+  expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(headerBox.x + headerBox.width);
+  expect(headerBox.x + headerBox.width).toBeLessThanOrEqual(searchBox.x);
   expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(searchBox.x);
+  expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(1024);
 });
 
 test('staged session: edit, review a conflict, merge, discard', async ({ page, request }) => {
