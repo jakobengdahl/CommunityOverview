@@ -259,36 +259,34 @@
 }
 
 /* Preserve the controls and the search slot as the docked drawer narrows the row. */
-@media (max-width: 1000px) {
-  .app.session-drawer-open:not(.is-mobile) .floating-header-bar {
-    gap: 2px;
-    padding-right: 6px;
-    padding-left: 6px;
-  }
-  .app.session-drawer-open:not(.is-mobile) .floating-header-app-icon {
-    display: none;
-  }
-  .app.session-drawer-open:not(.is-mobile) .floating-header-session-id {
-    min-width: 0;
-    flex: 0 1 4rem;
-  }
-  .app.session-drawer-open:not(.is-mobile)
-    .floating-header-presence-dot
-    + .floating-header-presence-dot {
-    margin-left: -12px;
-  }
-  .app.session-drawer-open:not(.is-mobile) .floating-header-presence {
-    min-width: 0;
-    flex-shrink: 1;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .app.session-drawer-open:not(.is-mobile) .floating-header-presence-dot {
-    flex-shrink: 0;
-  }
+.app.session-drawer-open:not(.is-mobile) .floating-header-bar {
+  gap: 2px;
+  padding-right: 6px;
+  padding-left: 6px;
+}
+.app.session-drawer-open:not(.is-mobile) .floating-header-app-icon {
+  display: none;
+}
+.app.session-drawer-open:not(.is-mobile) .floating-header-session-id {
+  min-width: 0;
+  flex: 0 1 4rem;
+}
+.app.session-drawer-open:not(.is-mobile)
+  .floating-header-presence-dot
+  + .floating-header-presence-dot {
+  margin-left: -12px;
+}
+.app.session-drawer-open:not(.is-mobile) .floating-header-presence {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.app.session-drawer-open:not(.is-mobile) .floating-header-presence-dot {
+  flex-shrink: 0;
 }
 
-@media (min-width: 601px) and (max-width: 1000px) {
+@media (min-width: 601px) {
   .app.session-drawer-open:not(.is-mobile) .floating-header-bar > .write-mode-chip {
     min-width: 0;
     flex-shrink: 1;

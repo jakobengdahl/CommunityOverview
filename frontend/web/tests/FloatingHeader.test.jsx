@@ -62,8 +62,12 @@ describe('FloatingHeader', () => {
       /session-drawer-open[^}]*\.floating-header-session-id\s*\{[^}]*flex:\s*0 1/
     );
     expect(css).toMatch(
-      /@media \(min-width: 601px\) and \(max-width: 1000px\)[\s\S]*?session-drawer-open[^}]*\.floating-header-bar > \.write-mode-chip\s*\{[^}]*min-width:\s*0;[^}]*flex-shrink:\s*1;/
+      /@media \(min-width: 601px\)\s*\{\s*\.app\.session-drawer-open:not\(\.is-mobile\) \.floating-header-bar > \.write-mode-chip\s*\{[^}]*min-width:\s*0;[^}]*flex-shrink:\s*1;/
     );
+    expect(css).toMatch(
+      /\/\* Preserve the controls[^]*?\*\/\s*\.app\.session-drawer-open:not\(\.is-mobile\) \.floating-header-bar\s*\{[^}]*gap:\s*2px/
+    );
+    expect(css).toMatch(/\.floating-header-presence\s*\{[^}]*flex-shrink:\s*1/);
     expect(css).toMatch(/\.write-mode-chip--staged > span:first-child\s*\{[^}]*flex-shrink:\s*0/);
     expect(css).toMatch(
       /\.write-mode-chip--staged > span:last-child[\s\S]*?text-overflow:\s*ellipsis/
