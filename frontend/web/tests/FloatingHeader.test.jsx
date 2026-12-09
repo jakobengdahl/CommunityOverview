@@ -66,7 +66,9 @@ describe('FloatingHeader', () => {
       /@media \(min-width: 601px\) and \(max-width: 1000px\)[\s\S]*?session-drawer-open[^}]*\.floating-header-bar > \.write-mode-chip\s*\{[^}]*min-width:\s*0;[^}]*flex-shrink:\s*1;/
     );
     expect(css).toMatch(/\.write-mode-chip--staged > span:first-child\s*\{[^}]*flex-shrink:\s*0/);
-    expect(css).toMatch(/\.write-mode-chip--staged > span:last-child[\s\S]*?text-overflow:\s*ellipsis/);
+    expect(css).toMatch(
+      /\.write-mode-chip--staged > span:last-child[\s\S]*?text-overflow:\s*ellipsis/
+    );
     expect(screen.getByTestId('staged-pending-count')).toHaveAttribute(
       'title',
       'Pending changes unavailable'
