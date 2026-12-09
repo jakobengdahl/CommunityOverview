@@ -26,7 +26,7 @@ test.describe('desktop shell', () => {
   test('renders the canvas under the floating header with a session id', async ({ page }) => {
     await openApp(page);
 
-    await expect(page.locator('.floating-header-title')).toHaveText('Community Graph View');
+    await expect(page.locator('.floating-header-title')).toHaveText('graph');
     await expect(page.locator('.floating-header-session-id')).toHaveText(
       /^\d{4}-\d{4}(-\d{4}-\d{4})?$/
     );

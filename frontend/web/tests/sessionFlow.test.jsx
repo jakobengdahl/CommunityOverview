@@ -2935,6 +2935,9 @@ describe('Server-backed session lifecycle', () => {
       const [startId] = api.setActiveSessionForRequests.mock.calls[0];
       await waitFor(() => expect(answerCapabilities).toBeTruthy());
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      expect(screen.queryByTestId('write-mode-unknown')).toBeNull();
+      expect(screen.queryByTestId('write-mode-direct')).toBeNull();
+      expect(screen.queryByTestId('write-mode-staged')).toBeNull();
       expect(
         screen.queryByText(
           'Loading how this session writes — edits are paused until it has loaded.'
@@ -2942,7 +2945,7 @@ describe('Server-backed session lifecycle', () => {
       ).toBeNull();
       await act(async () => answerCapabilities());
       await waitFor(() => expect(api.setSessionModeDirect).toHaveBeenCalledWith(startId));
-      expect(await screen.findByText('Switch to staged…')).toBeTruthy();
+      expect(await screen.findByTestId('write-mode-direct')).toBeTruthy();
     });
 
     it('starts in a server-created session where the installation stages by default', async () => {
@@ -3054,7 +3057,8 @@ describe('Server-backed session lifecycle', () => {
     sessionStore.touchSession('7777-8888');
     renderApp();
     const [startId] = api.setActiveSessionForRequests.mock.calls[0];
-    fireEvent.click(await screen.findByText('Switch to staged…'));
+    fireEvent.click(await screen.findByTestId('write-mode-direct'));
+    fireEvent.click(screen.getByText('Switch to staged…'));
     fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
     await waitFor(() =>
       expect(api.setSessionWriteMode).toHaveBeenCalledWith(startId, 'staged', 'client-test')
@@ -3091,9 +3095,10 @@ describe('Server-backed session lifecycle', () => {
     sessionStore.touchSession('7777-8888');
     renderApp();
     [startId] = api.setActiveSessionForRequests.mock.calls[0];
-    fireEvent.click(await screen.findByText('Switch to staged…'));
+    fireEvent.click(await screen.findByTestId('write-mode-direct'));
+    fireEvent.click(screen.getByText('Switch to staged…'));
     fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    fireEvent.click(await screen.findByTestId('write-mode-unknown'));
     await waitFor(() => expect(answerRetry).not.toBeNull());
     fireEvent.click(screen.getByTitle('Menu'));
     fireEvent.click(screen.getAllByText('7777-8888').find((el) => el.closest('.session-drawer')));
