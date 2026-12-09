@@ -16,7 +16,8 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid #333;
-  z-index: 100;
+  /* Menus opened from the exposed topbar must sit above the mobile drawer. */
+  z-index: 301;
 }
 
 .mobile-shell-topbar-title {
