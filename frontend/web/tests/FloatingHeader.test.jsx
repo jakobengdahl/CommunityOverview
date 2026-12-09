@@ -46,11 +46,12 @@ describe('FloatingHeader', () => {
     expect(screen.getByTestId('staged-pending-count')).toBeVisible();
     const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
     expect(css).toMatch(
-      /session-drawer-open[^}]*max-width:\s*calc\(\s*100vw - var\(--session-drawer-width/
+      /session-drawer-open[^}]*max-width:\s*min\(\s*calc\(\s*100vw - var\(--session-drawer-width/
     );
     // The full name remains in the tooltip while the status keeps its natural width.
     const expandedRule = css.match(/\.floating-header-title\.is-expanded\s*\{([^}]*)\}/)[1];
     expect(expandedRule).toMatch(/flex:\s*0 1 auto;/);
+    expect(css).toMatch(/\.floating-header-title\.is-expanded\s*\{\s*flex-shrink:\s*999;/);
     expect(expandedRule).toMatch(/min-width:\s*0;/);
     expect(css).toMatch(
       /\.floating-header-title\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/

@@ -16,9 +16,18 @@
    offset mobile chrome even if that ever changes. */
 .app.session-drawer-open:not(.is-mobile) .floating-header {
   left: calc(var(--session-drawer-width, 280px) + 16px + env(safe-area-inset-left));
-  max-width: calc(
-    100vw - var(--session-drawer-width, 280px) - 288px - env(safe-area-inset-left) -
-      env(safe-area-inset-right)
+  max-width: min(
+    calc(
+      100vw - var(--session-drawer-width, 280px) - 32px - env(safe-area-inset-left) -
+        env(safe-area-inset-right)
+    ),
+    max(
+      300px,
+      calc(
+        100vw - var(--session-drawer-width, 280px) - 288px - env(safe-area-inset-left) -
+          env(safe-area-inset-right)
+      )
+    )
   );
 }
 
@@ -92,6 +101,13 @@
   .floating-header,
   .app.session-drawer-open:not(.is-mobile) .floating-header {
     left: calc(16px + env(safe-area-inset-left));
+  }
+
+  .app.session-drawer-open:not(.is-mobile) .floating-header {
+    max-width: calc(
+      100vw - var(--session-drawer-width, 280px) - 288px - env(safe-area-inset-left) -
+        env(safe-area-inset-right)
+    );
   }
 
   .floating-header-bar {
@@ -238,6 +254,9 @@
   }
   .floating-header-title {
     min-width: 0;
+  }
+  .floating-header-title.is-expanded {
+    flex-shrink: 999;
   }
 }
 
