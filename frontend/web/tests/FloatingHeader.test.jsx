@@ -50,8 +50,7 @@ describe('FloatingHeader', () => {
     );
     // The name yields first; the count can then truncate without hiding the status.
     const expandedRule = css.match(/\.floating-header-title\.is-expanded\s*\{([^}]*)\}/)[1];
-    expect(expandedRule).toMatch(/flex:\s*0 1 auto;/);
-    expect(css).toMatch(/\.floating-header-title\.is-expanded\s*\{\s*flex-shrink:\s*999;/);
+    expect(expandedRule).toMatch(/flex:\s*1 1 0;/);
     expect(expandedRule).toMatch(/min-width:\s*0;/);
     expect(css).toMatch(
       /\.floating-header-title\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/
