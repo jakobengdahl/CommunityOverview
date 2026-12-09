@@ -34,7 +34,10 @@ function WriteModeBar({
         onClick={onReview}
       >
         <span>{t('staged.mode_staged')} –</span>{' '}
-        <span data-testid="staged-pending-count">
+        <span
+          data-testid="staged-pending-count"
+          title={diffUnavailable ? t('staged.pending_unknown') : undefined}
+        >
           {diffUnavailable ? t('staged.pending_unknown') : pendingCount}
         </span>
       </button>

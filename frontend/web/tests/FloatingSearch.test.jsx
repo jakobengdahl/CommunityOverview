@@ -160,6 +160,7 @@ describe('FloatingSearch federation labels', () => {
       fireEvent.click(search.querySelector('.floating-search-expand'));
       expect(search).toHaveClass('is-expanded');
       expect(search.style.zIndex).toBe('301');
+      expect(search.dataset.belowHeader).toBe('true');
       expect(
         parseInt(search.style.getPropertyValue('--floating-search-width'), 10)
       ).toBeGreaterThanOrEqual(260);
@@ -182,6 +183,7 @@ describe('FloatingSearch federation labels', () => {
     fireEvent.click(search.querySelector('.floating-search-expand'));
     expect(search.style.getPropertyValue('--floating-search-left')).toBe('16px');
     expect(search.style.getPropertyValue('--floating-search-width')).toBe('252px');
+    expect(search.dataset.belowHeader).toBe('false');
     expect(search.style.zIndex).toBe('301');
     app.remove();
   });

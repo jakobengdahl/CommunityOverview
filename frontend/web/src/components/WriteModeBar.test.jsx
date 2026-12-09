@@ -40,12 +40,11 @@ describe('WriteModeBar', () => {
   it('says the count is unknown when the diff could not be read', () => {
     render(<WriteModeBar writeMode="staged" pendingCount={0} diffUnavailable />);
     expect(screen.getByTestId('staged-pending-count').textContent).toBe('staged.pending_unknown');
+    expect(screen.getByTestId('staged-pending-count').title).toBe('staged.pending_unknown');
     const css = readFileSync('src/components/WriteModeBar.css', 'utf8');
     expect(css).toMatch(/write-mode-chip--staged,[\s\S]*?max-width:\s*40vw/);
-    expect(css).toMatch(/\[data-testid='staged-pending-count'\]\s*\{[^}]*white-space:\s*normal/);
-    expect(css).not.toMatch(
-      /\[data-testid='staged-pending-count'\][^{]*\{[^}]*text-overflow:\s*ellipsis/
-    );
+    expect(css).toMatch(/write-mode-chip--staged span\s*\{[^}]*text-overflow:\s*ellipsis/);
+    expect(css).not.toMatch(/staged-pending-count'\]\s*\{[^}]*white-space:\s*normal/);
     expect(css).toMatch(/write-mode-menu\s*\{[^}]*right:\s*0/);
   });
 

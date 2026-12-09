@@ -68,10 +68,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mobile-shell-topbar .write-mode-chip [data-testid='staged-pending-count'] {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: 1;
+.mobile-shell-topbar .write-mode-chip--staged span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mobile-shell-topbar .write-mode-menu {
   left: auto;

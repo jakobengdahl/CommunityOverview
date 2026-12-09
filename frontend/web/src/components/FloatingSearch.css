@@ -212,7 +212,8 @@
   }
 }
 
-.floating-search[data-stacked='true'] {
+.floating-search[data-stacked='true'],
+.floating-search[data-below-header='true'] {
   top: calc(var(--floating-header-bottom, 60px) + 8px);
   max-width: none;
 }

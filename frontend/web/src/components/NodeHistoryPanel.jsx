@@ -45,8 +45,20 @@ function NodeHistoryPanel() {
       panel.style.transform = `translateX(${Math.max(0, leftEdge - rect.left)}px)`;
     };
     fitPanel();
+    // The session drawer moves the header via a `left` transition and narrows
+    // it, neither of which fires a window resize.
+    const header = panel.closest('.floating-header');
+    const resizeObserver = header ? new ResizeObserver(fitPanel) : null;
+    if (header) {
+      resizeObserver.observe(header);
+      header.addEventListener('transitionend', fitPanel);
+    }
     window.addEventListener('resize', fitPanel);
-    return () => window.removeEventListener('resize', fitPanel);
+    return () => {
+      resizeObserver?.disconnect();
+      header?.removeEventListener('transitionend', fitPanel);
+      window.removeEventListener('resize', fitPanel);
+    };
   }, [open, navHistory.length]);
 
   // While the panel is open, Escape closes it (and is consumed so it does not

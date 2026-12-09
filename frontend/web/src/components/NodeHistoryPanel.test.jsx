@@ -58,7 +58,9 @@ describe('NodeHistoryPanel', () => {
     const rect = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockReturnValue({ left: -40 });
-    render(<NodeHistoryPanel />);
+    const header = document.body.appendChild(document.createElement('div'));
+    header.className = 'floating-header';
+    render(<NodeHistoryPanel />, { container: header });
     fireEvent.click(screen.getByRole('button', { name: 'Recent nodes' }));
     expect(screen.getByRole('dialog').style.transform).toBe('translateX(48px)');
     const app = document.createElement('div');
@@ -70,6 +72,8 @@ describe('NodeHistoryPanel', () => {
     expect(screen.getByRole('dialog').style.transform).toBe('translateX(328px)');
     expect(screen.getByRole('dialog').style.maxWidth).toBe(`${window.innerWidth - 296}px`);
     app.remove();
+    fireEvent(header, new Event('transitionend'));
+    expect(screen.getByRole('dialog').style.transform).toBe('translateX(48px)');
     rect.mockRestore();
     expect(screen.getByText('Alpha')).toBeDefined();
     expect(screen.getByText('Beta')).toBeDefined();

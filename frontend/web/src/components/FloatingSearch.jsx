@@ -92,6 +92,8 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         : Math.max(leftEdge, (viewportWidth - stackedWidth) / 2);
 
       search.dataset.stacked = String(stacked);
+      // Expanded beside a full header row it would cover the controls, so it drops below.
+      search.dataset.belowHeader = String(expanded && shouldCollapse && !expandedInDrawer);
       search.style.setProperty(
         '--floating-search-left',
         `${Math.round(stacked ? stackedLeft : shouldCollapse ? collapsedLeft : left)}px`

@@ -217,9 +217,8 @@
 }
 .floating-header-title.is-expanded {
   max-width: none;
-  flex-shrink: 0;
-  overflow: visible;
-  text-overflow: clip;
+  min-width: 0;
+  flex-shrink: 1;
 }
 .floating-header-bar.is-staged,
 .mobile-shell-topbar.is-staged {
