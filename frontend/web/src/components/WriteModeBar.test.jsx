@@ -1,3 +1,4 @@
+// covers: frontend/web/src/components/WriteModeBar.jsx
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -14,9 +15,9 @@ describe('WriteModeBar', () => {
       <WriteModeBar writeMode="staged" stagedAvailable pendingCount={3} onReview={onReview} />
     );
     expect(screen.getByTestId('write-mode-staged')).toBeTruthy();
-    expect(screen.getByTestId('staged-pending-count').textContent).toContain('"count":3');
+    expect(screen.getByTestId('staged-pending-count').textContent).toBe('3');
     expect(screen.queryByTestId('write-mode-direct')).toBeNull();
-    fireEvent.click(screen.getByText('staged.review'));
+    fireEvent.click(screen.getByTestId('write-mode-staged'));
     expect(onReview).toHaveBeenCalled();
   });
 
@@ -30,6 +31,7 @@ describe('WriteModeBar', () => {
     expect(screen.queryByTestId('write-mode-direct')).toBeNull();
     const onSwitch = vi.fn();
     rerender(<WriteModeBar writeMode="direct" stagedAvailable onSwitchToStaged={onSwitch} />);
+    fireEvent.click(screen.getByTestId('write-mode-direct'));
     fireEvent.click(screen.getByText('staged.switch_to_staged'));
     expect(onSwitch).toHaveBeenCalled();
   });

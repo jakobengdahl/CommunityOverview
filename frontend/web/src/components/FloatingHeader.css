@@ -207,3 +207,29 @@
     transform: translate(-50%, -50%);
   }
 }
+
+.floating-header-title {
+  max-width: 14ch;
+}
+.floating-header-title.is-expanded {
+  max-width: none;
+}
+.floating-header-bar.is-staged,
+.mobile-shell-topbar.is-staged {
+  border: 1px dashed #f0b429;
+}
+.floating-header {
+  z-index: 101;
+}
+
+@media (min-width: 601px) {
+  .floating-header {
+    max-width: calc(100vw - 92px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+  .floating-header-bar {
+    max-width: 100%;
+  }
+  .floating-header-title {
+    min-width: 0;
+  }
+}

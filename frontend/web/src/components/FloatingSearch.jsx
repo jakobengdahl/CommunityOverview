@@ -25,6 +25,8 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
   } = useGraphStore();
 
   const [query, setQuery] = useState('');
+  const [collapsed, setCollapsed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [results, setResults] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   // The query whose results are rendered, so tests can wait on the applied outcome.
@@ -63,7 +65,9 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       const left = Math.max(leftEdge, centeredLeft, headerRect.right + chromeGap);
       const availableInlineWidth = rightEdge - left;
       const width = Math.max(0, Math.min(maximumWidth, availableInlineWidth));
-      const stacked = viewportWidth <= 600 || availableInlineWidth < maximumWidth;
+      const stacked = viewportWidth <= 600;
+      const shouldCollapse = !stacked && availableInlineWidth < 260;
+      setCollapsed(shouldCollapse);
 
       const phoneStack = stacked && viewportWidth <= 600;
       const stackedWidth = phoneStack
@@ -76,11 +80,11 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       search.dataset.stacked = String(stacked);
       search.style.setProperty(
         '--floating-search-left',
-        `${Math.round(stacked ? stackedLeft : left)}px`
+        `${Math.round(stacked ? stackedLeft : shouldCollapse ? Math.max(leftEdge, rightEdge - 44) : left)}px`
       );
       search.style.setProperty(
         '--floating-search-width',
-        `${Math.round(stacked ? stackedWidth : width)}px`
+        `${Math.round(stacked ? stackedWidth : shouldCollapse ? 44 : width)}px`
       );
       search.style.setProperty('--floating-search-transform', 'translateX(0)');
       search.style.setProperty('--floating-header-bottom', `${Math.ceil(headerRect.bottom)}px`);
@@ -220,6 +224,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
     const handleClickOutside = (e) => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
         setShowDropdown(false);
+        setExpanded(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -233,7 +238,8 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         const tag = e.target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
         e.preventDefault();
-        inputRef.current?.focus();
+        setExpanded(true);
+        requestAnimationFrame(() => inputRef.current?.focus());
       }
     };
     document.addEventListener('keydown', handleGlobalKey);
@@ -329,11 +335,23 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
 
   return (
     <div
-      className={`floating-search${variant === 'sheet' ? ' floating-search--sheet' : ''}`}
+      className={`floating-search${variant === 'sheet' ? ' floating-search--sheet' : ''}${collapsed ? ' is-collapsed' : ''}${expanded ? ' is-expanded' : ''}`}
       id="guide-target-search"
       ref={containerRef}
       data-results-query={resultsQuery ?? undefined}
     >
+      {collapsed && !expanded && variant !== 'sheet' && (
+        <button
+          className="floating-search-expand"
+          aria-label={t('floating_search.aria_label')}
+          onClick={() => {
+            setExpanded(true);
+            requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        >
+          <Search size={18} />
+        </button>
+      )}
       <div className="floating-search-bar">
         <Search size={18} className="floating-search-icon" aria-hidden="true" />
         <input
@@ -344,7 +362,10 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
           aria-label={t('floating_search.aria_label')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={handleKeyDown}
+          onKeyDown={(e) => {
+            handleKeyDown(e);
+            if (e.key === 'Escape') setExpanded(false);
+          }}
           onFocus={() => {
             requestCloseMenus();
             if (results.length > 0) setShowDropdown(true);

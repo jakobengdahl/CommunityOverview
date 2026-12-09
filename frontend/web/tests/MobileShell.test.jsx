@@ -68,6 +68,28 @@ describe('MobileShell', () => {
     useGraphStore.setState({ chatPanelOpen: false });
   });
 
+  it('places graph name, staged mode and history in the top bar', () => {
+    useGraphStore.setState({
+      navHistory: [{ id: 'a', name: 'Alpha', action: 'added', at: new Date().toISOString() }],
+    });
+    const onReview = vi.fn();
+    const { container } = render(
+      <MobileShell
+        {...baseProps({
+          graphName: 'Example graph',
+          writeModeProps: { writeMode: 'staged', pendingCount: 2, onReview },
+        })}
+      />
+    );
+    const bar = container.querySelector('.mobile-shell-topbar');
+    expect(bar).toHaveClass('is-staged');
+    expect(bar).toContainElement(screen.getByTitle('Example graph'));
+    expect(bar).toContainElement(screen.getByLabelText('nav_history.title'));
+    fireEvent.click(screen.getByTestId('write-mode-staged'));
+    expect(onReview).toHaveBeenCalled();
+    useGraphStore.setState({ navHistory: [] });
+  });
+
   it('renders the six-slot bottom nav and no surface open by default', () => {
     render(<MobileShell {...baseProps()} />);
 

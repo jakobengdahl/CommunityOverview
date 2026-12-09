@@ -1,3 +1,4 @@
+// covers: frontend/web/src/components/NodeHistoryPanel.jsx
 /**
  * @vitest-environment jsdom
  */
@@ -41,30 +42,11 @@ describe('NodeHistoryPanel', () => {
     expect(screen.queryByText('Alpha')).toBeNull();
   });
 
-  it('keeps the history toolbar above the bottom-center annotation toolbox lane', () => {
+  it('anchors the dropdown under the header trigger above other chrome', () => {
     const css = readStylesheet();
-    const baseRule = css.match(/\.node-history \{([^}]*)\}/);
-    expect(baseRule).toBeTruthy();
-    expect(baseRule[1]).toMatch(/bottom:\s*calc\(86px \+ env\(safe-area-inset-bottom\)\)/);
-    expect(baseRule[1]).toMatch(/left:\s*50%/);
-    expect(baseRule[1]).toMatch(/transform:\s*translateX\(-50%\)/);
-    expect(baseRule[1]).toMatch(/z-index:\s*6/);
-    expect(baseRule[1]).not.toMatch(/bottom:\s*16px/);
-    expect(baseRule[1]).not.toMatch(/top:\s*80px/);
-    expect(baseRule[1]).not.toMatch(/right:\s*16px/);
-    expect(css).not.toMatch(/\.app\.session-drawer-open:not\(\.is-mobile\) \.node-history/);
-
-    const mobileBlock = css.match(/@media \(max-width: 768px\) \{((?:[^{}]|\{[^{}]*\})*)\}/);
-    expect(mobileBlock).toBeTruthy();
-    expect(mobileBlock[1]).toMatch(
-      /\.node-history \{[^}]*top:\s*calc\(56px \+ env\(safe-area-inset-top\)\)/
-    );
-    expect(mobileBlock[1]).toMatch(/\.node-history \{[^}]*bottom:\s*auto/);
-    expect(mobileBlock[1]).toMatch(/\.node-history \{[^}]*left:\s*auto/);
-    expect(mobileBlock[1]).toMatch(/\.node-history \{[^}]*transform:\s*none/);
-    expect(mobileBlock[1]).toMatch(
-      /\.node-history \{[^}]*right:\s*calc\(12px \+ env\(safe-area-inset-right\)\)/
-    );
+    expect(css).toMatch(/\.node-history\s*\{[^}]*position:\s*relative/);
+    expect(css).toMatch(/\.node-history-panel\s*\{[^}]*position:\s*absolute/);
+    expect(css).toMatch(/\.node-history-panel\s*\{[^}]*z-index:\s*102/);
   });
 
   it('opens the panel and lists entries with their action labels', () => {

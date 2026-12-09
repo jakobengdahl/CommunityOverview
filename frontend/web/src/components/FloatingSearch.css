@@ -229,3 +229,23 @@
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
+
+.floating-search.is-collapsed:not(.is-expanded) .floating-search-bar,
+.floating-search.is-collapsed:not(.is-expanded) .floating-search-depth-indicator {
+  display: none;
+}
+.floating-search.is-collapsed.is-expanded {
+  left: auto !important;
+  right: calc(16px + env(safe-area-inset-right));
+  width: min(400px, calc(100vw - 32px)) !important;
+  z-index: 103;
+}
+.floating-search-expand {
+  width: 44px;
+  height: 38px;
+  border: 1px solid #333;
+  border-radius: 10px;
+  background: #222;
+  color: #ddd;
+  cursor: pointer;
+}

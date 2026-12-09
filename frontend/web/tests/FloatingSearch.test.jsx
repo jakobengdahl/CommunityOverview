@@ -1,5 +1,6 @@
+// covers: frontend/web/src/components/FloatingSearch.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import FloatingSearch from '../src/components/FloatingSearch';
 import useGraphStore from '../src/store/graphStore';
@@ -137,7 +138,7 @@ describe('FloatingSearch federation labels', () => {
     header.remove();
   });
 
-  it('stacks below the header rather than collapsing in constrained desktop space', async () => {
+  it('collapses to an expandable icon in constrained desktop space', async () => {
     const header = document.createElement('div');
     header.className = 'floating-header';
     header.getBoundingClientRect = () => ({ right: 800, bottom: 58 });
@@ -147,15 +148,15 @@ describe('FloatingSearch federation labels', () => {
 
     await waitFor(() => {
       const search = document.querySelector('.floating-search');
-      expect(search.dataset.stacked).toBe('true');
-      expect(Number.parseInt(search.style.getPropertyValue('--floating-search-width'), 10)).toBe(
-        400
-      );
+      expect(search.dataset.stacked).toBe('false');
+      expect(search.style.getPropertyValue('--floating-search-width')).toBe('44px');
+      fireEvent.click(search.querySelector('.floating-search-expand'));
+      expect(search).toHaveClass('is-expanded');
     });
     header.remove();
   });
 
-  it('stacks at intermediate widths when the full search control would not fit beside the header', async () => {
+  it('shrinks on the header row when the full search control does not fit', async () => {
     const originalInnerWidth = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 760 });
     Object.defineProperty(document.documentElement, 'clientWidth', {
@@ -173,9 +174,9 @@ describe('FloatingSearch federation labels', () => {
 
       await waitFor(() => {
         const search = document.querySelector('.floating-search');
-        expect(search.dataset.stacked).toBe('true');
-        expect(search.style.getPropertyValue('--floating-search-left')).toBe('180px');
-        expect(search.style.getPropertyValue('--floating-search-width')).toBe('400px');
+        expect(search.dataset.stacked).toBe('false');
+        expect(search.style.getPropertyValue('--floating-search-left')).toBe('362px');
+        expect(search.style.getPropertyValue('--floating-search-width')).toBe('382px');
         expect(search.style.getPropertyValue('--floating-header-bottom')).toBe('58px');
       });
     } finally {

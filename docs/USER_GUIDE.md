@@ -583,6 +583,13 @@ copying the box alone would not be a real duplicate.
 Right-click a node, or any annotation except a group box, and its menu provides the usual
 controls.
 
+The header shows the graph name and session controls. Recent nodes appear under the
+clock button when there is navigation history; choose a node to return to it. A staged
+session has an amber header and a pending-change count: select the count to review
+changes. Where staged sessions are available, the pencil button in a direct session
+opens the option to switch. On a narrow desktop window, search may appear as an icon;
+select it to open the search field.
+
 ### 2.6 Saved views
 
 Click **Save view** in the toolbar or ask the AI assistant to save the current layout,
@@ -665,8 +672,7 @@ where you can click **Edit**; right-click gives the same options via the context
 
 ### 2.8 Recent nodes (navigation trail)
 
-As you work, a **Recent nodes** button appears at the bottom-centre of the canvas
-once anything has happened. It keeps a short, session-scoped trail of the nodes you
+As you work, a clock button appears in the header once there is navigation history. It keeps a short, session-scoped trail of the nodes you
 have **added** to the visualization (for example through search or *find related*)
 and the ones you have **visited** — navigated to from search or opened via
 double-click.
@@ -1277,8 +1283,7 @@ graph, or **discards** them.
 **Starting one.** **Start new session** in the session menu then asks how the
 session should write: **Direct session** (edits go straight into the graph, as
 before) or **Staged session**. A direct session can also be switched to staged
-with **Switch to staged…** in the small *Direct* label at the bottom of the
-canvas. The switch applies to everyone in the session and cannot be undone: a
+with **Switch to staged…** in the header’s pencil menu. The switch applies to everyone in the session and cannot be undone: a
 staged session never goes back to direct editing. To edit the graph directly
 again, start a new session. Where the installation stages by default, the
 session the app opens with, and the one it moves you to after a session is
@@ -1286,9 +1291,8 @@ deleted, is a staged session too (unless you are not allowed to stage; then
 it is direct, and says so). Opening a link to a session always joins that
 session as it is; any other link that opens something (a node or a collection form) opens in a direct session.
 
-**Seeing what is staged.** A staged session shows a dashed amber **Staged
-session** bar at the bottom of the canvas (at the top on a phone) with the
-number of pending changes. Nodes changed in the session are drawn with a dashed
+**Seeing what is staged.** A staged session shows a dashed amber header and a
+**Staged session** chip with the number of pending changes. Nodes changed in the session are drawn with a dashed
 amber border and a badge — *Staged: new*, *Staged: changed*, *Staged: deleted in
 graph* (the graph no longer has the node your change applies to) or *Staged:
 deleted* — and staged connections are drawn dashed. The create and edit dialogs
@@ -1296,10 +1300,9 @@ say that the edit is held for review. Changes made by others in the same
 session appear for you as they happen.
 
 ![Staged session bar and markers](images/staged-session.png)
-*A staged session: the bar with its pending count, and a node changed in the
-session.*
+*A staged session: the pending count and a node changed in the session.*
 
-**Reviewing.** **Review changes** opens the list of staged changes. For each
+**Reviewing.** Select the staged session chip to open the list of staged changes. For each
 one it shows what kind of change it is, its status, and per field the value
 **Before** (when it was first staged), in **This session**, and in the **Graph
 now** — so you can see when someone changed the same thing in the graph

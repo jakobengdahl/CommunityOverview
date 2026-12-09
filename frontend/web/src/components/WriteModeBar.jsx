@@ -1,16 +1,8 @@
+import { useState } from 'react';
+import { Pencil } from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import './WriteModeBar.css';
 
-/**
- * The active session's write mode, shown over the canvas where the user edits
- * (docs/SESSION_OVERLAY_CONTRACT.md §17).
- *
- * A staged session gets a banner that cannot be mistaken for direct editing:
- * edits stay out of the graph until merged, and how many are pending. Where
- * the backend can stage, a direct session says so too, with the switch to
- * staged. Where it cannot, nothing is shown and direct editing looks as it
- * always did.
- */
 function WriteModeBar({
   writeMode,
   stagedAvailable,
@@ -21,56 +13,58 @@ function WriteModeBar({
   onRetryMode,
 }) {
   const { t } = useI18n();
-  if (writeMode === 'unknown') {
-    // A linked session whose mode has not loaded: it may be staged, so edits
-    // are held until it has.
+  const [open, setOpen] = useState(false);
+  if (writeMode === 'unknown')
     return (
-      <div
-        className="write-mode-bar write-mode-bar--unknown"
-        role="status"
+      <button
+        className="write-mode-chip write-mode-chip--unknown"
         data-testid="write-mode-unknown"
+        title={t('staged.mode_unknown')}
+        onClick={onRetryMode}
       >
-        <span className="write-mode-bar-text">{t('staged.mode_unknown')}</span>
-        <button type="button" className="write-mode-bar-link" onClick={onRetryMode}>
-          {t('staged.mode_retry')}
-        </button>
-      </div>
+        {t('staged.mode_retry')}
+      </button>
     );
-  }
-  if (writeMode === 'staged') {
+  if (writeMode === 'staged')
     return (
-      <div
-        className="write-mode-bar write-mode-bar--staged"
-        role="status"
-        title={t('staged.mode_staged_hint')}
+      <button
+        className="write-mode-chip write-mode-chip--staged"
         data-testid="write-mode-staged"
+        title={t('staged.mode_staged_hint')}
+        onClick={onReview}
       >
-        <span className="write-mode-bar-label">{t('staged.mode_staged')}</span>
-        <span className="write-mode-bar-text">{t('staged.mode_staged_short')}</span>
-        <span className="write-mode-bar-count" data-testid="staged-pending-count">
-          {diffUnavailable
-            ? t('staged.pending_unknown')
-            : t('staged.pending_count', { count: pendingCount })}
+        {t('staged.mode_staged')} –{' '}
+        <span data-testid="staged-pending-count">
+          {diffUnavailable ? t('staged.pending_unknown') : pendingCount}
         </span>
-        <button type="button" className="write-mode-bar-button" onClick={onReview}>
-          {t('staged.review')}
-        </button>
-      </div>
+      </button>
     );
-  }
   if (!stagedAvailable || writeMode !== 'direct') return null;
   return (
-    <div
-      className="write-mode-bar write-mode-bar--direct"
-      title={t('staged.mode_direct_hint')}
-      data-testid="write-mode-direct"
-    >
-      <span className="write-mode-bar-label">{t('staged.mode_direct')}</span>
-      <button type="button" className="write-mode-bar-link" onClick={onSwitchToStaged}>
-        {t('staged.switch_to_staged')}
+    <div className="write-mode-wrap">
+      <button
+        className="write-mode-chip"
+        data-testid="write-mode-direct"
+        title={t('staged.mode_direct_hint')}
+        aria-label={t('staged.mode_direct_hint')}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Pencil size={15} />
       </button>
+      {open && (
+        <div className="write-mode-menu">
+          <button
+            onClick={() => {
+              setOpen(false);
+              onSwitchToStaged?.();
+            }}
+          >
+            {t('staged.switch_to_staged')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
-
 export default WriteModeBar;

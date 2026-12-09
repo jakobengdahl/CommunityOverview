@@ -130,7 +130,6 @@ function NodeHistoryPanel() {
         aria-expanded={open}
       >
         <ClockHistory size={16} />
-        <span className="node-history-toggle-label">{t('nav_history.title')}</span>
         <span className="node-history-count">{navHistory.length}</span>
       </button>
     </div>

@@ -1,3 +1,4 @@
+// covers: frontend/web/src/components/FloatingHeader.jsx
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -17,6 +18,25 @@ describe('FloatingHeader', () => {
 
     fireEvent.click(screen.getByTitle('Menu'));
     expect(onToggleDrawer).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the graph name with a tooltip and expands it with the drawer', () => {
+    const { rerender } = render(
+      <I18nProvider>
+        <FloatingHeader graphName="A long graph name" writeModeProps={{ writeMode: 'staged' }} />
+      </I18nProvider>
+    );
+    const name = screen.getByTitle('A long graph name');
+    expect(name).not.toHaveClass('is-expanded');
+    expect(screen.getByTestId('write-mode-staged').closest('.floating-header-bar')).toHaveClass(
+      'is-staged'
+    );
+    rerender(
+      <I18nProvider>
+        <FloatingHeader graphName="A long graph name" drawerOpen />
+      </I18nProvider>
+    );
+    expect(screen.getByTitle('A long graph name')).toHaveClass('is-expanded');
   });
 
   it('falls back to the i18n default title when no title prop is given', () => {
