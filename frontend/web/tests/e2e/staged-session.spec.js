@@ -82,6 +82,38 @@ test('session controls stay on one row across desktop and mobile', async ({ page
   }
 });
 
+test('open desktop drawer keeps search and staged status visible beside a long graph name', async ({
+  page,
+}) => {
+  const graphName = 'A very long graph name that cannot fit in the remaining header space '.repeat(
+    3
+  );
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.route('**/api/stats**', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.federation = { ...body.federation, local_graph_name: graphName };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/');
+  await page.locator('.floating-header-hamburger').click();
+  await page.locator('.session-drawer-item', { hasText: 'Start new session' }).click();
+  await page.getByTestId('new-session-staged').click();
+  const title = page.locator('.floating-header-title');
+  const search = page.locator('.floating-search');
+  const staged = page.getByTestId('write-mode-staged');
+  await expect(title).toHaveAttribute('title', graphName.trim());
+  await expect(page.locator('.session-drawer-graph-name')).toHaveText(graphName.trim());
+  await expect(staged).toBeVisible();
+  await expect(search.locator('.floating-search-input')).toBeVisible();
+  await expect(search).not.toHaveClass(/is-collapsed/);
+  await expect.poll(() => title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await title.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  const indicatorBox = await staged.boundingBox();
+  const searchBox = await search.boundingBox();
+  expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(searchBox.x);
+});
+
 test('staged session: edit, review a conflict, merge, discard', async ({ page, request }) => {
   const token = uniqueToken();
   const seeded = await seedNode(request, {

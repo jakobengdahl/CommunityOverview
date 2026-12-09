@@ -21,7 +21,7 @@ describe('FloatingHeader', () => {
     expect(onToggleDrawer).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the graph name with a tooltip and expands it with the drawer', () => {
+  it('truncates the graph name with a tooltip while preserving staged status', () => {
     const { rerender } = render(
       <I18nProvider>
         <FloatingHeader graphName="A long graph name" writeModeProps={{ writeMode: 'staged' }} />
@@ -48,13 +48,14 @@ describe('FloatingHeader', () => {
     expect(css).toMatch(
       /session-drawer-open[^}]*max-width:\s*calc\(\s*100vw - var\(--session-drawer-width/
     );
-    // The full name remains scrollable while the status keeps its natural width.
+    // The full name remains in the tooltip while the status keeps its natural width.
     const expandedRule = css.match(/\.floating-header-title\.is-expanded\s*\{([^}]*)\}/)[1];
     expect(expandedRule).toMatch(/flex:\s*0 1 auto;/);
     expect(expandedRule).toMatch(/min-width:\s*0;/);
-    expect(expandedRule).toMatch(/overflow-x:\s*auto;/);
-    expect(expandedRule).toMatch(/text-overflow:\s*clip;/);
-    expect(screen.getByTitle('A long graph name')).toHaveAttribute('tabindex', '0');
+    expect(css).toMatch(
+      /\.floating-header-title\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/
+    );
+    expect(screen.getByTestId('write-mode-staged')).toBeVisible();
     expect(css).not.toMatch(/session-drawer-open[^}]*\.write-mode-(?:wrap|chip)/);
     const modeCss = readFileSync('src/components/WriteModeBar.css', 'utf8');
     expect(modeCss).toMatch(/\.write-mode-wrap\s*\{[^}]*flex-shrink:\s*0/);

@@ -86,7 +86,6 @@ function FloatingHeader({
         <span
           className={`floating-header-title${drawerOpen ? ' is-expanded' : ''}`}
           title={heading}
-          tabIndex={drawerOpen ? 0 : undefined}
         >
           {heading}
         </span>

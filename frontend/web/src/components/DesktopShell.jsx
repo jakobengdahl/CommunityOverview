@@ -68,6 +68,7 @@ function DesktopShell({
         onSummonEveryone={onSummonEveryone}
       />
       <SessionDrawer
+        graphName={graphName}
         open={drawerOpen}
         onClose={onCloseDrawer}
         sessions={sessions}

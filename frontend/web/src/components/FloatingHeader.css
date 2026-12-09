@@ -17,7 +17,7 @@
 .app.session-drawer-open:not(.is-mobile) .floating-header {
   left: calc(var(--session-drawer-width, 280px) + 16px + env(safe-area-inset-left));
   max-width: calc(
-    100vw - var(--session-drawer-width, 280px) - 92px - env(safe-area-inset-left) -
+    100vw - var(--session-drawer-width, 280px) - 288px - env(safe-area-inset-left) -
       env(safe-area-inset-right)
   );
 }
@@ -215,17 +215,11 @@
 .floating-header-title {
   max-width: 14ch;
 }
-/* Allow the complete name to be read without taking space from the staged status. */
+/* The name yields space to the search and write-mode control. */
 .floating-header-title.is-expanded {
   max-width: none;
   flex: 0 1 auto;
   min-width: 0;
-  overflow-x: auto;
-  text-overflow: clip;
-  scrollbar-width: none;
-}
-.floating-header-title.is-expanded::-webkit-scrollbar {
-  display: none;
 }
 .floating-header-bar.is-staged,
 .mobile-shell-topbar.is-staged {

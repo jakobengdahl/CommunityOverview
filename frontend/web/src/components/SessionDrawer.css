@@ -293,3 +293,9 @@
     min-height: 44px;
   }
 }
+
+.session-drawer-graph-name {
+  padding: 8px 16px;
+  color: #ccc;
+  overflow-wrap: anywhere;
+}

@@ -146,6 +146,7 @@ function SessionRow({ children, onOpenMenu, ...props }) {
  * 280px pane desktop uses — see SessionDrawer.css for the `--mobile` variant.
  */
 function SessionDrawer({
+  graphName,
   open,
   onClose,
   sessions,
@@ -311,6 +312,8 @@ function SessionDrawer({
             <X size={20} />
           </button>
         </div>
+
+        {graphName?.trim() && <div className="session-drawer-graph-name">{graphName.trim()}</div>}
 
         <div className="session-drawer-actions">
           <button className="session-drawer-item" onClick={onNewSession}>

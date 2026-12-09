@@ -588,7 +588,10 @@ clock button when there is navigation history; choose a node to return to it. A 
 session has an amber header and a pending-change count: select the count to review
 changes. Where staged sessions are available, the pencil button in a direct session
 opens the option to switch. On a narrow desktop window, search may appear as an icon;
-select it to open the search field.
+select it to open the search field. With the desktop session drawer open, search stays
+expanded and the write-mode indicator stays fully visible; a graph name that does not
+fit is immediately truncated with an ellipsis. Hover over the name for its full text,
+or read the full name in the drawer.
 
 ### 2.6 Saved views
 

@@ -185,11 +185,10 @@ describe('FloatingSearch federation labels', () => {
     }
   );
 
-  it('expands over the open drawer without covering the header', () => {
+  it('keeps search expanded with the desktop drawer open even in constrained space', () => {
     const app = document.createElement('div');
     app.className = 'app session-drawer-open';
     app.innerHTML = '<div class="session-drawer open"></div><div class="floating-header"></div>';
-    app.querySelector('.session-drawer').getBoundingClientRect = () => ({ right: 280 });
     app.querySelector('.floating-header').getBoundingClientRect = () => ({
       right: 800,
       bottom: 58,
@@ -197,10 +196,9 @@ describe('FloatingSearch federation labels', () => {
     document.body.appendChild(app);
     render(<FloatingSearch />);
     const search = document.querySelector('.floating-search');
-    fireEvent.click(search.querySelector('.floating-search-expand'));
-    expect(search.style.getPropertyValue('--floating-search-left')).toBe('16px');
-    expect(search.style.getPropertyValue('--floating-search-width')).toBe('252px');
-    expect(search.style.zIndex).toBe('301');
+    expect(search).not.toHaveClass('is-collapsed');
+    expect(search.querySelector('.floating-search-input')).toBeVisible();
+    expect(search.style.getPropertyValue('--floating-search-left')).toBe('812px');
     app.remove();
   });
 
