@@ -1,4 +1,5 @@
 // covers: frontend/web/src/components/MobileShell.jsx
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
@@ -85,6 +86,16 @@ describe('MobileShell', () => {
     expect(bar).toHaveClass('is-staged');
     expect(bar).toContainElement(screen.getByTitle('Example graph'));
     expect(bar).toContainElement(screen.getByLabelText('nav_history.title'));
+    fireEvent.click(screen.getByLabelText('mobile_nav.menu'));
+    expect(screen.getByTestId('session-drawer')).toBeInTheDocument();
+    expect(screen.getByTestId('write-mode-staged')).toBeVisible();
+    const drawerCss = readFileSync('src/components/SessionDrawer.css', 'utf8');
+    expect(drawerCss).toMatch(
+      /\.session-drawer--mobile\s*\{[^}]*top:\s*calc\(44px \+ env\(safe-area-inset-top\)\)/
+    );
+    expect(drawerCss).toMatch(
+      /\.session-drawer-scrim\s*\{[^}]*inset:\s*calc\(44px \+ env\(safe-area-inset-top\)\) 0 0/
+    );
     fireEvent.click(screen.getByTestId('write-mode-staged'));
     expect(onReview).toHaveBeenCalled();
     useGraphStore.setState({ navHistory: [] });
