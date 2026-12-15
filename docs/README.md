@@ -51,6 +51,7 @@ is a historical archive.
 
 | Document | Covers |
 |---|---|
+| [PROFILE_PACKAGE_CONTRACT.md](PROFILE_PACKAGE_CONTRACT.md) | Draft guided profile package and pilot acceptance contract |
 | [COMMAND_BOX_DESIGN.md](COMMAND_BOX_DESIGN.md) | Unified command box placement, suggestions, keyboard and accessibility interaction design (approved; registry, providers and chat composer implemented) |
 | [CORE_RUNTIME_AND_EXTENSION_ENABLEMENT.md](CORE_RUNTIME_AND_EXTENSION_ENABLEMENT.md) | Public-core enablement plan for standalone/embedded/extensible runtime modes |
 | [CORE_ENABLEMENT_IMPLEMENTATION_PLAN.md](CORE_ENABLEMENT_IMPLEMENTATION_PLAN.md) | Concrete implementation slices for the runtime/extension enablement above |
