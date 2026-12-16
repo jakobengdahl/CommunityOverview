@@ -64,7 +64,7 @@ test('session controls stay on one row across desktop and mobile', async ({ page
     await Promise.all(element.getAnimations().map((animation) => animation.finished));
   });
   await expect.poll(async () => (await header.boundingBox()).x).toBeGreaterThan(200);
-  await expect(assertRow).toPass();
+  await assertRow();
   await history.click();
   await expect(page.getByRole('dialog', { name: 'Recent nodes' })).toBeVisible();
   await page.keyboard.press('Escape');
