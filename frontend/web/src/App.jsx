@@ -162,6 +162,7 @@ function App() {
     setStats,
     llmAvailable,
     setLlmAvailable,
+    setAccessCapabilities,
     setModelProfilesCapability,
     editingNode,
     setEditingNode,
@@ -1578,6 +1579,7 @@ function App() {
         applyTheme(presentationData?.theme);
         setStats(statsData);
         setLlmAvailable(capabilitiesData.llm_available ?? false);
+        setAccessCapabilities(capabilitiesData);
         setModelProfilesCapability(capabilitiesData.model_profiles);
         setStagedAvailable(capabilitiesData.staged_sessions === true);
         api.setStagingAvailable(capabilitiesData.staged_sessions === true);
@@ -1593,7 +1595,16 @@ function App() {
       }
     };
     loadConfig();
-  }, [setConfig, setStats, setLlmAvailable, setModelProfilesCapability, t, setLanguage, language]);
+  }, [
+    setConfig,
+    setStats,
+    setLlmAvailable,
+    setAccessCapabilities,
+    setModelProfilesCapability,
+    t,
+    setLanguage,
+    language,
+  ]);
 
   useEffect(() => {
     if (!akcShortName) return;
