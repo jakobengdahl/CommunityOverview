@@ -416,6 +416,7 @@ export AUTH_PASSWORD=secret
 | `MCP_BASIC_AUTH` | `false` | Enable Basic Auth **only** on `/mcp/*` and `/execute_tool` |
 | `AUTH_USERNAME` | *(none)* | Username for Basic Auth. Set explicitly; no default username is supplied. |
 | `AUTH_PASSWORD` | *(none)* | Password for Basic Auth (required for either mode to activate) |
+| `EXPORT_REQUIRES_ADMIN` | `false` | `true` makes whole-graph export (`/api/export`, `/api/export/archive`, `/export_graph`) require the authorization hook's `admin` action as well as read access; callers without it get `403`. `false` lets every reader export |
 
 If both `AUTH_ENABLED` and `MCP_BASIC_AUTH` are `true`, `AUTH_ENABLED` takes precedence and all endpoints require auth.
 Basic Auth accepts credentials only when both `AUTH_USERNAME` and `AUTH_PASSWORD`
