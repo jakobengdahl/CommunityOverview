@@ -1,0 +1,164 @@
+{
+  "contract_version": 1,
+  "id": "communityoverview/project-orchestrator",
+  "version": "0.1.0",
+  "name": "Project Orchestrator",
+  "description": "Plan and steer a multi-workstream project as a graph: dependencies, critical path, slips, risks, issues, decisions and status updates. For project offices and delivery leads.",
+  "publisher": "CommunityOverview open-source project",
+  "license": "MIT (repository LICENSE). All example data is fictional and original to this package; no third-party content.",
+  "source": "config/project-orchestrator/ in the CommunityOverview repository",
+  "published_at": "unreleased",
+  "compatibility": {
+    "tested_application": "The repository revision that contains this directory; verify with pytest backend/tests/test_project_orchestrator_profile.py",
+    "requires": "Default profile fallbacks for federation_config.json and .env; template store enabled (standard server). No extra dependencies.",
+    "storage": "File graph storage via start-dev.sh tested. Other backends need the seed imported through their own process.",
+    "limitations": "Calendar-day durations and finish-to-start dependencies only; critical-path arithmetic is done by the assistant following the skills; views are snapshots of the example project. See README.md."
+  },
+  "files": [
+    {
+      "path": "MARKETPLACE.md",
+      "sha256": "a1ccd11592231cd9d0214577ec4636114dfcac96fb65852d07ffb5a8c49c6a08",
+      "role": "documentation"
+    },
+    {
+      "path": "README.md",
+      "sha256": "23bfcb586b19066fc4757ea81c5e689ca0c86f1e66141d3543cb0f948c198b5a",
+      "role": "documentation"
+    },
+    {
+      "path": "WALKTHROUGH.md",
+      "sha256": "33dcfb7bf1481f229c650f78cce361b46ed20099dc9599296b5665fef4a0136e",
+      "role": "documentation"
+    },
+    {
+      "path": "graph.json",
+      "sha256": "3c217fc4f7f434592220dd9fe795c55898421cdee2fdc2f937c9f57c4949dce0",
+      "role": "seed"
+    },
+    {
+      "path": "prompts/orchestration-prompts.md",
+      "sha256": "d3d7326f0537d4c82e90d48844da8ed3627a8eeabf5dcbc14a04abbc7a6a000a",
+      "role": "prompt"
+    },
+    {
+      "path": "schema_config.json",
+      "sha256": "f0aed9d04fba9988c5f2aeb54214d487e14d2c324318519fe4584a28a2915df7",
+      "role": "schema"
+    },
+    {
+      "path": "skills/critical-path/SKILL.md",
+      "sha256": "9acf128e479324857dc9a8f4e6c7828312d8725f2781c2c03290f2701a1da7c8",
+      "role": "skill"
+    },
+    {
+      "path": "skills/slip-impact/SKILL.md",
+      "sha256": "544b26870f068dfd3ad8285d9515ae03feba30f223ea075b10fed77bbc941e26",
+      "role": "skill"
+    },
+    {
+      "path": "skills/status-update/SKILL.md",
+      "sha256": "a4cde8f033717712dea5164bf245b06e7451158033c69ad1eab1dcaedca2fbe7",
+      "role": "skill"
+    },
+    {
+      "path": "templates/critical-path.json",
+      "sha256": "ce418f335a5e6f21ea470310fe50f07799bf62b13857ee80796b955833f2daac",
+      "role": "view"
+    },
+    {
+      "path": "templates/dependencies-by-workstream.json",
+      "sha256": "0cbe42c8d49378f701f81b159a20e0200b6e5346b8bd60a0c2a349c255256c46",
+      "role": "view"
+    }
+  ],
+  "permissions": {
+    "skills/critical-path, skills/slip-impact": {
+      "graph": "read",
+      "tools": [
+        "search_graph",
+        "get_node_details",
+        "get_related_nodes"
+      ],
+      "integrations": "none",
+      "credentials": "none",
+      "network": "none",
+      "triggers": "user request"
+    },
+    "skills/status-update": {
+      "graph": "read; writes one StatusUpdate node and one REPORTS_ON edge after user confirmation",
+      "tools": [
+        "search_graph",
+        "get_node_details",
+        "get_related_nodes",
+        "add_nodes"
+      ],
+      "integrations": "none",
+      "credentials": "none",
+      "network": "none",
+      "triggers": "user request"
+    },
+    "agent_modes.built_in.dependency-checker": {
+      "graph": "read; proposals only",
+      "tools": [
+        "GRAPH integration"
+      ],
+      "integrations": "none",
+      "credentials": "none",
+      "network": "none",
+      "triggers": "graph events, only once an operator creates and enables an Agent node (optional)"
+    },
+    "agent_modes.built_in.status-digest": {
+      "graph": "read; proposals only",
+      "tools": [
+        "GRAPH integration"
+      ],
+      "integrations": "none",
+      "credentials": "none",
+      "network": "none",
+      "triggers": "schedule, only once an operator creates and enables an Agent node (optional)"
+    },
+    "templates": {
+      "graph": "read for reference insertion; copy insertion creates nodes",
+      "tools": [
+        "insert_template"
+      ],
+      "integrations": "none",
+      "credentials": "none",
+      "network": "none",
+      "triggers": "user request"
+    }
+  },
+  "install": {
+    "instructions": "README.md",
+    "components": [
+      "schema",
+      "skills",
+      "views",
+      "seed (isolated first start only)",
+      "agents (optional, off by default)"
+    ],
+    "prerequisites": "Reviewed inventory and digests; an isolated environment for the first start.",
+    "steps": [
+      {
+        "step": "Review files against this manifest",
+        "changes": "nothing"
+      },
+      {
+        "step": "Isolated first start with --profile project-orchestrator and no active graph",
+        "changes": "local data directory (seed copied)"
+      },
+      {
+        "step": "Select the profile for the target",
+        "changes": "configuration; existing graph data kept, seed not copied"
+      },
+      {
+        "step": "Import the example into an existing graph, only with explicit customer authorization",
+        "changes": "graph data"
+      },
+      {
+        "step": "Create built-in Agent nodes with autonomy_level propose, only on request",
+        "changes": "graph data"
+      }
+    ]
+  }
+}

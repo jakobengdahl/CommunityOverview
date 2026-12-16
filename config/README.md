@@ -18,6 +18,13 @@ config/
     skills/                  # ESS-specific skills (loaded in addition to default)
       graph-analysis/SKILL.md        # Graph pattern analysis
       gsim-lineage-impact/SKILL.md   # GSIM lineage and classification change impact
+  project-orchestrator/      # Guided profile: multi-workstream project planning
+    profile-package.json     # Package inventory with file digests
+    schema_config.json       # Project, workstream, task, milestone, risk… types
+    graph.json               # Fictional example project
+    skills/                  # Critical path, slip impact, status update
+    templates/               # Read-only views (profile templates)
+    README.md                # Operator guide; WALKTHROUGH.md, MARKETPLACE.md
   scb/                       # Statistics Sweden (SCB) profile
     schema_config.json       # SCB-specific node types
   test/                      # Test profile
@@ -48,6 +55,7 @@ Environment variables already set by the caller are never overridden.
 | `.env.example` | Documents expected env vars (tracked) |
 | `graph.json` | Seed graph data for initial setup |
 | `skills/<name>/SKILL.md` | Agent skill instructions injected into the AI system prompt |
+| `templates/*.json` | Read-only profile templates (see `docs/TEMPLATES_CONTRACT.md`) |
 
 ## Usage
 
@@ -58,6 +66,7 @@ Environment variables already set by the caller are never overridden.
 ./start-dev.sh --profile stat-metadata            # ESS metadata profile
 ./start-dev.sh --profile stat-metadata --lang en  # Profile + language override
 ./start-dev.sh --profile scb --lang sv            # SCB profile in Swedish
+./start-dev.sh --profile project-orchestrator     # Project planning profile
 ```
 
 `--lang` is currently inert — the UI is temporarily locked to English. See

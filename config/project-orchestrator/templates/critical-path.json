@@ -1,0 +1,247 @@
+{
+  "schema_version": 1,
+  "template_id": "9100-0000-0000-0001",
+  "name": "Critical path to go-live",
+  "description": "The chain of dependent work with the longest total duration ending at go-live in the example project. Insert by reference to look at the seed nodes; a copy creates new nodes.",
+  "tags": [
+    "project-orchestrator",
+    "critical-path"
+  ],
+  "revision": 0,
+  "created_by": "project-orchestrator profile",
+  "created_at": "2027-04-01T09:00:00Z",
+  "source_session_id": "9100-0000-0000-0001",
+  "source_session_revision": 0,
+  "nodes": [
+    {
+      "key": "task-profile-legacy-data",
+      "source_node_id": "task-profile-legacy-data",
+      "snapshot": {
+        "type": "Task",
+        "name": "Profile legacy customer data",
+        "description": "Measure completeness and duplicates in the legacy customer records.",
+        "summary": "Measure completeness and duplicates in the legacy customer records.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-define-field-mapping",
+      "source_node_id": "task-define-field-mapping",
+      "snapshot": {
+        "type": "Task",
+        "name": "Define field mapping",
+        "description": "Map legacy fields to the new customer model and agree transformation rules.",
+        "summary": "Map legacy fields to the new customer model and agree transformation rules.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 260.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "ms-architecture-signoff",
+      "source_node_id": "ms-architecture-signoff",
+      "snapshot": {
+        "type": "Milestone",
+        "name": "Architecture sign-off",
+        "description": "Architecture sign-off for the Atlas relaunch, planned for 2027-03-19.",
+        "summary": "Milestone planned for 2027-03-19",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 520.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-build-customer-api",
+      "source_node_id": "task-build-customer-api",
+      "snapshot": {
+        "type": "Task",
+        "name": "Build customer API layer",
+        "description": "Build the API the portal uses for customer profiles, orders and cases.",
+        "summary": "Build the API the portal uses for customer profiles, orders and cases.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 780.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-build-portal-frontend",
+      "source_node_id": "task-build-portal-frontend",
+      "snapshot": {
+        "type": "Task",
+        "name": "Build portal front end",
+        "description": "Build the portal screens against the customer API.",
+        "summary": "Build the portal screens against the customer API.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1040.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-train-support-staff",
+      "source_node_id": "task-train-support-staff",
+      "snapshot": {
+        "type": "Task",
+        "name": "Train support staff",
+        "description": "Train support staff on the new portal using the built screens.",
+        "summary": "Train support staff on the new portal using the built screens.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1300.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-hypercare-rota",
+      "source_node_id": "task-hypercare-rota",
+      "snapshot": {
+        "type": "Task",
+        "name": "Set up hypercare rota",
+        "description": "Staff an extended support rota for the first weeks after go-live.",
+        "summary": "Staff an extended support rota for the first weeks after go-live.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1560.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "ms-go-live",
+      "source_node_id": "ms-go-live",
+      "snapshot": {
+        "type": "Milestone",
+        "name": "Go-live",
+        "description": "Go-live for the Atlas relaunch, planned for 2027-05-17.",
+        "summary": "Milestone planned for 2027-05-17",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1820.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    }
+  ],
+  "edges": [
+    {
+      "source_edge_id": "edge-task-build-customer-api-depends-on-ms-architecture-signoff",
+      "type": "DEPENDS_ON",
+      "source": "task-build-customer-api",
+      "target": "ms-architecture-signoff",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-define-field-mapping-depends-on-task-profile-legacy-data",
+      "type": "DEPENDS_ON",
+      "source": "task-define-field-mapping",
+      "target": "task-profile-legacy-data",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-build-portal-frontend-depends-on-task-build-customer-api",
+      "type": "DEPENDS_ON",
+      "source": "task-build-portal-frontend",
+      "target": "task-build-customer-api",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-train-support-staff-depends-on-task-build-portal-frontend",
+      "type": "DEPENDS_ON",
+      "source": "task-train-support-staff",
+      "target": "task-build-portal-frontend",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-hypercare-rota-depends-on-task-train-support-staff",
+      "type": "DEPENDS_ON",
+      "source": "task-hypercare-rota",
+      "target": "task-train-support-staff",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-architecture-signoff-depends-on-task-define-field-mapping",
+      "type": "DEPENDS_ON",
+      "source": "ms-architecture-signoff",
+      "target": "task-define-field-mapping",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-go-live-depends-on-task-hypercare-rota",
+      "type": "DEPENDS_ON",
+      "source": "ms-go-live",
+      "target": "task-hypercare-rota",
+      "label": ""
+    }
+  ],
+  "annotation_document": {
+    "schema_version": 1,
+    "annotations": []
+  },
+  "bounds": {
+    "x": 0.0,
+    "y": 0.0,
+    "width": 2040.0,
+    "height": 120.0
+  },
+  "thumbnail": null
+}

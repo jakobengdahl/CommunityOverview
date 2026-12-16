@@ -1,0 +1,362 @@
+{
+  "schema": {
+    "node_types": {
+      "Project": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "status",
+          "start_date",
+          "target_date"
+        ],
+        "category": "domain",
+        "description": "The project being orchestrated: its scope, sponsor-level status and target dates.",
+        "color": "#2563EB",
+        "icon": "KanbanFill"
+      },
+      "Workstream": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "status"
+        ],
+        "category": "domain",
+        "description": "A parallel stream of work within the project, led by one team.",
+        "color": "#0EA5E9",
+        "icon": "LayersFill"
+      },
+      "Task": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "status",
+          "duration_days",
+          "percent_complete"
+        ],
+        "category": "domain",
+        "description": "A unit of planned work. duration_days is the planned length in calendar days; DEPENDS_ON edges say which work must finish first.",
+        "color": "#10B981",
+        "icon": "ClipboardCheckFill"
+      },
+      "Milestone": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "status",
+          "target_date"
+        ],
+        "category": "domain",
+        "description": "A zero-length checkpoint reached when everything it DEPENDS_ON is finished.",
+        "color": "#8B5CF6",
+        "icon": "FlagFill"
+      },
+      "Deliverable": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "status"
+        ],
+        "category": "domain",
+        "description": "A tangible output handed over by a task: a release, specification, training pack.",
+        "color": "#F59E0B",
+        "icon": "FileEarmarkTextFill"
+      },
+      "Decision": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "status",
+          "decided_on"
+        ],
+        "category": "domain",
+        "description": "A decision that shapes the plan, proposed or taken, and who owns it.",
+        "color": "#6366F1",
+        "icon": "LightbulbFill"
+      },
+      "Risk": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "status",
+          "likelihood",
+          "impact"
+        ],
+        "category": "domain",
+        "description": "Something that may happen and would hurt the plan. likelihood and impact are low, medium or high.",
+        "color": "#DC2626",
+        "icon": "ExclamationTriangleFill"
+      },
+      "Issue": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "status",
+          "raised_on"
+        ],
+        "category": "domain",
+        "description": "Something that has happened and is blocking or slowing work now.",
+        "color": "#EA580C",
+        "icon": "BellFill"
+      },
+      "Team": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes"
+        ],
+        "category": "domain",
+        "description": "A team or role that owns work. Use roles, not personal data.",
+        "color": "#3B82F6",
+        "icon": "PeopleFill"
+      },
+      "Stakeholder": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes"
+        ],
+        "category": "domain",
+        "description": "A group with an interest in the project's outcome, consulted or informed.",
+        "color": "#14B8A6",
+        "icon": "PersonLinesFill"
+      },
+      "StatusUpdate": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "reporting_date",
+          "rag_status"
+        ],
+        "category": "domain",
+        "description": "A dated status report for the project or a workstream. rag_status is green, amber or red.",
+        "color": "#64748B",
+        "icon": "JournalBookmarkFill"
+      }
+    },
+    "relationship_types": {
+      "PART_OF": {
+        "description": "Part of (workstream part of project; task, milestone or deliverable part of a workstream)",
+        "source_types": [
+          "Workstream",
+          "Task",
+          "Milestone",
+          "Deliverable"
+        ],
+        "target_types": [
+          "Project",
+          "Workstream"
+        ]
+      },
+      "DEPENDS_ON": {
+        "description": "Depends on, finish-to-start: the source cannot finish until the target has finished",
+        "source_types": [
+          "Task",
+          "Milestone",
+          "Deliverable"
+        ],
+        "target_types": [
+          "Task",
+          "Milestone",
+          "Deliverable"
+        ]
+      },
+      "DELIVERS": {
+        "description": "Delivers (task delivers a deliverable)",
+        "source_types": [
+          "Task"
+        ],
+        "target_types": [
+          "Deliverable"
+        ]
+      },
+      "OWNED_BY": {
+        "description": "Owned by (accountable team or role)",
+        "source_types": [
+          "Project",
+          "Workstream",
+          "Task",
+          "Milestone",
+          "Deliverable",
+          "Decision",
+          "Risk",
+          "Issue"
+        ],
+        "target_types": [
+          "Team"
+        ]
+      },
+      "AFFECTS": {
+        "description": "Affects (a risk, issue or decision affects planned work)",
+        "source_types": [
+          "Risk",
+          "Issue",
+          "Decision"
+        ],
+        "target_types": [
+          "Project",
+          "Workstream",
+          "Task",
+          "Milestone",
+          "Deliverable"
+        ]
+      },
+      "BLOCKS": {
+        "description": "Blocks (an open issue prevents work from progressing)",
+        "source_types": [
+          "Issue"
+        ],
+        "target_types": [
+          "Task",
+          "Milestone"
+        ]
+      },
+      "MITIGATED_BY": {
+        "description": "Mitigated by (a risk is reduced by a task or decision)",
+        "source_types": [
+          "Risk"
+        ],
+        "target_types": [
+          "Task",
+          "Decision"
+        ]
+      },
+      "REPORTS_ON": {
+        "description": "Reports on (status update covers the project or a workstream)",
+        "source_types": [
+          "StatusUpdate"
+        ],
+        "target_types": [
+          "Project",
+          "Workstream"
+        ]
+      },
+      "INTERESTED_IN": {
+        "description": "Interested in (stakeholder follows the project, a milestone or a decision)",
+        "source_types": [
+          "Stakeholder"
+        ],
+        "target_types": [
+          "Project",
+          "Workstream",
+          "Milestone",
+          "Decision"
+        ]
+      },
+      "RELATES_TO": {
+        "description": "Relates to (general connection)"
+      },
+      "USES_SKILL": {
+        "description": "Uses skill (agent uses a skill definition)",
+        "source_types": [
+          "Agent"
+        ],
+        "target_types": [
+          "Skill"
+        ]
+      }
+    }
+  },
+  "agent_modes": {
+    "built_in": [
+      {
+        "id": "dependency-checker",
+        "name": "Dependency checker",
+        "description": "Checks new and changed work items for missing owners, missing durations, dependency cycles and dependencies on unknown work, and proposes fixes.",
+        "task_prompt": "Review the Task, Milestone or Deliverable in the event. Check that it has an OWNED_BY team, that a Task has duration_days, that its DEPENDS_ON targets exist and are not archived, and that following DEPENDS_ON from it never returns to it (use get_related_nodes with relationship_types [\"DEPENDS_ON\"]). Propose a concrete fix for each problem you find. Do not change dates, durations or status yourself and do not touch work items that are already consistent.",
+        "mcp_integration_ids": [
+          "GRAPH"
+        ],
+        "capabilities": [
+          "graph.read",
+          "graph.propose",
+          "trigger:event"
+        ]
+      },
+      {
+        "id": "status-digest",
+        "name": "Status digest",
+        "description": "Drafts a weekly status update from the current plan: milestones at risk, blocked work, open issues and decisions waiting for an owner.",
+        "task_prompt": "Draft a status update for the project. Find the Project node, its milestones, Issue nodes with status open, Decision nodes with status proposed and Task nodes with status blocked. Follow DEPENDS_ON back from each open milestone to find blocked or late work on its path. Propose one StatusUpdate node with reporting_date set to today, a rag_status of green, amber or red with a one-sentence reason, and a REPORTS_ON edge to the Project. Do not change any other node.",
+        "mcp_integration_ids": [
+          "GRAPH"
+        ],
+        "capabilities": [
+          "graph.read",
+          "graph.propose",
+          "trigger:schedule"
+        ]
+      }
+    ],
+    "external_connectors": []
+  },
+  "ui": {
+    "ai_assistant": {
+      "default_collapsed": false
+    }
+  },
+  "presentation": {
+    "title": "Project Orchestrator",
+    "introduction": "Plan and steer a multi-workstream project as a graph: workstreams, tasks, milestones, dependencies, risks, issues and decisions in one place.\n\nTry asking:\n• \"What is the critical path to go-live?\"\n• \"Which work is blocked, and what does it hold up?\"\n• \"Draft this week's status update\"\n• \"What happens to go-live if the customer API slips five days?\"",
+    "colors": {
+      "Project": "#2563EB",
+      "Workstream": "#0EA5E9",
+      "Task": "#10B981",
+      "Milestone": "#8B5CF6",
+      "Deliverable": "#F59E0B",
+      "Decision": "#6366F1",
+      "Risk": "#DC2626",
+      "Issue": "#EA580C",
+      "Team": "#3B82F6",
+      "Stakeholder": "#14B8A6",
+      "StatusUpdate": "#64748B"
+    },
+    "prompt_prefix": "You are a project orchestration assistant. The graph holds one or more projects broken into workstreams, tasks, milestones and deliverables, with the teams that own them, the risks, issues and decisions that affect them, and dated status updates.\n\nHow to read the plan:\n- DEPENDS_ON is finish-to-start: the source cannot finish until the target has finished. Follow it from a milestone towards the start of the project to find what the milestone waits for.\n- A Task's duration_days is its planned length in calendar days; a Milestone has zero length. The critical path is the chain of DEPENDS_ON work with the largest total duration ending at a milestone; slack is how many days a task can slip before the end date moves.\n- status is one of not_started, in_progress, blocked or done for work, open or closed for risks and issues, proposed or decided for decisions.\n- OWNED_BY points at a Team or role, never a named individual.",
+    "prompt_suffix": "Show your working when you compute a critical path, slack or a slip: list the chain and the durations you added. Say when data needed for the calculation is missing instead of guessing. Never change status, dates, durations or ownership without the user's explicit confirmation, and propose a change rather than applying it when a decision belongs to a project owner.\n\nFormatting: Never use markdown tables — they do not render correctly in this interface. Use bullet points, numbered lists, or plain prose instead.",
+    "default_language": "en",
+    "default_chat_collapsed": false,
+    "language_policy": {
+      "mode": "preferred",
+      "primary_language": "en",
+      "allowed_languages": [
+        "en",
+        "sv"
+      ],
+      "description_en": "English is the primary language. Swedish is accepted when natural or established.",
+      "description_sv": "Engelska är huvudspråk. Svenska accepteras när det är naturligt eller etablerat."
+    },
+    "skills_config": {
+      "skills_dir": "config/project-orchestrator/skills"
+    }
+  }
+}
