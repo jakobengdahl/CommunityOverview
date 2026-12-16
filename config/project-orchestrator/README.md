@@ -26,7 +26,7 @@ from that plan.
 | skill | `skills/critical-path`, `skills/slip-impact`, `skills/status-update` | Used by agent runs. The profile's `skills_dir` replaces `config/default/skills`, so the default skills (such as Impact Analysis) are not loaded with this profile. The interactive assistant does not load skill files; the same procedures are in the prompt prefix |
 | view | `templates/critical-path.json`, `templates/dependencies-by-workstream.json` | Read-only profile templates (template contract v1) |
 | prompt | `prompts/orchestration-prompts.md` | Chat prompts a user types; nothing for an operator to place |
-| documentation | `README.md`, `WALKTHROUGH.md`, `MARKETPLACE.md` | Operator guide, walkthrough and worked scenario, listing copy and pilot questions |
+| documentation | `README.md`, `WALKTHROUGH.md` | Operator guide, walkthrough and worked scenario |
 
 The prompt prefix and suffix are in `presentation` in `schema_config.json`; the
 agents' task prompts are in `agent_modes.built_in`. No component is absent.

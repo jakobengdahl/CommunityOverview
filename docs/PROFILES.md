@@ -28,7 +28,7 @@ config/
     graph.json                # Fictional example project
     skills/                   # Critical path, slip impact, status update
     templates/                # Read-only views: critical path, dependencies
-    README.md                 # Operator guide (plus WALKTHROUGH.md, MARKETPLACE.md)
+    README.md                 # Operator guide (plus WALKTHROUGH.md)
   scb/                        # SCB (Statistics Sweden) profile
     schema_config.json        # Custom metadata model
     .env                      # Profile-specific secrets (git-ignored)

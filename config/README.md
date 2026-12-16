@@ -24,7 +24,7 @@ config/
     graph.json               # Fictional example project
     skills/                  # Critical path, slip impact, status update
     templates/               # Read-only views (profile templates)
-    README.md                # Operator guide; WALKTHROUGH.md, MARKETPLACE.md
+    README.md                # Operator guide; WALKTHROUGH.md
   scb/                       # Statistics Sweden (SCB) profile
     schema_config.json       # SCB-specific node types
   test/                      # Test profile

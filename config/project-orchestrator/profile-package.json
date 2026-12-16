@@ -16,13 +16,8 @@
   },
   "files": [
     {
-      "path": "MARKETPLACE.md",
-      "sha256": "a1ccd11592231cd9d0214577ec4636114dfcac96fb65852d07ffb5a8c49c6a08",
-      "role": "documentation"
-    },
-    {
       "path": "README.md",
-      "sha256": "38ca3dab0e8cbd1f51b3b3c7e17894a4e39eaa43a6e3c09faa5cf62a192fcb16",
+      "sha256": "6e9ac82f65953475cc9c73351c51abf084502c037b508a0cd1301a6acaa7f406",
       "role": "documentation"
     },
     {
