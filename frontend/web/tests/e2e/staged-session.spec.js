@@ -60,8 +60,11 @@ test('session controls stay on one row across desktop and mobile', async ({ page
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('.floating-header-hamburger').click();
   await expect(page.locator('.floating-header-title')).toHaveClass(/is-expanded/);
+  await page.locator('.floating-header').evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
   await expect.poll(async () => (await header.boundingBox()).x).toBeGreaterThan(200);
-  await assertRow();
+  await expect(assertRow).toPass();
   await history.click();
   await expect(page.getByRole('dialog', { name: 'Recent nodes' })).toBeVisible();
   await page.keyboard.press('Escape');
