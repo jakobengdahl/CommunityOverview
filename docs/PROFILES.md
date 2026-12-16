@@ -780,7 +780,9 @@ install steps and what each changes, validation, removal and recovery).
 - **Views:** two read-only profile templates under `templates/` (see
   [TEMPLATES_CONTRACT.md](TEMPLATES_CONTRACT.md)). Insert them with
   `mode: "reference"` to show the seed's own nodes; the default copy insertion
-  creates new graph nodes.
+  creates new graph nodes without scheduling data (template snapshots carry
+  only `color`/`icon` metadata), so the critical-path, slip and status
+  procedures apply to the seed's nodes, not to copies.
 - **Agents:** two `agent_modes.built_in` definitions, `dependency-checker`
   (event-triggered) and `status-digest` (scheduled). They run only once an
   operator creates an Agent node for them and gives it a trigger (event

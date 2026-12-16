@@ -12,7 +12,7 @@ import pytest
 
 from backend.config import config_loader
 from backend.core.storage import GraphStorage
-from backend.core.template_store import validate_template
+from backend.core.template_store import ALLOWED_METADATA, validate_template
 from backend.skills.loader import SkillsLoader
 from scripts.strip_profile_runtime_nodes import strip
 
@@ -31,6 +31,7 @@ CRITICAL_PATH = [
     "task-hypercare-rota",
     "ms-go-live",
 ]
+SCHEDULING_FIELDS = {"duration_days", "status", "percent_complete", "target_date"}
 
 
 def _load(name):
@@ -138,7 +139,7 @@ def test_worked_scenario_critical_path_and_slips(delays, expected):
         assert len({workstream[n] for n in CRITICAL_PATH if n in workstream}) >= 3
 
 
-def test_views_are_valid_templates_of_seed_nodes_without_lane_overlap():
+def test_views_are_valid_templates_of_seed_nodes_without_scheduling_data_or_lane_overlap():
     graph = _load("graph.json")
     nodes = {n["id"]: n for n in graph["nodes"]}
     templates = {
@@ -153,6 +154,10 @@ def test_views_are_valid_templates_of_seed_nodes_without_lane_overlap():
                 seed["type"],
                 seed["name"],
             )
+            # WALKTHROUGH.md: copy insertion carries no scheduling data.
+            assert not set(node["snapshot"]["metadata"]) & SCHEDULING_FIELDS
+            assert SCHEDULING_FIELDS & set(seed["metadata"])
+    assert not ALLOWED_METADATA & SCHEDULING_FIELDS
     assert [n["source_node_id"] for n in templates["critical-path.json"]["nodes"]] == (
         CRITICAL_PATH
     )

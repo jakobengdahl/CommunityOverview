@@ -50,9 +50,12 @@ The profile ships two read-only templates:
 
 Insert a view into a session **by reference** (`insert_template` with
 `mode: "reference"`) to show the example's own nodes; this changes only the
-session. The default copy insertion creates new graph nodes, so use it only
-when you want a copy of the example. The views fit the example project; save
-your own templates for your project.
+session. The default copy insertion creates new graph nodes with only the
+name, type, summary, description, tags and subtypes of each item: templates
+never carry `duration_days`, `status`, `percent_complete` or `target_date`.
+The critical-path, slip and status procedures cannot run on a copy until you
+add that data, so ask them about the example's own nodes. The views fit the
+example project; save your own templates for your project.
 
 ## Worked scenario
 
