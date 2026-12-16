@@ -149,6 +149,11 @@
   border-color: #666;
 }
 
+.settings-dialog-sign-in-link {
+  display: inline-block;
+  text-decoration: none;
+}
+
 .settings-dialog-reset-btn {
   margin: 2px 0 4px 10px;
 }

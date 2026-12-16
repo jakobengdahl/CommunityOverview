@@ -367,6 +367,15 @@ const useGraphStore = create((set, get) => ({
   // LLM availability (null = not yet fetched, true/false = known)
   llmAvailable: null,
 
+  // Who may do what here, from /ui/capabilities: whether an auth layer exists
+  // (null until known), whether the hook grants this user the admin action,
+  // the built-in sign-in page, if any, and whether exporting the whole graph
+  // needs that admin action (null until known).
+  authActive: null,
+  adminCapability: false,
+  signInUrl: null,
+  exportRequiresAdmin: null,
+
   // Model profiles (see backend/config/model_profiles.py). Empty profiles list
   // means no profiles are configured — the chat UI has nothing to select from
   // and uses the legacy single-provider path implicitly.
@@ -694,6 +703,15 @@ const useGraphStore = create((set, get) => ({
   setStats: (stats) => set({ stats }),
 
   setLlmAvailable: (available) => set({ llmAvailable: available }),
+
+  setAccessCapabilities: ({ auth_active, admin, sign_in_url, export_requires_admin } = {}) =>
+    set({
+      authActive: typeof auth_active === 'boolean' ? auth_active : null,
+      adminCapability: admin === true,
+      signInUrl: typeof sign_in_url === 'string' && sign_in_url ? sign_in_url : null,
+      exportRequiresAdmin:
+        typeof export_requires_admin === 'boolean' ? export_requires_admin : null,
+    }),
 
   // Apply the /ui/capabilities "model_profiles" payload: stores the enabled
   // profile list and preselects the default profile for the chat UI.

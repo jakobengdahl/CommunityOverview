@@ -2,6 +2,9 @@
 
 Configuration profiles allow you to run the application with different metadata models, presentation settings, and environment variables. Each profile is a directory under `config/` that can override the default configuration.
 
+For the proposed guided profile package format, see the
+[draft package contract](PROFILE_PACKAGE_CONTRACT.md). It does not add an installer.
+
 ## Directory Structure
 
 ```

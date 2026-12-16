@@ -51,10 +51,12 @@ is a historical archive.
 
 | Document | Covers |
 |---|---|
+| [PROFILE_PACKAGE_CONTRACT.md](PROFILE_PACKAGE_CONTRACT.md) | Draft guided profile package contract |
 | [COMMAND_BOX_DESIGN.md](COMMAND_BOX_DESIGN.md) | Unified command box placement, suggestions, keyboard and accessibility interaction design (approved; registry, providers and chat composer implemented) |
 | [CORE_RUNTIME_AND_EXTENSION_ENABLEMENT.md](CORE_RUNTIME_AND_EXTENSION_ENABLEMENT.md) | Public-core enablement plan for standalone/embedded/extensible runtime modes |
 | [CORE_ENABLEMENT_IMPLEMENTATION_PLAN.md](CORE_ENABLEMENT_IMPLEMENTATION_PLAN.md) | Concrete implementation slices for the runtime/extension enablement above |
 | [PLUGIN_RUNTIME_CORE_ENABLEMENT.md](PLUGIN_RUNTIME_CORE_ENABLEMENT.md) | Generic core work to load, discover, and manage plugins at runtime |
+| [design/NODE_VISUAL_RULES.md](design/NODE_VISUAL_RULES.md) | Proposed node shape and sticker rules, precedence and compatibility |
 | [design/ard-discovery.md](design/ard-discovery.md) | Publishing the MCP server and its skills in an ARD manifest at `/.well-known/ard.json`, per discovery mode |
 | [design/mcp-attachment-public-read.md](design/mcp-attachment-public-read.md) | Security spec for opt-in anonymous read of attachment text over MCP: settings, limits, fail-closed boot rules, threat model, test plan |
 

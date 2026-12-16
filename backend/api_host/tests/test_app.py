@@ -755,6 +755,34 @@ class TestExportEndpoints:
         assert data["export_boundary"]["export_kind"] == "full"
         assert data["export_boundary"]["selection_mode"] == "default"
 
+    @pytest.mark.parametrize("requires_admin", [False, True])
+    @pytest.mark.parametrize("admin", [False, True])
+    def test_export_requires_admin_only_when_configured(
+        self, app_config, requires_admin, admin
+    ):
+        """With EXPORT_REQUIRES_ADMIN every whole-graph export route refuses a
+        reader the hook does not grant admin; without it read access suffices.
+        /ui/capabilities reports the setting."""
+        from backend.runtime.authorization import (
+            GRAPH_ACTION_ADMIN,
+            DefaultGraphAuthorizationHook,
+            GraphAuthorizationDecision,
+        )
+
+        class AdminHook(DefaultGraphAuthorizationHook):
+            def evaluate(self, context):
+                if context.action == GRAPH_ACTION_ADMIN:
+                    return GraphAuthorizationDecision(allowed=admin)
+                return super().evaluate(context)
+
+        config = dataclasses.replace(app_config, export_requires_admin=requires_admin)
+        client = TestClient(create_app(config, authorization_hook=AdminHook()))
+        expected = 403 if requires_admin and not admin else 200
+        for path in ("/api/export", "/api/export/archive", "/export_graph"):
+            assert client.get(path).status_code == expected, path
+        capabilities = client.get("/ui/capabilities").json()
+        assert capabilities["export_requires_admin"] is requires_admin
+
     def test_export_graph_error_hides_traceback(self, test_app: TestClient):
         """A failing export returns a generic 500 with no traceback leaked."""
         graph_service = test_app.app.state.graph_service
@@ -934,6 +962,99 @@ class TestUiCapabilitiesEndpoint:
         data = TestClient(create_app(config)).get("/ui/capabilities").json()
         assert data["staged_sessions"] is True
         assert data["session_write_mode_default"] == "staged"
+
+    def test_capabilities_admin_and_auth_off_without_auth_or_hook(self, app_config):
+        """A local instance without auth reports no auth layer, no sign-in and,
+        under the default hook, no admin capability."""
+        config = dataclasses.replace(app_config, trust_front_layer_actor=False)
+        with patch.dict(os.environ):
+            os.environ.pop("LOGOUT_REDIRECT_URL", None)
+            data = TestClient(create_app(config)).get("/ui/capabilities").json()
+        assert data["auth_active"] is False
+        assert data["admin"] is False
+        assert data["sign_in_url"] is None
+
+    @pytest.mark.parametrize(
+        "auth_fields,headers",
+        [
+            (
+                {"mcp_basic_auth": True, "auth_enabled": False, "auth_password": "pw"},
+                {},
+            ),
+            ({"trust_front_layer_actor": True}, {}),
+            (
+                {"auth_enabled": True, "auth_password": "", "auth_bearer_token": "tk"},
+                {"Authorization": "Bearer tk"},
+            ),
+        ],
+        ids=["iap", "front-layer", "bearer-only"],
+    )
+    def test_capabilities_auth_without_built_in_sign_in(
+        self, app_config, auth_fields, headers
+    ):
+        """Where the web UI is authenticated outside the built-in form login
+        (IAP, a trusted front layer, bearer tokens), auth is active but no
+        sign-in URL is offered, and admin still follows the default hook."""
+        config = dataclasses.replace(
+            app_config, **{"trust_front_layer_actor": False, **auth_fields}
+        )
+        with patch.dict(os.environ):
+            os.environ.pop("LOGOUT_REDIRECT_URL", None)
+            data = (
+                TestClient(create_app(config))
+                .get("/ui/capabilities", headers=headers)
+                .json()
+            )
+        assert data["auth_active"] is True
+        assert data["admin"] is False
+        assert data["sign_in_url"] is None
+
+    @pytest.mark.parametrize("grant", [False, True])
+    def test_capabilities_admin_follows_the_hook_for_the_signed_in_user(
+        self, app_config, grant
+    ):
+        """``admin`` is the hook's decision on the admin action for the
+        request's own actor; the form login is offered as the sign-in URL."""
+        import base64
+
+        from backend.runtime.authorization import (
+            GRAPH_ACTION_ADMIN,
+            DefaultGraphAuthorizationHook,
+            GraphAuthorizationDecision,
+        )
+
+        class AdminHook(DefaultGraphAuthorizationHook):
+            def evaluate(self, context):
+                if context.action == GRAPH_ACTION_ADMIN:
+                    return GraphAuthorizationDecision(
+                        allowed=grant and context.actor.get("actor_id") == "admin"
+                    )
+                return super().evaluate(context)
+
+        config = dataclasses.replace(
+            app_config, auth_enabled=True, auth_username="admin", auth_password="pw"
+        )
+        client = TestClient(create_app(config, authorization_hook=AdminHook()))
+        creds = base64.b64encode(b"admin:pw").decode()
+        data = client.get(
+            "/ui/capabilities", headers={"Authorization": f"Basic {creds}"}
+        ).json()
+        assert data["auth_active"] is True
+        assert data["admin"] is grant
+        assert data["sign_in_url"] == "/auth/login"
+
+    @pytest.mark.parametrize(
+        "next_path,expected", [("/web/?x=1", "/web/?x=1"), ("//evil", "/web/")]
+    )
+    def test_signin_page_keeps_only_a_safe_return_target(
+        self, test_app, next_path, expected
+    ):
+        """GET /auth/login serves the login form, returning only to same-origin paths."""
+        import html
+
+        response = test_app.get("/auth/login", params={"next": next_path})
+        assert response.status_code == 200
+        assert f'value="{html.escape(expected, quote=True)}"' in response.text
 
 
 class TestStartupDiagnosticsLlmCheck:

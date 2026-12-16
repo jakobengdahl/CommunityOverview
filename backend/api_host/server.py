@@ -250,6 +250,7 @@ def _build_runtime(config, graph_storage, authorization_hook, runtime_extensions
         federation_manager=federation_manager,
         authorization_hook=authorization_hook,
         attachment_settings=build_attachment_settings(config, graph_storage),
+        export_requires_admin=config.export_requires_admin,
     )
 
     # Run federation startup sync (best effort, never blocks startup on failures)

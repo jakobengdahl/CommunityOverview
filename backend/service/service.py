@@ -120,8 +120,10 @@ class GraphService:
         authorization_hook: Optional[GraphAuthorizationHook] = None,
         attachment_settings: Optional[AttachmentSettings] = None,
         runtime_extensions=None,
+        export_requires_admin: bool = False,
     ):
         self._storage = storage
+        self.export_requires_admin = export_requires_admin
         if runtime_extensions is not None:
             storage.runtime_extensions = runtime_extensions
         self._federation_manager = federation_manager
@@ -1690,14 +1692,22 @@ class GraphService:
     def export_graph(self) -> Dict[str, Any]:
         return self._read(
             "export_graph",
-            lambda storage: views.export_graph(storage, self._authorization_hook),
+            lambda storage: views.export_graph(
+                storage,
+                self._authorization_hook,
+                requires_admin=self.export_requires_admin,
+            ),
         )
 
     def export_graph_archive(self) -> Dict[str, Any]:
         """Build the vector-aware export archive (ZIP). See
         ``backend.service.graph_archive`` and
         docs/adr/0007-vector-aware-export-archive.md."""
-        return views.export_graph_archive(self._storage, self._authorization_hook)
+        return views.export_graph_archive(
+            self._storage,
+            self._authorization_hook,
+            requires_admin=self.export_requires_admin,
+        )
 
     # ==================== Import ====================
 

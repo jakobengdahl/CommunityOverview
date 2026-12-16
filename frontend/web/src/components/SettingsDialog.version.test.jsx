@@ -1,7 +1,10 @@
+// covers: frontend/web/src/components/SettingsDialog.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import SettingsDialog from './SettingsDialog';
 import { getBuildInfo } from '../buildInfo';
+import useGraphStore from '../store/graphStore';
+import useUserPreferencesStore from '../store/userPreferencesStore';
 
 vi.mock('../buildInfo', () => ({ getBuildInfo: vi.fn() }));
 vi.mock('../i18n', () => ({
@@ -33,5 +36,69 @@ describe('SettingsDialog version line', () => {
     getBuildInfo.mockReturnValue({ version: '', sha: '' });
     render(<SettingsDialog stats={null} onClose={() => {}} />);
     expect(screen.getByText('[settings.version]: [settings.version_unknown]')).toBeInTheDocument();
+  });
+});
+
+describe('SettingsDialog access gating', () => {
+  beforeEach(() => {
+    getBuildInfo.mockReturnValue({ version: '', sha: '' });
+    useUserPreferencesStore.setState({ signedIn: false });
+  });
+
+  const renderWith = (capabilities) => {
+    useGraphStore.getState().setAccessCapabilities(capabilities);
+    render(<SettingsDialog stats={null} onClose={() => {}} />);
+  };
+
+  // One row per auth mode, as /ui/capabilities reports it. IAP/front-layer
+  // and bearer-only share a shape: auth is active, no built-in sign-in.
+  it.each([
+    ['no auth', { auth_active: false, sign_in_url: null }, false, false, 'no_sign_in'],
+    [
+      'built-in password',
+      { auth_active: true, sign_in_url: '/auth/login' },
+      true,
+      true,
+      'signed_out',
+    ],
+    ['IAP/front-layer', { auth_active: true, sign_in_url: null }, true, false, 'managed_sign_in'],
+    ['bearer-only', { auth_active: true, sign_in_url: null }, true, false, 'managed_sign_in'],
+  ])(
+    '%s: Log out=%s, sign-in link=%s, signed-out hint=%s',
+    (_mode, capabilities, logout, link, hint) => {
+      useGraphStore.setState({ llmAvailable: true });
+      renderWith(capabilities);
+      expect(screen.queryByText('[menu.logout]') !== null).toBe(logout);
+      expect(screen.queryByRole('link', { name: '[settings.sign_in]' }) !== null).toBe(link);
+      expect(screen.getByText(`[settings.hide_classic_surfaces_${hint}]`)).toBeInTheDocument();
+    }
+  );
+
+  // Export appears exactly where the backend would serve it: for every reader
+  // when export needs only read access, inside Admin for an admin otherwise.
+  it.each([
+    ['read access suffices', { export_requires_admin: false, admin: false }, true, false],
+    ['admin required, not admin', { export_requires_admin: true, admin: false }, false, false],
+    ['admin required, admin', { export_requires_admin: true, admin: true }, true, true],
+  ])('%s: Export=%s, inside Admin=%s', (_case, capabilities, exportShown, inAdmin) => {
+    renderWith({ auth_active: false, ...capabilities });
+    expect(screen.queryByText('[menu.export_graph]') !== null).toBe(exportShown);
+    expect(screen.queryByText('[settings.admin_section]') !== null).toBe(inAdmin);
+  });
+
+  it('shows neither Admin nor Log out before capabilities load', () => {
+    renderWith({});
+    expect(screen.queryByText('[menu.export_graph]')).toBeNull();
+    expect(screen.queryByText('[menu.logout]')).toBeNull();
+  });
+
+  it('links the sign-in page with a return to the current page', () => {
+    useGraphStore.setState({ llmAvailable: true });
+    window.history.replaceState(null, '', '/web/?session=s1');
+    renderWith({ auth_active: true, sign_in_url: '/auth/login' });
+    expect(screen.getByRole('link', { name: '[settings.sign_in]' })).toHaveAttribute(
+      'href',
+      `/auth/login?next=${encodeURIComponent('/web/?session=s1')}`
+    );
   });
 });
