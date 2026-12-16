@@ -1,8 +1,8 @@
 # Guided profile package contract v1
 
 **Draft for owner approval.** This contract specifies a portable delivery and
-pilot review format; it does not describe an implemented package loader or
-marketplace. A guided profile brings together a domain model and guidance for
+review format; it does not describe an implemented package loader or
+package registry. A guided profile brings together a domain model and guidance for
 using it. It is separate from a configuration profile, a graph, a session, and
 an individual [template](TEMPLATES_CONTRACT.md).
 
@@ -97,34 +97,3 @@ For an upgrade, compare the installed and proposed versions, permissions,
 schema and data effects; repeat compatibility review and customer confirmation.
 Rollback must identify the prior configuration and any separately authorized
 restoration of data. Do not automatically delete or overwrite customer edits.
-
-## Pilot acceptance
-
-Apply the following gates independently to **each of the four selected pilot
-profiles**. A profile is accepted only when its evidence identifies its exact
-package id/version and reviewer; an aggregate demonstration does not substitute
-for four results. Selection and approval of the four profiles remain with the
-owner. Record evidence outside the package in the appropriate review record,
-without publishing customer data.
-
-- **Completeness and provenance:** inventory and digests match; source, rights,
-  versions, component omissions and documentation are reviewed. The walkthrough
-  demonstrates a meaningful domain outcome with the supplied example data.
-- **Compatibility and behavior:** record the application revision, environment
-  and dependencies tested. Load the schema and skills, validate seed references,
-  and exercise each included view, prompt and agent definition using the stated
-  prerequisites; record results and limitations. Agent execution and external
-  connections require explicit approval and appropriate test credentials.
-- **Boundary and recovery:** demonstrate an isolated first start with the seed,
-  and a start with existing active data preserved. Show any proposed existing
-  graph import or template insertion as a separately authorized operation;
-  verify backup and recovery instructions in an isolated target. Record effects
-  and any failure or partial-effect handling.
-- **Governance and usability:** review minimum permissions, triggers and
-  provenance; verify no secrets or customer data ship. A representative user
-  can follow the walkthrough, understand example versus customer data, and
-  confirm the proposed effects. Record reviewer/customer confirmation, outcome,
-  unresolved limitations and owner acceptance before pilot use.
-
-These are acceptance criteria for a curated pilot, not a claim that the four
-packages exist or that the marketplace is available.
