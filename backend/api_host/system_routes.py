@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, HTMLResponse
 from fastapi import Path as FastAPIPath
 
@@ -266,6 +266,15 @@ def register_system_routes(
     #   - no auth: simple redirect to local logged-out page
     # This endpoint is exempt from auth middleware so it never loops.
     logout_redirect_url_env = os.environ.get("LOGOUT_REDIRECT_URL")
+
+    @app.get("/auth/login")
+    async def auth_login_page(next_path: str = Query("/web/", alias="next")):
+        """The sign-in form, for a user who opts in from an unguarded page."""
+        target = next_path if is_safe_next_path(next_path) else "/web/"
+        return HTMLResponse(
+            content=render_signin_page(next_path=target),
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.post("/auth/login")
     async def auth_login(

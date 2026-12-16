@@ -14,6 +14,7 @@ authorized as the caller rather than as an anonymous request.
 """
 
 import logging
+import os
 import functools
 import asyncio
 import json
@@ -607,13 +608,53 @@ def create_ui_router(
         ``session_write_mode_default`` say whether a session can be created
         staged here, so the UI offers the choice only where the backend would
         accept it (docs/SESSION_OVERLAY_CONTRACT.md §5, §17).
+
+        ``auth_active`` says whether the instance or a trusted front layer
+        authenticates users, ``admin`` whether the authorization hook grants
+        this request the ``admin`` action, and ``sign_in_url`` where the
+        built-in form login lives (null when there is none).
         """
+        from backend.api_host.middleware import (
+            AUTHENTICATED_PRINCIPAL_SCOPE_KEY,
+            compute_auth_active,
+        )
         from backend.llm.llm_providers import get_llm_availability
         from backend.config import config_loader
+        from backend.runtime.authorization import GRAPH_ACTION_ADMIN
+        from backend.service.access import evaluate_graph_access
 
         llm = get_llm_availability()
-        write_modes = getattr(http_request.app.state, "write_modes", None)
+        state = http_request.app.state
+        write_modes = getattr(state, "write_modes", None)
+        config = getattr(state, "config", None)
+        graph_service = getattr(state, "graph_service", None)
+        admin = False
+        if graph_service is not None:
+            with use_request_authorization(
+                headers=http_request.headers,
+                authenticated_principal=http_request.scope.get(
+                    AUTHENTICATED_PRINCIPAL_SCOPE_KEY
+                ),
+            ):
+                admin = evaluate_graph_access(
+                    graph_service.authorization_hook,
+                    action=GRAPH_ACTION_ADMIN,
+                    target="admin_settings",
+                ).allowed
+        auth_active = config is not None and (
+            compute_auth_active(config)
+            or config.trust_front_layer_actor
+            or bool(os.environ.get("LOGOUT_REDIRECT_URL"))
+        )
+        form_login = (
+            config is not None
+            and config.auth_enabled
+            and bool(config.auth_username and config.auth_password)
+        )
         return {
+            "auth_active": bool(auth_active),
+            "admin": admin,
+            "sign_in_url": "/auth/login" if form_login else None,
             "llm_available": llm["available"],
             "llm_provider": llm["provider"],
             "model_profiles": config_loader.get_model_profiles_public(),
