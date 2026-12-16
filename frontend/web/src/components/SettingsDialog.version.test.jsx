@@ -53,57 +53,38 @@ describe('SettingsDialog access gating', () => {
   // One row per auth mode, as /ui/capabilities reports it. IAP/front-layer
   // and bearer-only share a shape: auth is active, no built-in sign-in.
   it.each([
-    [
-      'no auth',
-      { auth_active: false, admin: false, sign_in_url: null },
-      true,
-      false,
-      false,
-      'no_sign_in',
-    ],
+    ['no auth', { auth_active: false, sign_in_url: null }, false, false, 'no_sign_in'],
     [
       'built-in password',
-      { auth_active: true, admin: false, sign_in_url: '/auth/login' },
-      false,
+      { auth_active: true, sign_in_url: '/auth/login' },
       true,
       true,
       'signed_out',
     ],
-    [
-      'IAP/front-layer',
-      { auth_active: true, admin: false, sign_in_url: null },
-      false,
-      true,
-      false,
-      'managed_sign_in',
-    ],
-    [
-      'IAP/front-layer admin',
-      { auth_active: true, admin: true, sign_in_url: null },
-      true,
-      true,
-      false,
-      'managed_sign_in',
-    ],
-    [
-      'bearer-only',
-      { auth_active: true, admin: false, sign_in_url: null },
-      false,
-      true,
-      false,
-      'managed_sign_in',
-    ],
+    ['IAP/front-layer', { auth_active: true, sign_in_url: null }, true, false, 'managed_sign_in'],
+    ['bearer-only', { auth_active: true, sign_in_url: null }, true, false, 'managed_sign_in'],
   ])(
-    '%s: Admin=%s, Log out=%s, sign-in link=%s, signed-out hint=%s',
-    (_mode, capabilities, admin, logout, link, hint) => {
+    '%s: Log out=%s, sign-in link=%s, signed-out hint=%s',
+    (_mode, capabilities, logout, link, hint) => {
       useGraphStore.setState({ llmAvailable: true });
       renderWith(capabilities);
-      expect(screen.queryByText('[menu.export_graph]') !== null).toBe(admin);
       expect(screen.queryByText('[menu.logout]') !== null).toBe(logout);
       expect(screen.queryByRole('link', { name: '[settings.sign_in]' }) !== null).toBe(link);
       expect(screen.getByText(`[settings.hide_classic_surfaces_${hint}]`)).toBeInTheDocument();
     }
   );
+
+  // Export appears exactly where the backend would serve it: for every reader
+  // when export needs only read access, inside Admin for an admin otherwise.
+  it.each([
+    ['read access suffices', { export_requires_admin: false, admin: false }, true, false],
+    ['admin required, not admin', { export_requires_admin: true, admin: false }, false, false],
+    ['admin required, admin', { export_requires_admin: true, admin: true }, true, true],
+  ])('%s: Export=%s, inside Admin=%s', (_case, capabilities, exportShown, inAdmin) => {
+    renderWith({ auth_active: false, ...capabilities });
+    expect(screen.queryByText('[menu.export_graph]') !== null).toBe(exportShown);
+    expect(screen.queryByText('[settings.admin_section]') !== null).toBe(inAdmin);
+  });
 
   it('shows neither Admin nor Log out before capabilities load', () => {
     renderWith({});

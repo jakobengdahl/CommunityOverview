@@ -45,6 +45,7 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
     authActive,
     adminCapability,
     signInUrl,
+    exportRequiresAdmin,
   } = useGraphStore();
   const { signedIn, preferences, saving, saveFailed, setHideClassicSurfaces } =
     useUserPreferencesStore();
@@ -147,6 +148,16 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
               </button>
               <p className="settings-dialog-field-hint">{t('settings.metamodel_explorer_hint')}</p>
 
+              <div className="settings-dialog-section-divider" />
+            </>
+          )}
+
+          {exportRequiresAdmin === false && (
+            <>
+              <button className="settings-dialog-menu-item" onClick={() => onExportGraph?.()}>
+                <Download size={14} />
+                <span>{t('menu.export_graph')}</span>
+              </button>
               <div className="settings-dialog-section-divider" />
             </>
           )}
@@ -273,8 +284,9 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
             </>
           )}
 
-          {/* Without any auth layer the one local user is the operator. */}
-          {(adminCapability || authActive === false) && (
+          {/* Export is the section's only action, and the backend refuses it
+              without the admin action, so the section follows that grant. */}
+          {exportRequiresAdmin === true && adminCapability && (
             <>
               <div className="settings-dialog-section-divider" />
               <div className="settings-dialog-section-title">{t('settings.admin_section')}</div>

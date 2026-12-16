@@ -1266,14 +1266,13 @@ Settings while this is in effect.
 The AI assistant always responds in the language you write in, regardless of the
 UI language.
 
-#### Admin
+#### Export graph
 
-| Action | Description |
-|--------|-------------|
-| **Export graph** | Downloads the graph you can see as a JSON file |
-
-The Admin section is shown to users the installation grants the admin role. An
-installation without sign-in has a single local user, who always sees it.
+**Export graph** downloads the graph you can see as a JSON file. By default
+everyone who can read the graph may export it, and the action sits above
+**View**. An installation can restrict export to administrators; the action then
+moves into an **Admin** section, shown only to users the installation grants the
+admin role.
 
 #### Log out
 
