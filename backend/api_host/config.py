@@ -259,6 +259,13 @@ class AppConfig:
             os.getenv("TRUST_FRONT_LAYER_ACTOR", "false").lower() == "true"
         )
     )
+    # True makes whole-graph export (GET /api/export, /api/export/archive,
+    # /export_graph) require the hook's admin action on top of read access.
+    export_requires_admin: bool = field(
+        default_factory=lambda: (
+            os.getenv("EXPORT_REQUIRES_ADMIN", "false").lower() == "true"
+        )
+    )
     # When set to False, /mcp and /execute_tool bypass auth even if auth_enabled=True.
     # When None (default / env var absent), MCP follows auth_enabled — no behaviour change.
     mcp_auth_enabled: Optional[bool] = field(

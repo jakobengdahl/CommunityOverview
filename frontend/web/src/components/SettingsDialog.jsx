@@ -42,6 +42,10 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
     resetChatPanelToDefault,
     schema,
     llmAvailable,
+    authActive,
+    adminCapability,
+    signInUrl,
+    exportRequiresAdmin,
   } = useGraphStore();
   const { signedIn, preferences, saving, saveFailed, setHideClassicSurfaces } =
     useUserPreferencesStore();
@@ -148,6 +152,16 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
             </>
           )}
 
+          {exportRequiresAdmin === false && (
+            <>
+              <button className="settings-dialog-menu-item" onClick={() => onExportGraph?.()}>
+                <Download size={14} />
+                <span>{t('menu.export_graph')}</span>
+              </button>
+              <div className="settings-dialog-section-divider" />
+            </>
+          )}
+
           <div className="settings-dialog-section-title">{t('menu.view_section')}</div>
           <button
             className="settings-dialog-menu-item"
@@ -210,8 +224,22 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
               <p className="settings-dialog-field-hint">
                 {signedIn
                   ? t('settings.hide_classic_surfaces_hint')
-                  : t('settings.hide_classic_surfaces_signed_out')}
+                  : signInUrl
+                    ? t('settings.hide_classic_surfaces_signed_out')
+                    : authActive
+                      ? t('settings.hide_classic_surfaces_managed_sign_in')
+                      : t('settings.hide_classic_surfaces_no_sign_in')}
               </p>
+              {!signedIn && signInUrl && (
+                <a
+                  className="settings-dialog-type-details-btn settings-dialog-reset-btn settings-dialog-sign-in-link"
+                  href={`${signInUrl}?next=${encodeURIComponent(
+                    window.location.pathname + window.location.search
+                  )}`}
+                >
+                  {t('settings.sign_in')}
+                </a>
+              )}
               {saveFailed && (
                 <p className="settings-dialog-field-hint settings-dialog-field-error" role="alert">
                   {t('settings.hide_classic_surfaces_error')}
@@ -256,26 +284,33 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
             </>
           )}
 
-          <div className="settings-dialog-section-divider" />
-          <div className="settings-dialog-section-title">{t('settings.admin_section')}</div>
-          <button className="settings-dialog-menu-item" onClick={() => onExportGraph?.()}>
-            <Download size={14} />
-            <span>{t('menu.export_graph')}</span>
-          </button>
+          {/* Export is the section's only action, and the backend refuses it
+              without the admin action, so the section follows that grant. */}
+          {exportRequiresAdmin === true && adminCapability && (
+            <>
+              <div className="settings-dialog-section-divider" />
+              <div className="settings-dialog-section-title">{t('settings.admin_section')}</div>
+              <button className="settings-dialog-menu-item" onClick={() => onExportGraph?.()}>
+                <Download size={14} />
+                <span>{t('menu.export_graph')}</span>
+              </button>
+            </>
+          )}
 
-          {/* Logout is always shown — redirect is harmless regardless of
-              AUTH_ENABLED. Backend routes /auth/logout and /logged-out are
-              exempt from auth middleware so the user never gets stuck. */}
-          <div className="settings-dialog-section-divider" />
-          <button
-            className="settings-dialog-menu-item settings-dialog-menu-item-logout"
-            onClick={() => {
-              window.location.href = '/auth/logout';
-            }}
-          >
-            <BoxArrowRight size={14} />
-            <span>{t('menu.logout')}</span>
-          </button>
+          {authActive && (
+            <>
+              <div className="settings-dialog-section-divider" />
+              <button
+                className="settings-dialog-menu-item settings-dialog-menu-item-logout"
+                onClick={() => {
+                  window.location.href = '/auth/logout';
+                }}
+              >
+                <BoxArrowRight size={14} />
+                <span>{t('menu.logout')}</span>
+              </button>
+            </>
+          )}
 
           <div className="settings-dialog-version">
             {t('settings.version')}:{' '}

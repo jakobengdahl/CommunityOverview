@@ -771,6 +771,12 @@ class TestDeepMetadataDelivery:
 
 
 class TestCopyPayloadTuples:
+    def test_mutable_leaves_are_copied_at_root_and_in_containers(self):
+        leaf = bytearray(b"payload")
+        for copied in (_copy_payload(leaf), _copy_payload({"leaf": [leaf]})["leaf"][0]):
+            assert copied == leaf
+            assert copied is not leaf
+
     def test_tuples_keep_order_type_and_share_nothing_with_the_source(self):
         source = ((1, 2), [3], {"k": [4]})
         for root in (source, {"t": source}, [source]):
