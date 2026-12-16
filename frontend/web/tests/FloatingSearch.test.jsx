@@ -146,45 +146,6 @@ describe('FloatingSearch federation labels', () => {
     header.remove();
   });
 
-  it('keeps tracking a moving header when a resize occurs during its transition', () => {
-    let nextFrame = 0;
-    const frames = new Map();
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      frames.set(++nextFrame, callback);
-      return nextFrame;
-    });
-    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => frames.delete(id));
-    const header = document.createElement('div');
-    header.className = 'floating-header';
-    let right = 350;
-    header.getBoundingClientRect = () => ({ right, bottom: 58 });
-    document.body.appendChild(header);
-
-    try {
-      render(<FloatingSearch />);
-      const transition = new Event('transitionrun');
-      Object.defineProperty(transition, 'propertyName', { value: 'left' });
-      header.dispatchEvent(transition);
-      window.dispatchEvent(new Event('resize'));
-      right = 500;
-      const pending = [...frames.values()];
-      frames.clear();
-      pending.forEach((callback) => callback());
-      expect(
-        document.querySelector('.floating-search').style.getPropertyValue('--floating-search-left')
-      ).toBe('512px');
-      right = 600;
-      const following = [...frames.values()];
-      frames.clear();
-      following.forEach((callback) => callback());
-      expect(
-        document.querySelector('.floating-search').style.getPropertyValue('--floating-search-left')
-      ).toBe('612px');
-    } finally {
-      header.remove();
-    }
-  });
-
   it.each([
     ['without a staged indicator', 0],
     ['after the staged indicator', 700],

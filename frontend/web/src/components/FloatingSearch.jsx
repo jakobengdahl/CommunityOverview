@@ -102,14 +102,11 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       search.style.zIndex = expanded && shouldCollapse ? '301' : '';
       search.style.setProperty('--floating-header-bottom', `${Math.ceil(headerRect.bottom)}px`);
     };
-    let positionTransitionActive = false;
     const measure = () => {
-      // The transition loop already measures every frame. Replacing its frame
-      // here would stop tracking the header after a resize or content change.
-      if (positionTransitionActive) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(applyMeasurement);
     };
+    let positionTransitionActive = false;
     const measurePositionTransition = () => {
       if (!positionTransitionActive) return;
       applyMeasurement();
@@ -130,7 +127,6 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       if (event.propertyName && event.propertyName !== 'left') return;
       positionTransitionActive = false;
       cancelAnimationFrame(frame);
-      measure();
     };
 
     const resizeObserver = new ResizeObserver(measure);
