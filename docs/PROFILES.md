@@ -468,7 +468,7 @@ allowlist or inward.
 
 | Skill | Profile | Description |
 |-------|---------|-------------|
-| Impact Analysis | default (all profiles) | Traces which nodes depend on a given node and assesses what would be affected by a change. Uses standard graph tools only. |
+| Impact Analysis | default (and profiles without their own `skills_dir`) | Traces which nodes depend on a given node and assesses what would be affected by a change. Uses standard graph tools only. |
 | Graph Analysis | stat-metadata | Analyses graph patterns, clusters, hub nodes, and non-obvious connections. |
 | GSIM Lineage & Change Impact | stat-metadata | Traces data lineage through the GSIM metadata chain and assesses impact of classification/code list version changes. Uses `get_lineage`, `assess_change_impact`, `get_impact_report`. |
 | Critical Path | project-orchestrator | Computes the critical path to a milestone and the slack of near-critical work from `DEPENDS_ON` edges and `duration_days`. Read-only. |
@@ -772,16 +772,20 @@ install steps and what each changes, validation, removal and recovery).
   `percent_complete`), `Milestone`, `Deliverable`, `Decision`, `Risk`, `Issue`,
   `Team`, `Stakeholder` and `StatusUpdate`. Owners are teams or roles, not people.
 - **Dependencies:** `DEPENDS_ON` is finish-to-start between tasks, milestones and
-  deliverables; durations are calendar days. The three profile skills compute the
-  critical path, slack and slip effects from them.
+  deliverables; durations are calendar days. The prompt prefix carries the
+  critical-path, slip and status-update procedures for the interactive
+  assistant; the three `SKILL.md` files hold them in full for agent runs, the
+  only path that loads `skills_dir`. The profile's `skills_dir` replaces the
+  default one, so Impact Analysis is not loaded with it.
 - **Views:** two read-only profile templates under `templates/` (see
   [TEMPLATES_CONTRACT.md](TEMPLATES_CONTRACT.md)). Insert them with
   `mode: "reference"` to show the seed's own nodes; the default copy insertion
   creates new graph nodes.
 - **Agents:** two `agent_modes.built_in` definitions, `dependency-checker`
   (event-triggered) and `status-digest` (scheduled). They run only once an
-  operator creates an Agent node for them; the guide recommends
-  `autonomy_level: propose`.
+  operator creates an Agent node for them and gives it a trigger (event
+  subscription filters, or `metadata.schedule` with a scheduler); the guide
+  recommends `autonomy_level: propose`.
 - **Seed:** `graph.json` is a fictional example project in four workstreams. It
   is copied only on a first start with no active graph, like any profile seed.
 

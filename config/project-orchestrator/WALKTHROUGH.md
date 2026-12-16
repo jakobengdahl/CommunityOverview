@@ -46,7 +46,7 @@ The profile ships two read-only templates:
 - **Critical path to go-live** — the eight items on the critical path, left
   to right.
 - **Dependencies by workstream** — every task and milestone in one lane per
-  workstream, placed by earliest start, with DEPENDS_ON edges.
+  workstream, in columns ordered by earliest start, with DEPENDS_ON edges.
 
 Insert a view into a session **by reference** (`insert_template` with
 `mode: "reference"`) to show the example's own nodes; this changes only the

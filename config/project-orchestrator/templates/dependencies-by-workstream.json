@@ -2,7 +2,7 @@
   "schema_version": 1,
   "template_id": "9100-0000-0000-0002",
   "name": "Dependencies by workstream",
-  "description": "Every task and milestone of the example project in one lane per workstream, placed left to right by earliest start, with their DEPENDS_ON edges. Insert by reference to look at the seed nodes; a copy creates new nodes.",
+  "description": "Every task and milestone of the example project in one lane per workstream, in columns ordered left to right by earliest start, with their DEPENDS_ON edges. Insert by reference to look at the seed nodes; a copy creates new nodes.",
   "tags": [
     "project-orchestrator",
     "dependencies"
@@ -49,7 +49,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 252.0,
+        "x": 1040.0,
         "y": 0.0
       },
       "hidden": false,
@@ -70,7 +70,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 140.0,
+        "x": 520.0,
         "y": 0.0
       },
       "hidden": false,
@@ -91,7 +91,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 882.0,
+        "x": 1820.0,
         "y": 0.0
       },
       "hidden": false,
@@ -133,7 +133,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 112.0,
+        "x": 260.0,
         "y": 220.0
       },
       "hidden": false,
@@ -154,7 +154,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 252.0,
+        "x": 1040.0,
         "y": 220.0
       },
       "hidden": false,
@@ -175,7 +175,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 462.0,
+        "x": 1300.0,
         "y": 220.0
       },
       "hidden": false,
@@ -196,7 +196,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 1022.0,
+        "x": 2080.0,
         "y": 220.0
       },
       "hidden": false,
@@ -238,7 +238,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 168.0,
+        "x": 780.0,
         "y": 440.0
       },
       "hidden": false,
@@ -259,7 +259,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 602.0,
+        "x": 1560.0,
         "y": 440.0
       },
       "hidden": false,
@@ -280,7 +280,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 882.0,
+        "x": 1820.0,
         "y": 440.0
       },
       "hidden": false,
@@ -322,7 +322,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 882.0,
+        "x": 1820.0,
         "y": 660.0
       },
       "hidden": false,
@@ -343,7 +343,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 1022.0,
+        "x": 2080.0,
         "y": 660.0
       },
       "hidden": false,
@@ -364,7 +364,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 252.0,
+        "x": 1040.0,
         "y": 880.0
       },
       "hidden": false,
@@ -385,7 +385,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 602.0,
+        "x": 1560.0,
         "y": 880.0
       },
       "hidden": false,
@@ -406,7 +406,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 1022.0,
+        "x": 2080.0,
         "y": 880.0
       },
       "hidden": false,
@@ -427,7 +427,7 @@
         "metadata": {}
       },
       "position": {
-        "x": 1078.0,
+        "x": 2340.0,
         "y": 880.0
       },
       "hidden": false,
@@ -632,12 +632,12 @@
         "geometry": {
           "x": -40.0,
           "y": -40.0,
-          "w": 1182.0,
+          "w": 2120.0,
           "h": 180.0,
           "rotation": 0
         },
         "size": {
-          "w": 1182.0,
+          "w": 2120.0,
           "h": 180.0
         },
         "label": "Platform",
@@ -662,12 +662,12 @@
         "geometry": {
           "x": -40.0,
           "y": 180.0,
-          "w": 1322.0,
+          "w": 2380.0,
           "h": 180.0,
           "rotation": 0
         },
         "size": {
-          "w": 1322.0,
+          "w": 2380.0,
           "h": 180.0
         },
         "label": "Data migration",
@@ -693,12 +693,12 @@
         "geometry": {
           "x": -40.0,
           "y": 400.0,
-          "w": 1182.0,
+          "w": 2120.0,
           "h": 180.0,
           "rotation": 0
         },
         "size": {
-          "w": 1182.0,
+          "w": 2120.0,
           "h": 180.0
         },
         "label": "Portal experience",
@@ -723,12 +723,12 @@
         "geometry": {
           "x": -40.0,
           "y": 620.0,
-          "w": 1322.0,
+          "w": 2380.0,
           "h": 180.0,
           "rotation": 0
         },
         "size": {
-          "w": 1322.0,
+          "w": 2380.0,
           "h": 180.0
         },
         "label": "Change and training",
@@ -746,18 +746,18 @@
         "type": "group",
         "kind": "group",
         "position": {
-          "x": 212.0,
+          "x": 1000.0,
           "y": 840.0
         },
         "geometry": {
-          "x": 212.0,
+          "x": 1000.0,
           "y": 840.0,
-          "w": 1126.0,
+          "w": 1600.0,
           "h": 180.0,
           "rotation": 0
         },
         "size": {
-          "w": 1126.0,
+          "w": 1600.0,
           "h": 180.0
         },
         "label": "Milestones",
@@ -776,7 +776,7 @@
   "bounds": {
     "x": -40.0,
     "y": -40.0,
-    "width": 1598.0,
+    "width": 2860.0,
     "height": 1180.0
   },
   "thumbnail": null

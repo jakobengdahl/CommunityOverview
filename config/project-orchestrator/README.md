@@ -2,8 +2,10 @@
 
 A guided profile for planning and steering a multi-workstream project as a
 graph. It is packaged to the draft
-[guided profile package contract](../../docs/PROFILE_PACKAGE_CONTRACT.md)
-(`profile-package.json` is the inventory) and installs through the existing
+guided profile package contract (`docs/PROFILE_PACKAGE_CONTRACT.md`, proposed
+in pull request #1354 and not yet on `main`; `contract_version` 1 and the
+shape of `profile-package.json`, the inventory, follow that draft and may
+change with it) and installs through the existing
 [profile mechanism](../../docs/PROFILES.md). The user walkthrough is
 [WALKTHROUGH.md](WALKTHROUGH.md).
 
@@ -21,13 +23,21 @@ from that plan.
 | --- | --- | --- |
 | schema | `schema_config.json` | 11 domain node types, 11 relationship types with source/target rules, presentation, two built-in agent definitions |
 | seed | `graph.json` | Fictional example project "Atlas customer portal relaunch": 43 nodes, 105 edges, four workstreams |
-| skill | `skills/critical-path`, `skills/slip-impact`, `skills/status-update` | Loaded in addition to the default skills |
+| skill | `skills/critical-path`, `skills/slip-impact`, `skills/status-update` | Used by agent runs. The profile's `skills_dir` replaces `config/default/skills`, so the default skills (such as Impact Analysis) are not loaded with this profile. The interactive assistant does not load skill files; the same procedures are in the prompt prefix |
 | view | `templates/critical-path.json`, `templates/dependencies-by-workstream.json` | Read-only profile templates (template contract v1) |
 | prompt | `prompts/orchestration-prompts.md` | Chat prompts a user types; nothing for an operator to place |
 | documentation | `README.md`, `WALKTHROUGH.md`, `MARKETPLACE.md` | Operator guide, walkthrough and worked scenario, listing copy and pilot questions |
 
 The prompt prefix and suffix are in `presentation` in `schema_config.json`; the
 agents' task prompts are in `agent_modes.built_in`. No component is absent.
+
+Where the procedures reach the assistant: the in-app chat and MCP clients get
+the prompt prefix and suffix, which carry the critical-path, slip and
+status-update procedures in short form. Only agent runs load the `SKILL.md`
+files from `skills_dir`. The MCP skill catalogue serves built-in and Skill-node
+skills, not this directory. To serve the full skill text to chat or MCP
+clients, create Skill nodes from the `SKILL.md` files (a graph write, done on
+request only).
 
 Every record in `graph.json` is fictional example data (tagged `example`). It
 names teams and roles, never people, organisations or prices.
@@ -52,13 +62,19 @@ names teams and roles, never people, organisations or prices.
 
 | Component | Reads | Writes | Tools / integrations | Triggers | Network | Credentials |
 | --- | --- | --- | --- | --- | --- | --- |
-| Critical Path, Slip Impact skills | graph | none | `search_graph`, `get_node_details`, `get_related_nodes` | user request | none | none |
-| Status Update skill | graph | one StatusUpdate node and one REPORTS_ON edge, after the user confirms | as above plus `add_nodes` | user request | none | none |
-| `dependency-checker` agent definition | graph | proposals only | `GRAPH` | graph events, once an operator creates and enables an Agent node | none | none |
-| `status-digest` agent definition | graph | proposals only | `GRAPH` | a schedule, once an operator creates and enables an Agent node | none | none |
+| Critical-path and slip procedures (prompt prefix; skill files for agent runs) | graph | none | `search_graph`, `get_node_details`, `get_related_nodes` | user request | none | none |
+| Status-update procedure (prompt prefix; skill file for agent runs) | graph | one StatusUpdate node and one REPORTS_ON edge, after the user confirms | as above plus `add_nodes` | user request | none | none |
+| `dependency-checker` agent definition | graph | proposals only | `GRAPH` | graph events matching the Agent's event subscription, once an operator creates and enables the Agent | none | none |
+| `status-digest` agent definition | graph | proposals only | `GRAPH` | `metadata.schedule` on the Agent node, with a scheduler running, once an operator sets both up | none | none |
 | Views | graph (reference insertion) | a session; copy insertion also creates graph nodes | `insert_template` | user request | none | none |
 
-The agent definitions are catalogue entries: shipping them runs nothing.
+The agent definitions are catalogue entries: shipping them runs nothing. The
+`trigger:` capability labels describe the intended trigger; they set up no
+subscription or schedule.
+
+"After the user confirms" is an instruction to the assistant, from the base
+chat prompt and this profile's prompt suffix; it is not a separate approval
+gate. Agents with `autonomy_level` `propose` are the gated path.
 
 ## Install
 
@@ -93,7 +109,22 @@ Each step says what it changes.
    customer asks for them: create an Agent node in built-in mode with
    `built_in_id` `dependency-checker` or `status-digest`, with
    `autonomy_level` `propose` so every write becomes a proposal a person
-   applies. See [EVENT_SUBSCRIPTIONS.md](../../docs/EVENT_SUBSCRIPTIONS.md#agent-modes).
+   applies. Then give each its trigger; an Agent node alone runs nothing:
+   - `dependency-checker`: an event subscription. `create_agent` creates and
+     links one; pass `filters` with `target.node_types` `Task`, `Milestone`
+     and `Deliverable` and `operations` `create` and `update`, since the
+     default filters match every change.
+   - `status-digest`: a `schedule` in the Agent node's `metadata`, added by
+     updating the node after it is created (for example
+     `{"day_of_week": "monday", "time": "08:00", "timezone": "UTC"}`), and a
+     scheduler: `AGENTS_SCHEDULER_ENABLED=true` or an external scheduler
+     calling `POST /agents/{id}/trigger`. `create_agent` always links an event
+     subscription and its default filters match every change, so narrow them
+     to something that rarely happens, for example `target.node_types`
+     `StatusUpdate` with `operations` `delete`.
+
+   See [EVENT_SUBSCRIPTIONS.md](../../docs/EVENT_SUBSCRIPTIONS.md#agent-modes)
+   and [AGENT_SCHEDULING.md](../../docs/AGENT_SCHEDULING.md).
 
 ## Validate
 

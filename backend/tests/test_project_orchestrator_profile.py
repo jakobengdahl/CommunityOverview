@@ -4,6 +4,7 @@
 import asyncio
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path, PurePosixPath
 
@@ -17,6 +18,8 @@ from scripts.strip_profile_runtime_nodes import strip
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROFILE_DIR = REPO_ROOT / "config" / "project-orchestrator"
+# CustomNode.css max-width: nodes in one lane closer than this overlap.
+NODE_MAX_WIDTH = 250
 MANIFEST_ROLES = {"schema", "seed", "skill", "agent", "view", "prompt", "documentation"}
 CRITICAL_PATH = [
     "task-profile-legacy-data",
@@ -135,7 +138,7 @@ def test_worked_scenario_critical_path_and_slips(delays, expected):
         assert len({workstream[n] for n in CRITICAL_PATH if n in workstream}) >= 3
 
 
-def test_views_are_valid_templates_of_seed_nodes():
+def test_views_are_valid_templates_of_seed_nodes_without_lane_overlap():
     graph = _load("graph.json")
     nodes = {n["id"]: n for n in graph["nodes"]}
     templates = {
@@ -153,10 +156,18 @@ def test_views_are_valid_templates_of_seed_nodes():
     assert [n["source_node_id"] for n in templates["critical-path.json"]["nodes"]] == (
         CRITICAL_PATH
     )
+    for doc in templates.values():
+        lanes = {}
+        for node in doc["nodes"]:
+            lanes.setdefault(node["position"]["y"], []).append(node["position"]["x"])
+        xs = [sorted(lane) for lane in lanes.values()]
+        assert min(b - a for lane in xs for a, b in zip(lane, lane[1:])) >= (
+            NODE_MAX_WIDTH
+        ), doc["name"]
     assert len({d["template_id"] for d in templates.values()}) == len(templates) == 2
 
 
-def test_manifest_lists_every_package_file_with_its_digest():
+def test_manifest_lists_every_file_with_its_digest_and_doc_links_resolve():
     manifest = _load("profile-package.json")
     on_disk = {
         p.relative_to(PROFILE_DIR).as_posix()
@@ -175,3 +186,9 @@ def test_manifest_lists_every_package_file_with_its_digest():
         assert entry["sha256"] == digest, entry["path"]
     roles = {f["role"] for f in manifest["files"]}
     assert {"schema", "documentation"} <= roles <= MANIFEST_ROLES
+    for entry in manifest["files"]:
+        if entry["path"].endswith(".md"):
+            doc = PROFILE_DIR / entry["path"]
+            for target in re.findall(r"\]\(([^)#\s]+)", doc.read_text("utf-8")):
+                if "://" not in target:
+                    assert (doc.parent / target).is_file(), (entry["path"], target)

@@ -10,7 +10,7 @@
   "published_at": "unreleased",
   "compatibility": {
     "tested_application": "The repository revision that contains this directory; verify with pytest backend/tests/test_project_orchestrator_profile.py",
-    "requires": "Default profile fallbacks for federation_config.json and .env; template store enabled (standard server). No extra dependencies.",
+    "requires": "Default profile fallbacks for federation_config.json and .env; template store enabled (standard server). No extra dependencies. Draft package contract from pull request #1354 (docs/PROFILE_PACKAGE_CONTRACT.md), not yet on main. The profile skills_dir replaces config/default/skills.",
     "storage": "File graph storage via start-dev.sh tested. Other backends need the seed imported through their own process.",
     "limitations": "Calendar-day durations and finish-to-start dependencies only; critical-path arithmetic is done by the assistant following the skills; views are snapshots of the example project. See README.md."
   },
@@ -22,12 +22,12 @@
     },
     {
       "path": "README.md",
-      "sha256": "23bfcb586b19066fc4757ea81c5e689ca0c86f1e66141d3543cb0f948c198b5a",
+      "sha256": "38ca3dab0e8cbd1f51b3b3c7e17894a4e39eaa43a6e3c09faa5cf62a192fcb16",
       "role": "documentation"
     },
     {
       "path": "WALKTHROUGH.md",
-      "sha256": "33dcfb7bf1481f229c650f78cce361b46ed20099dc9599296b5665fef4a0136e",
+      "sha256": "0030f30514f4d3015094efd3a9fbcd2436885d707e6b87e76513036dd3377d32",
       "role": "documentation"
     },
     {
@@ -42,7 +42,7 @@
     },
     {
       "path": "schema_config.json",
-      "sha256": "f0aed9d04fba9988c5f2aeb54214d487e14d2c324318519fe4584a28a2915df7",
+      "sha256": "9ab8fdeeadd86d0d2d3588efb8123254d37215cbcc3830a29621c491b3cafb47",
       "role": "schema"
     },
     {
@@ -67,7 +67,7 @@
     },
     {
       "path": "templates/dependencies-by-workstream.json",
-      "sha256": "0cbe42c8d49378f701f81b159a20e0200b6e5346b8bd60a0c2a349c255256c46",
+      "sha256": "f005fe3d2710654524b8e90226e40fbf49d0eed38ebbb9b446e4dc50b08a82c1",
       "role": "view"
     }
   ],
@@ -82,7 +82,7 @@
       "integrations": "none",
       "credentials": "none",
       "network": "none",
-      "triggers": "user request"
+      "triggers": "user request (interactive assistant via the prompt prefix; skill files load in agent runs only)"
     },
     "skills/status-update": {
       "graph": "read; writes one StatusUpdate node and one REPORTS_ON edge after user confirmation",
@@ -95,7 +95,7 @@
       "integrations": "none",
       "credentials": "none",
       "network": "none",
-      "triggers": "user request"
+      "triggers": "user request (interactive assistant via the prompt prefix; skill files load in agent runs only)"
     },
     "agent_modes.built_in.dependency-checker": {
       "graph": "read; proposals only",
@@ -105,7 +105,7 @@
       "integrations": "none",
       "credentials": "none",
       "network": "none",
-      "triggers": "graph events, only once an operator creates and enables an Agent node (optional)"
+      "triggers": "graph events matching the Agent's event subscription, only once an operator creates and enables the Agent (optional)"
     },
     "agent_modes.built_in.status-digest": {
       "graph": "read; proposals only",
@@ -115,7 +115,7 @@
       "integrations": "none",
       "credentials": "none",
       "network": "none",
-      "triggers": "schedule, only once an operator creates and enables an Agent node (optional)"
+      "triggers": "metadata.schedule on the Agent node with a scheduler running, only once an operator sets both up (optional)"
     },
     "templates": {
       "graph": "read for reference insertion; copy insertion creates nodes",
@@ -156,7 +156,7 @@
         "changes": "graph data"
       },
       {
-        "step": "Create built-in Agent nodes with autonomy_level propose, only on request",
+        "step": "Create built-in Agent nodes with autonomy_level propose, only on request, then give each its trigger (event subscription filters or metadata.schedule with a scheduler)",
         "changes": "graph data"
       }
     ]
