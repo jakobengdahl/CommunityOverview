@@ -611,8 +611,10 @@ def create_ui_router(
 
         ``auth_active`` says whether the instance or a trusted front layer
         authenticates users, ``admin`` whether the authorization hook grants
-        this request the ``admin`` action, and ``sign_in_url`` where the
-        built-in form login lives (null when there is none).
+        this request the ``admin`` action, ``sign_in_url`` where the
+        built-in form login lives (null when there is none), and
+        ``export_requires_admin`` whether whole-graph export also needs that
+        admin action (EXPORT_REQUIRES_ADMIN) or read access alone.
         """
         from backend.api_host.middleware import (
             AUTHENTICATED_PRINCIPAL_SCOPE_KEY,
@@ -661,6 +663,9 @@ def create_ui_router(
             "auth_active": bool(auth_active),
             "admin": admin,
             "sign_in_url": "/auth/login" if form_login else None,
+            "export_requires_admin": bool(
+                getattr(graph_service, "export_requires_admin", False)
+            ),
             "llm_available": llm["available"],
             "llm_provider": llm["provider"],
             "model_profiles": config_loader.get_model_profiles_public(),

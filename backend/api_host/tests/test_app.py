@@ -755,6 +755,34 @@ class TestExportEndpoints:
         assert data["export_boundary"]["export_kind"] == "full"
         assert data["export_boundary"]["selection_mode"] == "default"
 
+    @pytest.mark.parametrize("requires_admin", [False, True])
+    @pytest.mark.parametrize("admin", [False, True])
+    def test_export_requires_admin_only_when_configured(
+        self, app_config, requires_admin, admin
+    ):
+        """With EXPORT_REQUIRES_ADMIN every whole-graph export route refuses a
+        reader the hook does not grant admin; without it read access suffices.
+        /ui/capabilities reports the setting."""
+        from backend.runtime.authorization import (
+            GRAPH_ACTION_ADMIN,
+            DefaultGraphAuthorizationHook,
+            GraphAuthorizationDecision,
+        )
+
+        class AdminHook(DefaultGraphAuthorizationHook):
+            def evaluate(self, context):
+                if context.action == GRAPH_ACTION_ADMIN:
+                    return GraphAuthorizationDecision(allowed=admin)
+                return super().evaluate(context)
+
+        config = dataclasses.replace(app_config, export_requires_admin=requires_admin)
+        client = TestClient(create_app(config, authorization_hook=AdminHook()))
+        expected = 403 if requires_admin and not admin else 200
+        for path in ("/api/export", "/api/export/archive", "/export_graph"):
+            assert client.get(path).status_code == expected, path
+        capabilities = client.get("/ui/capabilities").json()
+        assert capabilities["export_requires_admin"] is requires_admin
+
     def test_export_graph_error_hides_traceback(self, test_app: TestClient):
         """A failing export returns a generic 500 with no traceback leaked."""
         graph_service = test_app.app.state.graph_service

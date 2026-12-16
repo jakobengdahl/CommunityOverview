@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Dict, List
 
 from backend.core import NodeType
 from backend.core.session_annotations import sanitize_saved_view_metadata
-from backend.runtime.authorization import GRAPH_ACTION_READ
+from backend.runtime.authorization import GRAPH_ACTION_ADMIN, GRAPH_ACTION_READ
 
 from . import access, graph_archive
 from .serializers import serialize_edges, serialize_node
@@ -407,10 +407,21 @@ def list_saved_views(
 def export_graph(
     storage: "GraphStorage",
     hook: "GraphAuthorizationHook",
+    *,
+    requires_admin: bool = False,
 ) -> Dict[str, Any]:
+    """The whole graph the caller may read; with ``requires_admin``
+    (EXPORT_REQUIRES_ADMIN) the hook must also grant the admin action."""
     from datetime import datetime, timezone
 
     from .serializers import serialize_edges as ser_edges, serialize_nodes as ser_nodes
+
+    if requires_admin:
+        denied = access.authorize_graph_access(
+            hook, action=GRAPH_ACTION_ADMIN, target="export_graph"
+        )
+        if denied is not None:
+            return denied
 
     decision = access.evaluate_graph_access(
         hook, action=GRAPH_ACTION_READ, target="export_graph"
@@ -458,6 +469,8 @@ def export_graph(
 def export_graph_archive(
     storage: "GraphStorage",
     hook: "GraphAuthorizationHook",
+    *,
+    requires_admin: bool = False,
 ) -> Dict[str, Any]:
     """Build the ZIP archive for ``GET /export/archive``.
 
@@ -473,7 +486,7 @@ def export_graph_archive(
     ``result.get("error_code") == "access_denied"``, exactly like every other
     caller of this module).
     """
-    document = export_graph(storage, hook)
+    document = export_graph(storage, hook, requires_admin=requires_admin)
     if document.get("error_code") == "access_denied":
         return document
 
