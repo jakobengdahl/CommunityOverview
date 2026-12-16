@@ -935,10 +935,20 @@ class TestUiCapabilitiesEndpoint:
         assert data["staged_sessions"] is True
         assert data["session_write_mode_default"] == "staged"
 
-    def test_capabilities_admin_and_auth_off_without_auth_or_hook(self, app_config):
-        """A local instance without auth reports no auth layer, no sign-in and,
-        under the default hook, no admin capability."""
-        config = dataclasses.replace(app_config, trust_front_layer_actor=False)
+    @pytest.mark.parametrize(
+        "auth_fields",
+        [{}, {"mcp_basic_auth": True, "auth_enabled": False, "auth_password": "pw"}],
+        ids=["no-auth", "mcp-only-auth"],
+    )
+    def test_capabilities_admin_and_auth_off_without_auth_or_hook(
+        self, app_config, auth_fields
+    ):
+        """An instance whose web UI is unauthenticated (no auth, or auth on the
+        MCP endpoints only) reports no auth layer, no sign-in and, under the
+        default hook, no admin capability."""
+        config = dataclasses.replace(
+            app_config, trust_front_layer_actor=False, **auth_fields
+        )
         with patch.dict(os.environ):
             os.environ.pop("LOGOUT_REDIRECT_URL", None)
             data = TestClient(create_app(config)).get("/ui/capabilities").json()

@@ -641,8 +641,10 @@ def create_ui_router(
                     action=GRAPH_ACTION_ADMIN,
                     target="admin_settings",
                 ).allowed
+        # mcp_basic_auth alone guards only the MCP endpoints, so the web UI
+        # stays unauthenticated and must not count as an auth layer.
         auth_active = config is not None and (
-            compute_auth_active(config)
+            (config.auth_enabled and compute_auth_active(config))
             or config.trust_front_layer_actor
             or bool(os.environ.get("LOGOUT_REDIRECT_URL"))
         )

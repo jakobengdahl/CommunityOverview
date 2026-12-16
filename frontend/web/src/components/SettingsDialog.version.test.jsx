@@ -71,10 +71,16 @@ describe('SettingsDialog access gating', () => {
     );
   });
 
-  it('shows no sign-in link when the instance has no sign-in', () => {
-    useGraphStore.setState({ llmAvailable: true });
-    renderWith({ auth_active: false, sign_in_url: null });
-    expect(screen.queryByRole('link', { name: '[settings.sign_in]' })).toBeNull();
-    expect(screen.getByText('[settings.hide_classic_surfaces_no_sign_in]')).toBeInTheDocument();
-  });
+  it.each([
+    [false, '[settings.hide_classic_surfaces_no_sign_in]'],
+    [true, '[settings.hide_classic_surfaces_signed_out]'],
+  ])(
+    'without a built-in sign-in page and auth_active=%s shows no link and %s',
+    (authActive, hint) => {
+      useGraphStore.setState({ llmAvailable: true });
+      renderWith({ auth_active: authActive, sign_in_url: null });
+      expect(screen.queryByRole('link', { name: '[settings.sign_in]' })).toBeNull();
+      expect(screen.getByText(hint)).toBeInTheDocument();
+    }
+  );
 });

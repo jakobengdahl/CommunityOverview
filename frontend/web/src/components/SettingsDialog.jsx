@@ -213,7 +213,7 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
               <p className="settings-dialog-field-hint">
                 {signedIn
                   ? t('settings.hide_classic_surfaces_hint')
-                  : signInUrl
+                  : signInUrl || authActive
                     ? t('settings.hide_classic_surfaces_signed_out')
                     : t('settings.hide_classic_surfaces_no_sign_in')}
               </p>
