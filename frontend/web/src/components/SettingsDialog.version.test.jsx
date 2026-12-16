@@ -50,18 +50,68 @@ describe('SettingsDialog access gating', () => {
     render(<SettingsDialog stats={null} onClose={() => {}} />);
   };
 
+  // One row per auth mode, as /ui/capabilities reports it. IAP/front-layer
+  // and bearer-only share a shape: auth is active, no built-in sign-in.
   it.each([
-    [{ auth_active: false, admin: false }, true, false],
-    [{ auth_active: true, admin: false }, false, true],
-    [{ auth_active: true, admin: true }, true, true],
-    [{}, false, false],
-  ])('with %o shows Admin=%s and Log out=%s', (capabilities, admin, logout) => {
-    renderWith(capabilities);
-    expect(screen.queryByText('[menu.export_graph]') !== null).toBe(admin);
-    expect(screen.queryByText('[menu.logout]') !== null).toBe(logout);
+    [
+      'no auth',
+      { auth_active: false, admin: false, sign_in_url: null },
+      true,
+      false,
+      false,
+      'no_sign_in',
+    ],
+    [
+      'built-in password',
+      { auth_active: true, admin: false, sign_in_url: '/auth/login' },
+      false,
+      true,
+      true,
+      'signed_out',
+    ],
+    [
+      'IAP/front-layer',
+      { auth_active: true, admin: false, sign_in_url: null },
+      false,
+      true,
+      false,
+      'managed_sign_in',
+    ],
+    [
+      'IAP/front-layer admin',
+      { auth_active: true, admin: true, sign_in_url: null },
+      true,
+      true,
+      false,
+      'managed_sign_in',
+    ],
+    [
+      'bearer-only',
+      { auth_active: true, admin: false, sign_in_url: null },
+      false,
+      true,
+      false,
+      'managed_sign_in',
+    ],
+  ])(
+    '%s: Admin=%s, Log out=%s, sign-in link=%s, signed-out hint=%s',
+    (_mode, capabilities, admin, logout, link, hint) => {
+      useGraphStore.setState({ llmAvailable: true });
+      renderWith(capabilities);
+      expect(screen.queryByText('[menu.export_graph]') !== null).toBe(admin);
+      expect(screen.queryByText('[menu.logout]') !== null).toBe(logout);
+      expect(screen.queryByRole('link', { name: '[settings.sign_in]' }) !== null).toBe(link);
+      expect(screen.getByText(`[settings.hide_classic_surfaces_${hint}]`)).toBeInTheDocument();
+    }
+  );
+
+  it('shows neither Admin nor Log out before capabilities load', () => {
+    renderWith({});
+    expect(screen.queryByText('[menu.export_graph]')).toBeNull();
+    expect(screen.queryByText('[menu.logout]')).toBeNull();
   });
 
-  it('offers the sign-in page, returning here, only where one exists', () => {
+  it('links the sign-in page with a return to the current page', () => {
     useGraphStore.setState({ llmAvailable: true });
     window.history.replaceState(null, '', '/web/?session=s1');
     renderWith({ auth_active: true, sign_in_url: '/auth/login' });
@@ -70,17 +120,4 @@ describe('SettingsDialog access gating', () => {
       `/auth/login?next=${encodeURIComponent('/web/?session=s1')}`
     );
   });
-
-  it.each([
-    [false, '[settings.hide_classic_surfaces_no_sign_in]'],
-    [true, '[settings.hide_classic_surfaces_signed_out]'],
-  ])(
-    'without a built-in sign-in page and auth_active=%s shows no link and %s',
-    (authActive, hint) => {
-      useGraphStore.setState({ llmAvailable: true });
-      renderWith({ auth_active: authActive, sign_in_url: null });
-      expect(screen.queryByRole('link', { name: '[settings.sign_in]' })).toBeNull();
-      expect(screen.getByText(hint)).toBeInTheDocument();
-    }
-  );
 });

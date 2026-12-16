@@ -496,6 +496,7 @@
     "hide_classic_surfaces_hint": "Hides the search bar and the add-node and view buttons; use the assistant's command box instead. Menus stay available.",
     "hide_classic_surfaces_signed_out": "Sign in to use this setting.",
     "hide_classic_surfaces_no_sign_in": "This setting needs a signed-in user, and this instance has no sign-in.",
+    "hide_classic_surfaces_managed_sign_in": "This setting needs a signed-in user; sign-in is managed by your deployment.",
     "sign_in": "Sign in",
     "hide_classic_surfaces_error": "The setting could not be saved. Your previous choice still applies."
   },

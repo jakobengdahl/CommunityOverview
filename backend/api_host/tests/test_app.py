@@ -935,24 +935,49 @@ class TestUiCapabilitiesEndpoint:
         assert data["staged_sessions"] is True
         assert data["session_write_mode_default"] == "staged"
 
-    @pytest.mark.parametrize(
-        "auth_fields",
-        [{}, {"mcp_basic_auth": True, "auth_enabled": False, "auth_password": "pw"}],
-        ids=["no-auth", "mcp-only-auth"],
-    )
-    def test_capabilities_admin_and_auth_off_without_auth_or_hook(
-        self, app_config, auth_fields
-    ):
-        """An instance whose web UI is unauthenticated (no auth, or auth on the
-        MCP endpoints only) reports no auth layer, no sign-in and, under the
-        default hook, no admin capability."""
-        config = dataclasses.replace(
-            app_config, trust_front_layer_actor=False, **auth_fields
-        )
+    def test_capabilities_admin_and_auth_off_without_auth_or_hook(self, app_config):
+        """A local instance without auth reports no auth layer, no sign-in and,
+        under the default hook, no admin capability."""
+        config = dataclasses.replace(app_config, trust_front_layer_actor=False)
         with patch.dict(os.environ):
             os.environ.pop("LOGOUT_REDIRECT_URL", None)
             data = TestClient(create_app(config)).get("/ui/capabilities").json()
         assert data["auth_active"] is False
+        assert data["admin"] is False
+        assert data["sign_in_url"] is None
+
+    @pytest.mark.parametrize(
+        "auth_fields,headers",
+        [
+            (
+                {"mcp_basic_auth": True, "auth_enabled": False, "auth_password": "pw"},
+                {},
+            ),
+            ({"trust_front_layer_actor": True}, {}),
+            (
+                {"auth_enabled": True, "auth_password": "", "auth_bearer_token": "tk"},
+                {"Authorization": "Bearer tk"},
+            ),
+        ],
+        ids=["iap", "front-layer", "bearer-only"],
+    )
+    def test_capabilities_auth_without_built_in_sign_in(
+        self, app_config, auth_fields, headers
+    ):
+        """Where the web UI is authenticated outside the built-in form login
+        (IAP, a trusted front layer, bearer tokens), auth is active but no
+        sign-in URL is offered, and admin still follows the default hook."""
+        config = dataclasses.replace(
+            app_config, **{"trust_front_layer_actor": False, **auth_fields}
+        )
+        with patch.dict(os.environ):
+            os.environ.pop("LOGOUT_REDIRECT_URL", None)
+            data = (
+                TestClient(create_app(config))
+                .get("/ui/capabilities", headers=headers)
+                .json()
+            )
+        assert data["auth_active"] is True
         assert data["admin"] is False
         assert data["sign_in_url"] is None
 

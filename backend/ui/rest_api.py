@@ -641,10 +641,14 @@ def create_ui_router(
                     action=GRAPH_ACTION_ADMIN,
                     target="admin_settings",
                 ).allowed
-        # mcp_basic_auth alone guards only the MCP endpoints, so the web UI
-        # stays unauthenticated and must not count as an auth layer.
+        # Each mode that authenticates the web UI counts: the built-in
+        # middleware on every endpoint (AUTH_ENABLED with a password or bearer
+        # token); the Cloud Run + IAP mode (MCP_BASIC_AUTH without
+        # AUTH_ENABLED), where IAP guards the UI and /auth/logout clears the
+        # IAP cookie; a trusted front layer; or an external logout target.
         auth_active = config is not None and (
             (config.auth_enabled and compute_auth_active(config))
+            or (config.mcp_basic_auth and not config.auth_enabled)
             or config.trust_front_layer_actor
             or bool(os.environ.get("LOGOUT_REDIRECT_URL"))
         )
