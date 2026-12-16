@@ -143,7 +143,16 @@ The schema sketch checks structure, bounds and closed objects. Semantic
 validation additionally requires unique rule IDs, known sticker IDs, known
 explicit types and fields eligible for each explicit type. Invalid entries or
 references must yield a diagnostic identifying the rule and be isolated on
-startup; valid rules and the graph still load. A malformed or unsupported root
+startup; valid rules and the graph still load. Before filtering invalid entries,
+group every object entry whose `id` is a valid schema name by its exact,
+case-sensitive ID. If an ID occurs more than once, isolate every entry in that
+group, even if some have other validation errors or are identical. Report a
+collision diagnostic for each entry, identifying its ID and original array index;
+entries without a valid ID receive their own validation diagnostics. For
+example, two `urgent` rules selecting `alert` and `warning` both get isolated,
+while a uniquely named valid rule still loads, regardless of array order or
+priority. The same applies if one `urgent` entry has an unknown sticker. A
+malformed or unsupported root
 version disables the entire ruleset with a diagnostic. For live config writes,
 reject the candidate atomically instead of silently dropping entries, consistent
 with the current loader's candidate path. Validation must occur server-side and
