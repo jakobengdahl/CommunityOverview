@@ -3248,6 +3248,33 @@ class TestViewSessionTools:
 
         assert manager.get_session("9999-0002").state["node_refs"] == [node_id]
 
+    def test_a_failed_write_leaves_no_unsaved_session_stored(self, view_session_chat):
+        service, mock_llm, manager = view_session_chat
+        failing = [
+            {"name": "add_nodes_to_session", "input": {"node_ids": ["no-such-node"]}},
+            {
+                "name": "update_annotation",
+                "input": {"annotation_id": "no-such-annotation", "text": "t"},
+            },
+            {
+                "name": "apply_visualization_layout",
+                "input": {"positions": {"a": {"x": 1}}},
+            },
+        ]
+        payloads = []
+        for tool in failing:
+            mock_llm.reset()
+            mock_llm.mock_tool_calls = [tool]
+            service.process_message(
+                [{"role": "user", "content": "go"}],
+                visualization_session_id="9999-0005",
+            )
+            payloads += _tool_result_payloads(mock_llm)
+
+        assert len(payloads) == 3
+        assert all(p.get("error") or p.get("success") is False for p in payloads)
+        assert manager.get_session("9999-0005") is None
+
     def test_only_a_write_to_an_unsaved_valid_session_materialises(
         self, view_session_chat
     ):
@@ -3316,7 +3343,7 @@ class TestViewSessionTools:
             actor_id="owner", authenticated_principal={"kind": "user", "id": "owner"}
         ):
             cards = []
-            for _ in range(2):
+            for turn_session in (session.id, session.id, None):
                 mock_llm.reset()
                 mock_llm.mock_tool_call_sequence = [
                     [{"name": "get_schema", "input": {}}],
@@ -3324,7 +3351,7 @@ class TestViewSessionTools:
                 ]
                 result = service.process_message(
                     [{"role": "user", "content": "arrange"}],
-                    visualization_session_id=session.id,
+                    visualization_session_id=turn_session,
                 )
                 # The refusal is the model's, not a result for the canvas.
                 assert "error_code" not in (result["toolResult"] or {})
@@ -3333,11 +3360,16 @@ class TestViewSessionTools:
                 mismatched = service.confirm_action(
                     cards[0]["token"], cards[0]["conversation_id"]
                 )
+                # A turn attached to no session does not adopt the confirmer's.
+                sessionless = service.confirm_action(
+                    cards[2]["token"], cards[2]["conversation_id"]
+                )
             confirmed = service.confirm_action(
                 cards[1]["token"], cards[1]["conversation_id"]
             )
 
         assert mismatched["outcome"] == "failed"
+        assert sessionless["outcome"] == "failed"
         assert confirmed["outcome"] == "ok"
         assert confirmed["result"]["session_view_changed"] is True
         assert manager.get_session(session.id).state["positions"]["a"] == {

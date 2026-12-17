@@ -74,6 +74,7 @@ import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
 import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
+import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
 import { applyTheme } from './utils/theme';
 import { CommandRegistryContext, createCommandRegistry } from './commands/commandRegistry';
 import { buildAppCommands } from './commands/appCommands';
@@ -3790,6 +3791,31 @@ function App() {
     [t]
   );
 
+  const chatPanelOpen = useGraphStore((state) => state.chatPanelOpen);
+  const [safeArea, setSafeArea] = useState(() => readSafeAreaInsets(null));
+  useLayoutEffect(() => {
+    const read = () => {
+      const next = readSafeAreaInsets(appRef.current);
+      setSafeArea((prev) =>
+        Object.keys(next).every((side) => next[side] === prev[side]) ? prev : next
+      );
+    };
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
+  const marksLegendInsets = useMemo(
+    () =>
+      marksLegendInsetsFor({
+        fullscreen: fullscreenCanvasActive,
+        isMobile,
+        chatPanelOpen,
+        drawerOpen,
+        safeArea,
+      }),
+    [fullscreenCanvasActive, isMobile, chatPanelOpen, drawerOpen, safeArea]
+  );
+
   const stagedCanvasName = useCallback((kind, id) => {
     const store = useGraphStore.getState();
     if (kind === 'node') return store.nodes.find((n) => n.id === id)?.name || null;
@@ -4125,6 +4151,7 @@ function App() {
           nodeMarks={nodeMarks}
           marksLegendStorageKey={sessionId}
           marksLegendLabels={marksLegendLabels}
+          marksLegendInsets={marksLegendInsets}
           pulsedNodeIds={pulsedNodeIds}
           clearGroupsFlag={clearGroupsFlag}
           onExpand={handleExpand}

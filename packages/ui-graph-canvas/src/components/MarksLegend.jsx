@@ -28,25 +28,34 @@ function writeStored(storageKey, value) {
   }
 }
 
-// Keep the whole legend inside the canvas it is positioned in.
-function clampToCanvas(position, element) {
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
+// Keep the whole legend inside the canvas it is positioned in, clear of the
+// insets the host's own chrome covers. Where it cannot fit, its top-left
+// corner (the move handle) stays reachable.
+function clampToCanvas(position, element, insets) {
   const canvas = element?.offsetParent;
   if (!canvas) return position;
+  const { top, right, bottom, left } = insets;
+  const maxX = canvas.clientWidth - right - element.offsetWidth;
+  const maxY = canvas.clientHeight - bottom - element.offsetHeight;
   return {
-    x: Math.min(Math.max(0, position.x), Math.max(0, canvas.clientWidth - element.offsetWidth)),
-    y: Math.min(Math.max(0, position.y), Math.max(0, canvas.clientHeight - element.offsetHeight)),
+    x: Math.min(Math.max(left, position.x), Math.max(left, maxX)),
+    y: Math.min(Math.max(top, position.y), Math.max(top, maxY)),
   };
 }
 
 /**
  * The legend of node marks. It starts at the canvas corner the host reserves
  * for it (CSS variables --graph-marks-legend-left/-bottom), can be dragged or
- * moved with the arrow keys anywhere inside the canvas, and collapsed. With a
- * storageKey (the session id) its position and collapsed state are remembered.
+ * moved with the arrow keys anywhere inside the canvas less the host's chrome
+ * ({ top, right, bottom, left } px in insets), and collapsed. With a storageKey
+ * (the session id) its position and collapsed state are remembered.
  */
 function MarksLegend({
   entries,
   storageKey = null,
+  insets = NO_INSETS,
   title = 'Legend',
   moveLabel = 'Move legend',
   collapseLabel = 'Collapse legend',
@@ -66,16 +75,22 @@ function MarksLegend({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // A placed legend stays inside the canvas when it grows (expanded, more
-  // entries) or the canvas shrinks (resize, a remembered position).
+  const bounds = { ...NO_INSETS, ...insets };
+  const { top, right, bottom, left } = bounds;
+
+  // The legend stays inside the canvas when it grows (expanded, more
+  // entries), the canvas shrinks (resize, a remembered position) or the
+  // host's chrome grows (a drawer or panel opens). One still at its CSS start
+  // is checked too, and placed inline (not remembered) only when it must move.
   useLayoutEffect(() => {
-    if (!position) return;
-    const clamped = clampToCanvas(position, ref.current);
-    if (clamped.x !== position.x || clamped.y !== position.y) setPosition(clamped);
-  }, [position, collapsed, entries.length, windowSize]);
+    const element = ref.current;
+    const from = position || { x: element.offsetLeft, y: element.offsetTop };
+    const clamped = clampToCanvas(from, element, { top, right, bottom, left });
+    if (clamped.x !== from.x || clamped.y !== from.y) setPosition(clamped);
+  }, [position, collapsed, entries.length, windowSize, top, right, bottom, left]);
 
   const moveTo = (next, remember) => {
-    const clamped = clampToCanvas(next, ref.current);
+    const clamped = clampToCanvas(next, ref.current, bounds);
     setPosition(clamped);
     if (remember) writeStored(storageKey, { position: clamped, collapsed });
   };

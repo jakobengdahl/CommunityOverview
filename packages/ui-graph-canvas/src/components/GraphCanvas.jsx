@@ -451,6 +451,8 @@ function GraphCanvasInner({
   nodeMarks = EMPTY_OBJECT,
   // Remembers the marks legend's position and collapsed state, per session.
   marksLegendStorageKey = null,
+  // { top, right, bottom, left } px of the canvas the host's chrome covers.
+  marksLegendInsets,
   // { title, moveLabel, collapseLabel, expandLabel }; English defaults.
   marksLegendLabels = EMPTY_OBJECT,
   pulsedNodeIds = EMPTY_OBJECT,
@@ -5693,6 +5695,7 @@ function GraphCanvasInner({
               key={marksLegendStorageKey}
               entries={marksLegend}
               storageKey={marksLegendStorageKey}
+              insets={marksLegendInsets}
               {...marksLegendLabels}
             />
           )}

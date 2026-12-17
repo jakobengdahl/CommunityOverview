@@ -873,8 +873,8 @@ or any other temporary attribute.
 
 A legend panel appears in the bottom-left corner of the canvas (top-right on narrow
 screens) showing which colour maps to which label. Drag it by its title to move it
-anywhere on the canvas (or focus the title and use the arrow keys), and use the arrow
-button to collapse it. Its position and collapsed state are remembered per session in
+anywhere on the canvas clear of the header, toolbar and chat panel (or focus the
+title and use the arrow keys), and use the arrow button to collapse it. Its position and collapsed state are remembered per session in
 this browser.
 
 **Important:** Marks are session-only — they are never persisted to the graph and

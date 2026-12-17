@@ -74,26 +74,49 @@ describe('MarksLegend', () => {
     expect(screen.getByText('High priority')).toBeInTheDocument();
   });
 
-  it('drags within the canvas and is restored there for the same session', () => {
-    const { unmount } = render(<MarksLegend entries={ENTRIES} storageKey="s-1" />);
-    layOut(legend());
+  it('drags within the canvas clear of the host chrome and is restored there', () => {
+    const chrome = { top: 80, right: 64, bottom: 0, left: 128 };
+    const { unmount, rerender } = render(
+      <MarksLegend entries={ENTRIES} storageKey="s-1" insets={chrome} />
+    );
+    layOut(legend(), { left: 128, top: 484 });
 
     drag(handle(), { x: 100, y: 500 }, { x: 150, y: 300 });
-    expect(legend().style.left).toBe('106px');
+    expect(legend().style.left).toBe('178px');
     expect(legend().style.top).toBe('284px');
 
-    // Dragged past a canvas edge, it stops at that edge.
+    // Dragged past an edge, it stops where the chrome begins.
     drag(handle(), { x: 0, y: 0 }, { x: -5000, y: -5000 });
-    expect(legend().style.left).toBe('0px');
-    expect(legend().style.top).toBe('0px');
+    expect(legend().style.left).toBe('128px');
+    expect(legend().style.top).toBe('80px');
     drag(handle(), { x: 0, y: 0 }, { x: 5000, y: 5000 });
-    expect(legend().style.left).toBe('600px');
+    expect(legend().style.left).toBe('536px');
     expect(legend().style.top).toBe('500px');
 
+    // Chrome that grows over a placed legend (a panel opening) pushes it out.
+    rerender(<MarksLegend entries={ENTRIES} storageKey="s-1" insets={{ ...chrome, right: 404 }} />);
+    expect(legend().style.left).toBe('196px');
+
     unmount();
-    render(<MarksLegend entries={ENTRIES} storageKey="s-1" />);
-    expect(legend().style.left).toBe('600px');
+    render(<MarksLegend entries={ENTRIES} storageKey="s-1" insets={chrome} />);
+    expect(legend().style.left).toBe('536px');
     expect(legend().style.top).toBe('500px');
+  });
+
+  it('never starts under the host chrome when its CSS start overlaps it', () => {
+    const chrome = { top: 80, right: 0, bottom: 0, left: 128 };
+    const { rerender } = render(<MarksLegend entries={ENTRIES} insets={chrome} />);
+    // Its CSS start right of an open session drawer.
+    layOut(legend(), { left: 408, top: 484 });
+
+    rerender(<MarksLegend entries={ENTRIES} insets={{ ...chrome, right: 64 }} />);
+    expect(legend().style.left).toBe('');
+
+    // The chat panel opens over it.
+    rerender(<MarksLegend entries={ENTRIES} insets={{ ...chrome, right: 404 }} />);
+    expect(legend().style.left).toBe('196px');
+    expect(legend().style.top).toBe('484px');
+    expect(window.localStorage.length).toBe(0);
   });
 
   it('stays inside the canvas when expanded after being placed collapsed', () => {
