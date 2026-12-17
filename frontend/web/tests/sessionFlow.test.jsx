@@ -23,8 +23,10 @@ vi.mock('@community-graph/ui-graph-canvas', async (importOriginal) => {
     remoteAnnotationOps,
     shapeOverrides,
     typeShapes,
+    nodeMarks,
   }) {
     canvasProps.baselineEpoch = canvasBaselineEpoch;
+    canvasProps.nodeMarks = nodeMarks;
     canvasProps.remoteAnnotationOps = remoteAnnotationOps;
     canvasProps.shapeOverrides = shapeOverrides;
     canvasProps.typeShapes = typeShapes;
@@ -1575,6 +1577,41 @@ describe('Server-backed session lifecycle', () => {
     expect(api.getNodeDetails.mock.calls.map(([id]) => id)).not.toContain('node-a');
 
     getPendingOpsSpy.mockRestore();
+  });
+
+  it('marks set in the assistant turn that writes the session survive the reload joining it', async () => {
+    // The turn arranged node-a and drew a note: the server holds both, at a
+    // seq this not-yet-saved browser has never seen, so joining reloads.
+    api.getSessionStreamUrl.mockImplementation(() => 'http://localhost/chat-turn/stream');
+    FakeEventSource.snapshotSeqByUrl['http://localhost/chat-turn/stream'] = 4;
+    api.getSession.mockImplementation(async (id) => ({
+      id,
+      seq: 4,
+      state: {
+        node_refs: ['node-a'],
+        positions: { 'node-a': { x: 40, y: 80 } },
+        annotations: [{ id: 'note-1', kind: 'note', type: 'note', x: 0, y: 0, text: 'Why' }],
+      },
+      resolved: { nodes: [NODE_A], edges: [] },
+      roster: [],
+    }));
+    renderApp();
+    act(() => {
+      useGraphStore.getState().updateVisualization([NODE_A], []);
+    });
+
+    // ChatPanel's order for such a turn: join the session, then apply mark_nodes.
+    act(() => {
+      window.dispatchEvent(new CustomEvent('chat-session-view-changed'));
+      useGraphStore.getState().setNodeMarks([{ node_id: 'node-a', color: '#f00', label: 'Risk' }]);
+    });
+
+    await waitFor(() => {
+      expect(useGraphStore.getState().nodes[0]?._savedPosition).toEqual({ x: 40, y: 80 });
+    });
+    const marks = { 'node-a': { color: '#f00', label: 'Risk' } };
+    expect(useGraphStore.getState().nodeMarks).toEqual(marks);
+    await waitFor(() => expect(canvasProps.nodeMarks).toEqual(marks));
   });
 
   it('switching session loads the target from the server, carrying its saved position', async () => {

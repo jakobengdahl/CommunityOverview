@@ -1167,7 +1167,12 @@ function App() {
         // later call: what this resync doesn't act on now, nothing else will.
         const pendingOps = unionedOps.filter((op) => !recentlyDroppedOpsRef.current.has(op));
         recentlyDroppedOpsRef.current.clear();
+        // Marks live only in this browser, so the server payload cannot bring
+        // them back; a resync stays in the same session, where they still hold
+        // (an assistant turn marks nodes as its view write is being joined).
+        const { nodeMarks: keptMarks } = useGraphStore.getState();
         applyServerSessionRef.current?.(payload);
+        useGraphStore.setState({ nodeMarks: keptMarks });
         const resolvedIds = (payload?.resolved?.nodes || []).map((n) => n.id);
         client.setBaseline(serverStateToMirror(payload?.state, resolvedIds), {
           seq: payload?.seq,
