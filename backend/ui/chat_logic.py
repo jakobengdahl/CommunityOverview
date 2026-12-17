@@ -113,6 +113,29 @@ _VIEW_CONTENT_ACTIONS = frozenset(
     }
 )
 
+# The MCP session-layout and annotation tools the assistant uses on the
+# visualization session its chat is attached to. ChatService binds them to that
+# session per request; they are advertised only when bound. Their results
+# describe session state, not graph nodes, so they never reach the canvas as
+# node results — the session's op stream carries their changes.
+VIEW_SESSION_READ_TOOLS = frozenset({"get_visualization_layout", "list_annotations"})
+VIEW_SESSION_WRITE_TOOLS = frozenset(
+    {
+        "add_nodes_to_session",
+        "apply_visualization_layout",
+        "create_annotation",
+        "update_annotation",
+        "delete_annotation",
+        "create_group_annotation",
+        "update_group_members",
+        "delete_group_annotation",
+        "create_sticky_note",
+        "update_sticky_note",
+        "delete_sticky_note",
+    }
+)
+VIEW_SESSION_TOOLS = VIEW_SESSION_READ_TOOLS | VIEW_SESSION_WRITE_TOOLS
+
 _COLOR_NAMES = {
     "#3B82F6": "blue",
     "#A855F7": "purple",
@@ -570,6 +593,29 @@ TOOL USAGE GUIDELINES:
 - get_schema: For getting the complete schema configuration
 - get_presentation: For getting UI presentation settings
 - mark_nodes: For applying visual color annotations to nodes currently in the visualization (session-only, does not change the database). Call with empty marks array to clear all marks.
+- add_nodes_to_session, get_visualization_layout, apply_visualization_layout: Put nodes on the
+  user's current view, read node positions and move nodes there (available when the chat is
+  attached to a visualization session; session-only, never changes the database)
+- create_group_annotation, update_group_members, delete_group_annotation, create_annotation,
+  update_annotation, delete_annotation, create_sticky_note, update_sticky_note,
+  delete_sticky_note, list_annotations: Draw, change and remove titled group boxes, text,
+  labels, arrows, shapes and sticky notes on the current view
+
+WORKFLOW FOR ORGANISING THE VIEW:
+When the user asks to organise, arrange, structure, lay out or make an overview of the view:
+1. Make sure the relevant nodes are in the view: add_nodes_to_session with their ids
+2. get_visualization_layout to read the current positions, node types and the revision
+3. apply_visualization_layout to place the nodes in clear rows/columns or clusters (e.g. by
+   theme, type or process step). Leave a column pitch of node_width_bounds.max plus a gap,
+   and space between clusters for their group boxes
+4. create_group_annotation around each cluster, with a short title as label and the
+   cluster's nodes as member_node_ids
+5. Optionally create_sticky_note with a short legend or explanation, placed in free canvas
+   space beside the clusters
+6. Use mark_nodes only to highlight nodes, not to express structure
+You can change node positions and draw annotations yourself with these tools. Never tell the
+user that positions can only be changed by dragging nodes manually. If a tool reports that
+no visualization session is attached or that it was refused, say so plainly.
 
 WORKFLOW FOR MARKING NODES:
 Use mark_nodes to annotate nodes in the current visualization with colors and labels:
@@ -885,6 +931,208 @@ CHAT_ROUND_LIMIT_MESSAGE = (
 )
 
 
+_XY = {
+    "x": {"type": "number", "description": "Model-space x of the top-left corner"},
+    "y": {"type": "number", "description": "Model-space y of the top-left corner"},
+}
+_SIZE = {
+    "w": {"type": "number", "description": "Width in model-space px"},
+    "h": {"type": "number", "description": "Height in model-space px"},
+}
+_ANNOTATION_ID = {
+    "annotation_id": {
+        "type": "string",
+        "description": "Stable id from list_annotations or the create result",
+    }
+}
+_EXPECTED_REVISION = {
+    "expected_revision": {
+        "type": "integer",
+        "description": "Optional: reject the write unless the session is still at this revision",
+    }
+}
+_NODE_IDS = {"type": "array", "items": {"type": "string"}}
+
+# Chat-facing schemas of VIEW_SESSION_TOOLS. The implementations are the MCP
+# tools (backend/service/mcp_tools.py); their session_id is bound by the chat,
+# so it is not a parameter here.
+_VIEW_SESSION_TOOL_DEFINITIONS = [
+    {
+        "name": "add_nodes_to_session",
+        "description": "Put existing graph nodes on the user's current view by id (additive; ids already there stay as they are). Use before arranging nodes that are not in the view yet.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"node_ids": _NODE_IDS, **_EXPECTED_REVISION},
+            "required": ["node_ids"],
+        },
+    },
+    {
+        "name": "get_visualization_layout",
+        "description": "Read the current view's geometry: each node's model-space position (x/y = top-left, pixels at zoom 1, +y down), type, status and hidden flag, plus node_width_bounds and the session revision. Read this before arranging.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "apply_visualization_layout",
+        "description": "Move nodes in the current view, as one atomic change shown live to every viewer. Give exactly one of positions (absolute) or deltas (relative). Only the named nodes move.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "positions": {
+                    "type": "object",
+                    "description": "{node_id: {x, y}} absolute model-space targets",
+                },
+                "deltas": {
+                    "type": "object",
+                    "description": "{node_id: {dx, dy}} relative moves",
+                },
+                **_EXPECTED_REVISION,
+            },
+        },
+    },
+    {
+        "name": "list_annotations",
+        "description": "List the annotations (group boxes, sticky notes, text, labels, arrows, shapes) in the current view with their ids, types, positions and content.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "types": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional types to include, e.g. ['group', 'note']",
+                }
+            },
+        },
+    },
+    {
+        "name": "create_group_annotation",
+        "description": "Draw a titled group box around a cluster of nodes in the current view. Size it to enclose the member nodes. Pass annotation_id of an existing group to replace it (move, resize, rename).",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                **_XY,
+                **_SIZE,
+                "label": {"type": "string", "description": "Title shown on the box"},
+                "description": {"type": "string"},
+                "color": {"type": "string", "description": "CSS colour of the box"},
+                "member_node_ids": _NODE_IDS,
+                **_ANNOTATION_ID,
+                **_EXPECTED_REVISION,
+            },
+            "required": ["x", "y"],
+        },
+    },
+    {
+        "name": "update_group_members",
+        "description": "Add or remove node ids from an existing group box's membership.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "group_id": {"type": "string"},
+                "add_member_node_ids": _NODE_IDS,
+                "remove_member_node_ids": _NODE_IDS,
+                **_EXPECTED_REVISION,
+            },
+            "required": ["group_id"],
+        },
+    },
+    {
+        "name": "delete_group_annotation",
+        "description": "Delete a group box (its member nodes stay in the view).",
+        "input_schema": {
+            "type": "object",
+            "properties": {"group_id": {"type": "string"}, **_EXPECTED_REVISION},
+            "required": ["group_id"],
+        },
+    },
+    {
+        "name": "create_annotation",
+        "description": "Draw a text, label, line/arrow, shape, icon or reference annotation in the current view. content is type-specific: text/label {text}; line {to: {x, y}, endArrow}; shape {shape: 'rectangle', text}.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string",
+                    "description": "text, label, line, shape, icon or reference",
+                },
+                **_XY,
+                **_SIZE,
+                "content": {"type": "object"},
+                "style": {"type": "object"},
+                **_ANNOTATION_ID,
+                **_EXPECTED_REVISION,
+            },
+            "required": ["type", "x", "y"],
+        },
+    },
+    {
+        "name": "update_annotation",
+        "description": "Move, resize or change the content/style of an annotation made with create_annotation (not group boxes or sticky notes).",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                **_ANNOTATION_ID,
+                **_XY,
+                **_SIZE,
+                "content": {"type": "object"},
+                "style": {"type": "object"},
+                **_EXPECTED_REVISION,
+            },
+            "required": ["annotation_id"],
+        },
+    },
+    {
+        "name": "delete_annotation",
+        "description": "Delete an annotation made with create_annotation (not group boxes or sticky notes).",
+        "input_schema": {
+            "type": "object",
+            "properties": {**_ANNOTATION_ID, **_EXPECTED_REVISION},
+            "required": ["annotation_id"],
+        },
+    },
+    {
+        "name": "create_sticky_note",
+        "description": "Place a sticky note in the current view, e.g. a legend or short explanation in free canvas space.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                **_XY,
+                **_SIZE,
+                "text": {"type": "string"},
+                "color": {"type": "string", "description": "CSS colour of the note"},
+                **_ANNOTATION_ID,
+                **_EXPECTED_REVISION,
+            },
+            "required": ["x", "y"],
+        },
+    },
+    {
+        "name": "update_sticky_note",
+        "description": "Change a sticky note's text, colour, position or size.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                **_ANNOTATION_ID,
+                "text": {"type": "string"},
+                "color": {"type": "string"},
+                **_XY,
+                **_SIZE,
+                **_EXPECTED_REVISION,
+            },
+            "required": ["annotation_id"],
+        },
+    },
+    {
+        "name": "delete_sticky_note",
+        "description": "Delete a sticky note.",
+        "input_schema": {
+            "type": "object",
+            "properties": {**_ANNOTATION_ID, **_EXPECTED_REVISION},
+            "required": ["annotation_id"],
+        },
+    },
+]
+
+
 class ChatProcessor:
     def __init__(self, tools_map: Dict[str, Callable], *, authorization_hook=None):
         self._authorization_hook = authorization_hook
@@ -961,6 +1209,7 @@ class ChatProcessor:
         return [
             *system_create_tool_definitions(),
             *(t for t in attachment_tool_definitions() if t["name"] in self.tools_map),
+            *_VIEW_SESSION_TOOL_DEFINITIONS,
             {
                 "name": "search_graph",
                 "description": "Search for nodes in the graph based on text query. Matches a node's name, description, summary, tags, subtypes, aliases and type label, for local and federated nodes alike. By default the whole query must occur verbatim, so a multi-word query that no node contains matches nothing lexically and at best returns semantic-fallback results; use match_mode='any_term' or semantic=true for such queries.",
@@ -1500,7 +1749,10 @@ class ChatProcessor:
         ]
 
     def _select_tool_definitions(
-        self, tool_allowlist: Optional[List[str]], attachment_access=None
+        self,
+        tool_allowlist: Optional[List[str]],
+        attachment_access=None,
+        tools_override: Optional[Dict[str, Callable]] = None,
     ) -> List[Dict]:
         """
         Return the tool definitions advertised to the LLM for this request.
@@ -1511,13 +1763,16 @@ class ChatProcessor:
         name is in the list are advertised. This is the "hide from the LLM"
         layer — execution is independently gated in _handle_tool_use so a
         disallowed tool is blocked even if the model calls it anyway. Attachment
-        tools additionally require the per-request grant resolver.
+        tools additionally require the per-request grant resolver, and view
+        session tools a session bound into ``tools_override``.
         """
         allowed = set(tool_allowlist) if tool_allowlist else None
+        bound = tools_override or {}
         return [
             t
             for t in self.tool_definitions
             if (allowed is None or t.get("name") in allowed)
+            and (t.get("name") not in VIEW_SESSION_TOOLS or t.get("name") in bound)
             and (
                 t.get("name") not in ATTACHMENT_TOOLS
                 or attachment_tool_allowed(
@@ -1640,6 +1895,9 @@ class ChatProcessor:
                 this from an HTTP request.
         """
         turn_pending = []
+        # Whether a view session write succeeded this turn, kept outside the
+        # tool loop so a later failing round still reports it.
+        turn_session = {"view_changed": False}
         try:
             if confirmed_call is not None:
                 mark_tainted()
@@ -1651,6 +1909,7 @@ class ChatProcessor:
                     tool_allowlist=tool_allowlist,
                     attachment_access=attachment_access,
                     execution_only=True,
+                    turn_session=turn_session,
                 )
             if llm_provider is None:
                 llm_provider, error = self._resolve_llm_provider(
@@ -1680,7 +1939,7 @@ class ChatProcessor:
             # (unrestricted when the allowlist is unset). Execution is gated
             # independently in _handle_tool_use.
             active_tool_definitions = self._select_tool_definitions(
-                tool_allowlist, attachment_access
+                tool_allowlist, attachment_access, tools_override
             )
 
             max_rounds = positive_int_setting(
@@ -1729,6 +1988,7 @@ class ChatProcessor:
                     rounds_remaining=max_rounds,
                     confirmation_context=confirmation_context,
                     pending_actions_for_turn=turn_pending,
+                    turn_session=turn_session,
                 )
 
             # Just text response
@@ -1765,7 +2025,9 @@ class ChatProcessor:
             return {
                 "content": error_msg,
                 "toolUsed": None,
-                "toolResult": None,
+                "toolResult": {"session_view_changed": True}
+                if turn_session["view_changed"]
+                else None,
                 "pending_actions": turn_pending,
             }
 
@@ -1789,6 +2051,7 @@ class ChatProcessor:
         confirmation_context: Optional[Dict] = None,
         pending_actions_for_turn: Optional[List[Dict]] = None,
         execution_only: bool = False,
+        turn_session: Optional[Dict] = None,
     ) -> Dict:
         """Handle tool use with support for tool chaining and result aggregation.
 
@@ -1823,12 +2086,14 @@ class ChatProcessor:
             accumulated_edges = []
         if pending_extra_actions is None:
             pending_extra_actions = []
+        if turn_session is None:
+            turn_session = {"view_changed": False}
         active_system_prompt = (
             system_prompt if system_prompt is not None else self.system_prompt
         )
         if active_tool_definitions is None:
             active_tool_definitions = self._select_tool_definitions(
-                tool_allowlist, attachment_access
+                tool_allowlist, attachment_access, tools_override
             )
         effective_tools = {**self.tools_map, **(tools_override or {})}
 
@@ -2028,6 +2293,19 @@ class ChatProcessor:
             )
             completed_tools.append(f"{tool_name} ({outcome})")
 
+            if tool_name in VIEW_SESSION_TOOLS:
+                # Session state, not graph nodes: get_visualization_layout's
+                # "nodes" are positions and must not be drawn as node results.
+                if tool_name in VIEW_SESSION_WRITE_TOOLS and outcome == "completed":
+                    turn_session["view_changed"] = True
+                if execution_only and isinstance(tool_result, dict):
+                    # A confirmed call's result goes to the canvas, not a model.
+                    tool_result = {k: v for k, v in tool_result.items() if k != "nodes"}
+                    if turn_session["view_changed"]:
+                        tool_result["session_view_changed"] = True
+                tool_results.append({"tool_use_id": tool_id, "result": tool_result})
+                continue
+
             # Accumulate nodes and edges from tools that return them
             if tool_result and isinstance(tool_result, dict):
                 if "nodes" in tool_result and isinstance(tool_result["nodes"], list):
@@ -2152,6 +2430,7 @@ class ChatProcessor:
                 completed_tools=completed_tools,
                 confirmation_context=confirmation_context,
                 pending_actions_for_turn=pending_actions_for_turn,
+                turn_session=turn_session,
             )
 
         final_text = (
@@ -2186,8 +2465,21 @@ class ChatProcessor:
             final_tool_result["action"] = visualization_action or "add_to_visualization"
 
         # If no accumulated data but we have tool results, use the last one
-        if not final_tool_result and tool_results:
-            final_tool_result = tool_results[-1]["result"]
+        # A view session tool's result, a refusal included, is never one.
+        view_session_calls = {
+            block.get("id")
+            for block in tool_uses
+            if block.get("name") in VIEW_SESSION_TOOLS
+        }
+        canvas_results = [
+            tr for tr in tool_results if tr["tool_use_id"] not in view_session_calls
+        ]
+        if not final_tool_result and canvas_results:
+            final_tool_result = canvas_results[-1]["result"]
+        if turn_session["view_changed"] and isinstance(final_tool_result, dict):
+            # The changes reached the session's op stream already; this tells a
+            # browser not yet joined to it to join.
+            final_tool_result = {**final_tool_result, "session_view_changed": True}
 
         # Preserve a browser capture request even when another tool returned data.
         capture_requests = [

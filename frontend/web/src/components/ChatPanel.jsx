@@ -187,6 +187,11 @@ function ChatPanel({
   // so both entry points behave identically.
   const applyToolResultSideEffects = async (toolResult) => {
     if (!toolResult) return;
+    // The assistant changed the session's stored layout or annotations; they
+    // arrive over its op stream, which a not-yet-saved session must join.
+    if (toolResult.session_view_changed) {
+      window.dispatchEvent(new CustomEvent('chat-session-view-changed'));
+    }
     // Merge returned nodes into the current view (additive placement). Shared by
     // the explicit add_to_visualization action and the no-explicit-action default
     // so a plain additive request never clears the canvas.

@@ -806,6 +806,10 @@ async function postChat(body, documentContext, options) {
   if (Array.isArray(options.selectedNodeIds)) {
     body.selected_node_ids = options.selectedNodeIds;
   }
+  // The assistant's layout and annotation tools act in the session on screen.
+  if (_activeSessionId) {
+    body.visualization_session_id = _activeSessionId;
+  }
   if (options.onProgress) {
     const url = `${UI_API_BASE}/chat/stream`;
     refuseWhileModeUnknown(url, 'POST');
