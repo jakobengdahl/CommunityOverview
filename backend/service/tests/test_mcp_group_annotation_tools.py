@@ -680,3 +680,105 @@ class TestGroupAnnotationToolsAuthorization:
         assert result["success"] is False
         assert result.get("error_code") == "access_denied"
         assert len(session.state["annotations"]) == 1
+
+
+def _laid_out(tools_map, manager, placed):
+    """A session holding *placed* ``{id: (x, y)}``, laid out by the agent."""
+    session = manager.create_session()
+    manager.add_node_refs(session.id, "mcp-agent", list(placed))
+    tools_map["apply_visualization_layout"](
+        session_id=session.id,
+        positions={n: {"x": x, "y": y} for n, (x, y) in placed.items()},
+    )
+    return session
+
+
+def _reported(tools_map, session):
+    layout = tools_map["get_visualization_layout"](session_id=session.id)
+    return {n["id"]: (n["x"], n["y"]) for n in layout["nodes"]}
+
+
+class TestGroupMemberCoordinates:
+    """A member is stored relative to its group, as the canvas draws it, while
+    every tool speaks absolute model space."""
+
+    def test_grouping_after_a_layout_keeps_every_node_where_it_was(
+        self, annotation_tools
+    ):
+        tools_map, manager = annotation_tools
+        placed = {"a": (100, 50), "b": (360, 50), "c": (900, 900)}
+        session = _laid_out(tools_map, manager, placed)
+
+        tools_map["create_group_annotation"](
+            session_id=session.id,
+            x=60,
+            y=-10,
+            annotation_id="g",
+            member_node_ids=["a", "b"],
+        )
+
+        stored = manager.get_session(session.id).state["positions"]
+        assert stored["a"] == {"x": 40.0, "y": 60.0}
+        assert stored["b"] == {"x": 300.0, "y": 60.0}
+        assert stored["c"] == {"x": 900, "y": 900}
+        assert _reported(tools_map, session) == placed
+
+    def test_membership_changes_and_delete_keep_nodes_in_place(self, annotation_tools):
+        tools_map, manager = annotation_tools
+        placed = {"a": (100, 50), "b": (360, 50)}
+        session = _laid_out(tools_map, manager, placed)
+        tools_map["create_group_annotation"](
+            session_id=session.id, x=60, y=-10, annotation_id="g", member_node_ids=["a"]
+        )
+
+        tools_map["update_group_members"](
+            session_id=session.id,
+            group_id="g",
+            add_member_node_ids=["b"],
+            remove_member_node_ids=["a"],
+        )
+        assert manager.get_session(session.id).state["positions"]["a"] == {
+            "x": 100.0,
+            "y": 50.0,
+        }
+        assert _reported(tools_map, session) == placed
+
+        tools_map["delete_group_annotation"](session_id=session.id, group_id="g")
+        assert manager.get_session(session.id).state["positions"]["b"] == {
+            "x": 360.0,
+            "y": 50.0,
+        }
+        assert _reported(tools_map, session) == placed
+
+    def test_undoing_a_grouping_restores_absolute_positions(self, annotation_tools):
+        tools_map, manager = annotation_tools
+        session = _laid_out(tools_map, manager, {"a": (100, 50)})
+        tools_map["create_group_annotation"](
+            session_id=session.id, x=60, y=-10, annotation_id="g", member_node_ids=["a"]
+        )
+
+        manager.undo_last_action(session.id, "mcp-agent")
+
+        assert manager.get_session(session.id).state["positions"]["a"] == {
+            "x": 100.0,
+            "y": 50.0,
+        }
+
+    def test_a_layout_targets_a_member_absolutely_and_a_moved_group_carries_it(
+        self, annotation_tools
+    ):
+        tools_map, manager = annotation_tools
+        session = _laid_out(tools_map, manager, {"a": (100, 50)})
+        tools_map["create_group_annotation"](
+            session_id=session.id, x=60, y=-10, annotation_id="g", member_node_ids=["a"]
+        )
+
+        tools_map["apply_visualization_layout"](
+            session_id=session.id, positions={"a": {"x": 200, "y": 100}}
+        )
+        assert _reported(tools_map, session) == {"a": (200, 100)}
+
+        tools_map["create_group_annotation"](
+            session_id=session.id, x=160, y=-10, annotation_id="g"
+        )
+        assert _reported(tools_map, session) == {"a": (300, 100)}

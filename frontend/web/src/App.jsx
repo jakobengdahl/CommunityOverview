@@ -972,6 +972,11 @@ function App() {
         }
         case 'annotation_deleted':
           if (op.annotation_id) {
+            // A group deleted server-side carries its members' absolute
+            // positions; the canvas un-parents them without converting.
+            if (op.member_positions) {
+              setRemotePositions((prev) => ({ ...(prev || {}), ...op.member_positions }));
+            }
             setRemoteAnnotationOps((prev) => [
               ...(prev || []),
               { action: 'delete', id: op.annotation_id },

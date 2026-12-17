@@ -1655,6 +1655,15 @@ Reload must accept v1 documents and legacy arrays of notes, labels, arrows
 and groups. Persisted annotations must not write graph nodes or graph
 edges.
 
+A group member's stored position (`positions[node_id]`) is relative to its
+group's top-left, as the canvas keeps ReactFlow's parent-relative
+coordinates; every other node's is absolute. The MCP layout tools read and
+write absolute model space and convert. A server-side group write
+(`create_group_annotation`, `update_group_members`, `delete_group_annotation`
+and their undo) rebases each node that joins or leaves a group so it stays
+where it is drawn, and its broadcast op carries the rebased positions as
+`member_positions`.
+
 ## MCP access
 
 `note` annotations (sticky notes) are exposed headlessly through
