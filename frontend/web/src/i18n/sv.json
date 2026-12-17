@@ -591,7 +591,11 @@
     "controls_group": "Kontroller för arbetsytan",
     "image_ingest_failed": "Det gick inte att lägga till bilden",
     "freehand_drawing_hint": "Rita ett streck på arbetsytan — tryck Escape för att avbryta",
-    "freehand_concurrent_input_blocked": "Avsluta det pågående strecket innan du börjar ett nytt"
+    "freehand_concurrent_input_blocked": "Avsluta det pågående strecket innan du börjar ett nytt",
+    "marks_legend_title": "Teckenförklaring",
+    "marks_legend_move": "Flytta teckenförklaringen",
+    "marks_legend_collapse": "Fäll ihop teckenförklaringen",
+    "marks_legend_expand": "Fäll ut teckenförklaringen"
   },
   "guide": {
     "title": "Guide",

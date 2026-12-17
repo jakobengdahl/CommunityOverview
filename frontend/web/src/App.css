@@ -7,6 +7,18 @@
   --session-drawer-width: 280px;
 }
 
+/* The canvas marks legend sits bottom-left: start it right of the floating
+   toolbar's rail (at most 120px wide), which follows the session drawer. */
+.app:not(.is-mobile) {
+  --graph-marks-legend-left: calc(128px + env(safe-area-inset-left));
+}
+
+.app.session-drawer-open:not(.is-mobile) {
+  --graph-marks-legend-left: calc(
+    var(--session-drawer-width, 280px) + 128px + env(safe-area-inset-left)
+  );
+}
+
 .app-canvas {
   width: 100%;
   height: 100%;

@@ -591,7 +591,11 @@
     "controls_group": "Canvas controls",
     "image_ingest_failed": "Could not add the image",
     "freehand_drawing_hint": "Draw a stroke on the canvas — press Escape to cancel",
-    "freehand_concurrent_input_blocked": "Finish the current stroke before starting another"
+    "freehand_concurrent_input_blocked": "Finish the current stroke before starting another",
+    "marks_legend_title": "Legend",
+    "marks_legend_move": "Move legend",
+    "marks_legend_collapse": "Collapse legend",
+    "marks_legend_expand": "Expand legend"
   },
   "guide": {
     "title": "Guide",

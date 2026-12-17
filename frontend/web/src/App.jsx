@@ -512,6 +512,12 @@ function App() {
     syncRef,
     onServerMembership: joinPushedSession,
   });
+  // The built-in assistant's layout and annotation tools write the stored
+  // session, like an MCP push does, so their changes arrive the same way.
+  useEffect(() => {
+    window.addEventListener('chat-session-view-changed', joinPushedSession);
+    return () => window.removeEventListener('chat-session-view-changed', joinPushedSession);
+  }, [joinPushedSession]);
 
   // Apply a single remote op incrementally onto the local store + canvas. This
   // touches only the entities the op names, so a concurrent local edit is never
@@ -3774,6 +3780,16 @@ function App() {
     [t]
   );
 
+  const marksLegendLabels = useMemo(
+    () => ({
+      title: t('canvas.marks_legend_title'),
+      moveLabel: t('canvas.marks_legend_move'),
+      collapseLabel: t('canvas.marks_legend_collapse'),
+      expandLabel: t('canvas.marks_legend_expand'),
+    }),
+    [t]
+  );
+
   const stagedCanvasName = useCallback((kind, id) => {
     const store = useGraphStore.getState();
     if (kind === 'node') return store.nodes.find((n) => n.id === id)?.name || null;
@@ -4107,6 +4123,8 @@ function App() {
           dimmedEdgeIds={dimmedEdgeIds}
           edgeIntensity={edgeIntensity}
           nodeMarks={nodeMarks}
+          marksLegendStorageKey={sessionId}
+          marksLegendLabels={marksLegendLabels}
           pulsedNodeIds={pulsedNodeIds}
           clearGroupsFlag={clearGroupsFlag}
           onExpand={handleExpand}
