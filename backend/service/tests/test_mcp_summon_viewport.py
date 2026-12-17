@@ -1,3 +1,4 @@
+# covers: backend/service/mcp_tools.py
 """
 Tests for the ``summon_session_viewport`` MCP tool: it asks the hook as a
 session mutation, validates its target (finite bounds, or node ids on the
