@@ -587,6 +587,9 @@ export function applyOpToMirror(mirrorState, op) {
     default:
       break; // session_renamed etc. carry no mirror state
   }
+  // A server-side group write rebases the nodes it adopts or releases.
+  for (const [id, pos] of Object.entries(op.member_positions || {}))
+    m.positions[id] = roundPos(pos);
   return m;
 }
 

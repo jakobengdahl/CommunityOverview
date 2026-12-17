@@ -613,6 +613,10 @@ When the user asks to organise, arrange, structure, lay out or make an overview 
 5. Optionally create_sticky_note with a short legend or explanation, placed in free canvas
    space beside the clusters
 6. Use mark_nodes only to highlight nodes, not to express structure
+Coordinates: every x/y you read or write is absolute model space (top-left, pixels at zoom
+1), for nodes inside a group too. Grouping never moves a node, so lay the nodes out first and
+size each box to enclose them. Moving a group box (create_group_annotation with its
+annotation_id and a new x/y) moves its members along with it.
 You can change node positions and draw annotations yourself with these tools. Never tell the
 user that positions can only be changed by dragging nodes manually. If a tool reports that
 no visualization session is attached or that it was refused, say so plainly.
@@ -973,7 +977,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
     },
     {
         "name": "apply_visualization_layout",
-        "description": "Move nodes in the current view, as one atomic change shown live to every viewer. Give exactly one of positions (absolute) or deltas (relative). Only the named nodes move.",
+        "description": "Move nodes in the current view, as one atomic change shown live to every viewer. Give exactly one of positions (absolute model space, also for nodes inside a group box) or deltas (relative). Only the named nodes move.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -1005,7 +1009,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
     },
     {
         "name": "create_group_annotation",
-        "description": "Draw a titled group box around a cluster of nodes in the current view. Size it to enclose the member nodes. Pass annotation_id of an existing group to replace it (move, resize, rename).",
+        "description": "Draw a titled group box around a cluster of nodes in the current view. Size it to enclose the member nodes; adopting them never moves them, and their positions stay absolute. Pass annotation_id of an existing group to replace it (move, resize, rename); moving it moves its members along.",
         "input_schema": {
             "type": "object",
             "properties": {

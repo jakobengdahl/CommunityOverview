@@ -74,6 +74,7 @@ import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
 import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
+import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
 import { applyTheme } from './utils/theme';
 import { CommandRegistryContext, createCommandRegistry } from './commands/commandRegistry';
 import { buildAppCommands } from './commands/appCommands';
@@ -971,6 +972,11 @@ function App() {
         }
         case 'annotation_deleted':
           if (op.annotation_id) {
+            // A group deleted server-side carries its members' absolute
+            // positions; the canvas un-parents them without converting.
+            if (op.member_positions) {
+              setRemotePositions((prev) => ({ ...(prev || {}), ...op.member_positions }));
+            }
             setRemoteAnnotationOps((prev) => [
               ...(prev || []),
               { action: 'delete', id: op.annotation_id },
@@ -1166,7 +1172,12 @@ function App() {
         // later call: what this resync doesn't act on now, nothing else will.
         const pendingOps = unionedOps.filter((op) => !recentlyDroppedOpsRef.current.has(op));
         recentlyDroppedOpsRef.current.clear();
+        // Marks live only in this browser, so the server payload cannot bring
+        // them back; a resync stays in the same session, where they still hold
+        // (an assistant turn marks nodes as its view write is being joined).
+        const { nodeMarks: keptMarks } = useGraphStore.getState();
         applyServerSessionRef.current?.(payload);
+        useGraphStore.setState({ nodeMarks: keptMarks });
         const resolvedIds = (payload?.resolved?.nodes || []).map((n) => n.id);
         client.setBaseline(serverStateToMirror(payload?.state, resolvedIds), {
           seq: payload?.seq,
@@ -3790,6 +3801,31 @@ function App() {
     [t]
   );
 
+  const chatPanelOpen = useGraphStore((state) => state.chatPanelOpen);
+  const [safeArea, setSafeArea] = useState(() => readSafeAreaInsets(null));
+  useLayoutEffect(() => {
+    const read = () => {
+      const next = readSafeAreaInsets(appRef.current);
+      setSafeArea((prev) =>
+        Object.keys(next).every((side) => next[side] === prev[side]) ? prev : next
+      );
+    };
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
+  const marksLegendInsets = useMemo(
+    () =>
+      marksLegendInsetsFor({
+        fullscreen: fullscreenCanvasActive,
+        isMobile,
+        chatPanelOpen,
+        drawerOpen,
+        safeArea,
+      }),
+    [fullscreenCanvasActive, isMobile, chatPanelOpen, drawerOpen, safeArea]
+  );
+
   const stagedCanvasName = useCallback((kind, id) => {
     const store = useGraphStore.getState();
     if (kind === 'node') return store.nodes.find((n) => n.id === id)?.name || null;
@@ -4125,6 +4161,7 @@ function App() {
           nodeMarks={nodeMarks}
           marksLegendStorageKey={sessionId}
           marksLegendLabels={marksLegendLabels}
+          marksLegendInsets={marksLegendInsets}
           pulsedNodeIds={pulsedNodeIds}
           clearGroupsFlag={clearGroupsFlag}
           onExpand={handleExpand}

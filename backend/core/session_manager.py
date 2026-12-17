@@ -55,6 +55,7 @@ from .image_ingest import (
 from .session_annotations import (
     IMAGE_TYPE,
     annotation_type_of,
+    group_member_origins,
     image_annotation_error,
     is_embedded_image_url,
     reference_annotation_error,
@@ -2579,7 +2580,20 @@ class SessionManager:
                     "y": float(base["y"]) + float(d["dy"]),
                 }
         else:
-            target = positions
+            # Targets are absolute; a group member is stored relative to its
+            # group, as the canvas keeps it (a delta is the same in both).
+            origins = group_member_origins(session.state.get("annotations"))
+            target = {}
+            for node_id, pos in positions.items():
+                origin = origins.get(node_id)
+                if (
+                    origin is not None
+                    and isinstance(pos, dict)
+                    and isinstance(pos.get("x"), (int, float))
+                    and isinstance(pos.get("y"), (int, float))
+                ):
+                    pos = {"x": pos["x"] - origin[1], "y": pos["y"] - origin[2]}
+                target[node_id] = pos
 
         op: Dict[str, Any] = {
             "op": "layout_applied",
@@ -2879,6 +2893,8 @@ class SessionManager:
             "op": "annotation_created",
             "annotation": annotation,
             "client_id": client_id,
+            # A group adopting nodes keeps them where they are drawn.
+            "rebase_member_positions": True,
         }
         self._reject_if_leased(session, session_id, client_id, op)
         applied = self._apply_op_sync(session, session_id, client_id, op)
@@ -3169,6 +3185,8 @@ class SessionManager:
             "op": "annotation_deleted",
             "annotation_id": annotation_id,
             "client_id": client_id,
+            # A deleted group's members go back to absolute positions.
+            "rebase_member_positions": True,
         }
         self._reject_if_leased(session, session_id, client_id, op)
         applied = self._apply_op_sync(session, session_id, client_id, op)
@@ -3237,6 +3255,7 @@ class SessionManager:
             "group_id": group_id,
             "member_node_ids": member_node_ids,
             "client_id": client_id,
+            "rebase_member_positions": True,
         }
         self._reject_if_leased(session, session_id, client_id, op)
         applied = self._apply_op_sync(session, session_id, client_id, op)

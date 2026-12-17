@@ -5,6 +5,11 @@
   height: 100dvh;
   overflow: hidden;
   --session-drawer-width: 280px;
+  /* Read by utils/marksLegendInsets.js: env() resolves only in CSS. */
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
 }
 
 /* The canvas marks legend sits bottom-left: start it right of the floating

@@ -193,9 +193,23 @@ class ChatService:
             signature = inspect.signature(func)
 
             def call(_func=func, _name=name, **kwargs):
-                if _name in VIEW_SESSION_WRITE_TOOLS:
-                    self._materialize_view_session(session_id, _name)
-                return _func(session_id=session_id, **kwargs)
+                created = (
+                    _name in VIEW_SESSION_WRITE_TOOLS
+                    and self._materialize_view_session(session_id, _name)
+                )
+                try:
+                    result = _func(session_id=session_id, **kwargs)
+                except Exception:
+                    if created:
+                        self._discard_materialized_session(session_id)
+                    raise
+                if (
+                    created
+                    and isinstance(result, dict)
+                    and (result.get("error") or result.get("success") is False)
+                ):
+                    self._discard_materialized_session(session_id)
+                return result
 
             call.__name__ = name
             call.__signature__ = signature.replace(
@@ -206,14 +220,14 @@ class ChatService:
             bound[name] = call
         return bound
 
-    def _materialize_view_session(self, session_id: str, tool_name: str) -> None:
+    def _materialize_view_session(self, session_id: str, tool_name: str) -> bool:
         """Store a session the browser holds but has not saved yet.
 
         A browser stores its session only on its first non-empty save, so a
         chat that fills an empty view in the same turn would find no session to
         arrange. Materialising it is what that first save does; a refused
         caller, a retired id or an unreadable store is left to the tool to
-        answer.
+        answer. Returns whether a session was stored.
         """
         manager = self._graph_service.session_gate.session_manager
         if (
@@ -229,8 +243,16 @@ class ChatService:
                 target=tool_name,
             )
         ):
-            return
-        manager.get_or_create(session_id)
+            return False
+        return manager.get_or_create(session_id)[1]
+
+    def _discard_materialized_session(self, session_id: str) -> None:
+        """Remove the session a failed write materialised: the MCP tool it
+        stands in for stores nothing when it refuses. Nothing else interleaves,
+        since the bound tool runs on the event loop thread."""
+        self._graph_service.session_gate.session_manager.discard_copy(
+            session_id, staged=False
+        )
 
     def _list_visualization_sessions(self) -> Dict[str, Any]:
         denied = authorize_graph_access(
@@ -1002,12 +1024,15 @@ class ChatService:
               whether this turn was tainted
         """
         if _confirmation:
-            # A confirmed call acts in the session its turn was attached to.
+            # A confirmed call acts in the session its turn was attached to, and
+            # in none when the turn had none, whatever session confirms it.
             visualization_session_id = _confirmation.get("view_session")
         try:
             view_session = session_context.reconcile(
                 session_context.current_session_id(), visualization_session_id
             )
+            if _confirmation and not visualization_session_id:
+                view_session = None
         except session_context.SessionRefused as exc:
             if _confirmation:
                 return exc.to_result()
