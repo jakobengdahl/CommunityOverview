@@ -3248,6 +3248,44 @@ class TestViewSessionTools:
 
         assert manager.get_session("9999-0002").state["node_refs"] == [node_id]
 
+    def test_only_a_write_to_an_unsaved_valid_session_materialises(
+        self, view_session_chat
+    ):
+        service, mock_llm, manager = view_session_chat
+        existing = _stored_session(manager, ["a"])
+        write = {"name": "create_sticky_note", "input": {"x": 0, "y": 0}}
+        calls = [
+            ("9999-0004", {"name": "get_visualization_layout", "input": {}}),
+            ("not a session id", write),
+            (existing.id, write),
+        ]
+        with patch.object(
+            manager, "get_or_create", wraps=manager.get_or_create
+        ) as get_or_create:
+            for session_id, tool in calls:
+                mock_llm.reset()
+                mock_llm.mock_tool_calls = [tool]
+                service.process_message(
+                    [{"role": "user", "content": "go"}],
+                    visualization_session_id=session_id,
+                )
+
+        get_or_create.assert_not_called()
+        assert manager.get_session("9999-0004") is None
+
+    def test_kiosk_chat_gets_no_view_session_tools(self, view_session_chat):
+        from backend.ui.chat_logic import VIEW_SESSION_TOOLS
+
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, [])
+        service.process_message(
+            [{"role": "user", "content": "hi"}],
+            collection_short_name="collect",
+            visualization_session_id=session.id,
+        )
+
+        assert not {t["name"] for t in mock_llm.received_tools[0]} & VIEW_SESSION_TOOLS
+
     def test_session_must_match_the_bound_session(self, view_session_chat):
         from backend.runtime import session_context
 

@@ -82,7 +82,10 @@ describe('MarksLegend', () => {
     expect(legend().style.left).toBe('106px');
     expect(legend().style.top).toBe('284px');
 
-    // Dragged past the canvas edge, it stops at the edge.
+    // Dragged past a canvas edge, it stops at that edge.
+    drag(handle(), { x: 0, y: 0 }, { x: -5000, y: -5000 });
+    expect(legend().style.left).toBe('0px');
+    expect(legend().style.top).toBe('0px');
     drag(handle(), { x: 0, y: 0 }, { x: 5000, y: 5000 });
     expect(legend().style.left).toBe('600px');
     expect(legend().style.top).toBe('500px');
@@ -122,8 +125,9 @@ describe('MarksLegend', () => {
     layOut(legend());
 
     fireEvent.keyDown(handle(), { key: 'ArrowUp' });
+    fireEvent.keyDown(handle(), { key: 'ArrowLeft' });
 
-    expect(legend().style.left).toBe('56px');
+    expect(legend().style.left).toBe('40px');
     expect(legend().style.top).toBe('468px');
   });
 });
