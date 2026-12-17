@@ -790,6 +790,17 @@ class TestExpertAgentSkills:
 # ---------------------------------------------------------------------------
 
 
+def _sessionless_tool_definitions(service):
+    """Every tool definition a chat attached to no visualization session gets."""
+    from backend.ui.chat_logic import VIEW_SESSION_TOOLS
+
+    return [
+        t
+        for t in service._processor.tool_definitions
+        if t["name"] not in VIEW_SESSION_TOOLS
+    ]
+
+
 def _make_akc_node(short_name, perms, tool_allowlist=None):
     """Build a minimal ActiveKnowledgeCollection node dict as returned by search_graph."""
     metadata = {
@@ -1220,7 +1231,7 @@ class TestToolAllowlist:
             )
 
         advertised = mock_llm.received_tools[0]
-        assert advertised == service._processor.tool_definitions
+        assert advertised == _sessionless_tool_definitions(service)
         assert len(advertised) > 2
 
     def test_allowlist_blocks_unlisted_tool_server_side(self, chat_service):
@@ -1340,7 +1351,7 @@ class TestToolAllowlist:
         service.process_message(messages=[{"role": "user", "content": "hi"}])
 
         advertised = mock_llm.received_tools[0]
-        assert advertised == service._processor.tool_definitions
+        assert advertised == _sessionless_tool_definitions(service)
 
 
 class TestVisualizationContext:
