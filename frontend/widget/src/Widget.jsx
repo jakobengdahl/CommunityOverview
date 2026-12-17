@@ -117,15 +117,6 @@ function Widget({ initialQuery = '', onNodeSelect }) {
     [nodes, edges]
   );
 
-  const handleEdit = useCallback(
-    (nodeId, nodeData) => {
-      if (onNodeSelect) {
-        onNodeSelect(nodeId, nodeData);
-      }
-    },
-    [onNodeSelect]
-  );
-
   // Show message if MCP not available
   if (!mcpAvailable) {
     return (
@@ -163,7 +154,10 @@ function Widget({ initialQuery = '', onNodeSelect }) {
           hiddenNodeIds={[]}
           canvasBaselineEpoch={canvasBaselineEpoch}
           onExpand={handleExpand}
-          onEdit={handleEdit}
+          // Inside a chat host nothing can act on an edit: the widget does not
+          // know the graph app's URL to hand to the host's open-link request.
+          // Without an embedder's handler the canvas omits its Edit control.
+          onEdit={onNodeSelect}
         />
       </div>
 
