@@ -899,6 +899,7 @@ def _create_app(
         attachment_access=config.mcp_attachment_tools,
         profile_publisher=profile_publisher,
     )
+    chat_service.attach_view_session_tools(tools_map)
 
     if mcp_extensions:
         from backend.skills.mcp import register_skill_tools

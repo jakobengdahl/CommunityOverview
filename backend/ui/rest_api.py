@@ -112,6 +112,13 @@ class ChatRequest(BaseModel):
         None,
         description="IDs of nodes the user has selected in the canvas",
     )
+    visualization_session_id: Optional[str] = Field(
+        None,
+        min_length=1,
+        max_length=256,
+        description="The session the browser canvas shows; the assistant's "
+        "layout and annotation tools act in it",
+    )
     conversation_id: Optional[str] = Field(None, min_length=1, max_length=256)
     conversation_state: Optional[str] = Field(
         None,
@@ -272,6 +279,7 @@ def create_ui_router(
                     collection_short_name=request.collection_short_name,
                     visible_node_ids=request.visible_node_ids,
                     selected_node_ids=request.selected_node_ids,
+                    visualization_session_id=request.visualization_session_id,
                     conversation_state=request.conversation_state,
                     conversation_id=request.conversation_id,
                 )

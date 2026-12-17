@@ -16,6 +16,7 @@ import asyncio
 import copy
 import functools
 import contextvars
+import inspect
 import logging
 import json
 import re
@@ -25,11 +26,19 @@ import time
 from datetime import datetime, timezone
 
 from backend.config.config_loader import build_session_url
+from backend.core import layer_store
+from backend.core.session_store import is_valid_session_id
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
-from backend.runtime.authorization import GRAPH_ACTION_READ
+from backend.runtime import session_context
+from backend.runtime.authorization import GRAPH_ACTION_MUTATE, GRAPH_ACTION_READ
 from backend.service.access import authorize_graph_access
 from backend.llm.llm_providers import provider_max_tokens
-from backend.ui.chat_logic import ChatProcessor, run_on_event_loop
+from backend.ui.chat_logic import (
+    VIEW_SESSION_TOOLS,
+    VIEW_SESSION_WRITE_TOOLS,
+    ChatProcessor,
+    run_on_event_loop,
+)
 from backend.service import GraphService
 from backend.service.system_nodes import SYSTEM_CREATE_MODELS, make_system_create_tools
 from backend.skills import lock as skill_lock
@@ -96,6 +105,9 @@ class ChatService:
 
         # Build tools map that routes to GraphService methods
         self._tools_map = self._build_tools_map()
+        # The MCP layout/annotation tools, bound per request to the chat's
+        # session (attach_view_session_tools).
+        self._view_session_tools: Dict[str, Callable] = {}
 
         # Create the underlying ChatProcessor with our tools map
         self._processor = ChatProcessor(
@@ -161,6 +173,64 @@ class ChatService:
             "get_schema": self._graph_service.get_schema,
             "get_presentation": self._graph_service.get_presentation,
         }
+
+    def attach_view_session_tools(self, mcp_tools_map: Dict[str, Callable]) -> None:
+        """Use the MCP tools (register_mcp_tools' map) for VIEW_SESSION_TOOLS.
+
+        They keep the MCP session scoping, authorization and refusals; the chat
+        only binds their ``session_id`` to the session it is attached to.
+        """
+        self._view_session_tools = {
+            name: mcp_tools_map[name]
+            for name in VIEW_SESSION_TOOLS
+            if name in mcp_tools_map
+        }
+
+    def _bind_view_session_tools(self, session_id: str) -> Dict[str, Callable]:
+        """VIEW_SESSION_TOOLS acting in *session_id*, without a session_id parameter."""
+        bound = {}
+        for name, func in self._view_session_tools.items():
+            signature = inspect.signature(func)
+
+            def call(_func=func, _name=name, **kwargs):
+                if _name in VIEW_SESSION_WRITE_TOOLS:
+                    self._materialize_view_session(session_id, _name)
+                return _func(session_id=session_id, **kwargs)
+
+            call.__name__ = name
+            call.__signature__ = signature.replace(
+                parameters=[
+                    p for p in signature.parameters.values() if p.name != "session_id"
+                ]
+            )
+            bound[name] = call
+        return bound
+
+    def _materialize_view_session(self, session_id: str, tool_name: str) -> None:
+        """Store a session the browser holds but has not saved yet.
+
+        A browser stores its session only on its first non-empty save, so a
+        chat that fills an empty view in the same turn would find no session to
+        arrange. Materialising it is what that first save does; a refused
+        caller, a retired id or an unreadable store is left to the tool to
+        answer.
+        """
+        manager = self._graph_service.session_gate.session_manager
+        if (
+            manager is None
+            or not is_valid_session_id(session_id)
+            or manager.get_session(session_id) is not None
+            or manager.write_modes.store_holds_unreadable_records()
+            or manager.write_modes.staged_status(session_id)
+            == layer_store.STATUS_RETIRED
+            or authorize_graph_access(
+                self._graph_service.authorization_hook,
+                action=GRAPH_ACTION_MUTATE,
+                target=tool_name,
+            )
+        ):
+            return
+        manager.get_or_create(session_id)
 
     def _list_visualization_sessions(self) -> Dict[str, Any]:
         denied = authorize_graph_access(
@@ -876,6 +946,7 @@ class ChatService:
         llm_provider: Optional[Any] = None,
         conversation_state: Optional[str] = None,
         conversation_id: Optional[str] = None,
+        visualization_session_id: Optional[str] = None,
         _confirmation: Optional[Dict] = None,
     ) -> Dict[str, Any]:
         """
@@ -917,6 +988,9 @@ class ChatService:
             conversation_state: The token the previous response returned. Without
                 a valid, clean one, a request continuing a conversation starts
                 tainted (ADR 0010 §5).
+            visualization_session_id: The session the chat's canvas shows. The
+                layout and annotation tools act in it; a session bound by the
+                request header must be the same one (``session_mismatch``).
 
         Returns:
             Dict with:
@@ -927,6 +1001,13 @@ class ChatService:
               signed state and conversation identity for the next request and
               whether this turn was tainted
         """
+        try:
+            view_session = session_context.reconcile(
+                session_context.current_session_id(), visualization_session_id
+            )
+        except session_context.SessionRefused as exc:
+            return {"content": exc.message, "toolUsed": None, "toolResult": None}
+
         effective_prefix, collection_perms, collect_responses = (
             run_on_event_loop(
                 self._resolve_collection, collection_short_name, fresh=True
@@ -985,6 +1066,12 @@ class ChatService:
                     **self._make_collection_response_tool(
                         collection_short_name, touched=touched_nodes
                     ),
+                }
+            if view_session and not collection_short_name:
+                # A collection kiosk has no canvas of its own to arrange.
+                tools_override = {
+                    **(tools_override or {}),
+                    **self._bind_view_session_tools(view_session),
                 }
             if _confirmation:
                 # The audit names the tool only if this execution's tool set has it.

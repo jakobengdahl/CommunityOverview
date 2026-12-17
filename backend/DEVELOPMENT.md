@@ -2060,7 +2060,7 @@ own.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/ui/chat` | Process chat with conversation history |
+| POST | `/ui/chat` | Process chat with conversation history. Optional `visualization_session_id` names the session the browser canvas shows: the assistant then also gets the MCP layout and annotation tools (`add_nodes_to_session`, `get_visualization_layout`, `apply_visualization_layout`, `list_annotations` and the create/update/delete tools for annotations, group boxes and sticky notes) bound to that session, with their MCP authorization and refusals; a session bound by the `x-communityoverview-session-id` header must be the same one (`session_mismatch`). A first write stores a session the browser has not saved yet, and a response after a successful write carries `toolResult.session_view_changed` |
 | POST | `/ui/chat/stream` | POST SSE: LLM rounds, optional capped reasoning, tool start/finish, final chat response; 15-second keep-alive comments |
 | POST | `/ui/chat/confirm` | Execute one bound pending action with `{ "token": "…", "conversation_id": "…" }` under the confirming request's authorization; returns `{ "outcome": "ok" \| "failed", "message", "result" }` (`result` is the raw tool result; refusals also carry `error_code`) |
 | POST | `/ui/chat/simple` | Simple chat with single message |
