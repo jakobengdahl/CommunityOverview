@@ -93,6 +93,30 @@ describe('MarksLegend', () => {
     expect(legend().style.top).toBe('500px');
   });
 
+  it('stays inside the canvas when expanded after being placed collapsed', () => {
+    render(<MarksLegend entries={ENTRIES} storageKey="s-1" />);
+    layOut(legend());
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse legend' }));
+    Object.defineProperty(legend(), 'offsetHeight', { configurable: true, value: 30 });
+    drag(handle(), { x: 0, y: 0 }, { x: 0, y: 5000 });
+    expect(legend().style.top).toBe('570px');
+
+    Object.defineProperty(legend(), 'offsetHeight', { configurable: true, value: 100 });
+    fireEvent.click(screen.getByRole('button', { name: 'Expand legend' }));
+
+    expect(legend().style.top).toBe('500px');
+  });
+
+  it('is not pinned by a press on its title without a move', () => {
+    render(<MarksLegend entries={ENTRIES} storageKey="s-1" />);
+    layOut(legend());
+
+    drag(handle(), { x: 10, y: 10 }, { x: 10, y: 10 });
+
+    expect(legend().style.top).toBe('');
+    expect(window.localStorage.length).toBe(0);
+  });
+
   it('moves with the arrow keys for keyboard users', () => {
     render(<MarksLegend entries={ENTRIES} />);
     layOut(legend());

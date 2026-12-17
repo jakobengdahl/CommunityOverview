@@ -3262,6 +3262,77 @@ class TestViewSessionTools:
         assert mock_llm.call_count == 0
         assert result["toolResult"] is None
 
+    def test_tainted_write_is_confirmed_in_its_turns_session(self, view_session_chat):
+        from backend.runtime import session_context
+        from backend.runtime.authorization import use_request_authorization
+
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, ["a"])
+        other = _stored_session(manager, ["a"])
+        service._processor.tools_map["get_schema"] = lambda: {"untrusted_content": True}
+        move = {
+            "name": "apply_visualization_layout",
+            "input": {"positions": {"a": {"x": 7, "y": 9}}},
+        }
+        with use_request_authorization(
+            actor_id="owner", authenticated_principal={"kind": "user", "id": "owner"}
+        ):
+            cards = []
+            for _ in range(2):
+                mock_llm.reset()
+                mock_llm.mock_tool_call_sequence = [
+                    [{"name": "get_schema", "input": {}}],
+                    [move],
+                ]
+                result = service.process_message(
+                    [{"role": "user", "content": "arrange"}],
+                    visualization_session_id=session.id,
+                )
+                # The refusal is the model's, not a result for the canvas.
+                assert "error_code" not in (result["toolResult"] or {})
+                cards.append(result["pending_actions"][0])
+            with session_context.bind_session(other.id):
+                mismatched = service.confirm_action(
+                    cards[0]["token"], cards[0]["conversation_id"]
+                )
+            confirmed = service.confirm_action(
+                cards[1]["token"], cards[1]["conversation_id"]
+            )
+
+        assert mismatched["outcome"] == "failed"
+        assert confirmed["outcome"] == "ok"
+        assert confirmed["result"]["session_view_changed"] is True
+        assert manager.get_session(session.id).state["positions"]["a"] == {
+            "x": 7,
+            "y": 9,
+        }
+        assert "a" not in manager.get_session(other.id).state.get("positions", {})
+
+    def test_write_is_reported_when_a_later_round_fails(self, view_session_chat):
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, ["a"])
+        mock_llm.mock_tool_calls = [
+            {
+                "name": "apply_visualization_layout",
+                "input": {"positions": {"a": {"x": 1, "y": 2}}},
+            }
+        ]
+        answer = mock_llm.create_completion
+
+        def fail_after_the_write(*args, **kwargs):
+            if mock_llm.call_count:
+                raise RuntimeError("provider down")
+            return answer(*args, **kwargs)
+
+        mock_llm.create_completion = fail_after_the_write
+
+        result = service.process_message(
+            [{"role": "user", "content": "arrange"}],
+            visualization_session_id=session.id,
+        )
+
+        assert result["toolResult"] == {"session_view_changed": True}
+
     def test_prompt_names_the_organising_tools(self, chat_service):
         from backend.ui.chat_logic import VIEW_SESSION_TOOLS
 

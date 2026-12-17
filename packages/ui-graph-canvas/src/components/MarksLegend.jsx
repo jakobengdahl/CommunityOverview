@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const STORAGE_PREFIX = 'graph-marks-legend:';
 const KEY_STEP = 16;
@@ -58,14 +58,21 @@ function MarksLegend({
   const [position, setPosition] = useState(stored.position || null);
   const [collapsed, setCollapsed] = useState(!!stored.collapsed);
 
-  // A remembered position may lie outside a smaller window's canvas.
+  const [windowSize, setWindowSize] = useState(0);
+
+  useEffect(() => {
+    const onResize = () => setWindowSize((n) => n + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // A placed legend stays inside the canvas when it grows (expanded, more
+  // entries) or the canvas shrinks (resize, a remembered position).
   useLayoutEffect(() => {
     if (!position) return;
     const clamped = clampToCanvas(position, ref.current);
     if (clamped.x !== position.x || clamped.y !== position.y) setPosition(clamped);
-    // Only on mount: later positions are clamped where they are set.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [position, collapsed, entries.length, windowSize]);
 
   const moveTo = (next, remember) => {
     const clamped = clampToCanvas(next, ref.current);
@@ -85,20 +92,22 @@ function MarksLegend({
   const handlePointerMove = (event) => {
     const drag = dragRef.current;
     if (!drag) return;
-    moveTo({
-      x: drag.x + event.clientX - drag.pointerX,
-      y: drag.y + event.clientY - drag.pointerY,
-    });
+    const dx = event.clientX - drag.pointerX;
+    const dy = event.clientY - drag.pointerY;
+    // A press without a move leaves the legend where it is, unpinned.
+    if (!drag.moved && dx === 0 && dy === 0) return;
+    drag.moved = true;
+    moveTo({ x: drag.x + dx, y: drag.y + dy });
   };
 
   const handlePointerUp = (event) => {
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
-    moveTo(
-      { x: drag.x + event.clientX - drag.pointerX, y: drag.y + event.clientY - drag.pointerY },
-      true
-    );
+    const dx = event.clientX - drag.pointerX;
+    const dy = event.clientY - drag.pointerY;
+    if (!drag.moved && dx === 0 && dy === 0) return;
+    moveTo({ x: drag.x + dx, y: drag.y + dy }, true);
   };
 
   const handleKeyDown = (event) => {

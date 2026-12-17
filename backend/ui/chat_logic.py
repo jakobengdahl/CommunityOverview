@@ -1895,6 +1895,9 @@ class ChatProcessor:
                 this from an HTTP request.
         """
         turn_pending = []
+        # Whether a view session write succeeded this turn, kept outside the
+        # tool loop so a later failing round still reports it.
+        turn_session = {"view_changed": False}
         try:
             if confirmed_call is not None:
                 mark_tainted()
@@ -1906,6 +1909,7 @@ class ChatProcessor:
                     tool_allowlist=tool_allowlist,
                     attachment_access=attachment_access,
                     execution_only=True,
+                    turn_session=turn_session,
                 )
             if llm_provider is None:
                 llm_provider, error = self._resolve_llm_provider(
@@ -1984,6 +1988,7 @@ class ChatProcessor:
                     rounds_remaining=max_rounds,
                     confirmation_context=confirmation_context,
                     pending_actions_for_turn=turn_pending,
+                    turn_session=turn_session,
                 )
 
             # Just text response
@@ -2020,7 +2025,9 @@ class ChatProcessor:
             return {
                 "content": error_msg,
                 "toolUsed": None,
-                "toolResult": None,
+                "toolResult": {"session_view_changed": True}
+                if turn_session["view_changed"]
+                else None,
                 "pending_actions": turn_pending,
             }
 
@@ -2044,7 +2051,7 @@ class ChatProcessor:
         confirmation_context: Optional[Dict] = None,
         pending_actions_for_turn: Optional[List[Dict]] = None,
         execution_only: bool = False,
-        session_view_changed: bool = False,
+        turn_session: Optional[Dict] = None,
     ) -> Dict:
         """Handle tool use with support for tool chaining and result aggregation.
 
@@ -2079,6 +2086,8 @@ class ChatProcessor:
             accumulated_edges = []
         if pending_extra_actions is None:
             pending_extra_actions = []
+        if turn_session is None:
+            turn_session = {"view_changed": False}
         active_system_prompt = (
             system_prompt if system_prompt is not None else self.system_prompt
         )
@@ -2288,14 +2297,13 @@ class ChatProcessor:
                 # Session state, not graph nodes: get_visualization_layout's
                 # "nodes" are positions and must not be drawn as node results.
                 if tool_name in VIEW_SESSION_WRITE_TOOLS and outcome == "completed":
-                    session_view_changed = True
-                tool_results.append(
-                    {
-                        "tool_use_id": tool_id,
-                        "result": tool_result,
-                        "view_session": True,
-                    }
-                )
+                    turn_session["view_changed"] = True
+                if execution_only and isinstance(tool_result, dict):
+                    # A confirmed call's result goes to the canvas, not a model.
+                    tool_result = {k: v for k, v in tool_result.items() if k != "nodes"}
+                    if turn_session["view_changed"]:
+                        tool_result["session_view_changed"] = True
+                tool_results.append({"tool_use_id": tool_id, "result": tool_result})
                 continue
 
             # Accumulate nodes and edges from tools that return them
@@ -2422,7 +2430,7 @@ class ChatProcessor:
                 completed_tools=completed_tools,
                 confirmation_context=confirmation_context,
                 pending_actions_for_turn=pending_actions_for_turn,
-                session_view_changed=session_view_changed,
+                turn_session=turn_session,
             )
 
         final_text = (
@@ -2457,10 +2465,18 @@ class ChatProcessor:
             final_tool_result["action"] = visualization_action or "add_to_visualization"
 
         # If no accumulated data but we have tool results, use the last one
-        canvas_results = [tr for tr in tool_results if not tr.get("view_session")]
+        # A view session tool's result, a refusal included, is never one.
+        view_session_calls = {
+            block.get("id")
+            for block in tool_uses
+            if block.get("name") in VIEW_SESSION_TOOLS
+        }
+        canvas_results = [
+            tr for tr in tool_results if tr["tool_use_id"] not in view_session_calls
+        ]
         if not final_tool_result and canvas_results:
             final_tool_result = canvas_results[-1]["result"]
-        if session_view_changed and isinstance(final_tool_result, dict):
+        if turn_session["view_changed"] and isinstance(final_tool_result, dict):
             # The changes reached the session's op stream already; this tells a
             # browser not yet joined to it to join.
             final_tool_result = {**final_tool_result, "session_view_changed": True}

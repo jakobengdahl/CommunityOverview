@@ -1001,11 +1001,16 @@ class ChatService:
               signed state and conversation identity for the next request and
               whether this turn was tainted
         """
+        if _confirmation:
+            # A confirmed call acts in the session its turn was attached to.
+            visualization_session_id = _confirmation.get("view_session")
         try:
             view_session = session_context.reconcile(
                 session_context.current_session_id(), visualization_session_id
             )
         except session_context.SessionRefused as exc:
+            if _confirmation:
+                return exc.to_result()
             return {"content": exc.message, "toolUsed": None, "toolResult": None}
 
         effective_prefix, collection_perms, collect_responses = (
@@ -1165,6 +1170,7 @@ class ChatService:
                 "touched": touched_nodes,
                 "lock": threading.Lock(),
                 "api_key_override": api_key is not None,
+                "view_session": view_session,
             }
 
             # skills_context is passed separately as skills_override so it lands

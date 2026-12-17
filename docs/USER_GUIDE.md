@@ -871,10 +871,14 @@ or any other temporary attribute.
 > *"Mark Initiative nodes that relate to AI in green with the label 'AI-related'."*
 > *"Remove all marks."*
 
-A legend panel appears in the bottom-left corner of the canvas showing which colour
-maps to which label. Drag it by its title to move it anywhere on the canvas (or focus
-the title and use the arrow keys), and use the arrow button to collapse it. Its position
-and collapsed state are remembered per session in this browser.
+A legend panel appears in the bottom-left corner of the canvas (top-right on narrow
+screens) showing which colour maps to which label. Drag it by its title to move it
+anywhere on the canvas (or focus the title and use the arrow keys), and use the arrow
+button to collapse it. Its position and collapsed state are remembered per session in
+this browser.
+
+**Important:** Marks are session-only — they are never persisted to the graph and
+disappear when you refresh the page.
 
 The assistant can also **organise the view** for you:
 
@@ -884,10 +888,8 @@ It puts the relevant nodes in the view, moves them into rows, columns or cluster
 example by theme or process step), draws a titled group box around each cluster and
 can add a sticky note explaining the structure. Everyone with the session open sees the
 nodes move. Positions, group boxes and notes are part of the session, not the graph,
-and you can move or remove them afterwards like any you made yourself.
-
-**Important:** Marks are session-only — they are never persisted to the graph and
-disappear when you refresh the page.
+and you can move or remove them afterwards like any you made yourself. Unlike marks,
+they stay when you refresh the page.
 
 ### 4.6 Document upload
 
