@@ -1,3 +1,4 @@
+// covers: frontend/widget/src/Widget.jsx
 /**
  * Tests for Widget component
  *
