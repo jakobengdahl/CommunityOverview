@@ -76,8 +76,9 @@ config field may freely mix literals and references. Helpers in
   absent rather than passing `None` into the environment.
 
 The built-in `SEARCH` (Brave) integration demonstrates the pattern: its `env`
-holds `secret://BRAVE_API_KEY`, resolved through the default provider only when
-the subprocess is launched. No secret value is ever inlined into config.
+holds `secret://BRAVE_API_KEY`, never the value, so serialising the config
+cannot expose the key. It runs in-process and starts no subprocess; its executor
+reads the key from the environment at call time.
 
 ## 5. Public/private boundary
 
