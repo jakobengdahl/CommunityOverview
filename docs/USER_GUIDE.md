@@ -972,9 +972,10 @@ assistant, toolbar, search, header and annotation tools, shows the session name
 screen. The canvas is read-only while presenting: you can pan, zoom, select and
 use a node's **+** button to show related nodes, but nodes cannot be moved,
 connected, edited or deleted, annotations cannot be changed, and right-click
-menus are off. Leave with the return button in the corner or Escape; pressing
-Escape twice to leave does not clear the board. The canvas, selection, assistant
-and drawer are as you left them. If browser fullscreen is unavailable or denied,
+menus (including touch and pen long-press menus) are off. Leave with the return
+button in the corner or Escape; pressing Escape twice to leave does not clear the
+board. Leaving returns the canvas to the pan and zoom you had before presenting,
+and the selection, assistant and drawer are as you left them. If browser fullscreen is unavailable or denied,
 presentation mode runs inside the browser window instead.
 
 Use **Create a copy** in a session's context menu to open a separate copy of

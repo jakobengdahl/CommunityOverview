@@ -1136,6 +1136,8 @@ function GraphCanvasInner({
   screenToFlowPositionRef.current = screenToFlowPosition;
   const getViewportRef = useRef(getViewport);
   getViewportRef.current = getViewport;
+  const setViewportRef = useRef(setViewport);
+  setViewportRef.current = setViewport;
   // Last session identity seen by the node-reconciliation effect and the
   // refit-on-switch effect. Seeded with the mount value so the very first render
   // is not treated as a switch (mount already fits via the ReactFlow fitView prop).
@@ -1942,6 +1944,21 @@ function GraphCanvasInner({
     const raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 800 }));
     return () => cancelAnimationFrame(raf);
   }, [sessionKey, fitView, fitPadding]);
+
+  // The camera the user had before presenting, put back when they leave so the
+  // presentation fit does not cost them their place. Keyed on `readOnly` alone
+  // (functions read through refs) so only the enter/exit transitions act, and
+  // declared before the fit effect so the save happens before the fit.
+  const viewportBeforeReadOnlyRef = useRef(null);
+  useEffect(() => {
+    if (readOnly) {
+      viewportBeforeReadOnlyRef.current = getViewportRef.current?.() ?? null;
+      return;
+    }
+    const saved = viewportBeforeReadOnlyRef.current;
+    viewportBeforeReadOnlyRef.current = null;
+    if (saved) setViewportRef.current?.(saved, { duration: 400 });
+  }, [readOnly]);
 
   // Entering a read-only presentation frames the whole view, and a resize while
   // it lasts reframes it (entering browser fullscreen resizes after the switch).

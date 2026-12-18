@@ -14,6 +14,8 @@ const hoisted = vi.hoisted(() => ({
   selectionOnChange: null,
   flowProps: null,
   fitView: vi.fn(),
+  getViewport: vi.fn(() => ({ x: 0, y: 0, zoom: 1 })),
+  setViewport: vi.fn(),
 }));
 
 vi.mock('reactflow', () => {
@@ -72,6 +74,8 @@ vi.mock('reactflow', () => {
     useEdgesState: (initialEdges) => [initialEdges || [], vi.fn(), vi.fn()],
     useReactFlow: () => ({
       fitView: hoisted.fitView,
+      getViewport: hoisted.getViewport,
+      setViewport: hoisted.setViewport,
       getNodes: () => [],
       getEdges: () => [],
       setNodes: vi.fn(),
@@ -697,6 +701,22 @@ describe('GraphCanvas', () => {
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
     expect(screen.queryByRole('button', sameType)).toBeNull();
     expect(screen.queryByTestId('annotation-toolbox')).toBeNull();
+  });
+
+  it('leaving read-only restores the viewport the user had before entering it', () => {
+    const before = { x: 120, y: -40, zoom: 1.7 };
+    hoisted.getViewport.mockReturnValue(before);
+    hoisted.setViewport.mockClear();
+    const props = { nodes: sampleNodes, edges: sampleEdges };
+    const { rerender } = render(<GraphCanvas {...props} />);
+
+    rerender(<GraphCanvas {...props} readOnly />);
+    hoisted.getViewport.mockReturnValue({ x: 0, y: 0, zoom: 0.5 });
+    expect(hoisted.setViewport).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...props} />);
+    expect(hoisted.setViewport).toHaveBeenCalledTimes(1);
+    expect(hoisted.setViewport.mock.calls[0][0]).toEqual(before);
   });
 
   it('selects every node of the same type from a single node context menu', () => {
