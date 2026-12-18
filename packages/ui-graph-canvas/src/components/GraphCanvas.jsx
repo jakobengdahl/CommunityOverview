@@ -1053,14 +1053,6 @@ function GraphCanvasInner({
       setActiveTool({ kind: 'select' });
     }
   }, [annotationToolboxPortalContainer, isCompact]);
-  // Read-only unmounts the toolbox and blocks its Escape disarm, so a tool
-  // armed before presenting would otherwise keep drawing, placing or erasing
-  // with nothing left to turn it off.
-  useEffect(() => {
-    if (!readOnly) return;
-    setFreehandActive(false);
-    setActiveTool({ kind: 'select' });
-  }, [readOnly]);
   const freehandCaptureRef = useRef(null);
   const freehandPrimaryPointerIdRef = useRef(null);
   const freehandPreviewPathRef = useRef(null);
@@ -2050,6 +2042,21 @@ function GraphCanvasInner({
     setEdgeContextMenu(null);
     setPaneContextMenu(null);
   }, []);
+
+  // Read-only unmounts the toolbox and blocks its Escape disarm, so a tool
+  // armed before presenting would otherwise keep drawing, placing or erasing
+  // with nothing left to turn it off. Open menus, a pending "Attach to…" pick
+  // and the overlap picker go too: entering read-only from outside the canvas
+  // (header button, shortcut) never triggers their outside-click close, and
+  // each of them still writes to the graph.
+  useEffect(() => {
+    if (!readOnly) return;
+    setFreehandActive(false);
+    setActiveTool({ kind: 'select' });
+    closeAllMenus();
+    setAttachModeId(null);
+    setOverlapPicker(null);
+  }, [readOnly, closeAllMenus]);
 
   const hideSelectedGraphNodes = useCallback(() => {
     const graphNodeIds = selectedNodes

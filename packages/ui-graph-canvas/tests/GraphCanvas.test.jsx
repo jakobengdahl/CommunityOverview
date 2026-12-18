@@ -672,9 +672,13 @@ describe('GraphCanvas', () => {
     };
     const { rerender } = render(<GraphCanvas {...props} />);
     expect(screen.getByTestId('annotation-toolbox')).toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByTestId('node-node-1'));
+    const sameType = { name: /select all nodes of the same type/i };
+    expect(screen.getByRole('button', sameType)).toBeInTheDocument();
     hoisted.fitView.mockClear();
 
     rerender(<GraphCanvas {...props} readOnly />);
+    expect(screen.queryByRole('button', sameType)).toBeNull();
     expect(hoisted.fitView).toHaveBeenCalledTimes(1);
     act(() => window.dispatchEvent(new Event('resize')));
     expect(hoisted.fitView).toHaveBeenCalledTimes(2);
@@ -691,7 +695,7 @@ describe('GraphCanvas', () => {
     expect(onExpand).toHaveBeenCalledWith('node-1', expect.anything());
 
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
-    expect(screen.queryByRole('button', { name: /select all nodes of the same type/i })).toBeNull();
+    expect(screen.queryByRole('button', sameType)).toBeNull();
     expect(screen.queryByTestId('annotation-toolbox')).toBeNull();
   });
 

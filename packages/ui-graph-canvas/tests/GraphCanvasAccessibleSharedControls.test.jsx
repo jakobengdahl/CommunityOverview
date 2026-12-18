@@ -1,7 +1,9 @@
 // covers: packages/ui-graph-canvas/src/components/GraphCanvas.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, fireEvent, act, cleanup, screen } from '@testing-library/react';
+import { useContext } from 'react';
 import { GraphCanvas } from '../src/index';
+import { AnnotationContext } from '../src/components/AnnotationContext';
 
 // task-annotation-accessible-shared-controls: the cross-cutting mechanisms
 // that live in GraphCanvas.jsx itself rather than in one annotation kind's
@@ -41,6 +43,12 @@ function placeOnPane(x = 120, y = 90) {
   });
 }
 
+// Stands in for an annotation's own "Attach to…" menu item.
+function AttachProbe() {
+  const { enterAttachMode } = useContext(AnnotationContext);
+  return <button onClick={() => enterAttachMode('a')}>Attach probe</button>;
+}
+
 vi.mock('reactflow', () => {
   const MockReactFlow = (props) => {
     store.handlers = { ...store.handlers, ...props };
@@ -50,6 +58,7 @@ vi.mock('reactflow', () => {
             by looking for this class on the event target. */}
         <div data-testid="pane" className="react-flow__pane" />
         {props.children}
+        <AttachProbe />
       </div>
     );
   };
@@ -312,6 +321,34 @@ describe('GraphCanvas: the overlap-object picker', () => {
     expect(store.handlers.lastNodesChangeCall).toEqual(
       expect.arrayContaining([{ id: 'b', type: 'select', selected: true }])
     );
+  });
+
+  it.each([
+    ['the overlap picker', () => clickNode(nodeById('a'), 0, 0), '.graph-overlap-picker'],
+    [
+      'a pending Attach to… pick',
+      () => fireEvent.click(screen.getByRole('button', { name: 'Attach probe' })),
+      '.graph-attach-mode-hint',
+    ],
+  ])('entering read-only dismisses %s', (_label, open, selector) => {
+    const props = { nodes: [], edges: [], onAnnotationChange: vi.fn() };
+    const { rerender } = render(<GraphCanvas {...props} />);
+    const card = {
+      id: 'card',
+      type: 'custom',
+      position: { x: -10, y: -10 },
+      width: 40,
+      height: 40,
+    };
+    setNodesAndRerender([noteNode('a', -10, -10), noteNode('b', -5, -5, 30, 30), card]);
+    open();
+    expect(document.querySelector(selector)).not.toBeNull();
+
+    rerender(<GraphCanvas {...props} readOnly />);
+    expect(document.querySelector(selector)).toBeNull();
+    const before = store.nodes;
+    clickNode(card, 0, 0);
+    expect(store.nodes).toBe(before);
   });
 
   it('Escape dismisses an open overlap picker', () => {
