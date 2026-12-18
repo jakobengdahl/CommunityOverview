@@ -101,6 +101,7 @@ function MobileShell({
   onCopySession,
   onCopyTriggerUrl,
   onOpenSettings,
+  onOpenFirstRunGuide,
   onOpenActivity,
   canvasLocked,
   onToggleLock,
@@ -377,6 +378,13 @@ function MobileShell({
         onCopySession={onCopySession}
         onCopyTriggerUrl={onCopyTriggerUrl}
         onOpenSettings={onOpenSettings}
+        onOpenFirstRunGuide={
+          onOpenFirstRunGuide &&
+          (() => {
+            surface.close();
+            onOpenFirstRunGuide();
+          })
+        }
         onOpenActivity={() => {
           surface.close();
           onOpenActivity?.();

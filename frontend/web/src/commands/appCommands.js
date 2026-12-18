@@ -84,6 +84,17 @@ const TOOLBAR_COMMAND_KEYS = {
   SavedView: { labelKey: 'commands.save_view', descriptionKey: 'commands.save_view_description' },
 };
 
+/** What a toolbar item is called: its label key, params and description key. */
+export function getToolbarItemKeys(schema, nodeType, language) {
+  return (
+    TOOLBAR_COMMAND_KEYS[nodeType] || {
+      labelKey: 'commands.create_node',
+      descriptionKey: 'commands.create_node_description',
+      labelParams: { type: getTypeLabel(schema, nodeType, language) },
+    }
+  );
+}
+
 // The annotation toolbox's tools, labelled and described by its own keys.
 const ANNOTATION_TOOLS = [
   { id: 'select', kind: 'select', key: 'select' },
@@ -125,12 +136,7 @@ export function buildAppCommands(
   const toolbarCommands = getToolbarOrder(schema)
     .filter(Boolean)
     .map((nodeType) => {
-      const keys = TOOLBAR_COMMAND_KEYS[nodeType] || {
-        labelKey: 'commands.create_node',
-        descriptionKey: 'commands.create_node_description',
-        labelParams: { type: getTypeLabel(schema, nodeType, language) },
-      };
-      const { labelKey, descriptionKey, ...extra } = keys;
+      const { labelKey, descriptionKey, ...extra } = getToolbarItemKeys(schema, nodeType, language);
       return command(
         nodeType === 'SavedView' ? 'save-view' : `create:${nodeType}`,
         labelKey,
