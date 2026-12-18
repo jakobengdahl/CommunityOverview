@@ -121,7 +121,13 @@ node. A dialog lets you select the relationship type.
 ![Edge creation](images/create-edge.png)
 *Hover over a node to reveal the connection handle (small circle), then drag to the target node to create an edge.*
 
-**Edge appearance:** Right-click an edge → **Edit** to open the connection dialog.
+**Edge labels:** Each edge shows its label along the line, or its relationship type when
+it has no label. Labels are small and faded so nodes stay in front; hovering or selecting
+the edge shows its label in full, and labels are hidden when you zoom far out.
+
+**Editing an edge:** Double-click an edge, or right-click it → **Edit**, to open the
+connection dialog. Changing the type or label there updates the same edge: it keeps its
+id and its **History** tab. In a staged session the change is staged like any other edit.
 Besides the relationship type and label, the **Appearance** section
 lets you control how the edge is drawn on the canvas:
 
