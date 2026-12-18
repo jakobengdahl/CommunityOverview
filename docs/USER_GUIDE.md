@@ -56,13 +56,25 @@ The application is divided into four main areas:
 | **Top bar** | Search, session menu (☰), and session ID for connecting external AI clients |
 | **Chat panel** | Conversational AI assistant (right side, collapsible via the → arrow) |
 
+**Getting started guide.** The first time you open the app on an empty canvas, a
+short card explains what the graph is, how to start (search, or ask the assistant),
+that **+** on a card shows its neighbours, and that a session is your own view that
+saves automatically and can be shared by link. Choose **Got it** or **×** to close
+it; your browser remembers that. Reopen it any time from **Getting started** in the
+session menu (☰). An installation can turn the guide off (see
+[PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
+
 ---
 
 ## 2. Working with the graph
 
 ### 2.1 Creating nodes
 
-Click a node type icon in the left toolbar to open the creation dialog.
+Click a node type icon in the left toolbar (headed **Add to graph**) to open the
+creation dialog. Hovering or tabbing to an icon shows its name, such as
+**Create Actor**; in the mobile **Create** panel the name is shown next to the icon. The
+**Add annotation** toolbox at the bottom is different: it adds notes, shapes and
+drawings to your view only, not nodes to the graph.
 
 ![Toolbar with node type icons](images/toolbar.png)
 *The left toolbar. Each icon represents a node type defined by the active profile. Domain types are listed first; system types (Agent, EventSubscription, Skill, etc.) appear below a divider.*
@@ -109,7 +121,13 @@ node. A dialog lets you select the relationship type.
 ![Edge creation](images/create-edge.png)
 *Hover over a node to reveal the connection handle (small circle), then drag to the target node to create an edge.*
 
-**Edge appearance:** Right-click an edge → **Edit** to open the connection dialog.
+**Edge labels:** Each edge shows its label along the line, or its relationship type when
+it has no label. Labels are small and faded so nodes stay in front; hovering or selecting
+the edge shows its label in full, and labels are hidden when you zoom far out.
+
+**Editing an edge:** Double-click an edge, or right-click it → **Edit**, to open the
+connection dialog. Changing the type or label there updates the same edge: it keeps its
+id and its **History** tab. In a staged session the change is staged like any other edit.
 Besides the relationship type and label, the **Appearance** section
 lets you control how the edge is drawn on the canvas:
 
@@ -711,6 +729,15 @@ federation is enabled).
 **Tips:**
 - Searches are fuzzy — partial words and approximate spellings are matched.
 - Results show the node type alongside the name.
+- Press **Enter** to add the highlighted result (the first one by default) to the
+  canvas; pressed while you are still typing, it searches at once and takes the
+  first result.
+- When nothing matches, or no result has your term in its name or aliases (for
+  example only a description mentions it, or the results are only related in
+  meaning), the list says *No close matches* above any results. No result is
+  highlighted then, so Enter does not pick one for you: use the arrow keys or
+  click to choose one, try a broader term, or ask the assistant. If the search
+  itself fails, the list says so instead.
 - Any node can carry **aliases / synonyms** (set them in the node editor). A node
   is found by its aliases too, so an abbreviation or alternate spelling still
   surfaces it — an alias match ranks just below a match on the node's real name.
@@ -1009,6 +1036,7 @@ AI apps:
 |------|--------|
 | **Start new session** | Saves the current session automatically and opens a fresh, empty one |
 | **Search previous sessions** | Filters the recent-session list by name or ID |
+| **Getting started** | Reopens the first-run guide (shown only when the installation has it on) |
 | **Connect to session (via ID)** | Joins an existing session by entering its ID (format `1234-5678-9012-3456`) |
 | **Recent sessions** | The most recently used sessions — shown by name if you have named them, otherwise by ID. Click one to load it; the current session is saved automatically first. Hover a row and open the **⋮** menu for per-session actions: **Name session**, **Create a copy** (opens a separate copy of the session), **Copy link** (copies the shareable `?session=…` URL to the clipboard), **Copy pulse-trigger URL** (on the session you are currently in — see [8.4](#84-external-pulse-triggers)), and **Delete session**. |
 | **Recent activity** | Opens the activity panel — this session's annotation/canvas activity with undo, plus a read-only audit log of graph changes (see [5.2](#52-recent-activity-audit-log)) |

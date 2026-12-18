@@ -53,7 +53,7 @@ test.describe('desktop shell', () => {
     await expect(page.locator('.floating-search-dropdown')).toHaveCount(0);
   });
 
-  test('a query with no match offers nothing and Enter adds nothing', async ({ page }) => {
+  test('a query with no match offers only the hint and Enter adds nothing', async ({ page }) => {
     await openApp(page);
     const input = page.locator('.floating-search-input');
 
@@ -72,7 +72,9 @@ test.describe('desktop shell', () => {
     // the rendered outcome for this query, not before it.
     await expect(page.locator('.floating-search')).toHaveAttribute('data-results-query', query);
     await expect(input).toHaveValue(query);
-    await expect(page.locator('.floating-search-dropdown')).toHaveCount(0);
+    // No result rows, only the no-close-matches hint.
+    await expect(page.locator('.floating-search-hint')).toHaveCount(1);
+    await expect(page.locator('.floating-search-dropdown .floating-search-result')).toHaveCount(0);
     await input.press('Enter');
     await expect(page.locator('.react-flow__node')).toHaveCount(0);
   });
@@ -84,7 +86,7 @@ test.describe('desktop shell', () => {
     const name = `Toolbar actor ${uniqueToken()}`;
     await openApp(page);
 
-    await page.locator('.floating-toolbar-item[aria-label="Actor"]').click();
+    await page.locator('.floating-toolbar-item[aria-label="Create Actor"]').click();
     const dialog = page.locator('.create-node-dialog');
     await expect(dialog).toBeVisible();
     await dialog.locator('#create-name').fill(name);

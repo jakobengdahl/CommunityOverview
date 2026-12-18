@@ -388,8 +388,21 @@
     "submit_edit": "Spara ändringar"
   },
   "toolbar": {
+    "heading": "Lägg till i grafen",
     "group": "Grupp",
     "webhook": "Webhook"
+  },
+  "first_run_guide": {
+    "title": "Kom igång",
+    "intro": "Det här är en kunskapsgraf: korten är sakerna i den, och linjerna visar hur de hänger ihop.",
+    "start_assistant": "Börja med att söka efter något du känner till, eller fråga assistenten.",
+    "start_search": "Börja med att söka efter något du känner till.",
+    "expand": "Klicka på + på ett kort för att visa dess grannar.",
+    "toolbar": "Ikonerna till vänster lägger till kort i grafen; ”{annotation}” lägger bara till anteckningar och former i din vy.",
+    "session": "En session är din egen vy: den sparas automatiskt och kan delas med en länk.",
+    "dismiss": "Uppfattat",
+    "close": "Stäng guiden",
+    "menu_item": "Kom igång"
   },
   "node_fields": {
     "identifier": "Länk till underlag (URL)"
@@ -903,7 +916,9 @@
     "placeholder": "Sök i grafen...",
     "aria_label": "Sök",
     "local_graph": "Lokal",
-    "in_view_badge": "i vyn"
+    "in_view_badge": "i vyn",
+    "no_close_matches": "Inga nära träffar — prova ett bredare ord eller fråga assistenten",
+    "search_failed": "Sökningen misslyckades — försök igen"
   },
   "mobile_nav": {
     "bottom_nav": "Appnavigering",

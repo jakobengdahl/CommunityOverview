@@ -12,7 +12,14 @@ vi.mock('../src/utils/nodeShapes', async (importOriginal) => {
 const hoisted = vi.hoisted(() => ({ onNodesChange: null, selectionOnChange: null }));
 
 vi.mock('reactflow', () => {
-  const MockReactFlow = ({ children, nodes, edges, onEdgeContextMenu, onNodeContextMenu }) => (
+  const MockReactFlow = ({
+    children,
+    nodes,
+    edges,
+    onEdgeContextMenu,
+    onEdgeDoubleClick,
+    onNodeContextMenu,
+  }) => (
     <div data-testid="react-flow" className="react-flow">
       <div data-testid="nodes">
         {nodes?.map((node) => (
@@ -42,6 +49,7 @@ vi.mock('reactflow', () => {
             data-marker-end={edge.markerEnd ? String(edge.markerEnd.type) : ''}
             data-marker-start={edge.markerStart ? String(edge.markerStart.type) : ''}
             onContextMenu={(event) => onEdgeContextMenu?.(event, edge)}
+            onDoubleClick={(event) => onEdgeDoubleClick?.(event, edge)}
           >
             {edge.label || edge.type}
           </div>
@@ -391,6 +399,19 @@ describe('GraphCanvas', () => {
     expect(edge).toHaveAttribute('data-marker-end', 'arrow');
     expect(edge).toHaveAttribute('data-marker-start', 'arrow');
     expect(edge.className).toContain('rf-edge-pulse');
+  });
+
+  it("shows an edge's label over its type and double-click edits the domain edge", () => {
+    const onEditEdge = vi.fn();
+    const labelled = [{ ...sampleEdges[0], label: 'funds' }];
+    render(<GraphCanvas nodes={sampleNodes} edges={labelled} onEditEdge={onEditEdge} />);
+    const edge = screen.getByTestId('edge-edge-1');
+    expect(edge.textContent).toBe('funds');
+    fireEvent.doubleClick(edge);
+    expect(onEditEdge).toHaveBeenCalledWith(
+      'edge-1',
+      expect.objectContaining({ type: 'RELATES_TO', label: 'funds' })
+    );
   });
 
   it('suppresses text selection while modifier-clicking to multi-select', () => {

@@ -14,6 +14,7 @@ import {
   LockFill,
   UnlockFill,
   ArrowsFullscreen,
+  QuestionCircle,
 } from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import { useViewportMode } from '../hooks/useViewportMode';
@@ -160,6 +161,7 @@ function SessionDrawer({
   onCopySession,
   onCopyTriggerUrl,
   onOpenSettings,
+  onOpenFirstRunGuide,
   onOpenActivity,
   canvasLocked = false,
   onToggleLock,
@@ -487,6 +489,20 @@ function SessionDrawer({
             >
               <ClockHistory size={15} />
               <span>{t('history.open')}</span>
+            </button>
+          )}
+          {onOpenFirstRunGuide && (
+            <button
+              className="session-drawer-item"
+              onClick={() => {
+                // Same pre-close blur as Activity above: the caller closes the
+                // drawer around this action.
+                blurFocusedDescendant();
+                onOpenFirstRunGuide();
+              }}
+            >
+              <QuestionCircle size={15} />
+              <span>{t('first_run_guide.menu_item')}</span>
             </button>
           )}
           <button className="session-drawer-item" onClick={onOpenSettings}>

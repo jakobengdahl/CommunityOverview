@@ -1425,6 +1425,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `update_node` | Update node properties |
 | `batch_update_nodes` | Update many nodes in one call (max 100); partial success — one node failing (not found, conflict, forbidden) does not stop the others; rejects the whole call on over-cap or duplicate ids; result is compact with per-node status but no full node bodies |
 | `delete_nodes` | Delete nodes by ID |
+| `update_edge` | Update an edge's `label`, `type` or `metadata` in place; keeps its id and history, stages in a staged session, `expected_revision` optional |
 | `archive_nodes` / `unarchive_nodes` | Hide/restore nodes via the `archived` flag (see Archived lifecycle) |
 | `archive_edges` / `unarchive_edges` | Hide/restore edges via the `archived` flag |
 | `describe_graph` | Describe visible graph content and relationship patterns |

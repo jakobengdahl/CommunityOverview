@@ -13,6 +13,7 @@ import DesktopShell from './components/DesktopShell';
 import MobileShell from './components/MobileShell';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
+import FirstRunGuide, { useFirstRunGuide } from './components/FirstRunGuide';
 import ActivityDrawer from './components/ActivityDrawer';
 import AppDialogs from './components/AppDialogs';
 import NodeAppearanceDialog, { appearanceOperation } from './components/NodeAppearanceDialog';
@@ -3955,6 +3956,18 @@ function App() {
     [sessions, setRenameDialog]
   );
   const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
+  const interactiveGuideActive = useGraphStore((state) => state.guide.isActive);
+  const firstRunGuide = useFirstRunGuide({
+    // Off until the presentation has loaded, so an installation that turns it
+    // off never flashes it.
+    enabled: !!presentation && presentation.first_run_guide !== false && !interactiveGuideActive,
+    canvasEmpty: nodes.length === 0,
+  });
+  const { reopen: reopenFirstRunGuide } = firstRunGuide;
+  const handleOpenFirstRunGuide = useCallback(() => {
+    setDrawerOpen(false);
+    reopenFirstRunGuide();
+  }, [reopenFirstRunGuide]);
   const handleOpenConnectSession = useCallback(() => setConnectDialogOpen(true), []);
   const handleToggleLock = useCallback(
     () => setCanvasLocked(!canvasLocked),
@@ -4130,6 +4143,8 @@ function App() {
     onCopySession: handleCopySession,
     onCopyTriggerUrl: handleCopyTriggerUrl,
     onOpenSettings: handleOpenSettings,
+    onOpenFirstRunGuide:
+      presentation && presentation.first_run_guide !== false ? handleOpenFirstRunGuide : undefined,
     canvasLocked,
     onToggleLock: handleToggleLock,
     suspendEscape,
@@ -4676,6 +4691,13 @@ function App() {
       />
 
       <GuideOverlay />
+      {firstRunGuide.visible && (
+        <FirstRunGuide
+          onDismiss={firstRunGuide.dismiss}
+          assistantAvailable={llmAvailable}
+          focusOnOpen={firstRunGuide.reopened}
+        />
+      )}
       <AppInstallPrompt />
     </div>
   );

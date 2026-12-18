@@ -388,8 +388,21 @@
     "submit_edit": "Save changes"
   },
   "toolbar": {
+    "heading": "Add to graph",
     "group": "Group",
     "webhook": "Webhook"
+  },
+  "first_run_guide": {
+    "title": "Getting started",
+    "intro": "This is a knowledge graph: cards are the things in it, and lines show how they relate.",
+    "start_assistant": "Start by searching for something you know, or ask the assistant.",
+    "start_search": "Start by searching for something you know.",
+    "expand": "Click + on a card to show its neighbours.",
+    "toolbar": "The icons on the left add cards to the graph; “{annotation}” only adds notes and shapes to your view.",
+    "session": "A session is your own view: it saves automatically and can be shared with a link.",
+    "dismiss": "Got it",
+    "close": "Close guide",
+    "menu_item": "Getting started"
   },
   "node_fields": {
     "identifier": "Resource link (URL)"
@@ -903,7 +916,9 @@
     "placeholder": "Search graph...",
     "aria_label": "Search",
     "local_graph": "Local",
-    "in_view_badge": "in view"
+    "in_view_badge": "in view",
+    "no_close_matches": "No close matches — try a broader term or ask the assistant",
+    "search_failed": "Search failed — try again"
   },
   "mobile_nav": {
     "bottom_nav": "App navigation",

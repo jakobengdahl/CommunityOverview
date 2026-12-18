@@ -187,3 +187,22 @@
     transform: translateY(-50%) translateX(0);
   }
 }
+
+/* Names the rail as the place that adds to the graph, so it is not mistaken
+   for the annotation toolbox (which only adds notes and shapes to the view). */
+.floating-toolbar-heading {
+  grid-column: 1 / -1;
+  padding: 2px 4px 4px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #999;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.floating-toolbar-item:focus-visible {
+  outline: 2px solid var(--toolbar-item-color, #fff);
+  outline-offset: -2px;
+}

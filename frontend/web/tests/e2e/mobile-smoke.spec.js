@@ -162,7 +162,7 @@ async function openCreatePanel(page) {
 
 async function createNodeFromToolbox(page, nodeType, name) {
   await openCreatePanel(page);
-  await page.locator(`.floating-toolbar-item[aria-label="${nodeType}"]`).tap();
+  await page.locator(`.floating-toolbar-item[aria-label="Create ${nodeType}"]`).tap();
 
   const dialog = page.locator('.create-node-dialog');
   await expect(dialog).toBeVisible();
