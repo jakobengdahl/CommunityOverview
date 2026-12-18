@@ -14,7 +14,9 @@ import json
 import logging
 import os
 from os import open as _os_open
+import shutil
 import subprocess
+import tempfile
 import threading
 from contextlib import ExitStack
 from typing import List, Dict, Any, Optional, Callable
@@ -150,11 +152,20 @@ class StdioMCPClient:
     async MCP session lives on its own loop and each call is handed to it.
     """
 
-    def __init__(self, command: List[str], env: Dict[str, str], cwd: str):
+    def __init__(self, command: List[str], env: Dict[str, str], workspace: str):
         from mcp.client.stdio import StdioServerParameters
 
+        # npx treats its cwd as the npm project: a .npmrc or node_modules there
+        # decides what code runs. The workspace is agent-writable, so the
+        # process starts in a fresh private directory outside it instead.
+        self.cwd = tempfile.mkdtemp(prefix="communityoverview-mcp-")
+        real_cwd = os.path.realpath(self.cwd)
+        real_workspace = os.path.realpath(workspace)
+        if os.path.commonpath([real_cwd, real_workspace]) in (real_cwd, real_workspace):
+            os.rmdir(self.cwd)
+            raise ValueError("the temp directory overlaps the agent workspace")
         self._params = StdioServerParameters(
-            command=command[0], args=list(command[1:]), env=env or None, cwd=cwd
+            command=command[0], args=list(command[1:]), env=env or None, cwd=self.cwd
         )
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(
@@ -218,6 +229,7 @@ class StdioMCPClient:
     def close(self, timeout: float = 5.0) -> None:
         """Stop the server process and the loop thread."""
         if not self._thread.is_alive():
+            shutil.rmtree(self.cwd, ignore_errors=True)
             return
         self._loop.call_soon_threadsafe(self._closing.set)
         if self._serving is not None:
@@ -231,6 +243,7 @@ class StdioMCPClient:
                 pass
         self._loop.call_soon_threadsafe(self._loop.stop)
         self._thread.join(timeout)
+        shutil.rmtree(self.cwd, ignore_errors=True)
 
 
 @dataclass
@@ -838,7 +851,8 @@ class MCPLoader:
 
         Any configuration other than the pinned command is refused outright,
         and the server is spawned from fs_server_command() with only the
-        default inherited environment. A server that cannot start (no Node.js
+        default inherited environment, from a cwd outside the workspace (see
+        StdioMCPClient). A server that cannot start (no Node.js
         in the image, no network for npx) falls back to the built-in executor,
         which is confined to the same workspace, so agents keep their file tools.
         """
@@ -848,7 +862,7 @@ class MCPLoader:
 
         try:
             root = _prepare_workspace()
-            client = StdioMCPClient(fs_server_command(), {}, cwd=root)
+            client = StdioMCPClient(fs_server_command(), {}, root)
             server_tools = client.start()
         except Exception as e:
             logger.warning(
@@ -1401,6 +1415,14 @@ class MCPLoader:
         input_args: Dict[str, Any],
     ) -> Any:
         """Call a tool on a running stdio server and flatten its text result."""
+        path = input_args.get("path")
+        if isinstance(path, str) and not os.path.isabs(path):
+            # The server resolves relative paths against its cwd, which is
+            # deliberately not the workspace; it still confines the result.
+            input_args = {
+                **input_args,
+                "path": os.path.join(agent_workspace_dir(), path),
+            }
         try:
             result = client.call(tool_name, input_args)
         except concurrent.futures.TimeoutError:

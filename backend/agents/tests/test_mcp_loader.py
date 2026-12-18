@@ -170,6 +170,13 @@ def read_file(path: str) -> str:
 
 
 @server.tool()
+def list_directory(path: str) -> str:
+    import os
+
+    return os.getcwd()
+
+
+@server.tool()
 def edit_file(path: str) -> str:
     return "edited"
 
@@ -196,18 +203,26 @@ class TestFilesystemServer:
         return [sys.executable, script]
 
     def test_fs_tools_reach_the_spawned_server(self, tmp_path, workspace, monkeypatch):
-        """Calls route to the server, and only gate-classified tools are exposed."""
+        """Calls route to the server, which runs outside the agent-writable workspace.
+
+        npx reads .npmrc and node_modules from its cwd, so a cwd inside the
+        workspace would let an agent choose the code the next start runs.
+        """
         (workspace / "a.txt").write_text("hi", encoding="utf-8")
         integration = self._pin(monkeypatch, *self._fake_server(tmp_path), workspace)
         loader = MCPLoader([integration])
         try:
             tools = loader.connect(integration)
-            result = loader.create_tool_executor()("FS__read_file", {"path": "a.txt"})
+            execute = loader.create_tool_executor()
+            result = execute("FS__read_file", {"path": "a.txt"})
+            cwd = Path(execute("FS__list_directory", {"path": "."})["content"])
         finally:
             loader.disconnect_all()
 
-        assert [t.original_name for t in tools] == ["read_file"]
+        assert sorted(t.original_name for t in tools) == ["list_directory", "read_file"]
         assert result == {"content": "served:hi"}
+        assert workspace.resolve() not in [cwd.resolve(), *cwd.resolve().parents]
+        assert not cwd.exists()
 
     @pytest.mark.parametrize("enabled", [True, False])
     @pytest.mark.parametrize(
