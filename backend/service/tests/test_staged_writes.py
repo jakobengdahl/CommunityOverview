@@ -329,6 +329,14 @@ def test_a_staged_placeholder_id_is_replaced_and_its_edges_follow(world):
     assert ("node", real) in layer and ("node", "new_init") not in layer
     (edge,) = [e for (kind, _), e in layer.items() if kind == "edge"]
     assert (edge["staged"]["source"], edge["staged"]["target"]) == ("a", real)
+    # An id only the layer holds is no placeholder: a re-add is a duplicate.
+    with bind_session(sid):
+        world.service.add_nodes([{"id": "c", "type": "Actor", "name": "C"}], [])
+        again = world.service.add_nodes(
+            [{"id": "c", "type": "Actor", "name": "C2"}], [], assign_ids=True
+        )
+    assert again["success"] is False and "id_mapping" not in again
+    assert len([k for k in world.layer(sid) if k[0] == "node"]) == 2
 
 
 def test_an_edge_to_a_tombstoned_node_is_refused(world):

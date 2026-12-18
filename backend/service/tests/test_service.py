@@ -194,16 +194,24 @@ class TestGraphServiceCRUD:
     def test_assign_ids_replaces_placeholders_and_keeps_uuids_and_existing_ids(
         self, empty_service: GraphService
     ):
-        """A placeholder id becomes a server UUID that edges follow; a UUID
-        and an existing node's id are kept."""
+        """A placeholder id becomes a server UUID that edges and metadata
+        references follow; a UUID and an existing node's id are kept."""
         empty_service.add_nodes(
             nodes=[{"id": "existing", "type": "Actor", "name": "Old"}], edges=[]
         )
         own = str(uuid.uuid4())
+        refs = {
+            "ref": "new_init",
+            "delivery": {
+                "ignore_origins": ["agent:new_init", "agent:existing"],
+                "webhook_url": "internal://agent/new_init",
+            },
+            "note": "new_init stays",
+        }
         result = empty_service.add_nodes(
             nodes=[
                 {"id": "new_init", "type": "Initiative", "name": "Init"},
-                {"id": own, "type": "Actor", "name": "Own"},
+                {"id": own, "type": "Actor", "name": "Own", "metadata": refs},
             ],
             edges=[
                 {"source": "existing", "target": "new_init", "type": "BELONGS_TO"},
@@ -222,6 +230,14 @@ class TestGraphServiceCRUD:
         assert {(e.source, e.target) for e in storage.edges.values()} == {
             ("existing", real),
             (own, real),
+        }
+        assert storage.nodes[own].metadata == {
+            "ref": real,
+            "delivery": {
+                "ignore_origins": [f"agent:{real}", "agent:existing"],
+                "webhook_url": f"internal://agent/{real}",
+            },
+            "note": "new_init stays",
         }
 
     def test_without_assign_ids_a_supplied_id_is_kept(

@@ -157,6 +157,22 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
+def _follow_placeholders(value: Any, mapping: Dict[str, str]) -> Any:
+    if isinstance(value, dict):
+        return {k: _follow_placeholders(v, mapping) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_follow_placeholders(v, mapping) for v in value]
+    if not isinstance(value, str):
+        return value
+    if value in mapping:
+        return mapping[value]
+    for sep in (":", "/"):
+        head, found, tail = value.rpartition(sep)
+        if found and tail in mapping:
+            return head + found + mapping[tail]
+    return value
+
+
 def assign_node_ids(
     nodes: List[Dict[str, Any]],
     edges: List[Dict[str, Any]],
@@ -168,7 +184,9 @@ def assign_node_ids(
     node's (``exists``); edges naming it are pointed at the new id. UUIDs are
     kept: clients that mint their own (and retry with ``expect_absent``) rely
     on them. An id used twice in the call is left alone so the duplicate is
-    still refused. Returns the rewritten nodes and edges and the mapping.
+    still refused. Node metadata naming a placeholder - as the whole value or
+    after a final ``:`` or ``/`` (``agent:<id>``, ``internal://agent/<id>``)
+    - follows it too. Returns the rewritten nodes and edges and the mapping.
     """
     ids = [n.get("id") for n in nodes if isinstance(n, dict)]
     mapping = {
@@ -182,8 +200,16 @@ def assign_node_ids(
     if not mapping:
         return nodes, edges, {}
     nodes = [
-        {**n, "id": mapping[n["id"]]}
-        if isinstance(n, dict) and n.get("id") in mapping
+        {
+            **n,
+            **({"id": mapping[n["id"]]} if n.get("id") in mapping else {}),
+            **(
+                {"metadata": _follow_placeholders(n["metadata"], mapping)}
+                if "metadata" in n
+                else {}
+            ),
+        }
+        if isinstance(n, dict)
         else n
         for n in nodes
     ]

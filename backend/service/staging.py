@@ -351,6 +351,13 @@ class StagedWrite:
         self._actor = actor
         self._on_staged = on_staged
 
+    def knows_node(self) -> Callable[[str], bool]:
+        """Whether an id names a node of the main graph or of this layer."""
+        layer = self._load()
+        return lambda node_id: (
+            node_id in self._storage.nodes or layer.entry(("node", node_id)) is not None
+        )
+
     # -- running one op ---------------------------------------------------------
 
     def _load(self) -> Layer:

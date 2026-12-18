@@ -23,13 +23,11 @@ vi.mock('../store/graphStore', () => ({
     }),
 }));
 
-const NOW = 1_700_000_000_000;
-const PREFIX = `agent-${NOW.toString(36)}`;
 const d = en.agent_dialog;
 
 beforeEach(() => {
   missingKeys.length = 0;
-  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('sub-uuid').mockReturnValueOnce('agent-uuid');
   global.fetch = vi.fn().mockImplementation(async (url) => ({
     ok: true,
     json: async () =>
@@ -72,8 +70,8 @@ describe('CreateAgentDialog', () => {
     typeInto(d.keywords_label, 'ai, data ,');
     fireEvent.click(screen.getByRole('button', { name: d.submit }));
 
-    const agentId = `${PREFIX}-node`;
-    const subscriptionId = `${PREFIX}-subscription`;
+    const agentId = 'agent-uuid';
+    const subscriptionId = 'sub-uuid';
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0][0]).toEqual({
       nodes: [
