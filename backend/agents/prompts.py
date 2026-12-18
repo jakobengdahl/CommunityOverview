@@ -140,6 +140,7 @@ def build_agent_system_prompt(
     available_tools: List[str],
     schema: Optional[Dict[str, Any]] = None,
     skills: Optional["List[SkillDefinition]"] = None,
+    unavailable_integrations: Optional[Dict[str, str]] = None,
 ) -> str:
     """
     Build the complete system prompt for an agent.
@@ -149,6 +150,8 @@ def build_agent_system_prompt(
         available_tools: List of namespaced tool names available to this agent
         schema: Optional schema configuration for graph context
         skills: Optional list of loaded SkillDefinition objects to inject
+        unavailable_integrations: Integrations this agent asked for that offer
+            no tools, mapped to the reason
 
     Returns:
         Complete system prompt combining base prompt, tools info, skills, and task prompt
@@ -157,6 +160,16 @@ def build_agent_system_prompt(
     if available_tools:
         tools_list = "\n".join(f"  - {tool}" for tool in sorted(available_tools))
         tools_section = f"\n\nAvailable tools for this agent:\n{tools_list}\n"
+    if unavailable_integrations:
+        missing = "\n".join(
+            f"  - {integration_id}: {reason}"
+            for integration_id, reason in sorted(unavailable_integrations.items())
+        )
+        tools_section += (
+            "\n\nIntegrations configured for this agent but unavailable. If the "
+            "task needs one, report that it is unavailable and why; never invent "
+            f"its results:\n{missing}\n"
+        )
 
     schema_section = ""
     if schema:

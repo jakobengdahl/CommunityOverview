@@ -2,6 +2,7 @@
 """Chat routing, tool execution, and graph mutations through GraphService."""
 
 import json
+import logging
 import os
 import pytest
 from types import SimpleNamespace
@@ -143,6 +144,35 @@ class TestChatServiceToolExecution:
             "create_agent",
             "create_collection_response",
         } <= offered
+
+    def test_tools_the_prompt_names_are_advertised_and_run(self, chat_service):
+        """get_node_details and get_graph_stats are offered and executable."""
+        service, mock_llm = chat_service
+        mock_llm.mock_tool_calls = [{"name": "get_graph_stats", "input": {}}]
+
+        service.process_message([{"role": "user", "content": "How big is it?"}])
+
+        offered = {t["name"] for t in mock_llm.received_tools[0]}
+        assert {"get_node_details", "get_graph_stats"} <= offered
+        (stats,) = _tool_result_payloads(mock_llm)
+        assert "error" not in stats
+
+    def test_tool_exception_is_logged_and_returned_to_the_model(
+        self, chat_service, caplog
+    ):
+        """A raising tool is reported to the model and logged, not swallowed."""
+        service, mock_llm = chat_service
+        mock_llm.mock_tool_calls = [{"name": "get_graph_stats", "input": {}}]
+        failing = MagicMock(side_effect=RuntimeError("store down"))
+
+        with (
+            patch.dict(service._processor.tools_map, {"get_graph_stats": failing}),
+            caplog.at_level(logging.WARNING, logger="backend.ui.chat_logic"),
+        ):
+            service.process_message([{"role": "user", "content": "How big is it?"}])
+
+        assert _tool_result_payloads(mock_llm) == [{"error": "store down"}]
+        assert [r.args[1] for r in caplog.records if r.args] == ["chat_tool_failed"]
 
     def test_search_graph_tool_uses_graph_service(self, chat_service, sample_nodes):
         """search_graph tool should use GraphService.search_graph."""
@@ -790,15 +820,14 @@ class TestExpertAgentSkills:
 # ---------------------------------------------------------------------------
 
 
-def _sessionless_tool_definitions(service):
+def _sessionless_tool_definitions(service, *, in_collection=False):
     """Every tool definition a chat attached to no visualization session gets."""
     from backend.ui.chat_logic import VIEW_SESSION_TOOLS
 
-    return [
-        t
-        for t in service._processor.tool_definitions
-        if t["name"] not in VIEW_SESSION_TOOLS
-    ]
+    unbound = set(VIEW_SESSION_TOOLS)
+    if not in_collection:
+        unbound.add("save_collection_response")
+    return [t for t in service._processor.tool_definitions if t["name"] not in unbound]
 
 
 def _make_akc_node(short_name, perms, tool_allowlist=None):
@@ -1231,7 +1260,7 @@ class TestToolAllowlist:
             )
 
         advertised = mock_llm.received_tools[0]
-        assert advertised == _sessionless_tool_definitions(service)
+        assert advertised == _sessionless_tool_definitions(service, in_collection=True)
         assert len(advertised) > 2
 
     def test_allowlist_blocks_unlisted_tool_server_side(self, chat_service):

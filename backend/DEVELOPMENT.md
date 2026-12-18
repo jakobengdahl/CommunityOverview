@@ -255,11 +255,33 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 | `AGENTS_RUN_HISTORY_REDACT_AFTER_DAYS` | - (never) | Strip the content of terminal AgentRuns, and the arguments and apply outcome of decided governance proposals, older than this many days (at most the retention) |
 | `AGENTS_RUN_HISTORY_EXPORT_MAX_DAYS` | retention | How far back `GET /agents/runs` reads (at most the retention) |
 | `AGENTS_RUN_HISTORY_SWEEP_INTERVAL_HOURS` | `24` | Hours between retention sweeps |
-| `AGENTS_WORKSPACE_DIR` | `~/.communityoverview/agent-workspace` | Root the agent's filesystem tools are confined to. Use an absolute path: `~` expands only when the service user has a home directory; any path still relative after expansion resolves against the process's working directory. Must be a directory the service user owns and others cannot write to, or the FS tools refuse it — so prefer a private path over a shared one. With no override, a uid with no home (a container run as an arbitrary uid) falls back to a per-uid directory under the system temp dir |
+| `AGENTS_WORKSPACE_DIR` | `~/.communityoverview/agent-workspace` | Root the agent's filesystem tools are confined to. Use an absolute path: `~` expands only when the service user has a home directory; any path still relative after expansion resolves against the process's working directory. Must be a directory the service user owns and others cannot write to, or the FS tools refuse it — so prefer a private path over a shared one. It must also not be the service user's home directory or contain it; the filesystem MCP server is then not spawned and the built-in executor serves the workspace. With no override, a uid with no home (a container run as an arbitrary uid) falls back to a per-uid directory under the system temp dir |
 
 `GET /agents/integrations` and the `mcp_integrations` field of
 `GET /agents/status` omit integration URLs and subprocess commands. The loader
 uses the configured values directly; they are not part of the client response.
+
+### Assistant and agent tools
+
+What each tool family needs and how it behaves with the default configuration.
+Agents pick integrations by id (`mcp_integration_ids` on the Agent node);
+`MCP_INTEGRATIONS` (a JSON array) replaces the default set below.
+
+| Caller | Tools | Needs | Default status | When it is missing |
+|---|---|---|---|---|
+| Assistant | Graph read/write (`search_graph`, `get_node_details`, `get_related_nodes`, `find_similar_nodes(_batch)`, `get_graph_stats`, `add_nodes`, `update_node`, delete/archive tools, `list_node_types`, `get_subtypes`, `get_schema`, `get_presentation`, `list_visualization_sessions`), system-node create tools, `propose_new_node`, `mark_nodes`, `clear_visualization`, `present_form` | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Working | The chat replies with the name of the missing key variable |
+| Assistant | View-session tools (layout, groups, annotations, sticky notes) | Chat attached to a visualization session | Working | Not offered |
+| Assistant | `save_collection_response` | An active collection | Working | Not offered outside collection mode |
+| Assistant | Attachment tools | `ATTACHMENT_CONTENT_ACCESS` and `ASSISTANT_ATTACHMENT_ACCESS` | Off by default | Not offered |
+| Assistant | Web search | — | **Not available**: the assistant has no web search or fetch tool | — |
+| Agent | `GRAPH__*` | The service's own MCP endpoint | Working | — |
+| Agent | `WEB__fetch` | Outbound HTTP (built-in executor; no subprocess) | Working | Fetch errors are returned to the agent |
+| Agent | `FS__read_file`, `FS__read_text_file`, `FS__list_directory`, `FS__write_file` | `npx` and the official `@modelcontextprotocol/server-filesystem` server, rooted at `AGENTS_WORKSPACE_DIR` | Working; the server runs when `npx` can start it, otherwise the built-in executor serves the same workspace (the backend image ships no Node.js, so it uses the built-in one) | An `FS` entry in `MCP_INTEGRATIONS` must be exactly `npx -y @modelcontextprotocol/server-filesystem@<pinned> <workspace>` with no `env`; anything else (another program, package, root or added directory) is refused: the integration is disabled and the agent's prompt names the reason |
+| Agent | `SEARCH__search` (Brave Search, built-in executor) | `BRAVE_API_KEY` | **Off by default**: registered only when the key is set | The agent's prompt names the integration as unavailable and why, and the run logs a warning |
+
+Only the four `FS__` tools above are offered from the filesystem server: the
+autonomy gate classifies tools by name, so a server tool it does not know (for
+example `edit_file`) is never offered to an agent.
 
 ## Building Frontend
 
@@ -1374,7 +1396,7 @@ can configure one. See `docs/EVENT_SUBSCRIPTIONS.md`.
 
 ### MCP Tools
 
-The six dedicated system-node create tools below are also exposed to the built-in
+The five dedicated system-node create tools below are also exposed to the built-in
 assistant. Each takes a typed `config` object, uses the UI's `add_nodes` mutation
 authorization, and returns `created_node_id` on success. They accept
 `visualization_session_id` and `expected_session_seq` for staged sessions; linked

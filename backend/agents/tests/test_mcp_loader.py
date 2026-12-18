@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import stat
+import sys
 import urllib.parse
 from pathlib import Path
 from unittest.mock import patch
@@ -14,7 +15,7 @@ from unittest.mock import patch
 import httpx2 as httpx
 import pytest
 
-from backend.agents import mcp_loader
+from backend.agents import config, mcp_loader
 from backend.agents.config import (
     AGENTS_WORKSPACE_ENV_VAR,
     AgentsSettings,
@@ -150,6 +151,150 @@ class TestMCPLoader:
         assert "GRAPH__search_graph" in names
         assert "WEB__fetch" in names
         assert "FS__read_file" not in names
+
+
+# A stand-in for the filesystem MCP server: it serves files relative to its
+# working directory and tags what it returns, so a test can tell a routed call
+# from the built-in executor.
+_FAKE_FS_SERVER = """
+import sys
+from mcp.server.mcpserver import MCPServer
+
+server = MCPServer("fake-fs")
+
+
+@server.tool()
+def read_file(path: str) -> str:
+    with open(path, encoding="utf-8") as f:
+        return "served:" + f.read()
+
+
+@server.tool()
+def list_directory(path: str) -> str:
+    import json
+    import os
+
+    keys = ("HOME", "npm_config_cache", "npm_config_userconfig")
+    return json.dumps({"cwd": os.getcwd(), **{k: os.environ.get(k) for k in keys}})
+
+
+@server.tool()
+def edit_file(path: str) -> str:
+    return "edited"
+
+
+server.run("stdio")
+"""
+
+
+class TestFilesystemServer:
+    """The FS integration runs only the pinned server, rooted at the workspace."""
+
+    def _pin(self, monkeypatch, *command):
+        """Make `command` the pinned FS server and return an integration for it."""
+        command = [str(part) for part in command]
+        for module in (config, mcp_loader):
+            monkeypatch.setattr(module, "fs_server_command", lambda: list(command))
+        return MCPIntegration(
+            id="FS", name="Filesystem", transport=MCPTransport.STDIO, command=command
+        )
+
+    def _fake_server(self, tmp_path):
+        script = tmp_path / "fake_fs_server.py"
+        script.write_text(_FAKE_FS_SERVER, encoding="utf-8")
+        return [sys.executable, script]
+
+    def test_fs_tools_reach_the_spawned_server(self, tmp_path, workspace, monkeypatch):
+        """Calls route to the server, whose cwd, HOME and npm config are private.
+
+        npx reads .npmrc and node_modules from its cwd and $HOME, so any of them
+        inside the workspace would let an agent choose the code the next start runs.
+        """
+        (workspace / "a.txt").write_text("hi", encoding="utf-8")
+        integration = self._pin(monkeypatch, *self._fake_server(tmp_path), workspace)
+        loader = MCPLoader([integration])
+        try:
+            tools = loader.connect(integration)
+            execute = loader.create_tool_executor()
+            result = execute("FS__read_file", {"path": "a.txt"})
+            seen = json.loads(execute("FS__list_directory", {"path": "."})["content"])
+        finally:
+            loader.disconnect_all()
+
+        cwd = Path(seen["cwd"])
+        assert sorted(t.original_name for t in tools) == ["list_directory", "read_file"]
+        assert result == {"content": "served:hi"}
+        assert workspace.resolve() not in [cwd.resolve(), *cwd.resolve().parents]
+        assert Path(seen["HOME"]) == cwd
+        assert Path(seen["npm_config_cache"]).parent == cwd
+        assert Path(seen["npm_config_userconfig"]).parent == cwd
+        assert not cwd.exists()
+
+    @pytest.mark.parametrize("home_below", ["", "sub"])
+    def test_a_workspace_that_is_or_contains_home_is_never_spawned_on(
+        self, tmp_path, workspace, monkeypatch, caplog, home_below
+    ):
+        """Agents could rewrite HOME's .npmrc or npm cache; the built-in executor serves."""
+        (workspace / "a.txt").write_text("hi", encoding="utf-8")
+        home = workspace / home_below
+        home.mkdir(exist_ok=True)
+        monkeypatch.setenv("HOME", str(home))
+        integration = self._pin(monkeypatch, *self._fake_server(tmp_path), workspace)
+        loader = MCPLoader([integration])
+        with caplog.at_level(logging.WARNING, logger=mcp_loader.__name__):
+            loader.connect(integration)
+
+        result = loader.create_tool_executor()("FS__read_file", {"path": "a.txt"})
+
+        assert loader._connections["FS"].client is None
+        assert result == {"path": "a.txt", "content": "hi"}
+        assert [r.levelno for r in caplog.records] == [logging.WARNING]
+
+    @pytest.mark.parametrize("enabled", [True, False])
+    @pytest.mark.parametrize(
+        "change",
+        ["other_root", "extra_root", "relative_root", "other_program", "env"],
+    )
+    def test_anything_but_the_pinned_command_is_refused(
+        self, tmp_path, workspace, monkeypatch, change, enabled
+    ):
+        """No server starts, and the agent is told why even when from_env disabled it."""
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        server = self._fake_server(tmp_path)
+        integration = self._pin(monkeypatch, *server, workspace)
+        integration.enabled = enabled
+        integration.command = {
+            "other_root": [*server, outside],
+            "extra_root": [*server, outside, workspace],
+            "relative_root": [*server, "../outside", workspace],
+            "other_program": ["sh", "-c", "exit 0", workspace],
+            "env": [*server, workspace],
+        }[change]
+        integration.command = [str(part) for part in integration.command]
+        if change == "env":
+            integration.env = {"NODE_OPTIONS": "--require /tmp/x.js"}
+        loader = MCPLoader([integration])
+
+        refusal = config.fs_integration_refusal(integration)
+        assert refusal is not None
+        assert loader.connect_all() == ({"FS": []} if enabled else {})
+        assert "FS" not in loader._connections
+        assert refusal in loader.unavailable_integrations(["FS"])["FS"]
+
+    def test_unstartable_server_falls_back_to_the_builtin_executor(
+        self, tmp_path, workspace, monkeypatch
+    ):
+        """No Node.js or no network must not cost agents their file tools."""
+        (workspace / "a.txt").write_text("hi", encoding="utf-8")
+        integration = self._pin(monkeypatch, tmp_path / "missing-binary", workspace)
+        loader = MCPLoader([integration])
+        loader.connect(integration)
+
+        result = loader.create_tool_executor()("FS__read_file", {"path": "a.txt"})
+
+        assert loader._connections["FS"].client is None
+        assert result == {"path": "a.txt", "content": "hi"}
 
 
 class TestToolNamespacing:

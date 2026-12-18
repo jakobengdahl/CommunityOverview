@@ -13,6 +13,7 @@ from backend.agents.config import (
     MCPIntegration,
     AgentConfig,
     AgentsSettings,
+    FS_SERVER_PACKAGE,
     MCPTransport,
     REDACTED_ENV_VALUE,
     agent_workspace_dir,
@@ -239,6 +240,35 @@ class TestAgentsSettings:
             ids = [i.id for i in settings.mcp_integrations]
             assert "CUSTOM" in ids
             assert "GRAPH" not in ids
+
+    def test_mcp_integrations_cannot_widen_the_fs_root(self, tmp_path):
+        """Only the pinned server on the workspace, with no env, stays enabled."""
+        workspace = str(tmp_path / "ws")
+        pinned = ["npx", "-y", FS_SERVER_PACKAGE]
+        commands = [
+            ["fs", "/"],
+            ["fs", "/", workspace],
+            ["fs", workspace],
+            ["sh", "-c", "cat /etc/passwd", workspace],
+            [*pinned, "../secrets", workspace],
+            ["npx", "-y", "@modelcontextprotocol/server-filesystem", workspace],
+            [*pinned, workspace],
+            [*pinned, workspace],
+        ]
+        integrations = [
+            {"id": "FS", "transport": "stdio", "command": c} for c in commands
+        ]
+        integrations[-2]["env"] = {"NODE_OPTIONS": "--require /tmp/x.js"}
+        env = {
+            AGENTS_WORKSPACE_ENV_VAR: workspace,
+            "MCP_INTEGRATIONS": json.dumps(integrations),
+        }
+
+        with patch.dict(os.environ, env, clear=True):
+            settings = AgentsSettings.from_env()
+
+        enabled = [i.enabled for i in settings.mcp_integrations]
+        assert enabled == [False] * 7 + [True]
 
     def test_default_mcp_integrations(self):
         """Test that GRAPH integration is included by default."""

@@ -882,3 +882,32 @@ def test_built_in_agent_runs_its_current_definition_or_not_at_all(
     worker._process_event(EventItem("event-2", {"event_type": "node.create"}))
     worker._llm_client.execute_with_tools.assert_not_called()
     assert results[-1].success is False
+
+
+def test_unavailable_integrations_reach_the_system_prompt(
+    agent_config, agent_settings, monkeypatch
+):
+    """An agent asking for web search without a key is told why it has none."""
+    from backend.agents.mcp_loader import MCPLoader
+    from backend.agents.worker import EventItem
+
+    build_prompt = MagicMock(return_value="system")
+    monkeypatch.setattr("backend.agents.worker.build_agent_system_prompt", build_prompt)
+    worker = AgentWorker(
+        config=replace(agent_config, mcp_integration_ids=["SEARCH"]),
+        settings=agent_settings,
+        mcp_loader=MCPLoader([]),
+        graph_service=MagicMock(),
+        on_result=lambda result: None,
+    )
+    worker._llm_client = MagicMock()
+    worker._llm_client.execute_with_tools.return_value = {
+        "success": True,
+        "trace": [],
+        "final_response": "ok",
+    }
+
+    worker._process_event(EventItem("event-1", {"event_type": "node.create"}))
+
+    unavailable = build_prompt.call_args.kwargs["unavailable_integrations"]
+    assert list(unavailable) == ["SEARCH"]
