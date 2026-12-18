@@ -331,7 +331,7 @@ describe('Server-backed session lifecycle', () => {
       fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
 
       await waitFor(() => {
-        expect(screen.getByText('Save view')).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Save view' })).toBeInTheDocument();
       });
       // The shared round-trip persisted the canvas as incremental ops (step 6),
       // materialising the session on its op stream rather than a full-state PUT.
@@ -439,7 +439,7 @@ describe('Server-backed session lifecycle', () => {
       expect(connectSpy).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(screen.getByText('Save view')).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Save view' })).toBeInTheDocument();
     });
 
     // Second save: a fresh client connects, so the pending ops finally reach the
@@ -1030,7 +1030,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1095,7 +1095,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1161,7 +1161,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
     expect(capturedClient).toBeTruthy();
 
     const sessionSource = await waitFor(() => {
@@ -1236,7 +1236,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1301,7 +1301,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1386,7 +1386,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1441,7 +1441,7 @@ describe('Server-backed session lifecycle', () => {
     act(() => useGraphStore.getState().updateVisualization([NODE_A], []));
     const buttons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(buttons[buttons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
     const source = await waitFor(() => {
       const found = FakeEventSource.instances.find(
         (es) => es.url.includes('/api/sessions/') && es.url.includes('/stream')
@@ -1496,7 +1496,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1540,7 +1540,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1660,7 +1660,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1755,7 +1755,7 @@ describe('Server-backed session lifecycle', () => {
       });
       const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
       fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-      await waitFor(() => screen.getByText('Save view'));
+      await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
       const oldSource = await waitFor(() => {
         const found = FakeEventSource.instances.find(
@@ -1949,7 +1949,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
     return waitFor(() => {
       const found = FakeEventSource.instances.find(
         (es) => es.url.includes('/api/sessions/') && es.url.includes('/stream')
@@ -2693,7 +2693,7 @@ describe('Server-backed session lifecycle', () => {
       });
       const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
       fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-      await waitFor(() => screen.getByText('Save view'));
+      await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
       const source = await waitFor(() => {
         const found = FakeEventSource.instances.find(
           (es) => es.url.includes('/api/sessions/') && es.url.includes('/stream')
@@ -3273,12 +3273,14 @@ describe('Server-backed session lifecycle', () => {
       // `schema` is a shared module singleton that a prior test may have left
       // populated, so the toolbar can render with stale content for a moment
       // before this test's mocked getSchema() resolves and replaces it.
-      const actorButton = await screen.findByRole('button', { name: 'Actor' });
-      fireEvent.click(actorButton);
+      const toolbar = await screen.findByRole('group', { name: 'Add to graph' });
+      fireEvent.click(within(toolbar).getByRole('button', { name: 'Create Actor' }));
 
       const nameInput = await screen.findByLabelText('Name *');
       fireEvent.change(nameInput, { target: { value: 'Touch Actor' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Create Actor' }));
+      fireEvent.click(
+        within(nameInput.closest('form')).getByRole('button', { name: 'Create Actor' })
+      );
 
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toContain('new-actor-1');

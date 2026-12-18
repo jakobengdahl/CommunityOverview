@@ -14,6 +14,17 @@ export default defineConfig({
     baseURL: 'http://localhost:5173',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    // The first-run guide sits over the canvas centre; the specs test other
+    // features, so they start as a returning user who has dismissed it.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: 'http://localhost:5173',
+          localStorage: [{ name: 'first_run_guide_dismissed', value: 'true' }],
+        },
+      ],
+    },
   },
 
   projects: [

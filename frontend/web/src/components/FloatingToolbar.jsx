@@ -81,7 +81,7 @@ import {
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import { useViewportMode } from '../hooks/useViewportMode';
-import { getToolbarOrder, runToolbarItem } from '../commands/appCommands';
+import { getToolbarItemKeys, getToolbarOrder, runToolbarItem } from '../commands/appCommands';
 import './FloatingToolbar.css';
 
 // Registry of available icons, keyed by Bootstrap Icon name.
@@ -271,7 +271,7 @@ function FloatingToolbar({
   onCreateActiveKnowledgeCollection,
   variant = 'floating',
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { isCoarsePointer } = useViewportMode();
   const [hoveredType, setHoveredType] = useState(null);
   const [tooltipPos, setTooltipPos] = useState(null);
@@ -299,7 +299,9 @@ function FloatingToolbar({
     event.dataTransfer.effectAllowed = 'move';
   };
 
-  const handleMouseEnter = useCallback((nodeType) => {
+  // Hover and keyboard focus both show the tooltip, so its name is never
+  // mouse-only.
+  const showTooltip = useCallback((nodeType) => {
     setHoveredType(nodeType);
     const btn = buttonRefs.current[nodeType];
     if (btn) {
@@ -311,15 +313,16 @@ function FloatingToolbar({
     }
   }, []);
 
-  const handleMouseLeave = useCallback(() => {
+  const hideTooltip = useCallback(() => {
     setHoveredType(null);
     setTooltipPos(null);
   }, []);
 
+  // The same "Create X" name its command carries, so an icon never reads as a
+  // bare type name that could be mistaken for a filter or a legend.
   const getTooltipLabel = (nodeType) => {
-    if (nodeType === 'EventSubscription') return t('toolbar.webhook');
-    if (nodeType === 'Group') return t('toolbar.group');
-    return nodeType;
+    const { labelKey, labelParams } = getToolbarItemKeys(schema, nodeType, language);
+    return t(labelKey, labelParams);
   };
 
   return (
@@ -327,7 +330,14 @@ function FloatingToolbar({
       <div
         className={`floating-toolbar${variant === 'sheet' ? ' floating-toolbar--sheet' : ''}`}
         id="guide-target-toolbar"
+        role="group"
+        aria-label={t('toolbar.heading')}
       >
+        {variant !== 'sheet' && (
+          <div className="floating-toolbar-heading" aria-hidden="true">
+            {t('toolbar.heading')}
+          </div>
+        )}
         {toolbarOrder.map((nodeType, index) => {
           if (nodeType === null) {
             return <div key={`sep-${index}`} className="floating-toolbar-separator" />;
@@ -349,8 +359,10 @@ function FloatingToolbar({
               }}
               className="floating-toolbar-item"
               onClick={() => handleClick(nodeType)}
-              onMouseEnter={() => handleMouseEnter(nodeType)}
-              onMouseLeave={handleMouseLeave}
+              onMouseEnter={() => showTooltip(nodeType)}
+              onMouseLeave={hideTooltip}
+              onFocus={() => showTooltip(nodeType)}
+              onBlur={hideTooltip}
               draggable={isDraggable}
               onDragStart={(e) => handleDragStart(e, nodeType)}
               aria-label={label}
@@ -369,6 +381,7 @@ function FloatingToolbar({
         tooltipPos &&
         createPortal(
           <div
+            role="tooltip"
             className="floating-toolbar-tooltip"
             style={{ top: tooltipPos.top, left: tooltipPos.left }}
           >
