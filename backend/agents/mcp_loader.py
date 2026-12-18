@@ -398,6 +398,8 @@ class MCPLoader:
             return self._connect_http(integration)
         elif integration.transport == MCPTransport.STDIO:
             return self._connect_stdio(integration)
+        elif integration.transport == MCPTransport.BUILTIN:
+            return self._connect_builtin(integration)
         else:
             raise ValueError(f"Unknown transport: {integration.transport}")
 
@@ -826,37 +828,52 @@ class MCPLoader:
             for name, desc, schema in graph_tools
         ]
 
+    def _connect_builtin(self, integration: MCPIntegration) -> List[NamespacedTool]:
+        """Register the in-process WEB or SEARCH tools; nothing is spawned."""
+        if integration.id == "WEB":
+            tools = self._get_fetch_mcp_tools(integration)
+        elif integration.id == "SEARCH":
+            tools = self._get_search_mcp_tools(integration)
+        else:
+            raise ValueError(f"No built-in executor for integration {integration.id}")
+        self._register_connection(integration, tools)
+        return tools
+
     def _connect_stdio(self, integration: MCPIntegration) -> List[NamespacedTool]:
         """
         Connect to a stdio-based MCP server.
 
-        For PoC, we'll start the process and query for tools.
-        In production, this would use proper MCP protocol.
+        Only the filesystem server is spawned; other ids get no tools.
         """
+        # A stdio WEB or SEARCH entry in MCP_INTEGRATIONS still gets the
+        # built-in tools: its command names a package that is never run.
+        if integration.id in ("WEB", "SEARCH"):
+            return self._connect_builtin(integration)
+
         if not integration.command:
             raise ValueError(
                 f"No command configured for stdio integration {integration.id}"
             )
 
-        # WEB and SEARCH are served by the built-in executors below; only the
-        # filesystem server is spawned. Other ids get no tools.
         tools = []
         client = None
-
-        if integration.id == "WEB":
-            tools = self._get_fetch_mcp_tools(integration)
-        elif integration.id == "FS":
+        if integration.id == "FS":
             tools, client = self._connect_filesystem(integration)
-        elif integration.id == "SEARCH":
-            tools = self._get_search_mcp_tools(integration)
 
+        self._register_connection(integration, tools, client)
+        return tools
+
+    def _register_connection(
+        self,
+        integration: MCPIntegration,
+        tools: List[NamespacedTool],
+        client: Optional[StdioMCPClient] = None,
+    ) -> None:
         conn = MCPConnection(integration=integration, tools=tools, client=client)
         with self._lock:
             self._connections[integration.id] = conn
             for tool in tools:
                 self._tools_cache[tool.namespaced_name] = tool
-
-        return tools
 
     def _connect_filesystem(
         self, integration: MCPIntegration
