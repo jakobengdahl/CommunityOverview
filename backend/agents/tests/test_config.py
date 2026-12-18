@@ -13,10 +13,13 @@ from backend.agents.config import (
     MCPIntegration,
     AgentConfig,
     AgentsSettings,
+    FS_SERVER_PACKAGE,
     MCPTransport,
     REDACTED_ENV_VALUE,
     agent_workspace_dir,
 )
+from backend.agents import mcp_loader
+from backend.agents.mcp_loader import MCPLoader
 from backend.agents.secrets import SECRET_REF_PREFIX
 
 
@@ -76,8 +79,7 @@ class TestMCPIntegration:
         integration = MCPIntegration(
             id="SEARCH",
             name="Brave Search",
-            transport=MCPTransport.STDIO,
-            command=["npx", "-y", "@anthropic/brave-search-mcp"],
+            transport=MCPTransport.BUILTIN,
             env={
                 "BRAVE_API_KEY": "sk-literal-plaintext-secret",
                 "REF_KEY": f"{SECRET_REF_PREFIX}BRAVE_API_KEY",
@@ -240,6 +242,35 @@ class TestAgentsSettings:
             assert "CUSTOM" in ids
             assert "GRAPH" not in ids
 
+    def test_mcp_integrations_cannot_widen_the_fs_root(self, tmp_path):
+        """Only the pinned server on the workspace, with no env, stays enabled."""
+        workspace = str(tmp_path / "ws")
+        pinned = ["npx", "-y", FS_SERVER_PACKAGE]
+        commands = [
+            ["fs", "/"],
+            ["fs", "/", workspace],
+            ["fs", workspace],
+            ["sh", "-c", "cat /etc/passwd", workspace],
+            [*pinned, "../secrets", workspace],
+            ["npx", "-y", "@modelcontextprotocol/server-filesystem", workspace],
+            [*pinned, workspace],
+            [*pinned, workspace],
+        ]
+        integrations = [
+            {"id": "FS", "transport": "stdio", "command": c} for c in commands
+        ]
+        integrations[-2]["env"] = {"NODE_OPTIONS": "--require /tmp/x.js"}
+        env = {
+            AGENTS_WORKSPACE_ENV_VAR: workspace,
+            "MCP_INTEGRATIONS": json.dumps(integrations),
+        }
+
+        with patch.dict(os.environ, env, clear=True):
+            settings = AgentsSettings.from_env()
+
+        enabled = [i.enabled for i in settings.mcp_integrations]
+        assert enabled == [False] * 7 + [True]
+
     def test_default_mcp_integrations(self):
         """Test that GRAPH integration is included by default."""
         with patch.dict(os.environ, {"AGENTS_ENABLED": "true"}, clear=True):
@@ -247,6 +278,56 @@ class TestAgentsSettings:
 
             ids = [i.id for i in settings.mcp_integrations]
             assert "GRAPH" in ids
+
+    @pytest.mark.parametrize(
+        "mcp_integrations",
+        [
+            None,
+            # A config written for the old npm-package defaults.
+            [
+                {"id": i, "transport": "stdio", "command": ["npx", "-y", "pkg"]}
+                for i in ("WEB", "SEARCH")
+            ],
+        ],
+    )
+    def test_web_and_search_are_served_builtin_and_spawn_nothing(
+        self, mcp_integrations
+    ):
+        env = {"AGENTS_ENABLED": "true", "BRAVE_API_KEY": "k"}
+        if mcp_integrations:
+            env["MCP_INTEGRATIONS"] = json.dumps(mcp_integrations)
+        with patch.dict(os.environ, env, clear=True):
+            settings = AgentsSettings.from_env()
+        web_search = [i for i in settings.mcp_integrations if i.id in ("WEB", "SEARCH")]
+        if mcp_integrations is None:
+            assert all(i.command is None for i in web_search)
+            assert {i.transport for i in web_search} == {MCPTransport.BUILTIN}
+
+        loader = MCPLoader(web_search)
+        with (
+            patch.object(mcp_loader, "StdioMCPClient") as client,
+            patch("subprocess.Popen") as popen,
+        ):
+            loader.connect_all()
+
+        client.assert_not_called()
+        popen.assert_not_called()
+        assert {t.namespaced_name for t in loader.get_all_tools()} == {
+            "WEB__fetch",
+            "SEARCH__search",
+        }
+
+    def test_search_without_brave_key_is_absent_and_says_which_key(self):
+        with patch.dict(os.environ, {"AGENTS_ENABLED": "true"}, clear=True):
+            settings = AgentsSettings.from_env()
+        web = [i for i in settings.mcp_integrations if i.id == "WEB"]
+        assert settings.get_integration("SEARCH") is None
+
+        loader = MCPLoader(web)
+        loader.connect_all()
+
+        assert [t.namespaced_name for t in loader.get_all_tools()] == ["WEB__fetch"]
+        assert "BRAVE_API_KEY" in loader.unavailable_integrations(["SEARCH"])["SEARCH"]
 
 
 class TestAgentWorkspaceDir:

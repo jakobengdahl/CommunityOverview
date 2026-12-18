@@ -1,0 +1,783 @@
+{
+  "schema_version": 1,
+  "template_id": "9100-0000-0000-0002",
+  "name": "Dependencies by workstream",
+  "description": "Every task and milestone of the example project in one lane per workstream, in columns ordered left to right by earliest start, with their DEPENDS_ON edges. Insert by reference to look at the seed nodes; a copy creates new nodes.",
+  "tags": [
+    "project-orchestrator",
+    "dependencies"
+  ],
+  "revision": 0,
+  "created_by": "project-orchestrator profile",
+  "created_at": "2027-04-01T09:00:00Z",
+  "source_session_id": "9100-0000-0000-0002",
+  "source_session_revision": 0,
+  "nodes": [
+    {
+      "key": "task-provision-environments",
+      "source_node_id": "task-provision-environments",
+      "snapshot": {
+        "type": "Task",
+        "name": "Provision cloud environments",
+        "description": "Set up development, test and production environments for the new platform.",
+        "summary": "Set up development, test and production environments for the new platform.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-build-customer-api",
+      "source_node_id": "task-build-customer-api",
+      "snapshot": {
+        "type": "Task",
+        "name": "Build customer API layer",
+        "description": "Build the API the portal uses for customer profiles, orders and cases.",
+        "summary": "Build the API the portal uses for customer profiles, orders and cases.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1040.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-integrate-identity",
+      "source_node_id": "task-integrate-identity",
+      "snapshot": {
+        "type": "Task",
+        "name": "Integrate identity provider",
+        "description": "Connect customer sign-in to the identity provider.",
+        "summary": "Connect customer sign-in to the identity provider.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 520.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-performance-testing",
+      "source_node_id": "task-performance-testing",
+      "snapshot": {
+        "type": "Task",
+        "name": "Load and performance testing",
+        "description": "Test the portal and API under expected peak load.",
+        "summary": "Test the portal and API under expected peak load.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1820.0,
+        "y": 0.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-profile-legacy-data",
+      "source_node_id": "task-profile-legacy-data",
+      "snapshot": {
+        "type": "Task",
+        "name": "Profile legacy customer data",
+        "description": "Measure completeness and duplicates in the legacy customer records.",
+        "summary": "Measure completeness and duplicates in the legacy customer records.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 0.0,
+        "y": 220.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-define-field-mapping",
+      "source_node_id": "task-define-field-mapping",
+      "snapshot": {
+        "type": "Task",
+        "name": "Define field mapping",
+        "description": "Map legacy fields to the new customer model and agree transformation rules.",
+        "summary": "Map legacy fields to the new customer model and agree transformation rules.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 260.0,
+        "y": 220.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-build-migration-scripts",
+      "source_node_id": "task-build-migration-scripts",
+      "snapshot": {
+        "type": "Task",
+        "name": "Build migration scripts",
+        "description": "Automate extraction, transformation and loading of customer records.",
+        "summary": "Automate extraction, transformation and loading of customer records.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1040.0,
+        "y": 220.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-trial-migration",
+      "source_node_id": "task-trial-migration",
+      "snapshot": {
+        "type": "Task",
+        "name": "Trial migration run",
+        "description": "Run a full migration into the test environment and reconcile counts.",
+        "summary": "Run a full migration into the test environment and reconcile counts.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1300.0,
+        "y": 220.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-final-cutover",
+      "source_node_id": "task-final-cutover",
+      "snapshot": {
+        "type": "Task",
+        "name": "Final cut-over migration",
+        "description": "Migrate all remaining customers and switch the legacy site to read-only.",
+        "summary": "Migrate all remaining customers and switch the legacy site to read-only.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 2080.0,
+        "y": 220.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-user-research",
+      "source_node_id": "task-user-research",
+      "snapshot": {
+        "type": "Task",
+        "name": "User research and journeys",
+        "description": "Interview customers and map the top self-service journeys.",
+        "summary": "Interview customers and map the top self-service journeys.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 0.0,
+        "y": 440.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-design-screens",
+      "source_node_id": "task-design-screens",
+      "snapshot": {
+        "type": "Task",
+        "name": "Design system and screens",
+        "description": "Design the component library and the screens for the top journeys.",
+        "summary": "Design the component library and the screens for the top journeys.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 780.0,
+        "y": 440.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-build-portal-frontend",
+      "source_node_id": "task-build-portal-frontend",
+      "snapshot": {
+        "type": "Task",
+        "name": "Build portal front end",
+        "description": "Build the portal screens against the customer API.",
+        "summary": "Build the portal screens against the customer API.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1560.0,
+        "y": 440.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-accessibility-review",
+      "source_node_id": "task-accessibility-review",
+      "snapshot": {
+        "type": "Task",
+        "name": "Accessibility review",
+        "description": "Review the built portal against the accessibility requirements.",
+        "summary": "Review the built portal against the accessibility requirements.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1820.0,
+        "y": 440.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-change-plan",
+      "source_node_id": "task-change-plan",
+      "snapshot": {
+        "type": "Task",
+        "name": "Change and communications plan",
+        "description": "Plan customer communications and internal change activities.",
+        "summary": "Plan customer communications and internal change activities.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 0.0,
+        "y": 660.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-train-support-staff",
+      "source_node_id": "task-train-support-staff",
+      "snapshot": {
+        "type": "Task",
+        "name": "Train support staff",
+        "description": "Train support staff on the new portal using the built screens.",
+        "summary": "Train support staff on the new portal using the built screens.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1820.0,
+        "y": 660.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "task-hypercare-rota",
+      "source_node_id": "task-hypercare-rota",
+      "snapshot": {
+        "type": "Task",
+        "name": "Set up hypercare rota",
+        "description": "Staff an extended support rota for the first weeks after go-live.",
+        "summary": "Staff an extended support rota for the first weeks after go-live.",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 2080.0,
+        "y": 660.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "ms-architecture-signoff",
+      "source_node_id": "ms-architecture-signoff",
+      "snapshot": {
+        "type": "Milestone",
+        "name": "Architecture sign-off",
+        "description": "Architecture sign-off for the Atlas relaunch, planned for 2027-03-19.",
+        "summary": "Milestone planned for 2027-03-19",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1040.0,
+        "y": 880.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "ms-integration-tested",
+      "source_node_id": "ms-integration-tested",
+      "snapshot": {
+        "type": "Milestone",
+        "name": "Integration test complete",
+        "description": "Integration test complete for the Atlas relaunch, planned for 2027-04-13.",
+        "summary": "Milestone planned for 2027-04-13",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 1560.0,
+        "y": 880.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "ms-pilot-launch",
+      "source_node_id": "ms-pilot-launch",
+      "snapshot": {
+        "type": "Milestone",
+        "name": "Pilot launch",
+        "description": "Pilot launch for the Atlas relaunch, planned for 2027-05-13.",
+        "summary": "Milestone planned for 2027-05-13",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 2080.0,
+        "y": 880.0
+      },
+      "hidden": false,
+      "shape": null
+    },
+    {
+      "key": "ms-go-live",
+      "source_node_id": "ms-go-live",
+      "snapshot": {
+        "type": "Milestone",
+        "name": "Go-live",
+        "description": "Go-live for the Atlas relaunch, planned for 2027-05-17.",
+        "summary": "Milestone planned for 2027-05-17",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [],
+        "metadata": {}
+      },
+      "position": {
+        "x": 2340.0,
+        "y": 880.0
+      },
+      "hidden": false,
+      "shape": null
+    }
+  ],
+  "edges": [
+    {
+      "source_edge_id": "edge-task-build-customer-api-depends-on-ms-architecture-signoff",
+      "type": "DEPENDS_ON",
+      "source": "task-build-customer-api",
+      "target": "ms-architecture-signoff",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-integrate-identity-depends-on-task-provision-environments",
+      "type": "DEPENDS_ON",
+      "source": "task-integrate-identity",
+      "target": "task-provision-environments",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-performance-testing-depends-on-ms-integration-tested",
+      "type": "DEPENDS_ON",
+      "source": "task-performance-testing",
+      "target": "ms-integration-tested",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-performance-testing-depends-on-task-build-portal-frontend",
+      "type": "DEPENDS_ON",
+      "source": "task-performance-testing",
+      "target": "task-build-portal-frontend",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-define-field-mapping-depends-on-task-profile-legacy-data",
+      "type": "DEPENDS_ON",
+      "source": "task-define-field-mapping",
+      "target": "task-profile-legacy-data",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-build-migration-scripts-depends-on-task-define-field-mapping",
+      "type": "DEPENDS_ON",
+      "source": "task-build-migration-scripts",
+      "target": "task-define-field-mapping",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-build-migration-scripts-depends-on-task-provision-environments",
+      "type": "DEPENDS_ON",
+      "source": "task-build-migration-scripts",
+      "target": "task-provision-environments",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-trial-migration-depends-on-task-build-migration-scripts",
+      "type": "DEPENDS_ON",
+      "source": "task-trial-migration",
+      "target": "task-build-migration-scripts",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-final-cutover-depends-on-ms-pilot-launch",
+      "type": "DEPENDS_ON",
+      "source": "task-final-cutover",
+      "target": "ms-pilot-launch",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-design-screens-depends-on-task-user-research",
+      "type": "DEPENDS_ON",
+      "source": "task-design-screens",
+      "target": "task-user-research",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-build-portal-frontend-depends-on-task-design-screens",
+      "type": "DEPENDS_ON",
+      "source": "task-build-portal-frontend",
+      "target": "task-design-screens",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-build-portal-frontend-depends-on-task-build-customer-api",
+      "type": "DEPENDS_ON",
+      "source": "task-build-portal-frontend",
+      "target": "task-build-customer-api",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-accessibility-review-depends-on-task-build-portal-frontend",
+      "type": "DEPENDS_ON",
+      "source": "task-accessibility-review",
+      "target": "task-build-portal-frontend",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-train-support-staff-depends-on-task-change-plan",
+      "type": "DEPENDS_ON",
+      "source": "task-train-support-staff",
+      "target": "task-change-plan",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-train-support-staff-depends-on-task-build-portal-frontend",
+      "type": "DEPENDS_ON",
+      "source": "task-train-support-staff",
+      "target": "task-build-portal-frontend",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-task-hypercare-rota-depends-on-task-train-support-staff",
+      "type": "DEPENDS_ON",
+      "source": "task-hypercare-rota",
+      "target": "task-train-support-staff",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-architecture-signoff-depends-on-task-provision-environments",
+      "type": "DEPENDS_ON",
+      "source": "ms-architecture-signoff",
+      "target": "task-provision-environments",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-architecture-signoff-depends-on-task-define-field-mapping",
+      "type": "DEPENDS_ON",
+      "source": "ms-architecture-signoff",
+      "target": "task-define-field-mapping",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-integration-tested-depends-on-task-build-customer-api",
+      "type": "DEPENDS_ON",
+      "source": "ms-integration-tested",
+      "target": "task-build-customer-api",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-integration-tested-depends-on-task-integrate-identity",
+      "type": "DEPENDS_ON",
+      "source": "ms-integration-tested",
+      "target": "task-integrate-identity",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-integration-tested-depends-on-task-trial-migration",
+      "type": "DEPENDS_ON",
+      "source": "ms-integration-tested",
+      "target": "task-trial-migration",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-pilot-launch-depends-on-task-performance-testing",
+      "type": "DEPENDS_ON",
+      "source": "ms-pilot-launch",
+      "target": "task-performance-testing",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-pilot-launch-depends-on-task-accessibility-review",
+      "type": "DEPENDS_ON",
+      "source": "ms-pilot-launch",
+      "target": "task-accessibility-review",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-pilot-launch-depends-on-task-train-support-staff",
+      "type": "DEPENDS_ON",
+      "source": "ms-pilot-launch",
+      "target": "task-train-support-staff",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-go-live-depends-on-task-final-cutover",
+      "type": "DEPENDS_ON",
+      "source": "ms-go-live",
+      "target": "task-final-cutover",
+      "label": ""
+    },
+    {
+      "source_edge_id": "edge-ms-go-live-depends-on-task-hypercare-rota",
+      "type": "DEPENDS_ON",
+      "source": "ms-go-live",
+      "target": "task-hypercare-rota",
+      "label": ""
+    }
+  ],
+  "annotation_document": {
+    "schema_version": 1,
+    "annotations": [
+      {
+        "id": "lane-ws-platform",
+        "type": "group",
+        "kind": "group",
+        "position": {
+          "x": -40.0,
+          "y": -40.0
+        },
+        "geometry": {
+          "x": -40.0,
+          "y": -40.0,
+          "w": 2120.0,
+          "h": 180.0,
+          "rotation": 0
+        },
+        "size": {
+          "w": 2120.0,
+          "h": 180.0
+        },
+        "label": "Platform",
+        "description": "",
+        "z": 0,
+        "locked": false,
+        "member_node_ids": [
+          "task-provision-environments",
+          "task-build-customer-api",
+          "task-integrate-identity",
+          "task-performance-testing"
+        ]
+      },
+      {
+        "id": "lane-ws-data",
+        "type": "group",
+        "kind": "group",
+        "position": {
+          "x": -40.0,
+          "y": 180.0
+        },
+        "geometry": {
+          "x": -40.0,
+          "y": 180.0,
+          "w": 2380.0,
+          "h": 180.0,
+          "rotation": 0
+        },
+        "size": {
+          "w": 2380.0,
+          "h": 180.0
+        },
+        "label": "Data migration",
+        "description": "",
+        "z": 0,
+        "locked": false,
+        "member_node_ids": [
+          "task-profile-legacy-data",
+          "task-define-field-mapping",
+          "task-build-migration-scripts",
+          "task-trial-migration",
+          "task-final-cutover"
+        ]
+      },
+      {
+        "id": "lane-ws-experience",
+        "type": "group",
+        "kind": "group",
+        "position": {
+          "x": -40.0,
+          "y": 400.0
+        },
+        "geometry": {
+          "x": -40.0,
+          "y": 400.0,
+          "w": 2120.0,
+          "h": 180.0,
+          "rotation": 0
+        },
+        "size": {
+          "w": 2120.0,
+          "h": 180.0
+        },
+        "label": "Portal experience",
+        "description": "",
+        "z": 0,
+        "locked": false,
+        "member_node_ids": [
+          "task-user-research",
+          "task-design-screens",
+          "task-build-portal-frontend",
+          "task-accessibility-review"
+        ]
+      },
+      {
+        "id": "lane-ws-change",
+        "type": "group",
+        "kind": "group",
+        "position": {
+          "x": -40.0,
+          "y": 620.0
+        },
+        "geometry": {
+          "x": -40.0,
+          "y": 620.0,
+          "w": 2380.0,
+          "h": 180.0,
+          "rotation": 0
+        },
+        "size": {
+          "w": 2380.0,
+          "h": 180.0
+        },
+        "label": "Change and training",
+        "description": "",
+        "z": 0,
+        "locked": false,
+        "member_node_ids": [
+          "task-change-plan",
+          "task-train-support-staff",
+          "task-hypercare-rota"
+        ]
+      },
+      {
+        "id": "lane-milestones",
+        "type": "group",
+        "kind": "group",
+        "position": {
+          "x": 1000.0,
+          "y": 840.0
+        },
+        "geometry": {
+          "x": 1000.0,
+          "y": 840.0,
+          "w": 1600.0,
+          "h": 180.0,
+          "rotation": 0
+        },
+        "size": {
+          "w": 1600.0,
+          "h": 180.0
+        },
+        "label": "Milestones",
+        "description": "",
+        "z": 0,
+        "locked": false,
+        "member_node_ids": [
+          "ms-architecture-signoff",
+          "ms-integration-tested",
+          "ms-pilot-launch",
+          "ms-go-live"
+        ]
+      }
+    ]
+  },
+  "bounds": {
+    "x": -40.0,
+    "y": -40.0,
+    "width": 2860.0,
+    "height": 1180.0
+  },
+  "thumbnail": null
+}

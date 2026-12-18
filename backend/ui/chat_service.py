@@ -16,6 +16,7 @@ import asyncio
 import copy
 import functools
 import contextvars
+import inspect
 import logging
 import json
 import re
@@ -25,11 +26,20 @@ import time
 from datetime import datetime, timezone
 
 from backend.config.config_loader import build_session_url
+from backend.core import layer_store
+from backend.core.session_store import is_valid_session_id
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
-from backend.runtime.authorization import GRAPH_ACTION_READ
+from backend.runtime import session_context
+from backend.runtime.authorization import GRAPH_ACTION_MUTATE, GRAPH_ACTION_READ
 from backend.service.access import authorize_graph_access
 from backend.llm.llm_providers import provider_max_tokens
-from backend.ui.chat_logic import ChatProcessor, run_on_event_loop
+from backend.llm.user_guidance import describe_write_mode
+from backend.ui.chat_logic import (
+    VIEW_SESSION_TOOLS,
+    VIEW_SESSION_WRITE_TOOLS,
+    ChatProcessor,
+    run_on_event_loop,
+)
 from backend.service import GraphService
 from backend.service.system_nodes import SYSTEM_CREATE_MODELS, make_system_create_tools
 from backend.skills import lock as skill_lock
@@ -96,6 +106,9 @@ class ChatService:
 
         # Build tools map that routes to GraphService methods
         self._tools_map = self._build_tools_map()
+        # The MCP layout/annotation tools, bound per request to the chat's
+        # session (attach_view_session_tools).
+        self._view_session_tools: Dict[str, Callable] = {}
 
         # Create the underlying ChatProcessor with our tools map
         self._processor = ChatProcessor(
@@ -146,7 +159,10 @@ class ChatService:
             "get_related_nodes": self._graph_service.get_related_nodes,
             "find_similar_nodes": self._graph_service.find_similar_nodes,
             "find_similar_nodes_batch": self._graph_service.find_similar_nodes_batch,
-            "add_nodes": self._graph_service.add_nodes,
+            # The assistant may name new nodes with placeholder ids.
+            "add_nodes": functools.partial(
+                self._graph_service.add_nodes, assign_ids=True
+            ),
             "update_node": self._graph_service.update_node,
             "delete_nodes": self._graph_service.delete_nodes,
             "delete_edges": self._graph_service.delete_edges,
@@ -161,6 +177,86 @@ class ChatService:
             "get_schema": self._graph_service.get_schema,
             "get_presentation": self._graph_service.get_presentation,
         }
+
+    def attach_view_session_tools(self, mcp_tools_map: Dict[str, Callable]) -> None:
+        """Use the MCP tools (register_mcp_tools' map) for VIEW_SESSION_TOOLS.
+
+        They keep the MCP session scoping, authorization and refusals; the chat
+        only binds their ``session_id`` to the session it is attached to.
+        """
+        self._view_session_tools = {
+            name: mcp_tools_map[name]
+            for name in VIEW_SESSION_TOOLS
+            if name in mcp_tools_map
+        }
+
+    def _bind_view_session_tools(self, session_id: str) -> Dict[str, Callable]:
+        """VIEW_SESSION_TOOLS acting in *session_id*, without a session_id parameter."""
+        bound = {}
+        for name, func in self._view_session_tools.items():
+            signature = inspect.signature(func)
+
+            def call(_func=func, _name=name, **kwargs):
+                created = (
+                    _name in VIEW_SESSION_WRITE_TOOLS
+                    and self._materialize_view_session(session_id, _name)
+                )
+                try:
+                    result = _func(session_id=session_id, **kwargs)
+                except Exception:
+                    if created:
+                        self._discard_materialized_session(session_id)
+                    raise
+                if (
+                    created
+                    and isinstance(result, dict)
+                    and (result.get("error") or result.get("success") is False)
+                ):
+                    self._discard_materialized_session(session_id)
+                return result
+
+            call.__name__ = name
+            call.__signature__ = signature.replace(
+                parameters=[
+                    p for p in signature.parameters.values() if p.name != "session_id"
+                ]
+            )
+            bound[name] = call
+        return bound
+
+    def _materialize_view_session(self, session_id: str, tool_name: str) -> bool:
+        """Store a session the browser holds but has not saved yet.
+
+        A browser stores its session only on its first non-empty save, so a
+        chat that fills an empty view in the same turn would find no session to
+        arrange. Materialising it is what that first save does; a refused
+        caller, a retired id or an unreadable store is left to the tool to
+        answer. Returns whether a session was stored.
+        """
+        manager = self._graph_service.session_gate.session_manager
+        if (
+            manager is None
+            or not is_valid_session_id(session_id)
+            or manager.get_session(session_id) is not None
+            or manager.write_modes.store_holds_unreadable_records()
+            or manager.write_modes.staged_status(session_id)
+            == layer_store.STATUS_RETIRED
+            or authorize_graph_access(
+                self._graph_service.authorization_hook,
+                action=GRAPH_ACTION_MUTATE,
+                target=tool_name,
+            )
+        ):
+            return False
+        return manager.get_or_create(session_id)[1]
+
+    def _discard_materialized_session(self, session_id: str) -> None:
+        """Remove the session a failed write materialised: the MCP tool it
+        stands in for stores nothing when it refuses. Nothing else interleaves,
+        since the bound tool runs on the event loop thread."""
+        self._graph_service.session_gate.session_manager.discard_copy(
+            session_id, staged=False
+        )
 
     def _list_visualization_sessions(self) -> Dict[str, Any]:
         denied = authorize_graph_access(
@@ -544,7 +640,7 @@ class ChatService:
                 while nid in touched:
                     touched.remove(nid)
 
-        base_add = self._graph_service.add_nodes
+        base_add = functools.partial(self._graph_service.add_nodes, assign_ids=True)
         base_update = self._graph_service.update_node
         base_delete = self._graph_service.delete_nodes
 
@@ -861,6 +957,18 @@ class ChatService:
             f"{selected_part}"
         )
 
+    def _format_write_mode_context(self, view_session: Optional[str]) -> str:
+        """Where this turn's writes land, so the reply describes it truly."""
+        mode = None
+        manager = self._graph_service.session_gate.session_manager
+        if view_session and manager is not None:
+            try:
+                mode = manager.write_modes.mode_of(view_session)
+            except Exception:
+                logger.warning("could not read the session write mode", exc_info=True)
+                return ""
+        return f"WRITE MODE: {describe_write_mode(mode)}"
+
     def process_message(
         self,
         messages: List[Dict[str, Any]],
@@ -876,6 +984,7 @@ class ChatService:
         llm_provider: Optional[Any] = None,
         conversation_state: Optional[str] = None,
         conversation_id: Optional[str] = None,
+        visualization_session_id: Optional[str] = None,
         _confirmation: Optional[Dict] = None,
     ) -> Dict[str, Any]:
         """
@@ -917,6 +1026,9 @@ class ChatService:
             conversation_state: The token the previous response returned. Without
                 a valid, clean one, a request continuing a conversation starts
                 tainted (ADR 0010 §5).
+            visualization_session_id: The session the chat's canvas shows. The
+                layout and annotation tools act in it; a session bound by the
+                request header must be the same one (``session_mismatch``).
 
         Returns:
             Dict with:
@@ -927,6 +1039,21 @@ class ChatService:
               signed state and conversation identity for the next request and
               whether this turn was tainted
         """
+        if _confirmation:
+            # A confirmed call acts in the session its turn was attached to, and
+            # in none when the turn had none, whatever session confirms it.
+            visualization_session_id = _confirmation.get("view_session")
+        try:
+            view_session = session_context.reconcile(
+                session_context.current_session_id(), visualization_session_id
+            )
+            if _confirmation and not visualization_session_id:
+                view_session = None
+        except session_context.SessionRefused as exc:
+            if _confirmation:
+                return exc.to_result()
+            return {"content": exc.message, "toolUsed": None, "toolResult": None}
+
         effective_prefix, collection_perms, collect_responses = (
             run_on_event_loop(
                 self._resolve_collection, collection_short_name, fresh=True
@@ -986,14 +1113,30 @@ class ChatService:
                         collection_short_name, touched=touched_nodes
                     ),
                 }
+            if view_session and not collection_short_name:
+                # A collection kiosk has no canvas of its own to arrange.
+                tools_override = {
+                    **(tools_override or {}),
+                    **self._bind_view_session_tools(view_session),
+                }
             if _confirmation:
                 # The audit names the tool only if this execution's tool set has it.
                 _confirmation["tool_names"].update(
                     {**self._processor.tools_map, **(tools_override or {})}
                 )
 
-            visualization_context = self._format_visualization_context(
-                visible_node_ids, selected_node_ids
+            visualization_context = (
+                "\n\n".join(
+                    part
+                    for part in (
+                        self._format_visualization_context(
+                            visible_node_ids, selected_node_ids
+                        ),
+                        self._format_write_mode_context(view_session),
+                    )
+                    if part
+                )
+                or None
             )
 
             # Per-collection tool allowlist (enforced server-side in ChatProcessor).
@@ -1078,6 +1221,7 @@ class ChatService:
                 "touched": touched_nodes,
                 "lock": threading.Lock(),
                 "api_key_override": api_key is not None,
+                "view_session": view_session,
             }
 
             # skills_context is passed separately as skills_override so it lands

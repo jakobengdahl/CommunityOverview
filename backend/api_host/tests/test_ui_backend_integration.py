@@ -1,3 +1,4 @@
+# covers: backend/ui/rest_api.py
 """
 Integration tests for UI Backend with full app stack.
 
@@ -9,6 +10,10 @@ Tests that:
 """
 
 import io
+
+# The chat add_nodes tool keeps a UUID id and replaces any other.
+TO_DELETE_ID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c61"
+CHAT_TO_REST_ID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c62"
 
 
 class TestUIBackendMounting:
@@ -153,7 +158,7 @@ class TestChatIntegration:
                 "input": {
                     "nodes": [
                         {
-                            "id": "to-delete-node",
+                            "id": TO_DELETE_ID,
                             "name": "Node To Delete",
                             "type": "Actor",
                             "description": "Will be deleted",
@@ -169,7 +174,7 @@ class TestChatIntegration:
         )
 
         # Verify it exists via REST
-        response = client.get("/api/nodes/to-delete-node")
+        response = client.get(f"/api/nodes/{TO_DELETE_ID}")
         assert response.status_code == 200
 
         # Now delete it
@@ -177,7 +182,7 @@ class TestChatIntegration:
         mock_llm.mock_tool_calls = [
             {
                 "name": "delete_nodes",
-                "input": {"node_ids": ["to-delete-node"], "confirmed": True},
+                "input": {"node_ids": [TO_DELETE_ID], "confirmed": True},
             }
         ]
         mock_llm.mock_text_response = "Deleted."
@@ -189,7 +194,7 @@ class TestChatIntegration:
         assert response.status_code == 200
 
         # Verify it's gone via REST (REST returns 404 for non-existent nodes)
-        response = client.get("/api/nodes/to-delete-node")
+        response = client.get(f"/api/nodes/{TO_DELETE_ID}")
         # Node should either return 404 or 200 with success=false
         if response.status_code == 200:
             assert not response.json()["success"]
@@ -301,7 +306,7 @@ class TestGraphServiceSharing:
                 "input": {
                     "nodes": [
                         {
-                            "id": "chat-to-rest-node",
+                            "id": CHAT_TO_REST_ID,
                             "name": "Chat to REST",
                             "type": "Initiative",
                             "description": "Added via chat",
@@ -319,7 +324,7 @@ class TestGraphServiceSharing:
         assert response.status_code == 200
 
         # Query via REST
-        response = client.get("/api/nodes/chat-to-rest-node")
+        response = client.get(f"/api/nodes/{CHAT_TO_REST_ID}")
         assert response.status_code == 200
         data = response.json()
         assert data["success"]

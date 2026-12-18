@@ -1,4 +1,5 @@
 // covers: frontend/web/src/components/MobileShell.jsx
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
@@ -24,7 +25,8 @@ vi.mock('../src/components/FloatingToolbar', () => ({
 }));
 
 vi.mock('../src/components/SessionDrawer', () => ({
-  default: ({ open }) => (open ? <div data-testid="session-drawer" /> : null),
+  default: ({ open, graphName }) =>
+    open ? <div data-testid="session-drawer" data-graph-name={graphName} /> : null,
 }));
 
 vi.mock('../src/components/ChatPanel', () => ({
@@ -66,6 +68,42 @@ describe('MobileShell', () => {
   beforeEach(() => {
     localStorage.clear();
     useGraphStore.setState({ chatPanelOpen: false });
+  });
+
+  it('places graph name, staged mode and history in the top bar', () => {
+    useGraphStore.setState({
+      navHistory: [{ id: 'a', name: 'Alpha', action: 'added', at: new Date().toISOString() }],
+    });
+    const onReview = vi.fn();
+    const { container } = render(
+      <MobileShell
+        {...baseProps({
+          graphName: 'Example graph',
+          writeModeProps: { writeMode: 'staged', pendingCount: 2, onReview },
+        })}
+      />
+    );
+    const bar = container.querySelector('.mobile-shell-topbar');
+    expect(bar).toHaveClass('is-staged');
+    expect(bar).toContainElement(screen.getByTitle('Example graph'));
+    expect(bar).toContainElement(screen.getByLabelText('nav_history.title'));
+    fireEvent.click(screen.getByLabelText('mobile_nav.menu'));
+    expect(screen.getByTestId('session-drawer')).toBeInTheDocument();
+    expect(screen.getByTestId('session-drawer')).toHaveAttribute(
+      'data-graph-name',
+      'Example graph'
+    );
+    expect(screen.getByTestId('write-mode-staged')).toBeVisible();
+    const drawerCss = readFileSync('src/components/SessionDrawer.css', 'utf8');
+    expect(drawerCss).toMatch(
+      /\.session-drawer--mobile\s*\{[^}]*top:\s*calc\(44px \+ env\(safe-area-inset-top\)\)/
+    );
+    expect(drawerCss).toMatch(
+      /\.session-drawer-scrim\s*\{[^}]*inset:\s*calc\(44px \+ env\(safe-area-inset-top\)\) 0 0/
+    );
+    fireEvent.click(screen.getByTestId('write-mode-staged'));
+    expect(onReview).toHaveBeenCalled();
+    useGraphStore.setState({ navHistory: [] });
   });
 
   it('renders the six-slot bottom nav and no surface open by default', () => {

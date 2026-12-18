@@ -14,6 +14,8 @@ import SessionDrawer from './SessionDrawer';
  */
 function DesktopShell({
   sessionId,
+  graphName,
+  writeModeProps,
   roster,
   currentClientId,
   onClear,
@@ -55,6 +57,9 @@ function DesktopShell({
   return (
     <>
       <FloatingHeader
+        graphName={graphName}
+        drawerOpen={drawerOpen}
+        writeModeProps={writeModeProps}
         sessionId={sessionId}
         roster={roster}
         currentClientId={currentClientId}
@@ -63,6 +68,7 @@ function DesktopShell({
         onSummonEveryone={onSummonEveryone}
       />
       <SessionDrawer
+        graphName={graphName}
         open={drawerOpen}
         onClose={onCloseDrawer}
         sessions={sessions}

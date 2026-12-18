@@ -418,6 +418,8 @@ function layoutBatch(nodes, edges, origin) {
 // since it was loaded, so incremental updates (highlighting, expanding a node,
 // remote edits) must not snap a dragged node back to its stored position. That
 // is why an existing node with a non-origin position wins over the incoming one.
+// So does a group member wherever it sits: its group lives only on the flow
+// node, and a member placed on its group's left edge has a relative x of 0.
 //
 // On a *session switch* that preservation is wrong. A node present in both the
 // session being left and the one being opened would keep the coordinates it had
@@ -436,7 +438,7 @@ export function reconcileSessionNodes({
 
   const mapped = incomingNodes.map((n) => {
     const existing = prevById.get(n.id);
-    if (existing && existing.position.x !== 0) {
+    if (existing && (existing.position.x !== 0 || existing.parentId)) {
       return {
         ...n,
         position: existing.position,

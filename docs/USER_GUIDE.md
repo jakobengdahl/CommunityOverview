@@ -583,6 +583,16 @@ copying the box alone would not be a real duplicate.
 Right-click a node, or any annotation except a group box, and its menu provides the usual
 controls.
 
+The header shows the graph name and session controls. Recent nodes appear under the
+clock button when there is navigation history; choose a node to return to it. A staged
+session has an amber header and a pending-change count: select the count to review
+changes. Where staged sessions are available, the pencil button in a direct session
+opens the option to switch. On a narrow desktop window, search may appear as an icon;
+select it to open the search field. With the desktop session drawer open, search stays
+expanded and the write-mode indicator stays fully visible; a graph name that does not
+fit is immediately truncated with an ellipsis. Hover over the name for its full text,
+or read the full name in the drawer.
+
 ### 2.6 Saved views
 
 Click **Save view** in the toolbar or ask the AI assistant to save the current layout,
@@ -665,8 +675,7 @@ where you can click **Edit**; right-click gives the same options via the context
 
 ### 2.8 Recent nodes (navigation trail)
 
-As you work, a **Recent nodes** button appears at the bottom-centre of the canvas
-once anything has happened. It keeps a short, session-scoped trail of the nodes you
+As you work, a clock button appears in the header once there is navigation history. It keeps a short, session-scoped trail of the nodes you
 have **added** to the visualization (for example through search or *find related*)
 and the ones you have **visited** — navigated to from search or opened via
 double-click.
@@ -862,10 +871,25 @@ or any other temporary attribute.
 > *"Mark Initiative nodes that relate to AI in green with the label 'AI-related'."*
 > *"Remove all marks."*
 
-A legend panel appears in the graph corner showing which colour maps to which label.
+A legend panel appears in the bottom-left corner of the canvas (top-right on narrow
+screens) showing which colour maps to which label. Drag it by its title to move it
+anywhere on the canvas clear of the header, toolbar and chat panel (or focus the
+title and use the arrow keys), and use the arrow button to collapse it. Its position and collapsed state are remembered per session in
+this browser.
 
 **Important:** Marks are session-only — they are never persisted to the graph and
 disappear when you refresh the page.
+
+The assistant can also **organise the view** for you:
+
+> *"Add the initiatives about open data and organise the view into a clear overview."*
+
+It puts the relevant nodes in the view, moves them into rows, columns or clusters (for
+example by theme or process step), draws a titled group box around each cluster and
+can add a sticky note explaining the structure. Everyone with the session open sees the
+nodes move. Positions, group boxes and notes are part of the session, not the graph,
+and you can move or remove them afterwards like any you made yourself. Unlike marks,
+they stay when you refresh the page.
 
 ### 4.6 Document upload
 
@@ -1241,7 +1265,7 @@ change the schema — editing the metamodel is not part of the open-source core.
 | **Show node preview popup** | Toggle the hover info popup that previews a node's details. Turn it off if the popup gets in the way. |
 | **Edge intensity** | A slider setting the baseline visibility for every connection in this session. Dimmed connections (see [2.4](#24-right-click-context-menu)) always render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
 | **Assistant panel open** | Toggle the chat panel between expanded and collapsed. Your choice is remembered in the browser and used every time you return, overriding this deployment's configured startup default. Click **Reset to default** underneath to forget your choice and go back to that default. |
-| **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
+| **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option says so and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
 
 #### Your presence
 
@@ -1257,12 +1281,18 @@ Settings while this is in effect.
 The AI assistant always responds in the language you write in, regardless of the
 UI language.
 
-#### Admin
+#### Export graph
 
-| Action | Description |
-|--------|-------------|
-| **Export graph** | Downloads the full graph as a JSON file |
-| **Log out** | Signs you out (only relevant when authentication is enabled) |
+**Export graph** downloads the graph you can see as a JSON file. By default
+everyone who can read the graph may export it, and the action sits above
+**View**. An installation can restrict export to administrators; the action then
+moves into an **Admin** section, shown only to users the installation grants the
+admin role.
+
+#### Log out
+
+**Log out** at the bottom of the dialog signs you out. It is shown only when the
+installation uses sign-in.
 
 ---
 
@@ -1277,8 +1307,7 @@ graph, or **discards** them.
 **Starting one.** **Start new session** in the session menu then asks how the
 session should write: **Direct session** (edits go straight into the graph, as
 before) or **Staged session**. A direct session can also be switched to staged
-with **Switch to staged…** in the small *Direct* label at the bottom of the
-canvas. The switch applies to everyone in the session and cannot be undone: a
+with **Switch to staged…** in the header’s pencil menu. The switch applies to everyone in the session and cannot be undone: a
 staged session never goes back to direct editing. To edit the graph directly
 again, start a new session. Where the installation stages by default, the
 session the app opens with, and the one it moves you to after a session is
@@ -1286,9 +1315,8 @@ deleted, is a staged session too (unless you are not allowed to stage; then
 it is direct, and says so). Opening a link to a session always joins that
 session as it is; any other link that opens something (a node or a collection form) opens in a direct session.
 
-**Seeing what is staged.** A staged session shows a dashed amber **Staged
-session** bar at the bottom of the canvas (at the top on a phone) with the
-number of pending changes. Nodes changed in the session are drawn with a dashed
+**Seeing what is staged.** A staged session shows a dashed amber header and a
+**Staged session** chip with the number of pending changes. Nodes changed in the session are drawn with a dashed
 amber border and a badge — *Staged: new*, *Staged: changed*, *Staged: deleted in
 graph* (the graph no longer has the node your change applies to) or *Staged:
 deleted* — and staged connections are drawn dashed. The create and edit dialogs
@@ -1296,10 +1324,9 @@ say that the edit is held for review. Changes made by others in the same
 session appear for you as they happen.
 
 ![Staged session bar and markers](images/staged-session.png)
-*A staged session: the bar with its pending count, and a node changed in the
-session.*
+*A staged session: the pending count and a node changed in the session.*
 
-**Reviewing.** **Review changes** opens the list of staged changes. For each
+**Reviewing.** Select the staged session chip to open the list of staged changes. For each
 one it shows what kind of change it is, its status, and per field the value
 **Before** (when it was first staged), in **This session**, and in the **Graph
 now** — so you can see when someone changed the same thing in the graph

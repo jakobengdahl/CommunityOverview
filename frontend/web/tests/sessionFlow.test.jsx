@@ -23,8 +23,10 @@ vi.mock('@community-graph/ui-graph-canvas', async (importOriginal) => {
     remoteAnnotationOps,
     shapeOverrides,
     typeShapes,
+    nodeMarks,
   }) {
     canvasProps.baselineEpoch = canvasBaselineEpoch;
+    canvasProps.nodeMarks = nodeMarks;
     canvasProps.remoteAnnotationOps = remoteAnnotationOps;
     canvasProps.shapeOverrides = shapeOverrides;
     canvasProps.typeShapes = typeShapes;
@@ -1577,6 +1579,41 @@ describe('Server-backed session lifecycle', () => {
     getPendingOpsSpy.mockRestore();
   });
 
+  it('marks set in the assistant turn that writes the session survive the reload joining it', async () => {
+    // The turn arranged node-a and drew a note: the server holds both, at a
+    // seq this not-yet-saved browser has never seen, so joining reloads.
+    api.getSessionStreamUrl.mockImplementation(() => 'http://localhost/chat-turn/stream');
+    FakeEventSource.snapshotSeqByUrl['http://localhost/chat-turn/stream'] = 4;
+    api.getSession.mockImplementation(async (id) => ({
+      id,
+      seq: 4,
+      state: {
+        node_refs: ['node-a'],
+        positions: { 'node-a': { x: 40, y: 80 } },
+        annotations: [{ id: 'note-1', kind: 'note', type: 'note', x: 0, y: 0, text: 'Why' }],
+      },
+      resolved: { nodes: [NODE_A], edges: [] },
+      roster: [],
+    }));
+    renderApp();
+    act(() => {
+      useGraphStore.getState().updateVisualization([NODE_A], []);
+    });
+
+    // ChatPanel's order for such a turn: join the session, then apply mark_nodes.
+    act(() => {
+      window.dispatchEvent(new CustomEvent('chat-session-view-changed'));
+      useGraphStore.getState().setNodeMarks([{ node_id: 'node-a', color: '#f00', label: 'Risk' }]);
+    });
+
+    await waitFor(() => {
+      expect(useGraphStore.getState().nodes[0]?._savedPosition).toEqual({ x: 40, y: 80 });
+    });
+    const marks = { 'node-a': { color: '#f00', label: 'Risk' } };
+    expect(useGraphStore.getState().nodeMarks).toEqual(marks);
+    await waitFor(() => expect(canvasProps.nodeMarks).toEqual(marks));
+  });
+
   it('switching session loads the target from the server, carrying its saved position', async () => {
     // Seed a previous session in the recents list so it shows in the drawer
     sessionStore.touchSession('5555-6666');
@@ -2935,6 +2972,9 @@ describe('Server-backed session lifecycle', () => {
       const [startId] = api.setActiveSessionForRequests.mock.calls[0];
       await waitFor(() => expect(answerCapabilities).toBeTruthy());
       expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      expect(screen.queryByTestId('write-mode-unknown')).toBeNull();
+      expect(screen.queryByTestId('write-mode-direct')).toBeNull();
+      expect(screen.queryByTestId('write-mode-staged')).toBeNull();
       expect(
         screen.queryByText(
           'Loading how this session writes — edits are paused until it has loaded.'
@@ -2942,7 +2982,7 @@ describe('Server-backed session lifecycle', () => {
       ).toBeNull();
       await act(async () => answerCapabilities());
       await waitFor(() => expect(api.setSessionModeDirect).toHaveBeenCalledWith(startId));
-      expect(await screen.findByText('Switch to staged…')).toBeTruthy();
+      expect(await screen.findByTestId('write-mode-direct')).toBeTruthy();
     });
 
     it('starts in a server-created session where the installation stages by default', async () => {
@@ -3054,7 +3094,8 @@ describe('Server-backed session lifecycle', () => {
     sessionStore.touchSession('7777-8888');
     renderApp();
     const [startId] = api.setActiveSessionForRequests.mock.calls[0];
-    fireEvent.click(await screen.findByText('Switch to staged…'));
+    fireEvent.click(await screen.findByTestId('write-mode-direct'));
+    fireEvent.click(screen.getByText('Switch to staged…'));
     fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
     await waitFor(() =>
       expect(api.setSessionWriteMode).toHaveBeenCalledWith(startId, 'staged', 'client-test')
@@ -3091,9 +3132,10 @@ describe('Server-backed session lifecycle', () => {
     sessionStore.touchSession('7777-8888');
     renderApp();
     [startId] = api.setActiveSessionForRequests.mock.calls[0];
-    fireEvent.click(await screen.findByText('Switch to staged…'));
+    fireEvent.click(await screen.findByTestId('write-mode-direct'));
+    fireEvent.click(screen.getByText('Switch to staged…'));
     fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    fireEvent.click(await screen.findByTestId('write-mode-unknown'));
     await waitFor(() => expect(answerRetry).not.toBeNull());
     fireEvent.click(screen.getByTitle('Menu'));
     fireEvent.click(screen.getAllByText('7777-8888').find((el) => el.closest('.session-drawer')));

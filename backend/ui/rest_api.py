@@ -14,6 +14,7 @@ authorized as the caller rather than as an anonymous request.
 """
 
 import logging
+import os
 import functools
 import asyncio
 import json
@@ -110,6 +111,13 @@ class ChatRequest(BaseModel):
     selected_node_ids: Optional[List[str]] = Field(
         None,
         description="IDs of nodes the user has selected in the canvas",
+    )
+    visualization_session_id: Optional[str] = Field(
+        None,
+        min_length=1,
+        max_length=256,
+        description="The session the browser canvas shows; the assistant's "
+        "layout and annotation tools act in it",
     )
     conversation_id: Optional[str] = Field(None, min_length=1, max_length=256)
     conversation_state: Optional[str] = Field(
@@ -271,6 +279,7 @@ def create_ui_router(
                     collection_short_name=request.collection_short_name,
                     visible_node_ids=request.visible_node_ids,
                     selected_node_ids=request.selected_node_ids,
+                    visualization_session_id=request.visualization_session_id,
                     conversation_state=request.conversation_state,
                     conversation_id=request.conversation_id,
                 )
@@ -607,13 +616,64 @@ def create_ui_router(
         ``session_write_mode_default`` say whether a session can be created
         staged here, so the UI offers the choice only where the backend would
         accept it (docs/SESSION_OVERLAY_CONTRACT.md §5, §17).
+
+        ``auth_active`` says whether the instance or a trusted front layer
+        authenticates users, ``admin`` whether the authorization hook grants
+        this request the ``admin`` action, ``sign_in_url`` where the
+        built-in form login lives (null when there is none), and
+        ``export_requires_admin`` whether whole-graph export also needs that
+        admin action (EXPORT_REQUIRES_ADMIN) or read access alone.
         """
+        from backend.api_host.middleware import (
+            AUTHENTICATED_PRINCIPAL_SCOPE_KEY,
+            compute_auth_active,
+        )
         from backend.llm.llm_providers import get_llm_availability
         from backend.config import config_loader
+        from backend.runtime.authorization import GRAPH_ACTION_ADMIN
+        from backend.service.access import evaluate_graph_access
 
         llm = get_llm_availability()
-        write_modes = getattr(http_request.app.state, "write_modes", None)
+        state = http_request.app.state
+        write_modes = getattr(state, "write_modes", None)
+        config = getattr(state, "config", None)
+        graph_service = getattr(state, "graph_service", None)
+        admin = False
+        if graph_service is not None:
+            with use_request_authorization(
+                headers=http_request.headers,
+                authenticated_principal=http_request.scope.get(
+                    AUTHENTICATED_PRINCIPAL_SCOPE_KEY
+                ),
+            ):
+                admin = evaluate_graph_access(
+                    graph_service.authorization_hook,
+                    action=GRAPH_ACTION_ADMIN,
+                    target="admin_settings",
+                ).allowed
+        # Each mode that authenticates the web UI counts: the built-in
+        # middleware on every endpoint (AUTH_ENABLED with a password or bearer
+        # token); the Cloud Run + IAP mode (MCP_BASIC_AUTH without
+        # AUTH_ENABLED), where IAP guards the UI and /auth/logout clears the
+        # IAP cookie; a trusted front layer; or an external logout target.
+        auth_active = config is not None and (
+            (config.auth_enabled and compute_auth_active(config))
+            or (config.mcp_basic_auth and not config.auth_enabled)
+            or config.trust_front_layer_actor
+            or bool(os.environ.get("LOGOUT_REDIRECT_URL"))
+        )
+        form_login = (
+            config is not None
+            and config.auth_enabled
+            and bool(config.auth_username and config.auth_password)
+        )
         return {
+            "auth_active": bool(auth_active),
+            "admin": admin,
+            "sign_in_url": "/auth/login" if form_login else None,
+            "export_requires_admin": bool(
+                getattr(graph_service, "export_requires_admin", False)
+            ),
             "llm_available": llm["available"],
             "llm_provider": llm["provider"],
             "model_profiles": config_loader.get_model_profiles_public(),

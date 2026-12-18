@@ -1,3 +1,4 @@
+// covers: packages/ui-graph-canvas/src/utils/graphLayout.js
 import { describe, it, expect } from 'vitest';
 import { reconcileSessionNodes } from '../src/utils/graphLayout';
 
@@ -25,6 +26,22 @@ describe('reconcileSessionNodes — in-session updates', () => {
     });
 
     expect(result.position).toEqual({ x: 500, y: 300 });
+  });
+
+  it('keeps a group member in its group at its relative position, also at x 0', () => {
+    // A member on its group's left edge: an update (e.g. new node marks) must
+    // neither detach it nor move it to its stored position.
+    const prev = [{ ...rfNode('a', { x: 0, y: 60 }, { x: 0, y: 60 }), parentId: 'g' }];
+    const incoming = [rfNode('a', { x: 0, y: 60 }, { x: 0, y: 60 })];
+
+    const [result] = reconcileSessionNodes({
+      prevNodes: prev,
+      incomingNodes: incoming,
+      sessionChanged: false,
+    });
+
+    expect(result.parentId).toBe('g');
+    expect(result.position).toEqual({ x: 0, y: 60 });
   });
 });
 

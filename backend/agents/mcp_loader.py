@@ -8,10 +8,15 @@ Handles:
 - Routing tool calls to the appropriate server
 """
 
+import asyncio
+import concurrent.futures
 import json
 import logging
+import os
 from os import open as _os_open
+import shutil
 import subprocess
+import tempfile
 import threading
 from contextlib import ExitStack
 from typing import List, Dict, Any, Optional, Callable
@@ -19,7 +24,13 @@ import urllib.parse
 from dataclasses import dataclass, field
 import httpx2 as httpx
 
-from .config import MCPIntegration, MCPTransport, agent_workspace_dir
+from .config import (
+    MCPIntegration,
+    MCPTransport,
+    agent_workspace_dir,
+    fs_integration_refusal,
+    fs_server_command,
+)
 from backend.core.events.delivery import (
     MAX_REDIRECTS,
     is_safe_url,
@@ -120,6 +131,128 @@ class NamespacedTool:
     input_schema: Dict[str, Any]
 
 
+# Seconds to wait for a stdio server to start and list its tools. The first
+# `npx -y` start downloads the package, which is why this is generous.
+STDIO_START_TIMEOUT = 60.0
+STDIO_CALL_TIMEOUT = 30.0
+
+# Filesystem server tools advertised to agents. The server offers more
+# (edit_file, move_file, ...), but the autonomy gate classifies tools by name
+# (governance.gate.MUTATING_ORIGINAL_TOOLS), so a write tool it does not know
+# would reach read-only agents as if it were a read.
+FS_SERVER_TOOLS = frozenset(
+    {"read_file", "read_text_file", "list_directory", "write_file"}
+)
+
+
+class StdioMCPClient:
+    """An MCP stdio server kept running behind a private event-loop thread.
+
+    Tool executors are synchronous and run on agent worker threads, so the
+    async MCP session lives on its own loop and each call is handed to it.
+    """
+
+    def __init__(self, command: List[str], env: Dict[str, str], workspace: str):
+        from mcp.client.stdio import StdioServerParameters
+
+        # npx treats its cwd as the npm project and loads $HOME/.npmrc and the
+        # cached package under $HOME/.npm: any of them decides what code runs.
+        # The workspace is agent-writable, so the process starts in a fresh
+        # private directory outside it that also serves as its HOME and cache.
+        self.cwd = tempfile.mkdtemp(prefix="communityoverview-mcp-")
+        real_cwd = os.path.realpath(self.cwd)
+        real_workspace = os.path.realpath(workspace)
+        if os.path.commonpath([real_cwd, real_workspace]) in (real_cwd, real_workspace):
+            os.rmdir(self.cwd)
+            raise ValueError("the temp directory overlaps the agent workspace")
+        env = {
+            **env,
+            "HOME": self.cwd,
+            "npm_config_cache": os.path.join(self.cwd, ".npm"),
+            "npm_config_userconfig": os.path.join(self.cwd, ".npmrc"),
+        }
+        self._params = StdioServerParameters(
+            command=command[0], args=list(command[1:]), env=env, cwd=self.cwd
+        )
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(
+            target=self._loop.run_forever, name="mcp-stdio", daemon=True
+        )
+        self._closing = asyncio.Event()
+        self._serving: Optional[concurrent.futures.Future] = None
+        self._session: Any = None
+
+    @property
+    def running(self) -> bool:
+        return self._session is not None
+
+    def start(self, timeout: float = STDIO_START_TIMEOUT) -> List[Any]:
+        """Spawn the server and return the tools it lists."""
+        self._thread.start()
+        ready: concurrent.futures.Future = concurrent.futures.Future()
+        self._serving = asyncio.run_coroutine_threadsafe(self._serve(ready), self._loop)
+        try:
+            return ready.result(timeout)
+        except BaseException:
+            self.close()
+            raise
+
+    async def _serve(self, ready: concurrent.futures.Future) -> None:
+        from mcp.client.session import ClientSession
+        from mcp.client.stdio import stdio_client
+
+        try:
+            # The server's stderr can echo file contents; keep it out of logs.
+            with open(os.devnull, "w") as errlog:
+                async with stdio_client(self._params, errlog=errlog) as streams:
+                    async with ClientSession(*streams) as session:
+                        await session.initialize()
+                        listing = await session.list_tools()
+                        self._session = session
+                        ready.set_result(list(listing.tools))
+                        await self._closing.wait()
+        except BaseException as e:
+            if not ready.done():
+                ready.set_exception(e)
+            raise
+        finally:
+            self._session = None
+
+    def call(
+        self, name: str, arguments: Dict[str, Any], timeout: float = STDIO_CALL_TIMEOUT
+    ) -> Any:
+        session = self._session
+        if session is None:
+            raise RuntimeError("the MCP server is not running")
+        future = asyncio.run_coroutine_threadsafe(
+            session.call_tool(name, arguments), self._loop
+        )
+        try:
+            return future.result(timeout)
+        except concurrent.futures.TimeoutError:
+            future.cancel()
+            raise
+
+    def close(self, timeout: float = 5.0) -> None:
+        """Stop the server process and the loop thread."""
+        if not self._thread.is_alive():
+            shutil.rmtree(self.cwd, ignore_errors=True)
+            return
+        self._loop.call_soon_threadsafe(self._closing.set)
+        if self._serving is not None:
+            try:
+                self._serving.result(timeout)
+            except concurrent.futures.TimeoutError:
+                # Still starting up: cancelling unwinds stdio_client, which
+                # terminates the process.
+                self._serving.cancel()
+            except BaseException:
+                pass
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout)
+        shutil.rmtree(self.cwd, ignore_errors=True)
+
+
 @dataclass
 class MCPConnection:
     """Active connection to an MCP server."""
@@ -127,11 +260,15 @@ class MCPConnection:
     integration: MCPIntegration
     tools: List[NamespacedTool] = field(default_factory=list)
     process: Optional[subprocess.Popen] = None
+    # Set when a stdio server is actually running; tool calls route through it.
+    client: Optional[StdioMCPClient] = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def is_connected(self) -> bool:
         """Check if the connection is active."""
         if self.integration.transport == MCPTransport.STDIO:
+            if self.client is not None:
+                return self.client.running
             return self.process is not None and self.process.poll() is None
         return True  # HTTP connections are stateless
 
@@ -165,6 +302,29 @@ def _unsafe_workspace_reason(path: str | int) -> Optional[str]:
     return None
 
 
+def _prepare_workspace() -> str:
+    """Create the workspace and apply the executor's root checks before a spawn.
+
+    The server resolves its root once at startup, so the same refusals as in
+    _execute_fs_tool (symlink, other owner, writable by others) gate it here.
+    """
+    root = agent_workspace_dir()
+    if os.path.islink(root):
+        raise ValueError("Agent workspace must not be a symlink")
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    unsafe = _unsafe_workspace_reason(root)
+    if unsafe:
+        raise ValueError(f"Agent workspace is not private: {unsafe}")
+    # Agents could otherwise write the service user's own dotfiles (.npmrc,
+    # shell and tool configs), which other processes of this user trust.
+    home = os.path.expanduser("~")
+    if os.path.isabs(home):
+        real_root = os.path.realpath(root)
+        if os.path.commonpath([real_root, os.path.realpath(home)]) == real_root:
+            raise ValueError("Agent workspace must not be HOME or contain it")
+    return root
+
+
 class MCPLoader:
     """
     Loads and manages MCP server integrations.
@@ -182,6 +342,8 @@ class MCPLoader:
         self._integrations = integrations or []
         self._connections: Dict[str, MCPConnection] = {}
         self._tools_cache: Dict[str, NamespacedTool] = {}
+        # Why a configured integration failed to connect, by integration id.
+        self._failures: Dict[str, str] = {}
         self._lock = threading.Lock()
 
     def add_integration(self, integration: MCPIntegration) -> None:
@@ -217,6 +379,7 @@ class MCPLoader:
                 )
             except Exception as e:
                 logger.error(f"Failed to connect to {integration.id}: {e}")
+                self._failures[integration.id] = f"failed to connect: {e}"
                 results[integration.id] = []
 
         return results
@@ -235,6 +398,8 @@ class MCPLoader:
             return self._connect_http(integration)
         elif integration.transport == MCPTransport.STDIO:
             return self._connect_stdio(integration)
+        elif integration.transport == MCPTransport.BUILTIN:
+            return self._connect_builtin(integration)
         else:
             raise ValueError(f"Unknown transport: {integration.transport}")
 
@@ -663,38 +828,97 @@ class MCPLoader:
             for name, desc, schema in graph_tools
         ]
 
+    def _connect_builtin(self, integration: MCPIntegration) -> List[NamespacedTool]:
+        """Register the in-process WEB or SEARCH tools; nothing is spawned."""
+        if integration.id == "WEB":
+            tools = self._get_fetch_mcp_tools(integration)
+        elif integration.id == "SEARCH":
+            tools = self._get_search_mcp_tools(integration)
+        else:
+            raise ValueError(f"No built-in executor for integration {integration.id}")
+        self._register_connection(integration, tools)
+        return tools
+
     def _connect_stdio(self, integration: MCPIntegration) -> List[NamespacedTool]:
         """
         Connect to a stdio-based MCP server.
 
-        For PoC, we'll start the process and query for tools.
-        In production, this would use proper MCP protocol.
+        Only the filesystem server is spawned; other ids get no tools.
         """
+        # A stdio WEB or SEARCH entry in MCP_INTEGRATIONS still gets the
+        # built-in tools: its command names a package that is never run.
+        if integration.id in ("WEB", "SEARCH"):
+            return self._connect_builtin(integration)
+
         if not integration.command:
             raise ValueError(
                 f"No command configured for stdio integration {integration.id}"
             )
 
-        # For PoC, we'll define known tools for common MCP servers
-        # In a full implementation, we'd use the MCP protocol to discover tools
-
         tools = []
+        client = None
+        if integration.id == "FS":
+            tools, client = self._connect_filesystem(integration)
 
-        if integration.id == "WEB":
-            tools = self._get_fetch_mcp_tools(integration)
-        elif integration.id == "FS":
-            tools = self._get_filesystem_mcp_tools(integration)
-        elif integration.id == "SEARCH":
-            tools = self._get_search_mcp_tools(integration)
+        self._register_connection(integration, tools, client)
+        return tools
 
-        # Cache the connection (process will be started on first tool call)
-        conn = MCPConnection(integration=integration, tools=tools)
+    def _register_connection(
+        self,
+        integration: MCPIntegration,
+        tools: List[NamespacedTool],
+        client: Optional[StdioMCPClient] = None,
+    ) -> None:
+        conn = MCPConnection(integration=integration, tools=tools, client=client)
         with self._lock:
             self._connections[integration.id] = conn
             for tool in tools:
                 self._tools_cache[tool.namespaced_name] = tool
 
-        return tools
+    def _connect_filesystem(
+        self, integration: MCPIntegration
+    ) -> tuple[List[NamespacedTool], Optional[StdioMCPClient]]:
+        """Spawn the filesystem server on agent_workspace_dir(), or fall back.
+
+        Any configuration other than the pinned command is refused outright,
+        and the server is spawned from fs_server_command() with only the
+        default inherited environment, from a cwd outside the workspace that is
+        also its HOME and npm cache (see StdioMCPClient). A workspace that is
+        HOME or contains it is refused (see _prepare_workspace). A server that cannot start (no Node.js
+        in the image, no network for npx) falls back to the built-in executor,
+        which is confined to the same workspace, so agents keep their file tools.
+        """
+        refusal = fs_integration_refusal(integration)
+        if refusal:
+            raise ValueError(f"FS integration refused: {refusal}")
+
+        try:
+            root = _prepare_workspace()
+            client = StdioMCPClient(fs_server_command(), {}, root)
+            server_tools = client.start()
+        except Exception as e:
+            logger.warning(
+                "Filesystem MCP server did not start (%s: %s); "
+                "using the built-in filesystem executor",
+                type(e).__name__,
+                e,
+            )
+            return self._get_filesystem_mcp_tools(integration), None
+
+        tools = [
+            NamespacedTool(
+                integration_id=integration.id,
+                original_name=tool.name,
+                namespaced_name=f"{integration.id}__{tool.name}",
+                description=tool.description or tool.name,
+                input_schema={
+                    k: v for k, v in tool.input_schema.items() if k != "$schema"
+                },
+            )
+            for tool in server_tools
+            if tool.name in FS_SERVER_TOOLS
+        ]
+        return tools, client
 
     def _get_fetch_mcp_tools(self, integration: MCPIntegration) -> List[NamespacedTool]:
         """Get tools for the Fetch MCP server."""
@@ -818,6 +1042,36 @@ class MCPLoader:
                 if tool.integration_id in integration_ids
             ]
 
+    def unavailable_integrations(self, integration_ids: List[str]) -> Dict[str, str]:
+        """Why each requested integration offers no tools, keyed by its id.
+
+        An agent asking for an integration that is not there would otherwise
+        just run without those tools, with nothing telling it or anyone why.
+        """
+        with self._lock:
+            served = {tool.integration_id for tool in self._tools_cache.values()}
+        reasons = {}
+        for integration_id in integration_ids:
+            if integration_id in served:
+                continue
+            integration = self.get_integration(integration_id)
+            if integration_id in self._failures:
+                reasons[integration_id] = self._failures[integration_id]
+            elif integration is None and integration_id == "SEARCH":
+                reasons[integration_id] = (
+                    "web search is not configured (set BRAVE_API_KEY)"
+                )
+            elif integration is None:
+                reasons[integration_id] = "not configured"
+            elif not integration.enabled:
+                refusal = fs_integration_refusal(integration)
+                reasons[integration_id] = (
+                    f"refused: {refusal}" if refusal else "disabled"
+                )
+            else:
+                reasons[integration_id] = "offers no tools"
+        return reasons
+
     def get_tool(self, namespaced_name: str) -> Optional[NamespacedTool]:
         """Get a tool by its namespaced name."""
         with self._lock:
@@ -900,7 +1154,13 @@ class MCPLoader:
             elif integration_id == "WEB":
                 result = self._execute_fetch_tool(original_name, input_args)
             elif integration_id == "FS":
-                result = self._execute_fs_tool(original_name, input_args)
+                conn = self._connections.get("FS")
+                if conn is not None and conn.client is not None:
+                    result = self._execute_stdio_tool(
+                        conn.client, original_name, input_args
+                    )
+                else:
+                    result = self._execute_fs_tool(original_name, input_args)
             elif integration_id == "SEARCH":
                 result = self._execute_search_tool(original_name, input_args)
             else:
@@ -1180,6 +1440,52 @@ class MCPLoader:
             except Exception:
                 return {"error": f"{relative_path}: Filesystem operation failed"}
 
+    def _execute_stdio_tool(
+        self,
+        client: StdioMCPClient,
+        tool_name: str,
+        input_args: Dict[str, Any],
+    ) -> Any:
+        """Call a tool on a running stdio server and flatten its text result."""
+        path = input_args.get("path")
+        if isinstance(path, str) and not os.path.isabs(path):
+            # The server resolves relative paths against its cwd, which is
+            # deliberately not the workspace; it still confines the result.
+            input_args = {
+                **input_args,
+                "path": os.path.join(agent_workspace_dir(), path),
+            }
+        try:
+            result = client.call(tool_name, input_args)
+        except concurrent.futures.TimeoutError:
+            return {"error": f"{tool_name}: the filesystem server did not answer"}
+        except Exception as e:
+            log_failure(
+                logger,
+                logging.WARNING,
+                "stdio_tool_failed",
+                e,
+                redact=is_tainted(),
+                context=f"Stdio tool {tool_name}",
+            )
+            return {"error": f"{tool_name}: the filesystem server failed"}
+
+        text = "\n".join(
+            block.text
+            for block in result.content
+            if getattr(block, "type", "") == "text"
+        )
+        if result.is_error:
+            # The server names absolute paths; report them workspace-relative,
+            # as the built-in executor does.
+            for root in {
+                os.path.realpath(agent_workspace_dir()),
+                agent_workspace_dir(),
+            }:
+                text = text.replace(root + os.sep, "").replace(root, ".")
+            return {"error": text or f"{tool_name}: Filesystem operation failed"}
+        return {"content": text}
+
     def _execute_search_tool(
         self,
         tool_name: str,
@@ -1249,6 +1555,8 @@ class MCPLoader:
         """Disconnect from all integrations."""
         with self._lock:
             for conn in self._connections.values():
+                if conn.client:
+                    conn.client.close()
                 if conn.process:
                     try:
                         conn.process.terminate()
@@ -1258,3 +1566,4 @@ class MCPLoader:
 
             self._connections.clear()
             self._tools_cache.clear()
+            self._failures.clear()

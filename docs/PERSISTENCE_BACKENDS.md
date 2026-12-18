@@ -1063,7 +1063,11 @@ writing a backend of your own against a shared server:
   row, and two `SELECT`s until then — including on a store another instance
   saved to after this one migrated, until the first call that finds the row;
   a cold call is that plus everything above.
-  Two more steps are left out of those counts. The traversal's two indexes are
+  Three more steps are left out of those counts. First the edge endpoint
+  columns: one `pg_attribute`/`pg_attrdef` lookup, an `ALTER TABLE … ADD
+  COLUMN IF NOT EXISTS … GENERATED ALWAYS AS … STORED` only when one is
+  missing, and the lookup again to learn what took — see the index bullet
+  below. Then the traversal's two indexes are
   created after the lock is released, one pooled connection each, and each
   costs a `pg_class`/`pg_index` lookup plus a `CREATE INDEX IF NOT EXISTS`
   only when the lookup says it is missing — see the index bullet below for
@@ -1084,12 +1088,57 @@ writing a backend of your own against a shared server:
   then ends holding the union of two saves — a graph neither instance wrote —
   or the second save dies on a duplicate key for any id they share, which is
   what two instances of the *same* graph mostly have.
-- **Two expression indexes carry the traversal**, on `doc->>'source'` and
-  `doc->>'target'`. Nothing indexes those by default, so without them the
-  traversal scans every edge at every level. Measured at depth 3 on 20 000
-  nodes: 3.7 ms against 61 ms unindexed at 60 000 edges, and 89 ms against
-  258 ms at 300 000. Migration
-  creates them best-effort, each in its own connection *outside* the
+- **Two indexes carry the traversal**, on the edge's source and target.
+  Nothing indexes those by default, so without them the traversal scans every
+  edge at every level. Measured at depth 3 on 20 000 nodes: 3.7 ms against
+  61 ms unindexed at 60 000 edges, and 89 ms against 258 ms at 300 000.
+
+  The endpoints are read from two **generated columns**, `source_id` and
+  `target_id` (`GENERATED ALWAYS AS (doc->>'source') STORED`, and likewise
+  for `target`), and the indexes are `graph_edges_source_id_idx` and
+  `graph_edges_target_id_idx` on them. Plain columns rather than the JSONB
+  expression because of row-level security: see "Keeping scopes apart", where
+  an expression index goes unused under a policy and a column index does not.
+  The server computes the columns from `doc` on every insert and update, so
+  no writer can leave one out of step — an instance of an older release,
+  whose inserts name `id, doc, scope_id` only, keeps them right as well, which
+  is what makes a rolling upgrade safe. Every statement that filters on an
+  endpoint (the traversal's level query, the batch triple condition, the
+  dangling-edge probe on node create, the merge's incident-edge check) names
+  the columns when the store has them.
+
+  Migration adds them best-effort, like everything else here that needs
+  ownership. A store whose role may not `ALTER TABLE`, or whose `source_id` /
+  `target_id` exists but is not generated from the edge's `source` /
+  `target` key, keeps filtering on `doc->>'source'` and `doc->>'target'` and
+  is served by the expression indexes `graph_edges_source_idx` and
+  `graph_edges_target_idx` instead — exactly the store it was before. A
+  column of the right name but the wrong definition is logged as a warning
+  and never read: nothing this backend writes names it, so trusting it would
+  make every walk stop at its anchor. Adding a stored generated column
+  **rewrites `graph_edges` under an `ACCESS EXCLUSIVE` lock**, which blocks
+  reads as well as writes for its duration — measured at 0.33 s for 60 000
+  edges, once, on the first boot after the upgrade. On a large store that is
+  serving, add the columns yourself in a window (the `ALTER TABLE` below),
+  then build their indexes `CONCURRENTLY`. An upgraded store keeps its two
+  expression indexes; they cost write time and serve only instances of an
+  older release, so once none is left they can go with `DROP INDEX
+  CONCURRENTLY`. Migration does not drop them: a rolling upgrade is exactly
+  when an older instance still seeks on them.
+
+  ```sql
+  ALTER TABLE <schema>.graph_edges
+    ADD COLUMN IF NOT EXISTS source_id text
+      GENERATED ALWAYS AS ((doc->>'source')) STORED,
+    ADD COLUMN IF NOT EXISTS target_id text
+      GENERATED ALWAYS AS ((doc->>'target')) STORED;
+  CREATE INDEX CONCURRENTLY graph_edges_source_id_idx
+    ON <schema>.graph_edges (source_id);
+  CREATE INDEX CONCURRENTLY graph_edges_target_id_idx
+    ON <schema>.graph_edges (target_id);
+  ```
+
+  Migration creates the indexes best-effort, each in its own connection *outside* the
   migrating transaction — a failed statement inside that transaction aborts
   the whole thing, so catching the error there would recover nothing — and a
   failure is logged rather than raised, because a role with DML and no DDL
@@ -1164,8 +1213,8 @@ writing a backend of your own against a shared server:
   are server-side execution times as `EXPLAIN ANALYZE` reports them, which
   never send a row to the client, while the per-call figure includes
   transferring and decoding every one of those 20 000 documents. The level
-  query is different because it filters on *expressions*
-  (`doc->>'source'`, `doc->>'target'`) and then joins, which is exactly where
+  query is different because it filters on the edge endpoints
+  (`source_id`, `target_id`) and then joins, which is exactly where
   the frontier's size decides the join strategy and where the mis-estimate can
   turn into orders of magnitude rather than tens of milliseconds. Every other
   statement is single-row key access, or a read whose only parameter is the
@@ -1218,23 +1267,27 @@ CREATE TABLE <schema>.graph_nodes (
 CREATE TABLE <schema>.graph_edges (
   id text PRIMARY KEY,
   doc jsonb NOT NULL,
-  scope_id text
+  scope_id text,
+  -- The traversal reads the endpoints from these, so a row-level security
+  -- policy leaves its indexes usable (see "Keeping scopes apart"). Generated
+  -- by the server: the application never writes them.
+  source_id text GENERATED ALWAYS AS ((doc->>'source')) STORED,
+  target_id text GENERATED ALWAYS AS ((doc->>'target')) STORED
 );
 CREATE TABLE <schema>.graph_metadata (
   only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),
   doc jsonb NOT NULL
 );
 
--- The traversal needs these. Note the double parentheses: an expression
--- index takes its own, and a single pair is a syntax error. As written, the
+-- The traversal needs these. As written, the
 -- two statements below take a ShareLock on graph_edges for the whole build
 -- and block writes until it finishes - fine on an empty table, an outage on
 -- a large one that is already serving. There, add CONCURRENTLY to each and
 -- run them outside a transaction, and check `indisvalid` afterwards: a
 -- concurrent build that fails leaves the index behind, unusable, and
 -- REINDEX INDEX CONCURRENTLY is what repairs it.
-CREATE INDEX graph_edges_source_idx ON <schema>.graph_edges ((doc->>'source'));
-CREATE INDEX graph_edges_target_idx ON <schema>.graph_edges ((doc->>'target'));
+CREATE INDEX graph_edges_source_id_idx ON <schema>.graph_edges (source_id);
+CREATE INDEX graph_edges_target_id_idx ON <schema>.graph_edges (target_id);
 
 -- The graph-wide revision counter (see "Entity revisions").
 CREATE SEQUENCE <schema>.graph_revision_seq;
@@ -1483,7 +1536,7 @@ named no scope is refused a scoped row rather than shown every one of them.
 That is the direction that has to fail closed, because an unset setting is what
 a mistake arrives as.
 
-Two boundaries and one cost, none of them accidents:
+Two boundaries and a note on cost, none of them accidents:
 
 - **`graph_metadata` is not covered, and for two scopes behind one set of
   tables that is a hazard rather than a gap.** Its primary key is a column that
@@ -1517,18 +1570,37 @@ Two boundaries and one cost, none of them accidents:
   scopes behind one set of tables would hear each other's entity ids announced.
   The seam is the row-level layer *underneath* the separation this backend
   already offers — a schema per graph — not a replacement for it.
-- **A policy costs the traversal its expression indexes.** A policy reaches a
-  query as a security qual, and PostgreSQL will not evaluate a qual that is not
-  leakproof before one. The traversal filters on `doc->>'source'`, and
-  `jsonb_object_field_text` is not marked leakproof (`texteq`, which the
-  primary key uses, is) — so for a session the policy applies to, the two
-  indexes above go unused and each level of a walk reads the edge table.
-  Measured on PostgreSQL 16: a one-id frontier over 1000 edges plans a bitmap
-  scan on both indexes without a policy and a sequential scan with one. The
-  indexes exist for a 3.7 ms against 61 ms difference at 60k edges, so this is
-  the price of the second layer, and it is the reason the policy is created
-  only for a store that configured a scope. A deployment that wants the
-  separation without the cost separates by schema and leaves the scope unset.
+- **A policy keeps the traversal on its indexes only through the endpoint
+  columns.** A policy reaches a query as a security qual, and PostgreSQL uses
+  a qual as an index condition ahead of one only if every function in it is
+  leakproof. `doc->>'source'` calls `jsonb_object_field_text`, which is not
+  (nor is any jsonb operator: `jsonb_contains`, `jsonb_exists`, `jsonb_eq`);
+  the generated column `source_id` compared with `texteq` is. So the
+  traversal filters on the columns (see the index bullet under "Inside the
+  PostgreSQL backend"), and under a policy its level query still seeks. Measured on
+  PostgreSQL 15 with 20 000 nodes and 60 000 edges across four scopes, as a
+  non-superuser owner with the policy forced, a one-id frontier:
+
+  | Level query filters on | Plan of `graph_edges` | Execution |
+  |---|---|---|
+  | `doc->>'source'`, no policy | BitmapOr over both expression indexes | 0.28 ms |
+  | `doc->>'source'`, policy | Seq Scan, 59 997 rows removed by filter | 22.7 ms |
+  | `doc->>'source'`, policy, index on `(scope_id, (doc->>'source'))` | Bitmap scan on `scope_id` alone, 14 997 rows removed | 19.6 ms |
+  | `source_id`, policy | BitmapOr over both column indexes | 0.30 ms |
+
+  End to end through the backend on the same graph, a scoped instance's
+  traversal went from 42.7 ms to 2.6 ms at depth 1 and from 147.9 ms to
+  2.2 ms at depth 3, returning the same nodes and edges; unscoped traversal
+  is unchanged at about 1.5 ms and 3 ms. A scope-leading composite index does
+  not help, as the third row shows: only its `scope_id` half is usable under
+  the policy, which narrows the scan to one scope's edges, and in a schema
+  per scope that is every edge. Repeating the scope predicate in the query
+  does not help either, because the traversal already carries it and the
+  JSONB half stays unusable beside it. Nothing here weakens the policy: it
+  stays a filter on every row the index returns, no function is declared
+  leakproof, and no role bypasses row-level security. A store that could not
+  take the columns (see the index bullet) still pays the sequential scan
+  under a policy.
 
 **A scope the store cannot hold is a refusal, not a warning.** If
 `GRAPH_POSTGRES_SCOPE` is set and the tables have no `scope_id` column — an

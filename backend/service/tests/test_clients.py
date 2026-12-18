@@ -456,10 +456,12 @@ class TestMCPClient:
         """Test MCP add_nodes tool."""
         tools_map, service = mcp_tools
         result = tools_map["add_nodes"](
-            nodes=[{"type": "Actor", "name": "MCP Added Actor"}], edges=[]
+            nodes=[{"id": "new_init", "type": "Actor", "name": "MCP Added Actor"}],
+            edges=[],
         )
 
         assert result["success"] is True
+        assert result["added_node_ids"] == [result["id_mapping"]["new_init"]]
         # Verify via service
         stats = service.get_graph_stats()
         assert stats["total_nodes"] == 1
@@ -695,12 +697,12 @@ class TestMultiClientScenarios:
         mcp_tools = register_mcp_tools(mock_mcp, service)
 
         # Client 1 (MCP) adds a node
-        mcp_tools["add_nodes"](
+        added = mcp_tools["add_nodes"](
             nodes=[{"id": "shared-1", "type": "Actor", "name": "Shared Node"}], edges=[]
         )
 
         # Client 2 should see the node
-        result = service.get_node_details("shared-1")
+        result = service.get_node_details(added["id_mapping"]["shared-1"])
         assert result["success"] is True
 
     def test_llm_workflow_simulation(self, temp_dir):

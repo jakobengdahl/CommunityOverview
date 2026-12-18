@@ -1,3 +1,4 @@
+# covers: backend/agents/secrets/provider.py
 """
 Tests for the secret-provider seam.
 
@@ -138,8 +139,7 @@ class TestIntegrationResolvedEnv:
         return MCPIntegration(
             id="SEARCH",
             name="Brave Search",
-            transport=MCPTransport.STDIO,
-            command=["npx", "-y", "@anthropic/brave-search-mcp"],
+            transport=MCPTransport.BUILTIN,
             env=env,
         )
 

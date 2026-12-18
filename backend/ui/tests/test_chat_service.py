@@ -2,6 +2,7 @@
 """Chat routing, tool execution, and graph mutations through GraphService."""
 
 import json
+import logging
 import os
 import pytest
 from types import SimpleNamespace
@@ -50,7 +51,9 @@ class TestChatServiceInit:
 
         assert service._assistant_attachment_access == "off"
         assert service._tools_map["search_graph"] == service._search_graph_tool
-        assert service._tools_map["add_nodes"] == graph_service.add_nodes
+        add_nodes = service._tools_map["add_nodes"]
+        assert add_nodes.func == graph_service.add_nodes
+        assert add_nodes.keywords == {"assign_ids": True}
         assert service._tools_map["update_node"] == graph_service.update_node
 
         expected_tools = (
@@ -143,6 +146,35 @@ class TestChatServiceToolExecution:
             "create_agent",
             "create_collection_response",
         } <= offered
+
+    def test_tools_the_prompt_names_are_advertised_and_run(self, chat_service):
+        """get_node_details and get_graph_stats are offered and executable."""
+        service, mock_llm = chat_service
+        mock_llm.mock_tool_calls = [{"name": "get_graph_stats", "input": {}}]
+
+        service.process_message([{"role": "user", "content": "How big is it?"}])
+
+        offered = {t["name"] for t in mock_llm.received_tools[0]}
+        assert {"get_node_details", "get_graph_stats"} <= offered
+        (stats,) = _tool_result_payloads(mock_llm)
+        assert "error" not in stats
+
+    def test_tool_exception_is_logged_and_returned_to_the_model(
+        self, chat_service, caplog
+    ):
+        """A raising tool is reported to the model and logged, not swallowed."""
+        service, mock_llm = chat_service
+        mock_llm.mock_tool_calls = [{"name": "get_graph_stats", "input": {}}]
+        failing = MagicMock(side_effect=RuntimeError("store down"))
+
+        with (
+            patch.dict(service._processor.tools_map, {"get_graph_stats": failing}),
+            caplog.at_level(logging.WARNING, logger="backend.ui.chat_logic"),
+        ):
+            service.process_message([{"role": "user", "content": "How big is it?"}])
+
+        assert _tool_result_payloads(mock_llm) == [{"error": "store down"}]
+        assert [r.args[1] for r in caplog.records if r.args] == ["chat_tool_failed"]
 
     def test_search_graph_tool_uses_graph_service(self, chat_service, sample_nodes):
         """search_graph tool should use GraphService.search_graph."""
@@ -790,6 +822,16 @@ class TestExpertAgentSkills:
 # ---------------------------------------------------------------------------
 
 
+def _sessionless_tool_definitions(service, *, in_collection=False):
+    """Every tool definition a chat attached to no visualization session gets."""
+    from backend.ui.chat_logic import VIEW_SESSION_TOOLS
+
+    unbound = set(VIEW_SESSION_TOOLS)
+    if not in_collection:
+        unbound.add("save_collection_response")
+    return [t for t in service._processor.tool_definitions if t["name"] not in unbound]
+
+
 def _make_akc_node(short_name, perms, tool_allowlist=None):
     """Build a minimal ActiveKnowledgeCollection node dict as returned by search_graph."""
     metadata = {
@@ -1220,7 +1262,7 @@ class TestToolAllowlist:
             )
 
         advertised = mock_llm.received_tools[0]
-        assert advertised == service._processor.tool_definitions
+        assert advertised == _sessionless_tool_definitions(service, in_collection=True)
         assert len(advertised) > 2
 
     def test_allowlist_blocks_unlisted_tool_server_side(self, chat_service):
@@ -1340,7 +1382,7 @@ class TestToolAllowlist:
         service.process_message(messages=[{"role": "user", "content": "hi"}])
 
         advertised = mock_llm.received_tools[0]
-        assert advertised == service._processor.tool_definitions
+        assert advertised == _sessionless_tool_definitions(service)
 
 
 class TestVisualizationContext:
@@ -3107,3 +3149,294 @@ def test_chat_sdk_does_not_retry_after_deadline(provider_class):
     assert not workers[0].is_alive()
     assert finished.is_set()
     assert len(requests) == 1
+
+
+@pytest.fixture
+def view_session_chat(chat_service):
+    """The chat with the MCP layout/annotation tools attached, and their manager."""
+    from backend.core.session_manager import SessionManager
+    from backend.core.session_store import (
+        InMemorySessionPersistenceBackend,
+        SessionStore,
+    )
+    from backend.service import register_mcp_tools
+
+    service, mock_llm = chat_service
+    manager = SessionManager(SessionStore(InMemorySessionPersistenceBackend()))
+    service.graph_service.attach_sessions(manager)
+    mcp = MagicMock()
+    mcp.tool = MagicMock(return_value=lambda f: f)
+    service.attach_view_session_tools(
+        register_mcp_tools(mcp, service.graph_service, session_manager=manager)
+    )
+    return service, mock_llm, manager
+
+
+def _stored_session(manager, node_ids):
+    session = manager.create_session()
+    manager.store.apply_state_op(session, {"op": "nodes_added", "node_ids": node_ids})
+    manager.store.persist(session)
+    return session
+
+
+class TestViewSessionTools:
+    def test_offered_only_to_a_chat_attached_to_a_session(self, view_session_chat):
+        from backend.ui.chat_logic import VIEW_SESSION_TOOLS
+
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, [])
+        service.process_message([{"role": "user", "content": "hi"}])
+        service.process_message(
+            [{"role": "user", "content": "hi"}], visualization_session_id=session.id
+        )
+
+        detached, attached = (
+            {t["name"] for t in tools} for tools in mock_llm.received_tools
+        )
+        assert not detached & VIEW_SESSION_TOOLS
+        assert VIEW_SESSION_TOOLS <= attached
+
+    def test_layout_acts_in_the_chat_session_only(self, view_session_chat):
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, ["a", "b"])
+        other = _stored_session(manager, ["a"])
+        mock_llm.mock_tool_call_sequence = [
+            [{"name": "get_visualization_layout", "input": {}}],
+            [
+                {
+                    "name": "apply_visualization_layout",
+                    # A model-supplied session id is not a parameter: the
+                    # chat's own session is the one written.
+                    "input": {
+                        "session_id": other.id,
+                        "positions": {"a": {"x": 40, "y": 80}},
+                    },
+                }
+            ],
+        ]
+
+        result = service.process_message(
+            [{"role": "user", "content": "arrange"}],
+            visualization_session_id=session.id,
+        )
+
+        layout = _tool_result_payloads(mock_llm)[0]
+        assert {n["id"] for n in layout["nodes"]} == {"a", "b"}
+        assert manager.get_session(session.id).state["positions"]["a"] == {
+            "x": 40,
+            "y": 80,
+        }
+        assert "a" not in manager.get_session(other.id).state.get("positions", {})
+        # Layout rows are positions, not graph nodes for the canvas to draw.
+        assert "nodes" not in result["toolResult"]
+        assert result["toolResult"]["session_view_changed"] is True
+
+    def test_writes_refused_in_read_only_mode(self, view_session_chat, monkeypatch):
+        from backend.runtime.authorization import AUTHORIZATION_MODE_ENV
+
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, ["a"])
+        monkeypatch.setenv(AUTHORIZATION_MODE_ENV, "read-only")
+        mock_llm.mock_tool_calls = [
+            {
+                "name": "apply_visualization_layout",
+                "input": {"positions": {"a": {"x": 1, "y": 2}}},
+            },
+            {"name": "create_sticky_note", "input": {"x": 0, "y": 0, "text": "n"}},
+            {"name": "add_nodes_to_session", "input": {"node_ids": ["a"]}},
+        ]
+
+        result = service.process_message(
+            [{"role": "user", "content": "arrange"}],
+            visualization_session_id="9999-0001",
+        )
+        service.process_message(
+            [{"role": "user", "content": "arrange"}],
+            visualization_session_id=session.id,
+        )
+
+        assert all(r.get("success") is False for r in _tool_result_payloads(mock_llm))
+        assert manager.get_session("9999-0001") is None
+        stored = manager.get_session(session.id)
+        assert stored.state.get("positions", {}) == {}
+        assert stored.state.get("annotations", {}) in ({}, [])
+        assert "session_view_changed" not in result["toolResult"]
+
+    def test_unsaved_session_is_stored_by_the_first_write(self, view_session_chat):
+        service, mock_llm, manager = view_session_chat
+        added = service.graph_service.add_nodes(
+            nodes=[{"type": "Actor", "name": "Fresh Agency"}], edges=[]
+        )
+        node_id = added["added_node_ids"][0]
+        mock_llm.mock_tool_calls = [
+            {"name": "add_nodes_to_session", "input": {"node_ids": [node_id]}}
+        ]
+
+        service.process_message(
+            [{"role": "user", "content": "add it"}],
+            visualization_session_id="9999-0002",
+        )
+
+        assert manager.get_session("9999-0002").state["node_refs"] == [node_id]
+
+    def test_a_failed_write_leaves_no_unsaved_session_stored(self, view_session_chat):
+        service, mock_llm, manager = view_session_chat
+        failing = [
+            {"name": "add_nodes_to_session", "input": {"node_ids": ["no-such-node"]}},
+            {
+                "name": "update_annotation",
+                "input": {"annotation_id": "no-such-annotation", "text": "t"},
+            },
+            {
+                "name": "apply_visualization_layout",
+                "input": {"positions": {"a": {"x": 1}}},
+            },
+        ]
+        payloads = []
+        for tool in failing:
+            mock_llm.reset()
+            mock_llm.mock_tool_calls = [tool]
+            service.process_message(
+                [{"role": "user", "content": "go"}],
+                visualization_session_id="9999-0005",
+            )
+            payloads += _tool_result_payloads(mock_llm)
+
+        assert len(payloads) == 3
+        assert all(p.get("error") or p.get("success") is False for p in payloads)
+        assert manager.get_session("9999-0005") is None
+
+    def test_only_a_write_to_an_unsaved_valid_session_materialises(
+        self, view_session_chat
+    ):
+        service, mock_llm, manager = view_session_chat
+        existing = _stored_session(manager, ["a"])
+        write = {"name": "create_sticky_note", "input": {"x": 0, "y": 0}}
+        calls = [
+            ("9999-0004", {"name": "get_visualization_layout", "input": {}}),
+            ("not a session id", write),
+            (existing.id, write),
+        ]
+        with patch.object(
+            manager, "get_or_create", wraps=manager.get_or_create
+        ) as get_or_create:
+            for session_id, tool in calls:
+                mock_llm.reset()
+                mock_llm.mock_tool_calls = [tool]
+                service.process_message(
+                    [{"role": "user", "content": "go"}],
+                    visualization_session_id=session_id,
+                )
+
+        get_or_create.assert_not_called()
+        assert manager.get_session("9999-0004") is None
+
+    def test_kiosk_chat_gets_no_view_session_tools(self, view_session_chat):
+        from backend.ui.chat_logic import VIEW_SESSION_TOOLS
+
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, [])
+        service.process_message(
+            [{"role": "user", "content": "hi"}],
+            collection_short_name="collect",
+            visualization_session_id=session.id,
+        )
+
+        assert not {t["name"] for t in mock_llm.received_tools[0]} & VIEW_SESSION_TOOLS
+
+    def test_session_must_match_the_bound_session(self, view_session_chat):
+        from backend.runtime import session_context
+
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, [])
+        with session_context.bind_session("9999-0003"):
+            result = service.process_message(
+                [{"role": "user", "content": "hi"}],
+                visualization_session_id=session.id,
+            )
+
+        assert mock_llm.call_count == 0
+        assert result["toolResult"] is None
+
+    def test_tainted_write_is_confirmed_in_its_turns_session(self, view_session_chat):
+        from backend.runtime import session_context
+        from backend.runtime.authorization import use_request_authorization
+
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, ["a"])
+        other = _stored_session(manager, ["a"])
+        service._processor.tools_map["get_schema"] = lambda: {"untrusted_content": True}
+        move = {
+            "name": "apply_visualization_layout",
+            "input": {"positions": {"a": {"x": 7, "y": 9}}},
+        }
+        with use_request_authorization(
+            actor_id="owner", authenticated_principal={"kind": "user", "id": "owner"}
+        ):
+            cards = []
+            for turn_session in (session.id, session.id, None):
+                mock_llm.reset()
+                mock_llm.mock_tool_call_sequence = [
+                    [{"name": "get_schema", "input": {}}],
+                    [move],
+                ]
+                result = service.process_message(
+                    [{"role": "user", "content": "arrange"}],
+                    visualization_session_id=turn_session,
+                )
+                # The refusal is the model's, not a result for the canvas.
+                assert "error_code" not in (result["toolResult"] or {})
+                cards.append(result["pending_actions"][0])
+            with session_context.bind_session(other.id):
+                mismatched = service.confirm_action(
+                    cards[0]["token"], cards[0]["conversation_id"]
+                )
+                # A turn attached to no session does not adopt the confirmer's.
+                sessionless = service.confirm_action(
+                    cards[2]["token"], cards[2]["conversation_id"]
+                )
+            confirmed = service.confirm_action(
+                cards[1]["token"], cards[1]["conversation_id"]
+            )
+
+        assert mismatched["outcome"] == "failed"
+        assert sessionless["outcome"] == "failed"
+        assert confirmed["outcome"] == "ok"
+        assert confirmed["result"]["session_view_changed"] is True
+        assert manager.get_session(session.id).state["positions"]["a"] == {
+            "x": 7,
+            "y": 9,
+        }
+        assert "a" not in manager.get_session(other.id).state.get("positions", {})
+
+    def test_write_is_reported_when_a_later_round_fails(self, view_session_chat):
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, ["a"])
+        mock_llm.mock_tool_calls = [
+            {
+                "name": "apply_visualization_layout",
+                "input": {"positions": {"a": {"x": 1, "y": 2}}},
+            }
+        ]
+        answer = mock_llm.create_completion
+
+        def fail_after_the_write(*args, **kwargs):
+            if mock_llm.call_count:
+                raise RuntimeError("provider down")
+            return answer(*args, **kwargs)
+
+        mock_llm.create_completion = fail_after_the_write
+
+        result = service.process_message(
+            [{"role": "user", "content": "arrange"}],
+            visualization_session_id=session.id,
+        )
+
+        assert result["toolResult"] == {"session_view_changed": True}
+
+    def test_prompt_names_the_organising_tools(self, chat_service):
+        from backend.ui.chat_logic import VIEW_SESSION_TOOLS
+
+        service, _ = chat_service
+        prompt = service._processor.system_prompt
+        assert all(name in prompt for name in VIEW_SESSION_TOOLS)

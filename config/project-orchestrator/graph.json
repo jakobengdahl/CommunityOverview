@@ -1,0 +1,1676 @@
+{
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "project-atlas",
+      "type": "Project",
+      "name": "Atlas customer portal relaunch",
+      "description": "Fictional example project. Replace the legacy customer self-service site with a new portal on a new platform, migrate customer records, and prepare support staff, in four parallel workstreams. Calendar days are counted from the project start on 2027-03-01.",
+      "summary": "Fictional example: new customer portal, platform, data migration and support readiness in four workstreams",
+      "tags": [
+        "example",
+        "portal",
+        "migration"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress",
+        "start_date": "2027-03-01",
+        "target_date": "2027-05-17"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "team-pmo",
+      "type": "Team",
+      "name": "Project office",
+      "description": "Plans, reports status and runs the decision log for the project.",
+      "summary": "Plans, reports status and runs the decision log for the project.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "team-platform",
+      "type": "Team",
+      "name": "Platform team",
+      "description": "Builds and operates the hosting environment, API layer and identity integration.",
+      "summary": "Builds and operates the hosting environment, API layer and identity integration.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "team-data",
+      "type": "Team",
+      "name": "Data team",
+      "description": "Owns customer data quality, mapping and migration.",
+      "summary": "Owns customer data quality, mapping and migration.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "team-experience",
+      "type": "Team",
+      "name": "Experience team",
+      "description": "Designs and builds the customer-facing portal.",
+      "summary": "Designs and builds the customer-facing portal.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "team-service",
+      "type": "Team",
+      "name": "Customer service team",
+      "description": "Supports customers and prepares support staff for the new portal.",
+      "summary": "Supports customers and prepares support staff for the new portal.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "ws-platform",
+      "type": "Workstream",
+      "name": "Platform",
+      "description": "The platform workstream of the Atlas relaunch.",
+      "summary": "Platform workstream",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "ws-data",
+      "type": "Workstream",
+      "name": "Data migration",
+      "description": "The data migration workstream of the Atlas relaunch.",
+      "summary": "Data migration workstream",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "ws-experience",
+      "type": "Workstream",
+      "name": "Portal experience",
+      "description": "The portal experience workstream of the Atlas relaunch.",
+      "summary": "Portal experience workstream",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "ws-change",
+      "type": "Workstream",
+      "name": "Change and training",
+      "description": "The change and training workstream of the Atlas relaunch.",
+      "summary": "Change and training workstream",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-provision-environments",
+      "type": "Task",
+      "name": "Provision cloud environments",
+      "description": "Set up development, test and production environments for the new platform.",
+      "summary": "Set up development, test and production environments for the new platform.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "done",
+        "duration_days": 10,
+        "percent_complete": 100
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-build-customer-api",
+      "type": "Task",
+      "name": "Build customer API layer",
+      "description": "Build the API the portal uses for customer profiles, orders and cases.",
+      "summary": "Build the API the portal uses for customer profiles, orders and cases.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress",
+        "duration_days": 25,
+        "percent_complete": 40
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-integrate-identity",
+      "type": "Task",
+      "name": "Integrate identity provider",
+      "description": "Connect customer sign-in to the identity provider.",
+      "summary": "Connect customer sign-in to the identity provider.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress",
+        "duration_days": 15,
+        "percent_complete": 60
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-performance-testing",
+      "type": "Task",
+      "name": "Load and performance testing",
+      "description": "Test the portal and API under expected peak load.",
+      "summary": "Test the portal and API under expected peak load.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "duration_days": 8,
+        "percent_complete": 0
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-profile-legacy-data",
+      "type": "Task",
+      "name": "Profile legacy customer data",
+      "description": "Measure completeness and duplicates in the legacy customer records.",
+      "summary": "Measure completeness and duplicates in the legacy customer records.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "done",
+        "duration_days": 8,
+        "percent_complete": 100
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-define-field-mapping",
+      "type": "Task",
+      "name": "Define field mapping",
+      "description": "Map legacy fields to the new customer model and agree transformation rules.",
+      "summary": "Map legacy fields to the new customer model and agree transformation rules.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "done",
+        "duration_days": 10,
+        "percent_complete": 100
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-build-migration-scripts",
+      "type": "Task",
+      "name": "Build migration scripts",
+      "description": "Automate extraction, transformation and loading of customer records.",
+      "summary": "Automate extraction, transformation and loading of customer records.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress",
+        "duration_days": 15,
+        "percent_complete": 50
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-trial-migration",
+      "type": "Task",
+      "name": "Trial migration run",
+      "description": "Run a full migration into the test environment and reconcile counts.",
+      "summary": "Run a full migration into the test environment and reconcile counts.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "duration_days": 5,
+        "percent_complete": 0
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-final-cutover",
+      "type": "Task",
+      "name": "Final cut-over migration",
+      "description": "Migrate all remaining customers and switch the legacy site to read-only.",
+      "summary": "Migrate all remaining customers and switch the legacy site to read-only.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "duration_days": 3,
+        "percent_complete": 0
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-user-research",
+      "type": "Task",
+      "name": "User research and journeys",
+      "description": "Interview customers and map the top self-service journeys.",
+      "summary": "Interview customers and map the top self-service journeys.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "done",
+        "duration_days": 12,
+        "percent_complete": 100
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-design-screens",
+      "type": "Task",
+      "name": "Design system and screens",
+      "description": "Design the component library and the screens for the top journeys.",
+      "summary": "Design the component library and the screens for the top journeys.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress",
+        "duration_days": 15,
+        "percent_complete": 70
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-build-portal-frontend",
+      "type": "Task",
+      "name": "Build portal front end",
+      "description": "Build the portal screens against the customer API.",
+      "summary": "Build the portal screens against the customer API.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "duration_days": 20,
+        "percent_complete": 0
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-accessibility-review",
+      "type": "Task",
+      "name": "Accessibility review",
+      "description": "Review the built portal against the accessibility requirements.",
+      "summary": "Review the built portal against the accessibility requirements.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "duration_days": 5,
+        "percent_complete": 0
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-change-plan",
+      "type": "Task",
+      "name": "Change and communications plan",
+      "description": "Plan customer communications and internal change activities.",
+      "summary": "Plan customer communications and internal change activities.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "done",
+        "duration_days": 6,
+        "percent_complete": 100
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-train-support-staff",
+      "type": "Task",
+      "name": "Train support staff",
+      "description": "Train support staff on the new portal using the built screens.",
+      "summary": "Train support staff on the new portal using the built screens.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "duration_days": 10,
+        "percent_complete": 0
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "task-hypercare-rota",
+      "type": "Task",
+      "name": "Set up hypercare rota",
+      "description": "Staff an extended support rota for the first weeks after go-live.",
+      "summary": "Staff an extended support rota for the first weeks after go-live.",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "duration_days": 4,
+        "percent_complete": 0
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "ms-architecture-signoff",
+      "type": "Milestone",
+      "name": "Architecture sign-off",
+      "description": "Architecture sign-off for the Atlas relaunch, planned for 2027-03-19.",
+      "summary": "Milestone planned for 2027-03-19",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "done",
+        "target_date": "2027-03-19"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "ms-integration-tested",
+      "type": "Milestone",
+      "name": "Integration test complete",
+      "description": "Integration test complete for the Atlas relaunch, planned for 2027-04-13.",
+      "summary": "Milestone planned for 2027-04-13",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "target_date": "2027-04-13"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "ms-pilot-launch",
+      "type": "Milestone",
+      "name": "Pilot launch",
+      "description": "Pilot launch for the Atlas relaunch, planned for 2027-05-13.",
+      "summary": "Milestone planned for 2027-05-13",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "target_date": "2027-05-13"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "ms-go-live",
+      "type": "Milestone",
+      "name": "Go-live",
+      "description": "Go-live for the Atlas relaunch, planned for 2027-05-17.",
+      "summary": "Milestone planned for 2027-05-17",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started",
+        "target_date": "2027-05-17"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "del-customer-api",
+      "type": "Deliverable",
+      "name": "Customer API v1",
+      "description": "Customer API v1, handed over by 'Build customer API layer'.",
+      "summary": "Customer API v1",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "in_progress"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "del-mapping-spec",
+      "type": "Deliverable",
+      "name": "Data mapping specification",
+      "description": "Data mapping specification, handed over by 'Define field mapping'.",
+      "summary": "Data mapping specification",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "done"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "del-portal-release",
+      "type": "Deliverable",
+      "name": "Portal front-end release",
+      "description": "Portal front-end release, handed over by 'Build portal front end'.",
+      "summary": "Portal front-end release",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "del-training-pack",
+      "type": "Deliverable",
+      "name": "Support training pack",
+      "description": "Support training pack, handed over by 'Train support staff'.",
+      "summary": "Support training pack",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "not_started"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "risk-api-scope-growth",
+      "type": "Risk",
+      "name": "Customer API scope growth",
+      "description": "New portal requests keep adding endpoints to API v1. The API is on the critical path, so every added day moves go-live.",
+      "summary": "Scope growth on the critical-path API",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "open",
+        "likelihood": "medium",
+        "impact": "high"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "risk-legacy-data-quality",
+      "type": "Risk",
+      "name": "Legacy data quality worse than profiled",
+      "description": "The trial migration may reveal more duplicates or missing fields than the profiling sample showed.",
+      "summary": "Trial migration may reveal more bad records",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "open",
+        "likelihood": "medium",
+        "impact": "medium"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "risk-identity-sandbox",
+      "type": "Risk",
+      "name": "Identity provider test sandbox availability",
+      "description": "The identity provider's shared test sandbox has had outages; a long outage would delay sign-in integration.",
+      "summary": "Sandbox outages could delay sign-in integration",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "open",
+        "likelihood": "low",
+        "impact": "medium"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "issue-test-quota",
+      "type": "Issue",
+      "name": "Test environment capacity quota reached",
+      "description": "The test environment has reached its capacity quota, so a full-scale load test cannot run until the quota is raised.",
+      "summary": "Quota blocks full-scale load testing",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "open",
+        "raised_on": "2027-03-29"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "decision-freeze-api-scope",
+      "type": "Decision",
+      "name": "Freeze API v1 scope at architecture sign-off",
+      "description": "New endpoint requests after architecture sign-off go to API v1.1 after go-live unless the project office approves an exception.",
+      "summary": "API v1 scope frozen; later requests go to v1.1",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "decided",
+        "decided_on": "2027-03-19"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "decision-pilot-segment",
+      "type": "Decision",
+      "name": "Choose the pilot customer segment",
+      "description": "Pilot with one customer segment first, or with a random sample across segments. Not yet decided.",
+      "summary": "Pilot audience not yet chosen",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "status": "proposed",
+        "decided_on": ""
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "sh-executive-sponsor",
+      "type": "Stakeholder",
+      "name": "Executive sponsor",
+      "description": "Funds the relaunch and approves changes to the go-live date.",
+      "summary": "Approves go-live date changes",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "sh-support-management",
+      "type": "Stakeholder",
+      "name": "Customer support management",
+      "description": "Needs trained staff and a hypercare rota before customers move.",
+      "summary": "Needs support readiness before go-live",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "status-2027-03-29",
+      "type": "StatusUpdate",
+      "name": "Status update 2027-03-29",
+      "description": "Amber. Architecture sign-off reached on time. Customer API is 40% complete and on the critical path. Load testing is blocked by the test environment quota, with slack before the pilot. Pilot segment decision is still open.",
+      "summary": "Amber: API on critical path, load testing blocked by quota",
+      "tags": [
+        "example"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "reporting_date": "2027-03-29",
+        "rag_status": "amber"
+      },
+      "created_at": "2027-04-01T09:00:00",
+      "updated_at": "2027-04-01T09:00:00"
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-project-atlas-owned-by-team-pmo",
+      "source": "project-atlas",
+      "target": "team-pmo",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ws-platform-part-of-project-atlas",
+      "source": "ws-platform",
+      "target": "project-atlas",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ws-platform-owned-by-team-platform",
+      "source": "ws-platform",
+      "target": "team-platform",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ws-data-part-of-project-atlas",
+      "source": "ws-data",
+      "target": "project-atlas",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ws-data-owned-by-team-data",
+      "source": "ws-data",
+      "target": "team-data",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ws-experience-part-of-project-atlas",
+      "source": "ws-experience",
+      "target": "project-atlas",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ws-experience-owned-by-team-experience",
+      "source": "ws-experience",
+      "target": "team-experience",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ws-change-part-of-project-atlas",
+      "source": "ws-change",
+      "target": "project-atlas",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ws-change-owned-by-team-service",
+      "source": "ws-change",
+      "target": "team-service",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-provision-environments-part-of-ws-platform",
+      "source": "task-provision-environments",
+      "target": "ws-platform",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-provision-environments-owned-by-team-platform",
+      "source": "task-provision-environments",
+      "target": "team-platform",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-customer-api-part-of-ws-platform",
+      "source": "task-build-customer-api",
+      "target": "ws-platform",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-customer-api-owned-by-team-platform",
+      "source": "task-build-customer-api",
+      "target": "team-platform",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-customer-api-depends-on-ms-architecture-signoff",
+      "source": "task-build-customer-api",
+      "target": "ms-architecture-signoff",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-integrate-identity-part-of-ws-platform",
+      "source": "task-integrate-identity",
+      "target": "ws-platform",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-integrate-identity-owned-by-team-platform",
+      "source": "task-integrate-identity",
+      "target": "team-platform",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-integrate-identity-depends-on-task-provision-environments",
+      "source": "task-integrate-identity",
+      "target": "task-provision-environments",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-performance-testing-part-of-ws-platform",
+      "source": "task-performance-testing",
+      "target": "ws-platform",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-performance-testing-owned-by-team-platform",
+      "source": "task-performance-testing",
+      "target": "team-platform",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-performance-testing-depends-on-ms-integration-tested",
+      "source": "task-performance-testing",
+      "target": "ms-integration-tested",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-performance-testing-depends-on-task-build-portal-frontend",
+      "source": "task-performance-testing",
+      "target": "task-build-portal-frontend",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-profile-legacy-data-part-of-ws-data",
+      "source": "task-profile-legacy-data",
+      "target": "ws-data",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-profile-legacy-data-owned-by-team-data",
+      "source": "task-profile-legacy-data",
+      "target": "team-data",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-define-field-mapping-part-of-ws-data",
+      "source": "task-define-field-mapping",
+      "target": "ws-data",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-define-field-mapping-owned-by-team-data",
+      "source": "task-define-field-mapping",
+      "target": "team-data",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-define-field-mapping-depends-on-task-profile-legacy-data",
+      "source": "task-define-field-mapping",
+      "target": "task-profile-legacy-data",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-migration-scripts-part-of-ws-data",
+      "source": "task-build-migration-scripts",
+      "target": "ws-data",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-migration-scripts-owned-by-team-data",
+      "source": "task-build-migration-scripts",
+      "target": "team-data",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-migration-scripts-depends-on-task-define-field-mapping",
+      "source": "task-build-migration-scripts",
+      "target": "task-define-field-mapping",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-migration-scripts-depends-on-task-provision-environments",
+      "source": "task-build-migration-scripts",
+      "target": "task-provision-environments",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-trial-migration-part-of-ws-data",
+      "source": "task-trial-migration",
+      "target": "ws-data",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-trial-migration-owned-by-team-data",
+      "source": "task-trial-migration",
+      "target": "team-data",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-trial-migration-depends-on-task-build-migration-scripts",
+      "source": "task-trial-migration",
+      "target": "task-build-migration-scripts",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-final-cutover-part-of-ws-data",
+      "source": "task-final-cutover",
+      "target": "ws-data",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-final-cutover-owned-by-team-data",
+      "source": "task-final-cutover",
+      "target": "team-data",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-final-cutover-depends-on-ms-pilot-launch",
+      "source": "task-final-cutover",
+      "target": "ms-pilot-launch",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-user-research-part-of-ws-experience",
+      "source": "task-user-research",
+      "target": "ws-experience",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-user-research-owned-by-team-experience",
+      "source": "task-user-research",
+      "target": "team-experience",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-design-screens-part-of-ws-experience",
+      "source": "task-design-screens",
+      "target": "ws-experience",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-design-screens-owned-by-team-experience",
+      "source": "task-design-screens",
+      "target": "team-experience",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-design-screens-depends-on-task-user-research",
+      "source": "task-design-screens",
+      "target": "task-user-research",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-portal-frontend-part-of-ws-experience",
+      "source": "task-build-portal-frontend",
+      "target": "ws-experience",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-portal-frontend-owned-by-team-experience",
+      "source": "task-build-portal-frontend",
+      "target": "team-experience",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-portal-frontend-depends-on-task-design-screens",
+      "source": "task-build-portal-frontend",
+      "target": "task-design-screens",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-portal-frontend-depends-on-task-build-customer-api",
+      "source": "task-build-portal-frontend",
+      "target": "task-build-customer-api",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-accessibility-review-part-of-ws-experience",
+      "source": "task-accessibility-review",
+      "target": "ws-experience",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-accessibility-review-owned-by-team-experience",
+      "source": "task-accessibility-review",
+      "target": "team-experience",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-accessibility-review-depends-on-task-build-portal-frontend",
+      "source": "task-accessibility-review",
+      "target": "task-build-portal-frontend",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-change-plan-part-of-ws-change",
+      "source": "task-change-plan",
+      "target": "ws-change",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-change-plan-owned-by-team-service",
+      "source": "task-change-plan",
+      "target": "team-service",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-train-support-staff-part-of-ws-change",
+      "source": "task-train-support-staff",
+      "target": "ws-change",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-train-support-staff-owned-by-team-service",
+      "source": "task-train-support-staff",
+      "target": "team-service",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-train-support-staff-depends-on-task-change-plan",
+      "source": "task-train-support-staff",
+      "target": "task-change-plan",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-train-support-staff-depends-on-task-build-portal-frontend",
+      "source": "task-train-support-staff",
+      "target": "task-build-portal-frontend",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-hypercare-rota-part-of-ws-change",
+      "source": "task-hypercare-rota",
+      "target": "ws-change",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-hypercare-rota-owned-by-team-service",
+      "source": "task-hypercare-rota",
+      "target": "team-service",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-hypercare-rota-depends-on-task-train-support-staff",
+      "source": "task-hypercare-rota",
+      "target": "task-train-support-staff",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-architecture-signoff-part-of-project-atlas",
+      "source": "ms-architecture-signoff",
+      "target": "project-atlas",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-architecture-signoff-owned-by-team-pmo",
+      "source": "ms-architecture-signoff",
+      "target": "team-pmo",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-architecture-signoff-depends-on-task-provision-environments",
+      "source": "ms-architecture-signoff",
+      "target": "task-provision-environments",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-architecture-signoff-depends-on-task-define-field-mapping",
+      "source": "ms-architecture-signoff",
+      "target": "task-define-field-mapping",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-integration-tested-part-of-project-atlas",
+      "source": "ms-integration-tested",
+      "target": "project-atlas",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-integration-tested-owned-by-team-pmo",
+      "source": "ms-integration-tested",
+      "target": "team-pmo",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-integration-tested-depends-on-task-build-customer-api",
+      "source": "ms-integration-tested",
+      "target": "task-build-customer-api",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-integration-tested-depends-on-task-integrate-identity",
+      "source": "ms-integration-tested",
+      "target": "task-integrate-identity",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-integration-tested-depends-on-task-trial-migration",
+      "source": "ms-integration-tested",
+      "target": "task-trial-migration",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-pilot-launch-part-of-project-atlas",
+      "source": "ms-pilot-launch",
+      "target": "project-atlas",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-pilot-launch-owned-by-team-pmo",
+      "source": "ms-pilot-launch",
+      "target": "team-pmo",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-pilot-launch-depends-on-task-performance-testing",
+      "source": "ms-pilot-launch",
+      "target": "task-performance-testing",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-pilot-launch-depends-on-task-accessibility-review",
+      "source": "ms-pilot-launch",
+      "target": "task-accessibility-review",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-pilot-launch-depends-on-task-train-support-staff",
+      "source": "ms-pilot-launch",
+      "target": "task-train-support-staff",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-go-live-part-of-project-atlas",
+      "source": "ms-go-live",
+      "target": "project-atlas",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-go-live-owned-by-team-pmo",
+      "source": "ms-go-live",
+      "target": "team-pmo",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-go-live-depends-on-task-final-cutover",
+      "source": "ms-go-live",
+      "target": "task-final-cutover",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-ms-go-live-depends-on-task-hypercare-rota",
+      "source": "ms-go-live",
+      "target": "task-hypercare-rota",
+      "type": "DEPENDS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-del-customer-api-part-of-ws-platform",
+      "source": "del-customer-api",
+      "target": "ws-platform",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-del-customer-api-owned-by-team-platform",
+      "source": "del-customer-api",
+      "target": "team-platform",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-customer-api-delivers-del-customer-api",
+      "source": "task-build-customer-api",
+      "target": "del-customer-api",
+      "type": "DELIVERS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-del-mapping-spec-part-of-ws-data",
+      "source": "del-mapping-spec",
+      "target": "ws-data",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-del-mapping-spec-owned-by-team-data",
+      "source": "del-mapping-spec",
+      "target": "team-data",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-define-field-mapping-delivers-del-mapping-spec",
+      "source": "task-define-field-mapping",
+      "target": "del-mapping-spec",
+      "type": "DELIVERS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-del-portal-release-part-of-ws-experience",
+      "source": "del-portal-release",
+      "target": "ws-experience",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-del-portal-release-owned-by-team-experience",
+      "source": "del-portal-release",
+      "target": "team-experience",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-build-portal-frontend-delivers-del-portal-release",
+      "source": "task-build-portal-frontend",
+      "target": "del-portal-release",
+      "type": "DELIVERS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-del-training-pack-part-of-ws-change",
+      "source": "del-training-pack",
+      "target": "ws-change",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-del-training-pack-owned-by-team-service",
+      "source": "del-training-pack",
+      "target": "team-service",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-task-train-support-staff-delivers-del-training-pack",
+      "source": "task-train-support-staff",
+      "target": "del-training-pack",
+      "type": "DELIVERS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-api-scope-growth-affects-task-build-customer-api",
+      "source": "risk-api-scope-growth",
+      "target": "task-build-customer-api",
+      "type": "AFFECTS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-api-scope-growth-owned-by-team-platform",
+      "source": "risk-api-scope-growth",
+      "target": "team-platform",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-legacy-data-quality-affects-task-trial-migration",
+      "source": "risk-legacy-data-quality",
+      "target": "task-trial-migration",
+      "type": "AFFECTS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-legacy-data-quality-mitigated-by-task-profile-legacy-data",
+      "source": "risk-legacy-data-quality",
+      "target": "task-profile-legacy-data",
+      "type": "MITIGATED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-legacy-data-quality-owned-by-team-data",
+      "source": "risk-legacy-data-quality",
+      "target": "team-data",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-identity-sandbox-affects-task-integrate-identity",
+      "source": "risk-identity-sandbox",
+      "target": "task-integrate-identity",
+      "type": "AFFECTS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-identity-sandbox-owned-by-team-platform",
+      "source": "risk-identity-sandbox",
+      "target": "team-platform",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-issue-test-quota-blocks-task-performance-testing",
+      "source": "issue-test-quota",
+      "target": "task-performance-testing",
+      "type": "BLOCKS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-issue-test-quota-owned-by-team-platform",
+      "source": "issue-test-quota",
+      "target": "team-platform",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-decision-freeze-api-scope-affects-task-build-customer-api",
+      "source": "decision-freeze-api-scope",
+      "target": "task-build-customer-api",
+      "type": "AFFECTS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-decision-freeze-api-scope-owned-by-team-pmo",
+      "source": "decision-freeze-api-scope",
+      "target": "team-pmo",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-api-scope-growth-mitigated-by-decision-freeze-api-scope",
+      "source": "risk-api-scope-growth",
+      "target": "decision-freeze-api-scope",
+      "type": "MITIGATED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-decision-pilot-segment-affects-ms-pilot-launch",
+      "source": "decision-pilot-segment",
+      "target": "ms-pilot-launch",
+      "type": "AFFECTS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-decision-pilot-segment-owned-by-team-pmo",
+      "source": "decision-pilot-segment",
+      "target": "team-pmo",
+      "type": "OWNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-sh-executive-sponsor-interested-in-project-atlas",
+      "source": "sh-executive-sponsor",
+      "target": "project-atlas",
+      "type": "INTERESTED_IN",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-sh-executive-sponsor-interested-in-decision-pilot-segment",
+      "source": "sh-executive-sponsor",
+      "target": "decision-pilot-segment",
+      "type": "INTERESTED_IN",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-sh-support-management-interested-in-ms-pilot-launch",
+      "source": "sh-support-management",
+      "target": "ms-pilot-launch",
+      "type": "INTERESTED_IN",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    },
+    {
+      "id": "edge-status-2027-03-29-reports-on-project-atlas",
+      "source": "status-2027-03-29",
+      "target": "project-atlas",
+      "type": "REPORTS_ON",
+      "label": "",
+      "metadata": {},
+      "created_at": "2027-04-01T09:00:00"
+    }
+  ]
+}

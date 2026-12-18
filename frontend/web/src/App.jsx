@@ -14,7 +14,6 @@ import MobileShell from './components/MobileShell';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
 import ActivityDrawer from './components/ActivityDrawer';
-import NodeHistoryPanel from './components/NodeHistoryPanel';
 import AppDialogs from './components/AppDialogs';
 import NodeAppearanceDialog, { appearanceOperation } from './components/NodeAppearanceDialog';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -36,7 +35,6 @@ import {
 } from './services/sessionSyncClient';
 import { useSyncConnection } from './hooks/useSyncConnection';
 import { useStagedSession } from './hooks/useStagedSession';
-import WriteModeBar from './components/WriteModeBar';
 import NewSessionDialog from './components/NewSessionDialog';
 import StagedReviewDialog from './components/StagedReviewDialog';
 import { useToolResultCommands } from './hooks/useToolResultCommands';
@@ -76,6 +74,7 @@ import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
 import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
+import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
 import { applyTheme } from './utils/theme';
 import { CommandRegistryContext, createCommandRegistry } from './commands/commandRegistry';
 import { buildAppCommands } from './commands/appCommands';
@@ -164,6 +163,7 @@ function App() {
     setStats,
     llmAvailable,
     setLlmAvailable,
+    setAccessCapabilities,
     setModelProfilesCapability,
     editingNode,
     setEditingNode,
@@ -513,6 +513,12 @@ function App() {
     syncRef,
     onServerMembership: joinPushedSession,
   });
+  // The built-in assistant's layout and annotation tools write the stored
+  // session, like an MCP push does, so their changes arrive the same way.
+  useEffect(() => {
+    window.addEventListener('chat-session-view-changed', joinPushedSession);
+    return () => window.removeEventListener('chat-session-view-changed', joinPushedSession);
+  }, [joinPushedSession]);
 
   // Apply a single remote op incrementally onto the local store + canvas. This
   // touches only the entities the op names, so a concurrent local edit is never
@@ -966,6 +972,11 @@ function App() {
         }
         case 'annotation_deleted':
           if (op.annotation_id) {
+            // A group deleted server-side carries its members' absolute
+            // positions; the canvas un-parents them without converting.
+            if (op.member_positions) {
+              setRemotePositions((prev) => ({ ...(prev || {}), ...op.member_positions }));
+            }
             setRemoteAnnotationOps((prev) => [
               ...(prev || []),
               { action: 'delete', id: op.annotation_id },
@@ -1161,7 +1172,12 @@ function App() {
         // later call: what this resync doesn't act on now, nothing else will.
         const pendingOps = unionedOps.filter((op) => !recentlyDroppedOpsRef.current.has(op));
         recentlyDroppedOpsRef.current.clear();
+        // Marks live only in this browser, so the server payload cannot bring
+        // them back; a resync stays in the same session, where they still hold
+        // (an assistant turn marks nodes as its view write is being joined).
+        const { nodeMarks: keptMarks } = useGraphStore.getState();
         applyServerSessionRef.current?.(payload);
+        useGraphStore.setState({ nodeMarks: keptMarks });
         const resolvedIds = (payload?.resolved?.nodes || []).map((n) => n.id);
         client.setBaseline(serverStateToMirror(payload?.state, resolvedIds), {
           seq: payload?.seq,
@@ -1580,6 +1596,7 @@ function App() {
         applyTheme(presentationData?.theme);
         setStats(statsData);
         setLlmAvailable(capabilitiesData.llm_available ?? false);
+        setAccessCapabilities(capabilitiesData);
         setModelProfilesCapability(capabilitiesData.model_profiles);
         setStagedAvailable(capabilitiesData.staged_sessions === true);
         api.setStagingAvailable(capabilitiesData.staged_sessions === true);
@@ -1595,7 +1612,16 @@ function App() {
       }
     };
     loadConfig();
-  }, [setConfig, setStats, setLlmAvailable, setModelProfilesCapability, t, setLanguage, language]);
+  }, [
+    setConfig,
+    setStats,
+    setLlmAvailable,
+    setAccessCapabilities,
+    setModelProfilesCapability,
+    t,
+    setLanguage,
+    language,
+  ]);
 
   useEffect(() => {
     if (!akcShortName) return;
@@ -3765,6 +3791,41 @@ function App() {
     [t]
   );
 
+  const marksLegendLabels = useMemo(
+    () => ({
+      title: t('canvas.marks_legend_title'),
+      moveLabel: t('canvas.marks_legend_move'),
+      collapseLabel: t('canvas.marks_legend_collapse'),
+      expandLabel: t('canvas.marks_legend_expand'),
+    }),
+    [t]
+  );
+
+  const chatPanelOpen = useGraphStore((state) => state.chatPanelOpen);
+  const [safeArea, setSafeArea] = useState(() => readSafeAreaInsets(null));
+  useLayoutEffect(() => {
+    const read = () => {
+      const next = readSafeAreaInsets(appRef.current);
+      setSafeArea((prev) =>
+        Object.keys(next).every((side) => next[side] === prev[side]) ? prev : next
+      );
+    };
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
+  const marksLegendInsets = useMemo(
+    () =>
+      marksLegendInsetsFor({
+        fullscreen: fullscreenCanvasActive,
+        isMobile,
+        chatPanelOpen,
+        drawerOpen,
+        safeArea,
+      }),
+    [fullscreenCanvasActive, isMobile, chatPanelOpen, drawerOpen, safeArea]
+  );
+
   const stagedCanvasName = useCallback((kind, id) => {
     const store = useGraphStore.getState();
     if (kind === 'node') return store.nodes.find((n) => n.id === id)?.name || null;
@@ -4041,6 +4102,19 @@ function App() {
   const shellProps = {
     flushBeforeCapture,
     getCaptureState,
+    graphName: stats?.federation?.local_graph_name,
+    writeModeProps:
+      sessionId !== settlingStartId
+        ? {
+            writeMode: sessionWriteMode,
+            stagedAvailable,
+            pendingCount: stagedPendingCount,
+            diffUnavailable: !!stagedDiffError,
+            onReview: () => setStagedReviewOpen(true),
+            onSwitchToStaged: () => setSwitchToStagedConfirm(true),
+            onRetryMode: () => switchToSession(sessionId, { register: false, eagerConnect: true }),
+          }
+        : null,
     sessionId,
     onSaveView: handleToolbarSaveView,
     onTeleportToSourceGraph: handleTeleportToSourceGraph,
@@ -4085,6 +4159,9 @@ function App() {
           dimmedEdgeIds={dimmedEdgeIds}
           edgeIntensity={edgeIntensity}
           nodeMarks={nodeMarks}
+          marksLegendStorageKey={sessionId}
+          marksLegendLabels={marksLegendLabels}
+          marksLegendInsets={marksLegendInsets}
           pulsedNodeIds={pulsedNodeIds}
           clearGroupsFlag={clearGroupsFlag}
           onExpand={handleExpand}
@@ -4487,7 +4564,6 @@ function App() {
           }}
         />
       )}
-      <NodeHistoryPanel />
 
       {notification && (
         <div
@@ -4507,22 +4583,6 @@ function App() {
             ×
           </button>
         </div>
-      )}
-      {sessionId !== settlingStartId && (
-        <WriteModeBar
-          writeMode={sessionWriteMode}
-          stagedAvailable={stagedAvailable}
-          pendingCount={stagedPendingCount}
-          diffUnavailable={!!stagedDiffError}
-          onReview={() => setStagedReviewOpen(true)}
-          onSwitchToStaged={() => setSwitchToStagedConfirm(true)}
-          onRetryMode={() =>
-            // As a switch to this session: a load that answers after the user
-            // moved on then moves the user back, consistently, rather than
-            // leaving canvas, stream and requests on different sessions.
-            switchToSession(sessionId, { register: false, eagerConnect: true })
-          }
-        />
       )}
       {newSessionDialogOpen && (
         <NewSessionDialog

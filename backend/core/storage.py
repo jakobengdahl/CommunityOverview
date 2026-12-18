@@ -2860,11 +2860,10 @@ class GraphStorage:
         if anchor is None and replacing:
             anchor = before
         if anchor is None and supplied:
-            # Nothing local anchors the width, so this batch establishes it.
-            # A majority vote is the wrong tie-breaker: it would adopt the
-            # commonest width and refuse the rest. Judging every supplied
-            # vector against the first is what the per-operation path did,
-            # one node at a time.
+            # Nothing local anchors the width, so use the final vector for
+            # the first id touched that has one. If that id supplies its
+            # vector on a later touch, separate per-operation reports could
+            # instead anchor on a vector supplied by another id in between.
             anchor = len(next(iter(supplied.values())))
         self._adopt_vectors(supplied, anchor)
 

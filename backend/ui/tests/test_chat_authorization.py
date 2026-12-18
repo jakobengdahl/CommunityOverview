@@ -64,7 +64,7 @@ class ActorRoleHook:
 _DOC = b"Project Alpha: a new software initiative for digitalization."
 
 _NEW_NODE = {
-    "id": "chat-authz-node",
+    "id": "5e0b7c2d-1a4f-4b8e-9c3d-7f6a5b4c3d21",  # kept: a UUID
     "name": "Chat Authz Node",
     "type": "Initiative",
     "description": "Written through the assistant",
@@ -251,7 +251,7 @@ def test_upload_analysis_binds_each_actor_in_one_client(hooked_client):
             headers={ACTOR_ID_HEADER: actor_id},
         )
 
-    editor_node = {**_NEW_NODE, "id": "editor-upload"}
+    editor_node = {**_NEW_NODE, "id": "5e0b7c2d-1a4f-4b8e-9c3d-7f6a5b4c3d22"}
     mock_llm.mock_tool_calls = [
         {"name": "add_nodes", "input": {"nodes": [editor_node], "edges": []}}
     ]

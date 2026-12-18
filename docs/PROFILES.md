@@ -2,6 +2,9 @@
 
 Configuration profiles allow you to run the application with different metadata models, presentation settings, and environment variables. Each profile is a directory under `config/` that can override the default configuration.
 
+For the proposed guided profile package format, see the
+[draft package contract](PROFILE_PACKAGE_CONTRACT.md). It does not add an installer.
+
 ## Directory Structure
 
 ```
@@ -22,6 +25,13 @@ config/
         SKILL.md
       gsim-lineage-impact/    # GSIM lineage tracing and change impact assessment
         SKILL.md
+  project-orchestrator/       # Guided profile: multi-workstream project planning
+    profile-package.json      # Package inventory with file digests
+    schema_config.json        # Project, workstream, task, milestone, risk… types
+    graph.json                # Fictional example project
+    skills/                   # Critical path, slip impact, status update
+    templates/                # Read-only views: critical path, dependencies
+    README.md                 # Operator guide (plus WALKTHROUGH.md)
   scb/                        # SCB (Statistics Sweden) profile
     schema_config.json        # Custom metadata model
     .env                      # Profile-specific secrets (git-ignored)
@@ -461,9 +471,12 @@ allowlist or inward.
 
 | Skill | Profile | Description |
 |-------|---------|-------------|
-| Impact Analysis | default (all profiles) | Traces which nodes depend on a given node and assesses what would be affected by a change. Uses standard graph tools only. |
+| Impact Analysis | default (and profiles without their own `skills_dir`) | Traces which nodes depend on a given node and assesses what would be affected by a change. Uses standard graph tools only. |
 | Graph Analysis | stat-metadata | Analyses graph patterns, clusters, hub nodes, and non-obvious connections. |
 | GSIM Lineage & Change Impact | stat-metadata | Traces data lineage through the GSIM metadata chain and assesses impact of classification/code list version changes. Uses `get_lineage`, `assess_change_impact`, `get_impact_report`. |
+| Critical Path | project-orchestrator | Computes the critical path to a milestone and the slack of near-critical work from `DEPENDS_ON` edges and `duration_days`. Read-only. |
+| Slip Impact | project-orchestrator | Works out which milestones move, and by how much, when a task slips or an issue blocks it. Read-only. |
+| Status Update | project-orchestrator | Drafts a RAG status update from the plan and records it as a `StatusUpdate` node only after the user confirms. |
 
 #### Skill node type and creation form
 
@@ -749,6 +762,43 @@ Two values are documented rather than schema-validated in this step:
 sensitive_personal_data_status: confirmed | not_confirmed | context_dependent | unknown
 identity_status:                confirmed | not_confirmed | potential | unknown
 ```
+
+## Example: project-orchestrator Profile
+
+The `config/project-orchestrator/` profile is a guided profile for planning and
+steering a multi-workstream project. It is laid out as a reviewable package:
+`profile-package.json` lists every file with its SHA-256 digest and role, and
+`README.md` in the profile is the operator guide (compatibility, permissions,
+install steps and what each changes, validation, removal and recovery).
+
+- **Types:** `Project`, `Workstream`, `Task` (`duration_days`, `status`,
+  `percent_complete`), `Milestone`, `Deliverable`, `Decision`, `Risk`, `Issue`,
+  `Team`, `Stakeholder` and `StatusUpdate`. Owners are teams or roles, not people.
+- **Dependencies:** `DEPENDS_ON` is finish-to-start between tasks, milestones and
+  deliverables; durations are calendar days. The prompt prefix carries the
+  critical-path, slip and status-update procedures for the interactive
+  assistant; the three `SKILL.md` files hold them in full for agent runs, the
+  only path that loads `skills_dir`. The profile's `skills_dir` replaces the
+  default one, so Impact Analysis is not loaded with it.
+- **Views:** two read-only profile templates under `templates/` (see
+  [TEMPLATES_CONTRACT.md](TEMPLATES_CONTRACT.md)). Insert them with
+  `mode: "reference"` to show the seed's own nodes; the default copy insertion
+  creates new graph nodes without scheduling data (template snapshots carry
+  only `color`/`icon` metadata), so the critical-path, slip and status
+  procedures apply to the seed's nodes, not to copies.
+- **Agents:** two `agent_modes.built_in` definitions, `dependency-checker`
+  (event-triggered) and `status-digest` (scheduled). They run only once an
+  operator creates an Agent node for them and gives it a trigger (event
+  subscription filters, or `metadata.schedule` with a scheduler); the guide
+  recommends `autonomy_level: propose`.
+- **Seed:** `graph.json` is a fictional example project in four workstreams. It
+  is copied only on a first start with no active graph, like any profile seed.
+
+`backend/tests/test_project_orchestrator_profile.py` checks that the schema,
+agents and skills load, the seed matches the schema's field and relationship
+rules and carries no runtime state, the views are valid templates of seed nodes,
+the inventory digests match, and the worked scenario in `WALKTHROUGH.md` (the
+critical path to go-live and two slips) holds for the seed.
 
 ## System Node Types
 

@@ -5,6 +5,23 @@
   height: 100dvh;
   overflow: hidden;
   --session-drawer-width: 280px;
+  /* Read by utils/marksLegendInsets.js: env() resolves only in CSS. */
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
+}
+
+/* The canvas marks legend sits bottom-left: start it right of the floating
+   toolbar's rail (at most 120px wide), which follows the session drawer. */
+.app:not(.is-mobile) {
+  --graph-marks-legend-left: calc(128px + env(safe-area-inset-left));
+}
+
+.app.session-drawer-open:not(.is-mobile) {
+  --graph-marks-legend-left: calc(
+    var(--session-drawer-width, 280px) + 128px + env(safe-area-inset-left)
+  );
 }
 
 .app-canvas {

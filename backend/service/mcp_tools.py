@@ -85,6 +85,7 @@ from backend.core.session_annotations import (
     build_annotation,
     build_annotation_patch,
     build_group_annotation,
+    group_member_origins,
     is_generic_annotation,
     is_group,
     normalize_generic_type,
@@ -1223,8 +1224,14 @@ def register_mcp_tools(
                 the session since, nothing is written and the result has
                 error="session_seq_conflict".
 
+        A node "id" that is not a UUID and not an existing node's is a
+        placeholder: the server assigns the real id, edges in this call that
+        use the placeholder follow it, and id_mapping maps placeholder to id.
+        Other references to it (metadata, later calls) must use id_mapping.
+
         Returns:
-            Dict with result (added_node_ids, added_edge_ids, success, message)
+            Dict with result (added_node_ids, added_edge_ids, success, message,
+            and id_mapping when placeholders were replaced)
         """
         return service.add_nodes(
             nodes=nodes,
@@ -1234,6 +1241,7 @@ def register_mcp_tools(
             event_correlation_id=event_correlation_id,
             expect_absent=expect_absent,
             expected_session_seq=expected_session_seq,
+            assign_ids=True,
         )
 
     @register_tool
@@ -2354,6 +2362,9 @@ def register_mcp_tools(
         - Coordinates are **model space**: independent of the user's zoom and pan,
           in pixels at zoom 1. Origin is (0, 0); +x is right, +y is down.
         - ``x``/``y`` is the node's **top-left** corner (React Flow convention).
+        - A node inside a group box is reported in this same absolute space;
+          the server stores it relative to its group, as the canvas does, and
+          converts both ways.
         - Node width/height are not server-owned, so they are not returned per
           node. A card node's rendered width always lies within
           ``node_width_bounds``; a column pitch of ``node_width_bounds.max``
@@ -2437,15 +2448,21 @@ def register_mcp_tools(
             # laid out from the main graph.
             return resolved
         semantics = resolved.get("nodes") or {}
+        # A group member is stored relative to its group; report it absolute.
+        origins = group_member_origins(session.state.get("annotations"))
         nodes = []
         for node_id in node_refs:
             pos = positions.get(node_id)
             meaning = semantics.get(node_id) or {}
+            x = pos["x"] if pos else None
+            y = pos["y"] if pos else None
+            if node_id in origins and _finite(x) and _finite(y):
+                x, y = x + origins[node_id][1], y + origins[node_id][2]
             nodes.append(
                 {
                     "id": node_id,
-                    "x": pos["x"] if pos else None,
-                    "y": pos["y"] if pos else None,
+                    "x": x,
+                    "y": y,
                     "hidden": node_id in hidden,
                     "dimmed": node_id in dimmed,
                     "type": meaning.get("type"),
@@ -2490,7 +2507,8 @@ def register_mcp_tools(
 
         Coordinates are model space (zoom/pan independent, pixels at zoom 1,
         ``x``/``y`` = node top-left), exactly as ``get_visualization_layout``
-        reports them. Only the nodes you name move; a write is a partial update of
+        reports them — absolute for a group member too, which stays in its
+        group wherever it is moved. Only the nodes you name move; a write is a partial update of
         the position map, not a replacement. A batch is capped at 500 moves and
         256 KiB of payload (``too_large`` above that), and each write that
         passes those caps and fits the full budget draws from this tool's rate
@@ -2722,12 +2740,14 @@ def register_mcp_tools(
             # A group member's stored position is relative to its group (the
             # canvas keeps ReactFlow's parent-relative coordinates), so add the
             # group's origin to frame where the node actually is.
-            origins = _group_origins(session.state.get("annotations"))
+            origins = group_member_origins(session.state.get("annotations"))
             xs = [
-                float(positions[n]["x"]) + origins.get(n, (0.0, 0.0))[0] for n in wanted
+                float(positions[n]["x"]) + origins.get(n, (None, 0.0, 0.0))[1]
+                for n in wanted
             ]
             ys = [
-                float(positions[n]["y"]) + origins.get(n, (0.0, 0.0))[1] for n in wanted
+                float(positions[n]["y"]) + origins.get(n, (None, 0.0, 0.0))[2]
+                for n in wanted
             ]
             bounds = {
                 "x": min(xs),
@@ -6103,8 +6123,13 @@ def register_mcp_tools(
         creation.
 
         Coordinates are model space (zoom/pan independent, pixels at zoom 1,
-        `x`/`y` = top-left), the same space `list_annotations` reports. Pass
-        `annotation_id` to replace an existing group by its stable id (an
+        `x`/`y` = top-left), the same space `list_annotations` and
+        `get_visualization_layout` report. A node the group adopts stays
+        where it is: lay the nodes out first, then draw the box around them.
+        Every layout tool keeps reporting and taking a member's position in
+        absolute model space. Moving an existing group (an upsert with a new
+        `x`/`y`) carries its members along, as dragging it on the canvas
+        does. Pass `annotation_id` to replace an existing group by its stable id (an
         upsert — idempotent for a retried call with the same id); replacing
         an id that already holds a different annotation type is refused
         rather than silently converted. Omit `annotation_id` to have the
@@ -6287,7 +6312,8 @@ def register_mcp_tools(
         Reads the group's current `member_node_ids`, applies the given
         additions and removals (dedupes; a duplicate add is a no-op, an id
         not present is dropped by a remove without error), and writes the
-        result as one `group_membership_changed` op — so the caller does not
+        result as one `group_membership_changed` op; an added or removed node
+        stays where it is on the canvas — so the caller does not
         have to fetch the full current list first just to add or remove one
         id. Two calls issued back to back each compute their delta from the
         list the previous call actually wrote, so neither has to know the
@@ -6456,7 +6482,8 @@ def register_mcp_tools(
         """
         Delete a `group` (node-membership box) annotation by its stable id.
 
-        This removes only the group box itself. `member_node_ids` names
+        This removes only the group box itself; its members stay where they
+        are on the canvas. `member_node_ids` names
         graph nodes by id, not annotations the group owns — the annotation
         model never writes graph nodes or edges
         (docs/ANNOTATION_CONTRACT.md's "Scope" and "Persistence" sections),
@@ -6591,40 +6618,6 @@ def _finite(value: Any) -> bool:
         return math.isfinite(value)
     except OverflowError:
         return False
-
-
-def _group_origins(annotations: Any) -> Dict[str, Tuple[float, float]]:
-    """``{member_node_id: (x, y)}`` of the group annotation each node belongs to.
-
-    Mirrors where the canvas draws a group — ``normalizeGeometry`` in
-    ``packages/ui-graph-canvas/src/utils/annotationModel.js`` — since that is
-    what a member's relative position is relative to: per coordinate,
-    ``geometry`` wins, then ``position`` (or ``geometry`` when there is no
-    ``position`` object), then 0.
-    """
-    origins: Dict[str, Tuple[float, float]] = {}
-    for annotation in annotations if isinstance(annotations, list) else []:
-        if (
-            not isinstance(annotation, dict)
-            or annotation_type_of(annotation) != "group"
-        ):
-            continue
-        geometry = annotation.get("geometry")
-        geometry = geometry if isinstance(geometry, dict) else {}
-        point = annotation.get("position")
-        point = point if isinstance(point, dict) else geometry
-        origin = []
-        for key in ("x", "y"):
-            fallback = point.get(key) if _finite(point.get(key)) else 0
-            value = geometry.get(key) if _finite(geometry.get(key)) else fallback
-            origin.append(float(value))
-        # Browser ops do not validate member_node_ids, so a stored group may
-        # carry anything there; only a list names members.
-        members = annotation.get("member_node_ids")
-        for member in members if isinstance(members, list) else []:
-            if isinstance(member, str):
-                origins[member] = (origin[0], origin[1])
-    return origins
 
 
 def _carries_membership(result: Dict[str, Any]) -> bool:

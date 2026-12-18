@@ -156,6 +156,7 @@ const ERASE_BLOCK_MAX_PX = 96;
 // deliberate drawing gesture — mirrors createFreehandStrokeCapture's own
 // `minPoints` default, made explicit here since GraphCanvas passes it in.
 const FREEHAND_MIN_POINTS = 2;
+import MarksLegend from './MarksLegend';
 import './GraphCanvas.css';
 
 /**
@@ -448,6 +449,12 @@ function GraphCanvasInner({
   dimmedEdgeIds = EMPTY_ARRAY,
   edgeIntensity = 1,
   nodeMarks = EMPTY_OBJECT,
+  // Remembers the marks legend's position and collapsed state, per session.
+  marksLegendStorageKey = null,
+  // { top, right, bottom, left } px of the canvas the host's chrome covers.
+  marksLegendInsets,
+  // { title, moveLabel, collapseLabel, expandLabel }; English defaults.
+  marksLegendLabels = EMPTY_OBJECT,
   pulsedNodeIds = EMPTY_OBJECT,
   clearGroupsFlag = false,
   onExpand,
@@ -5684,17 +5691,13 @@ function GraphCanvasInner({
           )}
 
           {marksLegend.length > 0 && (
-            <div className="graph-marks-legend">
-              {marksLegend.map((entry, i) => (
-                <div key={i} className="graph-marks-legend-entry">
-                  <span
-                    className="graph-marks-legend-dot"
-                    style={{ backgroundColor: entry.color }}
-                  />
-                  {entry.label && <span className="graph-marks-legend-label">{entry.label}</span>}
-                </div>
-              ))}
-            </div>
+            <MarksLegend
+              key={marksLegendStorageKey}
+              entries={marksLegend}
+              storageKey={marksLegendStorageKey}
+              insets={marksLegendInsets}
+              {...marksLegendLabels}
+            />
           )}
 
           {isCompact && (

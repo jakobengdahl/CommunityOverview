@@ -19,12 +19,18 @@ The test sequence:
 import pytest
 import tempfile
 import os
+import uuid
 
 from fastapi.testclient import TestClient
 
 from backend.core import NodeType
 from backend.api_host import create_app
 from backend.api_host.config import AppConfig
+
+
+def _uid(label):
+    """A node id the MCP add_nodes tool keeps: it replaces non-UUID ids."""
+    return str(uuid.uuid5(uuid.NAMESPACE_OID, label))
 
 
 @pytest.fixture
@@ -71,20 +77,20 @@ class TestRestVsMcpParity:
         # Define the same data for both
         nodes = [
             {
-                "id": "node-a",
+                "id": _uid("node-a"),
                 "type": "Actor",
                 "name": "Organization Alpha",
                 "description": "First org",
             },
             {
-                "id": "node-b",
+                "id": _uid("node-b"),
                 "type": "Initiative",
                 "name": "Project Beta",
                 "description": "First project",
             },
         ]
         edges = [
-            {"source": "node-a", "target": "node-b", "type": "BELONGS_TO"},
+            {"source": _uid("node-a"), "target": _uid("node-b"), "type": "BELONGS_TO"},
         ]
 
         # Execute via REST
@@ -115,7 +121,7 @@ class TestRestVsMcpParity:
         # First add a node to both
         nodes = [
             {
-                "id": "update-test",
+                "id": _uid("update-test"),
                 "type": "Actor",
                 "name": "Update Test Node",
                 "description": "Original",
@@ -127,24 +133,24 @@ class TestRestVsMcpParity:
 
         # Update via REST
         rest_result = dual_envs["rest_client"].patch(
-            "/api/nodes/update-test",
+            f"/api/nodes/{_uid('update-test')}",
             json={"updates": {"description": "Updated via REST"}},
         )
         assert rest_result.status_code == 200
 
         # Update via MCP
         mcp_result = dual_envs["mcp_tools"]["update_node"](
-            node_id="update-test", updates={"description": "Updated via MCP"}
+            node_id=_uid("update-test"), updates={"description": "Updated via MCP"}
         )
         assert mcp_result["success"] is True
 
         # Verify both updated correctly
         assert (
-            dual_envs["rest_storage"].nodes["update-test"].description
+            dual_envs["rest_storage"].nodes[_uid("update-test")].description
             == "Updated via REST"
         )
         assert (
-            dual_envs["mcp_storage"].nodes["update-test"].description
+            dual_envs["mcp_storage"].nodes[_uid("update-test")].description
             == "Updated via MCP"
         )
 
@@ -152,13 +158,17 @@ class TestRestVsMcpParity:
         """Step 3: Expand/get related nodes via both interfaces."""
         # Setup: Create a small network
         nodes = [
-            {"id": "center", "type": "Actor", "name": "Center Node"},
-            {"id": "neighbor1", "type": "Initiative", "name": "Neighbor One"},
-            {"id": "neighbor2", "type": "Capability", "name": "Neighbor Two"},
+            {"id": _uid("center"), "type": "Actor", "name": "Center Node"},
+            {"id": _uid("neighbor1"), "type": "Initiative", "name": "Neighbor One"},
+            {"id": _uid("neighbor2"), "type": "Capability", "name": "Neighbor Two"},
         ]
         edges = [
-            {"source": "center", "target": "neighbor1", "type": "BELONGS_TO"},
-            {"source": "center", "target": "neighbor2", "type": "PART_OF"},
+            {
+                "source": _uid("center"),
+                "target": _uid("neighbor1"),
+                "type": "BELONGS_TO",
+            },
+            {"source": _uid("center"), "target": _uid("neighbor2"), "type": "PART_OF"},
         ]
 
         dual_envs["rest_client"].post(
@@ -168,14 +178,14 @@ class TestRestVsMcpParity:
 
         # Get related via REST
         rest_result = dual_envs["rest_client"].post(
-            "/api/nodes/center/related", json={"depth": 1}
+            f"/api/nodes/{_uid('center')}/related", json={"depth": 1}
         )
         assert rest_result.status_code == 200
         rest_related = rest_result.json()
 
         # Get related via MCP
         mcp_related = dual_envs["mcp_tools"]["get_related_nodes"](
-            node_id="center", depth=1
+            node_id=_uid("center"), depth=1
         )
 
         # Both should return same number of related nodes
@@ -191,8 +201,8 @@ class TestRestVsMcpParity:
         """Step 4: Create a community and add members via edges."""
         # First create some member nodes
         members = [
-            {"id": "member1", "type": "Actor", "name": "Community Member 1"},
-            {"id": "member2", "type": "Actor", "name": "Community Member 2"},
+            {"id": _uid("member1"), "type": "Actor", "name": "Community Member 1"},
+            {"id": _uid("member2"), "type": "Actor", "name": "Community Member 2"},
         ]
         dual_envs["rest_client"].post(
             "/api/nodes", json={"nodes": members, "edges": []}
@@ -201,14 +211,14 @@ class TestRestVsMcpParity:
 
         # Now create the community and edges
         community = {
-            "id": "comm1",
+            "id": _uid("comm1"),
             "type": "Capability",
             "name": "Test Community",
             "description": "A test community",
         }
         comm_edges = [
-            {"source": "member1", "target": "comm1", "type": "PART_OF"},
-            {"source": "member2", "target": "comm1", "type": "PART_OF"},
+            {"source": _uid("member1"), "target": _uid("comm1"), "type": "PART_OF"},
+            {"source": _uid("member2"), "target": _uid("comm1"), "type": "PART_OF"},
         ]
 
         # REST
@@ -224,8 +234,8 @@ class TestRestVsMcpParity:
         assert mcp_result["success"] is True
 
         # Verify both have the community
-        rest_comm = dual_envs["rest_storage"].nodes.get("comm1")
-        mcp_comm = dual_envs["mcp_storage"].nodes.get("comm1")
+        rest_comm = dual_envs["rest_storage"].nodes.get(_uid("comm1"))
+        mcp_comm = dual_envs["mcp_storage"].nodes.get(_uid("comm1"))
         assert rest_comm is not None and rest_comm.type == NodeType.CAPABILITY
         assert mcp_comm is not None and mcp_comm.type == NodeType.CAPABILITY
 
@@ -244,10 +254,16 @@ class TestRestVsMcpParity:
         """Step 6: Delete nodes via both interfaces."""
         # Create nodes to delete
         nodes = [
-            {"id": "delete-me", "type": "Actor", "name": "Node To Delete"},
-            {"id": "keep-me", "type": "Actor", "name": "Node To Keep"},
+            {"id": _uid("delete-me"), "type": "Actor", "name": "Node To Delete"},
+            {"id": _uid("keep-me"), "type": "Actor", "name": "Node To Keep"},
         ]
-        edges = [{"source": "delete-me", "target": "keep-me", "type": "RELATES_TO"}]
+        edges = [
+            {
+                "source": _uid("delete-me"),
+                "target": _uid("keep-me"),
+                "type": "RELATES_TO",
+            }
+        ]
 
         dual_envs["rest_client"].post(
             "/api/nodes", json={"nodes": nodes, "edges": edges}
@@ -260,14 +276,16 @@ class TestRestVsMcpParity:
 
         # Delete via REST
         rest_result = dual_envs["rest_client"].request(
-            "DELETE", "/api/nodes", json={"node_ids": ["delete-me"], "confirmed": True}
+            "DELETE",
+            "/api/nodes",
+            json={"node_ids": [_uid("delete-me")], "confirmed": True},
         )
         assert rest_result.status_code == 200
         assert rest_result.json()["success"] is True
 
         # Delete via MCP
         mcp_result = dual_envs["mcp_tools"]["delete_nodes"](
-            node_ids=["delete-me"], confirmed=True
+            node_ids=[_uid("delete-me")], confirmed=True
         )
         assert mcp_result["success"] is True
 
@@ -310,8 +328,12 @@ class TestFullSequence:
 
         # Step 1: Add initial nodes via REST
         initial_nodes = [
-            {"id": "org-1", "type": "Actor", "name": "Swedish Tax Agency"},
-            {"id": "org-2", "type": "Actor", "name": "Swedish Companies Registry"},
+            {"id": _uid("org-1"), "type": "Actor", "name": "Swedish Tax Agency"},
+            {
+                "id": _uid("org-2"),
+                "type": "Actor",
+                "name": "Swedish Companies Registry",
+            },
         ]
         rest_add = ctx["client"].post(
             "/api/nodes", json={"nodes": initial_nodes, "edges": []}
@@ -321,11 +343,15 @@ class TestFullSequence:
 
         # Step 2: Add more nodes via MCP
         mcp_nodes = [
-            {"id": "init-1", "type": "Initiative", "name": "Digital First Initiative"},
+            {
+                "id": _uid("init-1"),
+                "type": "Initiative",
+                "name": "Digital First Initiative",
+            },
         ]
         mcp_edges = [
-            {"source": "org-1", "target": "init-1", "type": "BELONGS_TO"},
-            {"source": "org-2", "target": "init-1", "type": "BELONGS_TO"},
+            {"source": _uid("org-1"), "target": _uid("init-1"), "type": "BELONGS_TO"},
+            {"source": _uid("org-2"), "target": _uid("init-1"), "type": "BELONGS_TO"},
         ]
         mcp_add = ctx["tools"]["add_nodes"](nodes=mcp_nodes, edges=mcp_edges)
         assert mcp_add["success"] is True
@@ -344,32 +370,35 @@ class TestFullSequence:
 
         # Step 5: Update via REST, verify via MCP
         ctx["client"].patch(
-            "/api/nodes/org-1", json={"updates": {"description": "Updated by REST"}}
+            f"/api/nodes/{_uid('org-1')}",
+            json={"updates": {"description": "Updated by REST"}},
         )
-        mcp_details = ctx["tools"]["get_node_details"](node_id="org-1")
+        mcp_details = ctx["tools"]["get_node_details"](node_id=_uid("org-1"))
         assert mcp_details["node"]["description"] == "Updated by REST"
 
         # Step 6: Update via MCP, verify via REST
         ctx["tools"]["update_node"](
-            node_id="org-2", updates={"description": "Updated by MCP"}
+            node_id=_uid("org-2"), updates={"description": "Updated by MCP"}
         )
-        rest_details = ctx["client"].get("/api/nodes/org-2")
+        rest_details = ctx["client"].get(f"/api/nodes/{_uid('org-2')}")
         assert rest_details.json()["node"]["description"] == "Updated by MCP"
 
         # Step 7: Create a community via MCP
         community = {
-            "id": "community-1",
+            "id": _uid("community-1"),
             "type": "Capability",
             "name": "Agency Community",
         }
         comm_edges = [
-            {"source": "org-1", "target": "community-1", "type": "PART_OF"},
-            {"source": "org-2", "target": "community-1", "type": "PART_OF"},
+            {"source": _uid("org-1"), "target": _uid("community-1"), "type": "PART_OF"},
+            {"source": _uid("org-2"), "target": _uid("community-1"), "type": "PART_OF"},
         ]
         ctx["tools"]["add_nodes"](nodes=[community], edges=comm_edges)
 
         # Step 8: Verify via REST that community exists
-        rest_related = ctx["client"].post("/api/nodes/org-1/related", json={"depth": 1})
+        rest_related = ctx["client"].post(
+            f"/api/nodes/{_uid('org-1')}/related", json={"depth": 1}
+        )
         related_names = {n["name"] for n in rest_related.json()["nodes"]}
         assert "Agency Community" in related_names
 
@@ -382,7 +411,9 @@ class TestFullSequence:
 
         # Step 10: Delete via REST, verify via MCP
         ctx["client"].request(
-            "DELETE", "/api/nodes", json={"node_ids": ["init-1"], "confirmed": True}
+            "DELETE",
+            "/api/nodes",
+            json={"node_ids": [_uid("init-1")], "confirmed": True},
         )
         mcp_stats_after = ctx["tools"]["get_graph_stats"]()
         assert mcp_stats_after["total_nodes"] == 3
@@ -405,10 +436,10 @@ class TestSavedViewsAsNodes:
 
         # Add initial nodes
         nodes = [
-            {"id": "n1", "type": "Actor", "name": "Actor 1"},
-            {"id": "n2", "type": "Initiative", "name": "Initiative 1"},
+            {"id": _uid("n1"), "type": "Actor", "name": "Actor 1"},
+            {"id": _uid("n2"), "type": "Initiative", "name": "Initiative 1"},
         ]
-        edges = [{"source": "n1", "target": "n2", "type": "BELONGS_TO"}]
+        edges = [{"source": _uid("n1"), "target": _uid("n2"), "type": "BELONGS_TO"}]
         client.post("/api/nodes", json={"nodes": nodes, "edges": edges})
 
         return {"client": client, "storage": storage, "tools": tools}
@@ -419,22 +450,22 @@ class TestSavedViewsAsNodes:
 
         # Create a SavedView node directly
         saved_view = {
-            "id": "view-test",
+            "id": _uid("view-test"),
             "type": "SavedView",
             "name": "My Test View",
             "description": "A saved view snapshot",
             "metadata": {
-                "node_ids": ["n1", "n2"],
+                "node_ids": [_uid("n1"), _uid("n2")],
                 "positions": {
-                    "n1": {"x": 100, "y": 100},
-                    "n2": {"x": 200, "y": 200},
+                    _uid("n1"): {"x": 100, "y": 100},
+                    _uid("n2"): {"x": 200, "y": 200},
                 },
                 "hidden_node_ids": [],
             },
         }
         view_edges = [
-            {"source": "view-test", "target": "n1", "type": "RELATES_TO"},
-            {"source": "view-test", "target": "n2", "type": "RELATES_TO"},
+            {"source": _uid("view-test"), "target": _uid("n1"), "type": "RELATES_TO"},
+            {"source": _uid("view-test"), "target": _uid("n2"), "type": "RELATES_TO"},
         ]
 
         # Add via REST
@@ -444,7 +475,7 @@ class TestSavedViewsAsNodes:
         assert result.status_code == 200
 
         # Verify it's a regular node
-        view_node = ctx["storage"].nodes.get("view-test")
+        view_node = ctx["storage"].nodes.get(_uid("view-test"))
         assert view_node is not None
         assert view_node.type == NodeType.SAVED_VIEW
         assert view_node.name == "My Test View"
@@ -464,18 +495,18 @@ class TestSavedViewsAsNodes:
 
         # Create a SavedView
         saved_view = {
-            "id": "deletable-view",
+            "id": _uid("deletable-view"),
             "type": "SavedView",
             "name": "Deletable View",
         }
         ctx["client"].post("/api/nodes", json={"nodes": [saved_view], "edges": []})
 
-        assert "deletable-view" in ctx["storage"].nodes
+        assert _uid("deletable-view") in ctx["storage"].nodes
 
         # Delete it
-        ctx["tools"]["delete_nodes"](node_ids=["deletable-view"], confirmed=True)
+        ctx["tools"]["delete_nodes"](node_ids=[_uid("deletable-view")], confirmed=True)
 
-        assert "deletable-view" not in ctx["storage"].nodes
+        assert _uid("deletable-view") not in ctx["storage"].nodes
 
 
 class TestCommunitiesAsNodes:
@@ -499,34 +530,34 @@ class TestCommunitiesAsNodes:
 
         # Create members first
         members = [
-            {"id": "m1", "type": "Actor", "name": "Member 1"},
-            {"id": "m2", "type": "Actor", "name": "Member 2"},
+            {"id": _uid("m1"), "type": "Actor", "name": "Member 1"},
+            {"id": _uid("m2"), "type": "Actor", "name": "Member 2"},
         ]
         ctx["client"].post("/api/nodes", json={"nodes": members, "edges": []})
 
         # Create community with membership edges
         community = {
-            "id": "test-community",
+            "id": _uid("test-community"),
             "type": "Capability",
             "name": "Test Community",
             "description": "A test community",
         }
         edges = [
-            {"source": "m1", "target": "test-community", "type": "PART_OF"},
-            {"source": "m2", "target": "test-community", "type": "PART_OF"},
+            {"source": _uid("m1"), "target": _uid("test-community"), "type": "PART_OF"},
+            {"source": _uid("m2"), "target": _uid("test-community"), "type": "PART_OF"},
         ]
 
         result = ctx["tools"]["add_nodes"](nodes=[community], edges=edges)
         assert result["success"] is True
 
         # Verify it's a regular node
-        community_node = ctx["storage"].nodes.get("test-community")
+        community_node = ctx["storage"].nodes.get(_uid("test-community"))
         assert community_node is not None
         assert community_node.type == NodeType.CAPABILITY
 
         # Verify we can get related nodes (members)
         related = ctx["client"].post(
-            "/api/nodes/test-community/related", json={"depth": 1}
+            f"/api/nodes/{_uid('test-community')}/related", json={"depth": 1}
         )
         related_names = {n["name"] for n in related.json()["nodes"]}
         assert "Member 1" in related_names
@@ -537,13 +568,15 @@ class TestCommunitiesAsNodes:
         ctx = env
 
         # Setup
-        members = [{"id": "gm1", "type": "Actor", "name": "Community Member"}]
+        members = [{"id": _uid("gm1"), "type": "Actor", "name": "Community Member"}]
         community = {
-            "id": "del-community",
+            "id": _uid("del-community"),
             "type": "Capability",
             "name": "Community To Delete",
         }
-        edges = [{"source": "gm1", "target": "del-community", "type": "PART_OF"}]
+        edges = [
+            {"source": _uid("gm1"), "target": _uid("del-community"), "type": "PART_OF"}
+        ]
 
         ctx["client"].post(
             "/api/nodes", json={"nodes": members + [community], "edges": edges}
@@ -552,11 +585,11 @@ class TestCommunitiesAsNodes:
         assert len(ctx["storage"].edges) == 1
 
         # Delete the community
-        ctx["tools"]["delete_nodes"](node_ids=["del-community"], confirmed=True)
+        ctx["tools"]["delete_nodes"](node_ids=[_uid("del-community")], confirmed=True)
 
         # Member should remain, edge should be gone
-        assert "gm1" in ctx["storage"].nodes
-        assert "del-community" not in ctx["storage"].nodes
+        assert _uid("gm1") in ctx["storage"].nodes
+        assert _uid("del-community") not in ctx["storage"].nodes
         assert len(ctx["storage"].edges) == 0
 
 
@@ -583,12 +616,14 @@ class TestTimestampTracking:
         ctx["client"].post(
             "/api/nodes",
             json={
-                "nodes": [{"id": "ts-test", "type": "Actor", "name": "Timestamp Test"}],
+                "nodes": [
+                    {"id": _uid("ts-test"), "type": "Actor", "name": "Timestamp Test"}
+                ],
                 "edges": [],
             },
         )
 
-        initial_updated = ctx["storage"].nodes["ts-test"].updated_at
+        initial_updated = ctx["storage"].nodes[_uid("ts-test")].updated_at
 
         # Small delay to ensure time difference
         import time
@@ -597,10 +632,11 @@ class TestTimestampTracking:
 
         # Update
         ctx["client"].patch(
-            "/api/nodes/ts-test", json={"updates": {"description": "Updated"}}
+            f"/api/nodes/{_uid('ts-test')}",
+            json={"updates": {"description": "Updated"}},
         )
 
-        new_updated = ctx["storage"].nodes["ts-test"].updated_at
+        new_updated = ctx["storage"].nodes[_uid("ts-test")].updated_at
         assert new_updated >= initial_updated
 
     def test_mcp_updates_update_timestamp(self, env):
@@ -610,12 +646,16 @@ class TestTimestampTracking:
         # Add node via MCP
         ctx["tools"]["add_nodes"](
             nodes=[
-                {"id": "mcp-ts-test", "type": "Actor", "name": "MCP Timestamp Test"}
+                {
+                    "id": _uid("mcp-ts-test"),
+                    "type": "Actor",
+                    "name": "MCP Timestamp Test",
+                }
             ],
             edges=[],
         )
 
-        initial_updated = ctx["storage"].nodes["mcp-ts-test"].updated_at
+        initial_updated = ctx["storage"].nodes[_uid("mcp-ts-test")].updated_at
 
         # Small delay to ensure time difference
         import time
@@ -624,8 +664,8 @@ class TestTimestampTracking:
 
         # Update via MCP
         ctx["tools"]["update_node"](
-            node_id="mcp-ts-test", updates={"description": "MCP Updated"}
+            node_id=_uid("mcp-ts-test"), updates={"description": "MCP Updated"}
         )
 
-        new_updated = ctx["storage"].nodes["mcp-ts-test"].updated_at
+        new_updated = ctx["storage"].nodes[_uid("mcp-ts-test")].updated_at
         assert new_updated >= initial_updated

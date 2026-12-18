@@ -1798,7 +1798,7 @@ class TestPostgresIndexCreationLosesRacesQuietly:
             # name-agnostic assertion while the planted one is silently
             # skipped - which is how this test passed against a re-check whose
             # schema predicate had been removed.
-            for index in ("graph_edges_source_idx", "graph_edges_target_idx"):
+            for index in ("graph_edges_source_id_idx", "graph_edges_target_id_idx"):
                 conn.execute(
                     psycopg.sql.SQL(
                         "CREATE INDEX {} ON {}.graph_edges ((doc->>'source'))"
@@ -1811,7 +1811,7 @@ class TestPostgresIndexCreationLosesRacesQuietly:
             printed = self._boot_with_a_losing_create(
                 schema, backends, reported, really_create=False
             )
-            for index in ("graph_edges_source_idx", "graph_edges_target_idx"):
+            for index in ("graph_edges_source_id_idx", "graph_edges_target_id_idx"):
                 assert index in printed and "scan instead of seek" in printed, (
                     f"{index} is genuinely missing from this store and was not "
                     f"reported: {printed}"
@@ -1876,21 +1876,28 @@ class TestPostgresIndexWorkIsDoneOnce:
         backend = PostgresGraphPersistenceBackend(DSN, schema=schema)
         backends.append(backend)
         real = ConnectionPool.connection
-        # After the migration's own checkout, so the tables still get made and
-        # only the index work meets the blip. Refusing every checkout would
-        # fail `_ensure_schema` before it ever reaches the index loop, and the
-        # test would assert nothing.
-        seen = {"n": 0}
+        # Armed once the endpoint columns are settled, so the tables still get
+        # made and only the index work meets the blip. Refusing every checkout
+        # would fail `_ensure_schema` before it ever reaches the index loop,
+        # and the test would assert nothing.
+        armed = {"on": False}
 
         def _blip(self, *args, **kwargs):
-            seen["n"] += 1
-            if seen["n"] > 1:
+            if armed["on"]:
                 raise RuntimeError("pool exhausted")
             return real(self, *args, **kwargs)
 
         backend.save_graph_data(snapshot([node_payload("a")]))
         again = PostgresGraphPersistenceBackend(DSN, schema=schema)
         backends.append(again)
+        settle = again._ensure_endpoint_columns
+
+        def _settle_then_blip():
+            answer = settle()
+            armed["on"] = True
+            return answer
+
+        again._ensure_endpoint_columns = _settle_then_blip
         reported()
         ConnectionPool.connection = _blip
         try:
@@ -2091,8 +2098,8 @@ class TestPostgresProvisionsWhatTheTraversalNeeds:
                 ).fetchall()
             }
             for index, column in (
-                ("graph_edges_source_idx", "source"),
-                ("graph_edges_target_idx", "target"),
+                ("graph_edges_source_id_idx", "source_id"),
+                ("graph_edges_target_id_idx", "target_id"),
             ):
                 assert index in defined, f"{index} is not there: {sorted(defined)}"
                 table, definition = defined[index]
@@ -2100,8 +2107,8 @@ class TestPostgresProvisionsWhatTheTraversalNeeds:
                     f"{index} is on {table}, so the traversal's filter on "
                     f"graph_edges cannot use it"
                 )
-                assert f"'{column}'" in definition, (
-                    f"{index} does not index doc->>'{column}', which is what "
+                assert definition.endswith(f"({column})"), (
+                    f"{index} does not index {column}, which is what "
                     f"the traversal filters on: {definition}"
                 )
             analysed = {
@@ -2181,6 +2188,35 @@ class TestPostgresProvisionsWhatTheTraversalNeeds:
             "the traversal scans graph_edges sequentially although its "
             f"indexes exist: {scanning}"
         )
+
+    def test_an_endpoint_column_not_generated_from_the_edge_is_not_used(
+        self, schema, backends
+    ):
+        """A plain `source_id` is written by nothing, so it is NULL on every
+        edge; trusting it would make every walk stop at its anchor."""
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute(
+                psycopg.sql.SQL("CREATE SCHEMA {}").format(
+                    psycopg.sql.Identifier(schema)
+                )
+            )
+            conn.execute(
+                psycopg.sql.SQL(
+                    "CREATE TABLE {}.graph_edges (id text PRIMARY KEY,"
+                    " doc jsonb NOT NULL, source_id text, target_id text)"
+                ).format(psycopg.sql.Identifier(schema))
+            )
+        backend = PostgresGraphPersistenceBackend(DSN, schema=schema)
+        backends.append(backend)
+        backend.save_graph_data(
+            snapshot(
+                [node_payload("a"), node_payload("b")],
+                [edge_payload("ab", "a", "b")],
+            )
+        )
+
+        assert backend._endpoint_columns is False
+        assert backend.traverse("a", 1) == {"node_ids": ["a", "b"], "edge_ids": ["ab"]}
 
 
 class TestPostgresLoadIsOneMomentInTime:
@@ -4345,6 +4381,9 @@ class TestPostgresMigrationBuildsTheDocumentedSchema:
             ("graph_edges", "id", "text", "NO"),
             ("graph_edges", "doc", "jsonb", "NO"),
             ("graph_edges", SCOPE_COLUMN, "text", "YES"),
+            # Generated from `doc`, so nullable as `doc->>'source'` is.
+            ("graph_edges", "source_id", "text", "YES"),
+            ("graph_edges", "target_id", "text", "YES"),
             ("graph_metadata", "only_row", "boolean", "NO"),
             ("graph_metadata", "doc", "jsonb", "NO"),
         }
@@ -8485,7 +8524,7 @@ class TestTheOptionalScopeSeam:
             index
             for text, plan in plans
             if "graph_edges" in text
-            for index in ("graph_edges_source_idx", "graph_edges_target_idx")
+            for index in ("graph_edges_source_id_idx", "graph_edges_target_id_idx")
             if index in plan
         }
 
@@ -8505,50 +8544,85 @@ class TestTheOptionalScopeSeam:
         unscoped = self._plan_seeded(other_owner, backends, None, bind=False)
 
         assert self._edge_indexes(unscoped) == {
-            "graph_edges_source_idx",
-            "graph_edges_target_idx",
+            "graph_edges_source_id_idx",
+            "graph_edges_target_id_idx",
         }, f"the seed is too small to make the indexes worth using: {unscoped}"
         assert self._edge_indexes(scoped) == self._edge_indexes(unscoped), (
             f"the scope predicate changed which indexes the traversal reaches: "
             f"{self._edge_indexes(scoped)} against {self._edge_indexes(unscoped)}"
         )
 
-    def test_a_policy_in_force_costs_the_traversal_those_indexes(self, owner, backends):
-        """The price of the second layer, pinned so it cannot move silently.
+    def test_a_policy_in_force_keeps_the_traversal_on_its_indexes(
+        self, owner, backends
+    ):
+        """Under a forced policy the level query still seeks on both indexes.
 
-        A policy reaches a query as a security qual, and PostgreSQL will not
-        evaluate a qual that is not leakproof before one. The traversal's index
-        condition is `doc->>'source' = ...`, and `jsonb_object_field_text` is
-        not leakproof - so a store the policy applies to reads the edge table
-        at every level instead of seeking, whatever this backend writes. That
-        is why the policy is created only for a store that configured a scope,
-        why the document says so in the section an operator reads before
-        turning it on, and why this test asserts the cost rather than its
-        absence: the day PostgreSQL marks that function leakproof, or the day
-        this backend stops filtering on a JSONB expression, this test fails and
-        the document it guards is the thing to fix.
+        A policy is a security qual, and only a leakproof qual is used as an
+        index condition ahead of one: `doc->>'source'` is not (it calls
+        `jsonb_object_field_text`), the generated column compared by `texteq`
+        is. Filtering on the expression put a Seq Scan on graph_edges here.
         """
         plans = self._plan_seeded(owner, backends, "scope-a")
 
         assert plans, "the traversal planned nothing against a graph table"
-        assert self._edge_indexes(plans) == set(), (
-            f"the expression indexes are reachable under a policy after all - "
-            f"the document says they are not: {plans}"
-        )
-        assert any("Seq Scan on graph_edges" in plan for _, plan in plans)
+        assert self._edge_indexes(plans) == {
+            "graph_edges_source_id_idx",
+            "graph_edges_target_id_idx",
+        }, f"the policy cost the traversal its indexes: {plans}"
+        assert not any("Seq Scan on graph_edges" in plan for _, plan in plans)
+        # And the policy is in the plan: the indexes were not bought by the
+        # session escaping it.
+        assert any(SCOPE_SETTING in plan for _, plan in plans), plans
         with psycopg.connect(DSN) as conn:
-            assert conn.execute(
-                "SELECT proleakproof FROM pg_proc WHERE proname = 'texteq'"
-            ).fetchone()[0], (
-                "texteq is not leakproof, so the reason given above is not the reason"
+            leakproof = dict(
+                conn.execute(
+                    "SELECT proname, proleakproof FROM pg_proc"
+                    " WHERE proname IN ('texteq', 'jsonb_object_field_text')"
+                ).fetchall()
             )
-            assert not conn.execute(
-                "SELECT proleakproof FROM pg_proc"
-                " WHERE proname = 'jsonb_object_field_text'"
-            ).fetchone()[0], (
-                "jsonb_object_field_text is leakproof on this server, so the "
-                "cost above has some other cause than the one documented"
+        assert leakproof == {"texteq": True, "jsonb_object_field_text": False}
+
+    def test_the_policy_isolates_scopes_on_the_endpoint_index(self, owner, backends):
+        """The index path is still behind the policy: a session that names no
+        scope predicate of its own, seeking on the endpoint column, is shown
+        its own scope's edges and the unscoped ones, never another scope's.
+        """
+        name, schema, password = owner
+        a = self._as_owner(owner, backends, scope="scope-a")
+        b = self._as_owner(owner, backends, scope="scope-b")
+        a.upsert_node(node_payload("hub"))
+        a.upsert_edge(edge_payload("ea", "hub", "x"))
+        b.upsert_edge(edge_payload("eb", "hub", "y"))
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute(
+                psycopg.sql.SQL(
+                    "INSERT INTO {}.graph_edges (id, doc) VALUES ('e0', %s)"
+                ).format(psycopg.sql.Identifier(schema)),
+                (psycopg.types.json.Jsonb(edge_payload("e0", "hub", "z")),),
             )
+
+        seen = {}
+        with psycopg.connect(_dsn_as_role(name, password)) as conn:
+            conn.execute("SET enable_seqscan = off")
+            query = psycopg.sql.SQL(
+                "SELECT id FROM {}.graph_edges WHERE source_id = 'hub' ORDER BY id"
+            ).format(psycopg.sql.Identifier(schema))
+            for scope in ("scope-a", "scope-b", None):
+                conn.execute(
+                    "SELECT set_config(%s, %s, false)", (SCOPE_SETTING, scope or "")
+                )
+                seen[scope] = [row[0] for row in conn.execute(query)]
+            plan = "\n".join(
+                row[0] for row in conn.execute(psycopg.sql.SQL("EXPLAIN ") + query)
+            )
+
+        assert "graph_edges_source_id_idx" in plan, plan
+        assert seen == {
+            "scope-a": ["e0", "ea"],
+            "scope-b": ["e0", "eb"],
+            None: ["e0"],
+        }
+        assert a.traverse("hub", 1)["edge_ids"] in (["e0", "ea"], ["ea", "e0"])
 
     def test_a_store_that_configured_no_scope_gets_no_policy(
         self, owner, backends, reported

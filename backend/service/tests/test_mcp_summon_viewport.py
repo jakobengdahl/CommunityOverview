@@ -1,3 +1,4 @@
+# covers: backend/service/mcp_tools.py
 """
 Tests for the ``summon_session_viewport`` MCP tool: it asks the hook as a
 session mutation, validates its target (finite bounds, or node ids on the
@@ -177,16 +178,14 @@ class TestSummonByNodeIds:
         # A group member's stored position is relative to its group.
         tools, manager, storage = _tools(tmp_path)
         session = _canvas(manager, storage, {"a": (40, 60), "b": (10, 10)})
-        manager.upsert_annotation(
-            session.id,
-            "mcp-agent",
+        session.state["annotations"] = [
             {
                 "id": "g1",
                 "type": "group",
                 "position": {"x": 2000, "y": 1500},
                 "member_node_ids": ["a"],
             },
-        )
+        ]
 
         grouped = tools["summon_session_viewport"](
             session_id=session.id, node_ids=["a"]

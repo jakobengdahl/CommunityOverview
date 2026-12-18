@@ -1,3 +1,4 @@
+// covers: frontend/widget/src/Widget.jsx
 /**
  * Tests for Widget component
  *
@@ -24,9 +25,11 @@ vi.mock('@community-graph/ui-graph-canvas', () => ({
           <button data-testid={`expand-${node.id}`} onClick={() => onExpand?.(node.id, node)}>
             Expand
           </button>
-          <button data-testid={`edit-${node.id}`} onClick={() => onEdit?.(node.id, node)}>
-            Edit
-          </button>
+          {onEdit && (
+            <button data-testid={`edit-${node.id}`} onClick={() => onEdit(node.id, node)}>
+              Edit
+            </button>
+          )}
         </div>
       ))}
     </div>
@@ -241,7 +244,7 @@ describe('Widget', () => {
       expect(onNodeSelect).toHaveBeenCalledWith('n1', nodes[0]);
     });
 
-    it('does not crash when onNodeSelect is not provided', async () => {
+    it('offers no edit control when no onNodeSelect handler is provided', async () => {
       const nodes = [{ id: 'n1', name: 'Node 1', type: 'Actor' }];
       mcp.searchGraph.mockResolvedValue({ nodes, edges: [] });
 
@@ -255,10 +258,7 @@ describe('Widget', () => {
         expect(screen.getByTestId('node-n1')).toBeInTheDocument();
       });
 
-      // Should not throw
-      expect(() => {
-        fireEvent.click(screen.getByTestId('edit-n1'));
-      }).not.toThrow();
+      expect(screen.queryByTestId('edit-n1')).not.toBeInTheDocument();
     });
   });
 

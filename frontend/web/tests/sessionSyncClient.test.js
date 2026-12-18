@@ -354,6 +354,47 @@ describe('applyOpToMirror', () => {
     expect(annotation).not.toHaveProperty('textColor');
   });
 
+  it('a layout then a server-side grouping leaves the loaded canvas nothing to save', () => {
+    // The ops an assistant turn broadcasts: absolute targets, then a group
+    // that adopts the nodes and rebases them to its origin (-40, -60).
+    let baseline = applyOpToMirror(
+      { node_refs: ['a', 'b'] },
+      { op: 'layout_applied', positions: { a: { x: 0, y: 0 }, b: { x: 260, y: 0 } } }
+    );
+    baseline = applyOpToMirror(baseline, {
+      op: 'annotation_created',
+      annotation: {
+        id: 'g',
+        type: 'group',
+        kind: 'group',
+        position: { x: -40, y: -60 },
+        geometry: { x: -40, y: -60, w: 580, h: 380, rotation: 0 },
+        size: { w: 580, h: 380 },
+        label: 'G',
+        description: '',
+        z: 0,
+        locked: false,
+        color: '#10B981',
+        style: { color: '#10B981' },
+        member_node_ids: ['a', 'b'],
+      },
+      member_positions: { a: { x: 40, y: 60 }, b: { x: 300, y: 60 } },
+    });
+    expect(baseline.positions).toEqual({ a: { x: 40, y: 60 }, b: { x: 300, y: 60 } });
+
+    // The canvas parents each member onto its group at the stored relative
+    // position, so it renders inside the box and saves the same membership.
+    const { groups, parentIds } = annotationsToGroups(baseline.annotations);
+    expect(parentIds).toEqual({ a: 'g', b: 'g' });
+    const [box] = groups;
+    for (const id of ['a', 'b']) {
+      const { x, y } = baseline.positions[id];
+      expect(x >= 0 && x < box.style.width && y >= 0 && y < box.style.height).toBe(true);
+    }
+    const local = { ...baseline, annotations: groupsToAnnotations(groups, parentIds) };
+    expect(computeOps(baseline, local)).toEqual([]);
+  });
+
   it('resetting a group to automatic publishes textColor as an empty string', () => {
     const annotation = {
       id: 'g',

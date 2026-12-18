@@ -1,3 +1,4 @@
+# covers: backend/runtime/extensions.py
 """Admission cannot bypass guards, and diagnostics cannot block them."""
 
 import threading
@@ -165,6 +166,7 @@ def test_model_deferral_retries_current_invocation_without_replaying_tools():
     execute = Mock(return_value={"ok": True})
     w.mcp_loader = Mock()
     w.mcp_loader.get_tool_definitions.return_value = []
+    w.mcp_loader.unavailable_integrations.return_value = {}
     w.mcp_loader.create_tool_executor.return_value = execute
     w.enqueue(
         {

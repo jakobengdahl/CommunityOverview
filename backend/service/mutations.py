@@ -5,7 +5,8 @@ All functions are standalone; they receive storage, the authorization hook,
 and (where required) the federation manager as explicit parameters.
 """
 
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
+import uuid
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from backend.core import (
     Edge,
@@ -146,6 +147,77 @@ def _create_conflict_result(
 _SAVED_VIEW_NODE_TYPES = frozenset(
     {NodeType.SAVED_VIEW.value, NodeType.VISUALIZATION_VIEW.value}
 )
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _assign_node_id(node: Dict[str, Any], mapping: Dict[str, str]) -> Dict[str, Any]:
+    node = dict(node)
+    if isinstance(node.get("id"), str) and node["id"] in mapping:
+        node["id"] = mapping[node["id"]]
+    metadata = node.get("metadata")
+    if (
+        node.get("type") in _SAVED_VIEW_NODE_TYPES
+        and isinstance(metadata, dict)
+        and isinstance(metadata.get("node_ids"), list)
+    ):
+        node["metadata"] = {
+            **metadata,
+            "node_ids": [
+                mapping.get(i, i) if isinstance(i, str) else i
+                for i in metadata["node_ids"]
+            ],
+        }
+    return node
+
+
+def assign_node_ids(
+    nodes: List[Dict[str, Any]],
+    edges: List[Dict[str, Any]],
+    exists: Callable[[str], bool],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, str]]:
+    """Give each new node whose id is a client placeholder a server id.
+
+    A placeholder is a string id that is neither UUID-shaped nor an existing
+    node's (``exists``); edges in the call naming it, and a SavedView's
+    ``metadata.node_ids``, are pointed at the new id. Nothing else is
+    rewritten: the returned mapping lets the caller fix other references.
+    UUIDs are kept: clients that mint their own (and retry with
+    ``expect_absent``) rely on them. An id used twice in the call is left
+    alone so the duplicate is still refused.
+    """
+    ids = [n.get("id") for n in nodes if isinstance(n, dict)]
+    mapping = {
+        node_id: str(uuid.uuid4())
+        for node_id in ids
+        if isinstance(node_id, str)
+        and ids.count(node_id) == 1
+        and not _is_uuid(node_id)
+        and not exists(node_id)
+    }
+    if not mapping:
+        return nodes, edges, {}
+    nodes = [_assign_node_id(n, mapping) if isinstance(n, dict) else n for n in nodes]
+    edges = [
+        {
+            **e,
+            **{
+                end: mapping[e[end]]
+                for end in ("source", "target")
+                if isinstance(e.get(end), str) and e[end] in mapping
+            },
+        }
+        if isinstance(e, dict)
+        else e
+        for e in edges
+    ]
+    return nodes, edges, mapping
 
 
 def add_nodes(

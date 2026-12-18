@@ -250,6 +250,7 @@ def _build_runtime(config, graph_storage, authorization_hook, runtime_extensions
         federation_manager=federation_manager,
         authorization_hook=authorization_hook,
         attachment_settings=build_attachment_settings(config, graph_storage),
+        export_requires_admin=config.export_requires_admin,
     )
 
     # Run federation startup sync (best effort, never blocks startup on failures)
@@ -877,6 +878,7 @@ def _create_app(
     mcp_instructions = partial(
         build_mcp_instructions,
         skills_fallback=skills_config.enabled and skills_config.fallback,
+        default_write_mode=session_settings.default_write_mode,
     )
     # Initialize MCPServer with dynamic instructions built from schema configuration
     mcp = MCPServer(
@@ -898,6 +900,7 @@ def _create_app(
         attachment_access=config.mcp_attachment_tools,
         profile_publisher=profile_publisher,
     )
+    chat_service.attach_view_session_tools(tools_map)
 
     if mcp_extensions:
         from backend.skills.mcp import register_skill_tools

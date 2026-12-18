@@ -4,6 +4,8 @@ Unit tests for GraphService.
 Tests the business logic layer in isolation.
 """
 
+import uuid
+
 from backend.service import GraphService
 
 
@@ -188,6 +190,60 @@ class TestGraphServiceCRUD:
         assert result["success"] is True
         assert len(result["added_node_ids"]) == 2
         assert len(result["added_edge_ids"]) == 1
+
+    def test_assign_ids_replaces_placeholders_and_keeps_uuids_and_existing_ids(
+        self, empty_service: GraphService
+    ):
+        """A placeholder id becomes a server UUID that edges and a SavedView's
+        node_ids follow; other metadata, UUIDs and existing ids are kept."""
+        empty_service.add_nodes(
+            nodes=[{"id": "existing", "type": "Actor", "name": "Old"}], edges=[]
+        )
+        own = str(uuid.uuid4())
+        refs = {"ref": "new_init", "origins": ["agent:new_init"]}
+        result = empty_service.add_nodes(
+            nodes=[
+                {"id": "new_init", "type": "Initiative", "name": "Init"},
+                {"id": own, "type": "Actor", "name": "Own", "metadata": refs},
+                {
+                    "id": "view",
+                    "type": "SavedView",
+                    "name": "View",
+                    "metadata": {"node_ids": ["new_init", "existing"]},
+                },
+            ],
+            edges=[
+                {"source": "existing", "target": "new_init", "type": "BELONGS_TO"},
+                {"source": own, "target": "new_init", "type": "BELONGS_TO"},
+            ],
+            assign_ids=True,
+        )
+
+        assert result["success"] is True
+        real = result["id_mapping"]["new_init"]
+        view = result["id_mapping"]["view"]
+        assert set(result["id_mapping"]) == {"new_init", "view"}
+        assert str(uuid.UUID(real)) == real
+        assert set(result["added_node_ids"]) == {real, own, view}
+        storage = empty_service._storage
+        assert "new_init" not in storage.nodes
+        assert {(e.source, e.target) for e in storage.edges.values()} == {
+            ("existing", real),
+            (own, real),
+        }
+        assert storage.nodes[own].metadata == refs
+        assert storage.nodes[view].metadata["node_ids"] == [real, "existing"]
+
+    def test_without_assign_ids_a_supplied_id_is_kept(
+        self, empty_service: GraphService
+    ):
+        """Internal callers (imports, templates) keep the ids they supply."""
+        result = empty_service.add_nodes(
+            nodes=[{"id": "n1", "type": "Actor", "name": "Actor 1"}], edges=[]
+        )
+
+        assert result["added_node_ids"] == ["n1"]
+        assert "id_mapping" not in result
 
     def test_agent_batch_write_rejects_inapplicable_edge(
         self, empty_service: GraphService

@@ -105,7 +105,7 @@ class TestGetVisualizationLayout:
     def test_reports_node_type_and_status_for_semantic_arrangement(self, layout_tools):
         """An agent must be able to lay out by type/status without parsing ids."""
         tools_map, manager = layout_tools
-        tools_map["add_nodes"](
+        real = tools_map["add_nodes"](
             nodes=[
                 {
                     "id": "alpha",
@@ -116,11 +116,12 @@ class TestGetVisualizationLayout:
                 {"id": "beta", "type": "Actor", "name": "Beta"},
             ],
             edges=[],
-        )
-        session = _session_with_nodes(manager, ["alpha", "beta"])
+        )["id_mapping"]
+        session = _session_with_nodes(manager, [real["alpha"], real["beta"]])
 
         result = tools_map["get_visualization_layout"](session_id=session.id)
-        by_id = {n["id"]: n for n in result["nodes"]}
+        placeholder = {v: k for k, v in real.items()}
+        by_id = {placeholder[n["id"]]: n for n in result["nodes"]}
 
         assert by_id["alpha"]["type"] == "Initiative"
         assert by_id["alpha"]["status"] == "in_progress"
@@ -180,7 +181,7 @@ class TestGetVisualizationLayout:
     def test_non_string_status_metadata_is_not_reported(self, layout_tools):
         """Only a string status is a lane label; anything else reads as unknown."""
         tools_map, manager = layout_tools
-        tools_map["add_nodes"](
+        real = tools_map["add_nodes"](
             nodes=[
                 {
                     "id": "gamma",
@@ -202,11 +203,14 @@ class TestGetVisualizationLayout:
                 },
             ],
             edges=[],
+        )["id_mapping"]
+        session = _session_with_nodes(
+            manager, [real["gamma"], real["delta"], real["epsilon"]]
         )
-        session = _session_with_nodes(manager, ["gamma", "delta", "epsilon"])
 
+        placeholder = {v: k for k, v in real.items()}
         by_id = {
-            n["id"]: n
+            placeholder[n["id"]]: n
             for n in tools_map["get_visualization_layout"](session_id=session.id)[
                 "nodes"
             ]

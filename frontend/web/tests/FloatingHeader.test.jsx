@@ -1,3 +1,5 @@
+// covers: frontend/web/src/components/FloatingHeader.jsx
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -17,6 +19,63 @@ describe('FloatingHeader', () => {
 
     fireEvent.click(screen.getByTitle('Menu'));
     expect(onToggleDrawer).toHaveBeenCalledTimes(1);
+  });
+
+  it('truncates the graph name with a tooltip while preserving staged status', () => {
+    const { rerender } = render(
+      <I18nProvider>
+        <FloatingHeader graphName="A long graph name" writeModeProps={{ writeMode: 'staged' }} />
+      </I18nProvider>
+    );
+    const name = screen.getByTitle('A long graph name');
+    expect(name).not.toHaveClass('is-expanded');
+    expect(name).not.toHaveAttribute('tabindex');
+    expect(screen.getByTestId('write-mode-staged').closest('.floating-header-bar')).toHaveClass(
+      'is-staged'
+    );
+    rerender(
+      <I18nProvider>
+        <FloatingHeader
+          graphName="A long graph name"
+          drawerOpen
+          writeModeProps={{ writeMode: 'staged', diffUnavailable: true }}
+        />
+      </I18nProvider>
+    );
+    expect(screen.getByTitle('A long graph name')).toHaveClass('is-expanded');
+    expect(screen.getByTestId('staged-pending-count')).toBeVisible();
+    const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
+    expect(css).toMatch(
+      /session-drawer-open[^}]*max-width:\s*min\(\s*calc\(\s*100vw - var\(--session-drawer-width/
+    );
+    // The name yields first; the count can then truncate without hiding the status.
+    const expandedRule = css.match(/\.floating-header-title\.is-expanded\s*\{([^}]*)\}/)[1];
+    expect(expandedRule).toMatch(/flex:\s*1 1 0;/);
+    expect(expandedRule).toMatch(/min-width:\s*0;/);
+    expect(css).toMatch(
+      /\.floating-header-title\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/
+    );
+    expect(screen.getByTestId('write-mode-staged')).toBeVisible();
+    const modeCss = readFileSync('src/components/WriteModeBar.css', 'utf8');
+    expect(modeCss).toMatch(/\.write-mode-wrap\s*\{[^}]*flex-shrink:\s*0/);
+    expect(css).toMatch(
+      /session-drawer-open[^}]*\.floating-header-session-id\s*\{[^}]*flex:\s*0 1/
+    );
+    expect(css).toMatch(
+      /@media \(min-width: 601px\)\s*\{\s*\.app\.session-drawer-open:not\(\.is-mobile\) \.floating-header-bar > \.write-mode-chip\s*\{[^}]*min-width:\s*0;[^}]*flex-shrink:\s*1;/
+    );
+    expect(css).toMatch(
+      /\/\* Preserve the controls[^]*?\*\/\s*\.app\.session-drawer-open:not\(\.is-mobile\) \.floating-header-bar\s*\{[^}]*gap:\s*2px/
+    );
+    expect(css).toMatch(/\.floating-header-presence\s*\{[^}]*flex-shrink:\s*1/);
+    expect(css).toMatch(/\.write-mode-chip--staged > span:first-child\s*\{[^}]*flex-shrink:\s*0/);
+    expect(css).toMatch(
+      /\.write-mode-chip--staged > span:last-child[\s\S]*?text-overflow:\s*ellipsis/
+    );
+    expect(screen.getByTestId('staged-pending-count')).toHaveAttribute(
+      'title',
+      'Pending changes unavailable'
+    );
   });
 
   it('falls back to the i18n default title when no title prop is given', () => {

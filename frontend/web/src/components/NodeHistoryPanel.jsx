@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { ClockHistory, X, Trash, BoxArrowInUpRight, Eye } from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import useGraphStore from '../store/graphStore';
@@ -28,6 +28,38 @@ function NodeHistoryPanel() {
   const clearNavHistory = useGraphStore((s) => s.clearNavHistory);
   const getNodeColor = useGraphStore((s) => s.getNodeColor);
   const [open, setOpen] = useState(false);
+  const panelRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!open || !navHistory.length) return undefined;
+    const panel = panelRef.current;
+    const fitPanel = () => {
+      panel.style.transform = '';
+      panel.style.maxWidth = '';
+      const drawer = document.querySelector(
+        '.app.session-drawer-open:not(.is-mobile) .session-drawer.open'
+      );
+      const leftEdge = Math.max(8, (drawer?.getBoundingClientRect().right || 0) + 8);
+      panel.style.maxWidth = `${Math.max(0, window.innerWidth - 8 - leftEdge)}px`;
+      const rect = panel.getBoundingClientRect();
+      panel.style.transform = `translateX(${Math.max(0, leftEdge - rect.left)}px)`;
+    };
+    fitPanel();
+    // The session drawer moves the header via a `left` transition and narrows
+    // it, neither of which fires a window resize.
+    const header = panel.closest('.floating-header');
+    const resizeObserver = header ? new ResizeObserver(fitPanel) : null;
+    if (header) {
+      resizeObserver.observe(header);
+      header.addEventListener('transitionend', fitPanel);
+    }
+    window.addEventListener('resize', fitPanel);
+    return () => {
+      resizeObserver?.disconnect();
+      header?.removeEventListener('transitionend', fitPanel);
+      window.removeEventListener('resize', fitPanel);
+    };
+  }, [open, navHistory.length]);
 
   // While the panel is open, Escape closes it (and is consumed so it does not
   // also trigger the canvas's clear-board / other Escape handlers).
@@ -55,7 +87,12 @@ function NodeHistoryPanel() {
   return (
     <div className="node-history">
       {open && (
-        <div className="node-history-panel" role="dialog" aria-label={t('nav_history.title')}>
+        <div
+          ref={panelRef}
+          className="node-history-panel"
+          role="dialog"
+          aria-label={t('nav_history.title')}
+        >
           <div className="node-history-header">
             <ClockHistory size={15} className="node-history-header-icon" />
             <span className="node-history-title">{t('nav_history.title')}</span>
@@ -130,7 +167,6 @@ function NodeHistoryPanel() {
         aria-expanded={open}
       >
         <ClockHistory size={16} />
-        <span className="node-history-toggle-label">{t('nav_history.title')}</span>
         <span className="node-history-count">{navHistory.length}</span>
       </button>
     </div>

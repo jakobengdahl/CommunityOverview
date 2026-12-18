@@ -72,7 +72,12 @@ from .session_activity import (
     prune_activity_log,
     undo_conflict_reason as _undo_conflict_reason,
 )
-from .session_annotations import image_annotation_error, reference_annotation_error
+from .session_annotations import (
+    group_member_origins,
+    image_annotation_error,
+    rebase_member_positions,
+    reference_annotation_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1751,6 +1756,11 @@ class SessionStore:
         state = session.state
         applied: Optional[Dict[str, Any]] = dict(op)
         activity_kwargs: Optional[Dict[str, Any]] = None
+        # A server-side group write keeps every node where it is drawn: one that
+        # joins or leaves a group has its stored position rebased to the
+        # group-relative form the canvas keeps (rebase_member_positions).
+        rebase = bool(op.get("rebase_member_positions"))
+        origins_before = group_member_origins(state["annotations"]) if rebase else {}
 
         membership_before = (
             set(state["node_refs"]) if op_type in MEMBERSHIP_OPS else set()
@@ -2438,6 +2448,23 @@ class SessionStore:
                     },
                 },
             }
+
+        if rebase:
+            rebased = rebase_member_positions(
+                state.get("positions", {}),
+                origins_before,
+                group_member_origins(state["annotations"]),
+            )
+            state.setdefault("positions", {}).update(rebased)
+            # Broadcast: a browser folds them into its baseline, and draws a
+            # deleted group's members at them (it rebases a node it re-parents
+            # into or out of a group itself).
+            if rebased:
+                applied["member_positions"] = rebased
+            # Its undo restores the membership, so it rebases back as well.
+            inverse = (activity_kwargs or {}).get("inverse_op")
+            if isinstance(inverse, dict):
+                inverse["rebase_member_positions"] = True
 
         session.seq += 1
         session.updated_at = _now_iso()

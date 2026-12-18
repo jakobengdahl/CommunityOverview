@@ -1,6 +1,8 @@
 import { List, Feather, XCircle, BroadcastPin } from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import './FloatingHeader.css';
+import WriteModeBar from './WriteModeBar';
+import NodeHistoryPanel from './NodeHistoryPanel';
 
 const MAX_VISIBLE_DOTS = 5;
 
@@ -51,6 +53,9 @@ function PresenceRoster({ roster, currentClientId, t }) {
 
 function FloatingHeader({
   title,
+  graphName,
+  drawerOpen,
+  writeModeProps,
   sessionId,
   roster,
   currentClientId,
@@ -59,14 +64,16 @@ function FloatingHeader({
   onSummonEveryone,
 }) {
   const { t } = useI18n();
-  const heading = title || t('header.title');
+  const heading = graphName?.trim() || title || t('header.title');
   // Summoning only makes sense with someone else to bring along.
   const hasOthers = (Array.isArray(roster) ? roster : []).some(
     (m) => m.client_id !== currentClientId
   );
   return (
     <div className="floating-header" id="guide-target-header">
-      <div className="floating-header-bar">
+      <div
+        className={`floating-header-bar${writeModeProps?.writeMode === 'staged' ? ' is-staged' : ''}`}
+      >
         <Feather size={18} className="floating-header-app-icon" />
         <button
           className="floating-header-hamburger"
@@ -76,12 +83,19 @@ function FloatingHeader({
         >
           <List size={20} />
         </button>
-        <span className="floating-header-title">{heading}</span>
+        <span
+          className={`floating-header-title${drawerOpen ? ' is-expanded' : ''}`}
+          title={heading}
+        >
+          {heading}
+        </span>
         {sessionId && (
           <span className="floating-header-session-id" title={t('header.session_id_tooltip')}>
             {sessionId}
           </span>
         )}
+        {writeModeProps && <WriteModeBar {...writeModeProps} />}
+        <NodeHistoryPanel />
         <PresenceRoster roster={roster} currentClientId={currentClientId} t={t} />
         {hasOthers && onSummonEveryone && (
           <button

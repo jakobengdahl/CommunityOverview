@@ -195,6 +195,39 @@ def agent_workspace_dir() -> str:
     )
 
 
+#: Official filesystem MCP server, pinned so `npx -y` cannot pull a different
+#: release on each start. It takes its allowed directories as trailing arguments.
+FS_SERVER_PACKAGE = "@modelcontextprotocol/server-filesystem@2.4.3"
+
+
+def fs_server_command() -> List[str]:
+    """The only command the FS integration may run: the pinned server on the workspace."""
+    return ["npx", "-y", FS_SERVER_PACKAGE, agent_workspace_dir()]
+
+
+def fs_integration_refusal(integration: "MCPIntegration") -> Optional[str]:
+    """Why an FS stdio integration cannot be run as configured, or None.
+
+    The filesystem server's confinement holds only for the pinned package
+    rooted at agent_workspace_dir(), so MCP_INTEGRATIONS may neither swap the
+    executable, package or arguments nor add a root (relative ones included,
+    since the server resolves them against its own working directory). Its
+    `env` is refused too: variables such as NODE_OPTIONS or npm_config_registry
+    would let configuration inject code or replace the package.
+    """
+    if integration.id != "FS" or integration.transport != MCPTransport.STDIO:
+        return None
+    command = integration.command or []
+    expected = fs_server_command()
+    if len(command) != len(expected) or command[:-1] != expected[:-1]:
+        return f"its command must be {' '.join(expected[:-1])} <agent workspace>"
+    if os.path.abspath(os.path.expanduser(command[-1])) != expected[-1]:
+        return "its root is not the agent workspace directory"
+    if integration.env:
+        return "it sets environment variables, which can change what the server runs"
+    return None
+
+
 def _euid_tag() -> str:
     """A per-user component for the no-home fallback path."""
     getuid = getattr(os, "geteuid", None)
@@ -206,6 +239,7 @@ class MCPTransport(str, Enum):
 
     HTTP = "http"  # HTTP/SSE transport
     STDIO = "stdio"  # stdio transport (subprocess)
+    BUILTIN = "builtin"  # served in-process by MCPLoader; nothing is spawned
 
 
 @dataclass
@@ -217,9 +251,9 @@ class MCPIntegration:
         id: Unique identifier used as namespace prefix (e.g., "GRAPH", "WEB")
         name: Human-readable name
         description: Description of what this integration provides
-        transport: How to connect (http or stdio)
+        transport: How to connect (http, stdio or builtin)
         url: URL for HTTP transport (e.g., "http://localhost:8000/mcp/sse")
-        command: Command for stdio transport (e.g., ["npx", "-y", "@anthropic/fetch-mcp"])
+        command: Command for stdio transport (e.g., ["npx", "-y", "some-mcp-server"])
         env: Environment variables to pass to stdio subprocess
         enabled: Whether this integration is active
     """
@@ -493,6 +527,12 @@ class AgentsSettings:
                         env=item.get("env", {}),
                         enabled=item.get("enabled", True),
                     )
+                    refusal = fs_integration_refusal(integration)
+                    if refusal:
+                        # Kept but disabled; MCPLoader.unavailable_integrations
+                        # recomputes the reason so the agent is told why.
+                        logger.warning("MCP_INTEGRATIONS: FS disabled: %s", refusal)
+                        integration.enabled = False
                     mcp_integrations.append(integration)
             except (json.JSONDecodeError, KeyError) as e:
                 logger.warning(f"Failed to parse MCP_INTEGRATIONS: {e}")
@@ -549,14 +589,13 @@ class AgentsSettings:
             )
         )
 
-        # WEB: Fetch MCP server for web content
+        # WEB: built-in fetch executor (MCPLoader._execute_fetch_tool)
         integrations.append(
             MCPIntegration(
                 id="WEB",
                 name="Web Fetch",
                 description="Fetch and convert web content",
-                transport=MCPTransport.STDIO,
-                command=["npx", "-y", "@anthropic/fetch-mcp"],
+                transport=MCPTransport.BUILTIN,
                 enabled=True,
             )
         )
@@ -568,28 +607,21 @@ class AgentsSettings:
                 name="Filesystem",
                 description="Read and write files",
                 transport=MCPTransport.STDIO,
-                command=[
-                    "npx",
-                    "-y",
-                    "@anthropic/filesystem-mcp",
-                    agent_workspace_dir(),
-                ],
+                command=fs_server_command(),
                 enabled=True,
             )
         )
 
-        # SEARCH: Brave Search MCP (only if the API key is configured).
-        # The env holds a secret *reference*, not the value: it is resolved
-        # through a SecretProvider (see backend/agents/secrets/) at the point the
-        # tool subprocess is launched, so no secret is inlined into config.
+        # SEARCH: built-in Brave Search executor (only if the API key is
+        # configured). The env holds a secret *reference*, not the value, so no
+        # secret is inlined into config (see backend/agents/secrets/).
         if os.environ.get("BRAVE_API_KEY"):
             integrations.append(
                 MCPIntegration(
                     id="SEARCH",
                     name="Brave Search",
                     description="Search the web using Brave Search",
-                    transport=MCPTransport.STDIO,
-                    command=["npx", "-y", "@anthropic/brave-search-mcp"],
+                    transport=MCPTransport.BUILTIN,
                     env={"BRAVE_API_KEY": f"{SECRET_REF_PREFIX}BRAVE_API_KEY"},
                     enabled=True,
                 )

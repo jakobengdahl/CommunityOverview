@@ -33,6 +33,17 @@ describe('chat API federation depth payloads', () => {
     expect(payload.messages).toHaveLength(1);
   });
 
+  it('names the session on screen so the assistant arranges that view', async () => {
+    setActiveSessionForRequests('1111-2222-3333-4444');
+    await sendChatMessage([{ role: 'user', content: 'hello' }], null, { conversationId: 'c' });
+    setActiveSessionForRequests(null);
+    await sendChatMessage([{ role: 'user', content: 'hello' }], null, { conversationId: 'c' });
+
+    const [attached, detached] = global.fetch.mock.calls.map(([, o]) => JSON.parse(o.body));
+    expect(attached.visualization_session_id).toBe('1111-2222-3333-4444');
+    expect(detached).not.toHaveProperty('visualization_session_id');
+  });
+
   it('includes federation_depth in /ui/chat/simple payload when provided', async () => {
     await sendSimpleChatMessage('hello', null, { federationDepth: 2 });
 

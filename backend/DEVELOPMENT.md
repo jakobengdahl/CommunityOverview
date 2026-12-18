@@ -219,6 +219,7 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 | `SESSION_BACKEND` | `file` | `file` or `postgres` (sessions and templates in the graph's schema; needs `GRAPH_BACKEND=postgres` and a pool of at least 2). Moving a scope: `scripts/migrate_sessions_to_postgres.py`, see [PERSISTENCE_BACKENDS.md](../docs/PERSISTENCE_BACKENDS.md) |
 | `GRAPH_STAGED_SESSIONS` | `false` | `true` lets the graph backend hold staged sessions' layers (see Staged sessions below); without it no session can be staged and no layer file or table is created. A value that is not a boolean fails at boot. Set it on every instance sharing a store: an instance without it refuses to boot over a store holding staged sessions, and refuses every request naming a session once another instance has staged one (it asks the store at most every 30 seconds) |
 | `SESSION_WRITE_MODE_DEFAULT` | `direct` | Write mode of a session created without one: `direct` or `staged`. The web app preselects it in its new-session choice. With `staged` (and `GRAPH_STAGED_SESSIONS`), the web app opened without `?session=` (nor `?node=`, `?collect=`, `?akc=`) creates its starting session with `POST /api/sessions` and no `write_mode`, so this default and the hook decide its mode, as it does for the session it moves to after a delete; until `/ui/capabilities` answers, the browser-made starting id holds graph writes. A refused or failed create keeps the browser-made session, which materialises `direct`. `staged` without `GRAPH_STAGED_SESSIONS=true`, or any other value, fails at boot |
+| `EXPORT_REQUIRES_ADMIN` | `false` | `true` makes whole-graph export (`/api/export`, `/api/export/archive`, `/export_graph`) also require the hook's `admin` action (`403` otherwise); `false` lets every reader export. Reported to the web app as `export_requires_admin` in `/ui/capabilities` |
 | `SESSION_LAYER_MAX_ENTRIES` | `1000` | Most entries one staged session's layer holds; a staging write that would exceed it is refused with `layer_full`. Anything but up to 18 digits (`+5`, `1_000`, `1e3`), or less than 1, fails at boot |
 | `SESSION_MERGE_RECORD_RETENTION_DAYS` | `90` | Days a deleted staged session's merge records are kept before they are purged; while the session exists they are always kept. Purged at start and every 6 hours, at most 10,000 per run, in batches of 500; each purged merge id is logged at INFO, JSON-encoded, with its session id. Anything but up to 18 digits (`+30`, `1_0`, `30.0`), or outside 1 to 36500, fails at boot. Set the same value on every instance sharing a store: each one purges with its own, so the smallest wins |
 | `ATTACHMENT_DIR` | `<graph stem>.attachments` next to the graph | Root of the node attachment store. Required for attachments with `GRAPH_BACKEND=postgres` (every instance serving the schema must share it); without it the attachment routes answer `503 attachments_unavailable` |
@@ -254,11 +255,35 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 | `AGENTS_RUN_HISTORY_REDACT_AFTER_DAYS` | - (never) | Strip the content of terminal AgentRuns, and the arguments and apply outcome of decided governance proposals, older than this many days (at most the retention) |
 | `AGENTS_RUN_HISTORY_EXPORT_MAX_DAYS` | retention | How far back `GET /agents/runs` reads (at most the retention) |
 | `AGENTS_RUN_HISTORY_SWEEP_INTERVAL_HOURS` | `24` | Hours between retention sweeps |
-| `AGENTS_WORKSPACE_DIR` | `~/.communityoverview/agent-workspace` | Root the agent's filesystem tools are confined to. Use an absolute path: `~` expands only when the service user has a home directory; any path still relative after expansion resolves against the process's working directory. Must be a directory the service user owns and others cannot write to, or the FS tools refuse it — so prefer a private path over a shared one. With no override, a uid with no home (a container run as an arbitrary uid) falls back to a per-uid directory under the system temp dir |
+| `AGENTS_WORKSPACE_DIR` | `~/.communityoverview/agent-workspace` | Root the agent's filesystem tools are confined to. Use an absolute path: `~` expands only when the service user has a home directory; any path still relative after expansion resolves against the process's working directory. Must be a directory the service user owns and others cannot write to, or the FS tools refuse it — so prefer a private path over a shared one. It must also not be the service user's home directory or contain it; the filesystem MCP server is then not spawned and the built-in executor serves the workspace. With no override, a uid with no home (a container run as an arbitrary uid) falls back to a per-uid directory under the system temp dir |
 
 `GET /agents/integrations` and the `mcp_integrations` field of
 `GET /agents/status` omit integration URLs and subprocess commands. The loader
 uses the configured values directly; they are not part of the client response.
+
+### Assistant and agent tools
+
+What each tool family needs and how it behaves with the default configuration.
+Agents pick integrations by id (`mcp_integration_ids` on the Agent node);
+`MCP_INTEGRATIONS` (a JSON array) replaces the default set below. `WEB` and
+`SEARCH` are always served in-process (transport `builtin`): no npm package or
+subprocess is started for them, including for a `stdio` entry with a `command`.
+
+| Caller | Tools | Needs | Default status | When it is missing |
+|---|---|---|---|---|
+| Assistant | Graph read/write (`search_graph`, `get_node_details`, `get_related_nodes`, `find_similar_nodes(_batch)`, `get_graph_stats`, `add_nodes`, `update_node`, delete/archive tools, `list_node_types`, `get_subtypes`, `get_schema`, `get_presentation`, `list_visualization_sessions`), system-node create tools, `propose_new_node`, `mark_nodes`, `clear_visualization`, `present_form` | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Working | The chat replies with the name of the missing key variable |
+| Assistant | View-session tools (layout, groups, annotations, sticky notes) | Chat attached to a visualization session | Working | Not offered |
+| Assistant | `save_collection_response` | An active collection | Working | Not offered outside collection mode |
+| Assistant | Attachment tools | `ATTACHMENT_CONTENT_ACCESS` and `ASSISTANT_ATTACHMENT_ACCESS` | Off by default | Not offered |
+| Assistant | Web search | — | **Not available**: the assistant has no web search or fetch tool | — |
+| Agent | `GRAPH__*` | The service's own MCP endpoint | Working | — |
+| Agent | `WEB__fetch` | Outbound HTTP (built-in executor; no subprocess) | Working | Fetch errors are returned to the agent |
+| Agent | `FS__read_file`, `FS__read_text_file`, `FS__list_directory`, `FS__write_file` | `npx` and the official `@modelcontextprotocol/server-filesystem` server, rooted at `AGENTS_WORKSPACE_DIR` | Working; the server runs when `npx` can start it, otherwise the built-in executor serves the same workspace (the backend image ships no Node.js, so it uses the built-in one) | An `FS` entry in `MCP_INTEGRATIONS` must be exactly `npx -y @modelcontextprotocol/server-filesystem@<pinned> <workspace>` with no `env`; anything else (another program, package, root or added directory) is refused: the integration is disabled and the agent's prompt names the reason |
+| Agent | `SEARCH__search` (Brave Search) | `BRAVE_API_KEY` and outbound HTTP (built-in executor; no subprocess) | **Off by default**: registered only when the key is set | The agent's prompt names the integration as unavailable and why, and the run logs a warning |
+
+Only the four `FS__` tools above are offered from the filesystem server: the
+autonomy gate classifies tools by name, so a server tool it does not know (for
+example `edit_file`) is never offered to an agent.
 
 ## Building Frontend
 
@@ -576,7 +601,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | GET | `/api/schema` | Get schema config |
 | GET | `/api/presentation` | Get presentation config (its `capabilities` field is the `/api/capabilities` manifest) |
 | GET | `/api/capabilities` | Get service capabilities |
-| GET | `/api/export` | Export graph data |
+| GET | `/api/export` | Export graph data. With `EXPORT_REQUIRES_ADMIN=true` this, `/api/export/archive` and `/export_graph` return `403` unless the hook grants the `admin` action |
 | GET | `/api/export/archive` | Export the graph as a ZIP archive: `graph.json` (same content as `/api/export`), `embeddings.bin` (the live vector store's embeddings in the sidecar's own binary format, omitted when there are no vectors), and `manifest.json` (schema version, embedding model/dimension, per-member SHA-256 checksums, node/edge counts). See [DATA_MANAGEMENT.md](../docs/DATA_MANAGEMENT.md#importing-a-vector-aware-archive) and [ADR 0007](../docs/adr/0007-vector-aware-export-archive.md) |
 | POST | `/api/import` | Replace the ENTIRE active graph with the posted document (same shape as `/api/export`). Requests over 200 MiB return `413` before JSON parsing (declared length and streamed bytes are checked). Validates fully before writing (a `422 validation_failed` lists the first 1,000 problems; its message counts them all); on success normally returns a `job_id` for the background embedding job (`null` in the rare case that starting it itself failed — see `embeddings_status: "not_started"`). See [DATA_MANAGEMENT.md](../docs/DATA_MANAGEMENT.md#importing-a-graph) and [ADR 0006](../docs/adr/0006-graph-import-replace-mode.md) |
 | POST | `/api/import/archive` | Multipart upload of a ZIP produced by `/api/export/archive` (or a plain `graph.json` zipped with no manifest/embeddings at all). Runs the same validate → backup → replace pipeline as `/api/import`; a compatible manifest (checksums verified, `embedding_model` matches this instance's live model) restores vectors directly — fully covered: `embeddings_status: "restored"`, no job; only partially covered (some imported node ids have no vector in `embeddings.bin`): `embeddings_status: "restored_partial"`, covered subset restored synchronously plus a background job scoped to just the uncovered nodes; otherwise (incompatible or missing manifest) the graph still imports and embeddings are (re)generated by the same background job `/api/import` uses. A corrupt ZIP or a checksum failure on any member the manifest names is rejected (`archive_integrity_failed`) before anything is written. See [DATA_MANAGEMENT.md](../docs/DATA_MANAGEMENT.md#importing-a-vector-aware-archive) and [ADR 0007](../docs/adr/0007-vector-aware-export-archive.md) |
@@ -1373,7 +1398,7 @@ can configure one. See `docs/EVENT_SUBSCRIPTIONS.md`.
 
 ### MCP Tools
 
-The six dedicated system-node create tools below are also exposed to the built-in
+The five dedicated system-node create tools below are also exposed to the built-in
 assistant. Each takes a typed `config` object, uses the UI's `add_nodes` mutation
 authorization, and returns `created_node_id` on success. They accept
 `visualization_session_id` and `expected_session_seq` for staged sessions; linked
@@ -1390,7 +1415,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `get_node_details` | Get full details for a node |
 | `get_related_nodes` | Get nodes connected through visible nodes only |
 | `find_similar_nodes` | Find nodes with similar names |
-| `add_nodes` | Add new nodes and edges |
+| `add_nodes` | Add new nodes and edges. A node `id` that is neither a UUID nor an existing node's is a placeholder: the server assigns the id, edges in the same call (and a SavedView's `metadata.node_ids`) follow it, and `id_mapping` maps placeholder to id. The in-app assistant does the same; REST `POST /api/nodes` keeps supplied ids |
 | `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship; `agent_mode` `manual` (default, `task_prompt`), `built_in` (`built_in_id`) or `external` (`external.connector_id`, `external.secret_ref`) |
 | `get_agent_modes` | Agent modes and their configured choices; with `agent_id`, that Agent's availability (MCP only) |
 | `create_event_subscription` | Create a subscription with validated filters and a public HTTP(S) delivery URL |
@@ -1408,8 +1433,8 @@ generic mutation tools remain available for editing and legacy configurations.
 | `get_session_activity` | Read retained session annotation/canvas activity, newest first, with the same read authorization as session state. `session_id`, `limit` (1–500, default 50), `offset` (nonnegative, default 0), optional `action` (exact op name, filtered before paging). Returns `activity` with prior annotation/inverse data, `total` matches and nullable `next_offset`. No writes; retention is 500 membership records plus 500 other records / 7 days. New records can shift offset pages. |
 | `get_visualization_session_state` | Read a session's visible and selected node ids. `node_count` counts every node the session references, hidden ones included (the same meaning as in `get_visualization_layout`, `add_nodes_to_session` and the session resource); `visible_node_count` counts `visible_node_ids` only |
 | `clear_visualization` | Clear the canvas in the browsers displaying a session (refuses unless a client is on the op stream or draining the legacy push channel; a leftover registry entry does not count, see below) |
-| `get_visualization_layout` | Read every node's model-space position, type and status in an open session, plus the current selection (for an agent to compute a new arrangement) |
-| `apply_visualization_layout` | Move nodes in an open session by absolute positions or deltas; applied atomically, animated on the canvas, and mirrored live to all connected browsers |
+| `get_visualization_layout` | Read every node's model-space position, type and status in an open session, plus the current selection (for an agent to compute a new arrangement); a group member is reported absolute, though stored relative to its group as the canvas keeps it |
+| `apply_visualization_layout` | Move nodes in an open session by absolute positions or deltas (a group member's absolute target is stored relative to its group); applied atomically, animated on the canvas, and mirrored live to all connected browsers |
 | `summon_session_viewport` | Move every client connected to a session to one model-space region — `bounds` `{x, y, width, height}` or the bounding box of `node_ids` on the session's canvas (each must be placed and readable by the caller; in a staged session, the composed view; a group member's parent-relative position is offset by its group's origin). Ephemeral (nothing stored; later joiners are not moved), animated unless the viewer prefers reduced motion; the viewer sees who summoned them (`display_name`, default "AI assistant") with a Return action. Asks the hook as a mutate; draws from its own MCP rate budget; returns `connected_clients` |
 | `add_nodes_to_session` | Put a known set of nodes on a session's canvas by id (additive, skips ids the caller may not add) |
 | `remove_nodes_from_session` | Take a known set of nodes off a session's canvas by id (stored state, no browser needed; skips ids not in the session) |
@@ -2059,7 +2084,7 @@ own.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/ui/chat` | Process chat with conversation history |
+| POST | `/ui/chat` | Process chat with conversation history. Optional `visualization_session_id` names the session the browser canvas shows (a session bound only by the `x-communityoverview-session-id` header counts too). Outside a collection (kiosk) chat the assistant then also gets the MCP layout and annotation tools (`add_nodes_to_session`, `get_visualization_layout`, `apply_visualization_layout`, `list_annotations` and the create/update/delete tools for annotations, group boxes and sticky notes) bound to that session, with their MCP authorization and refusals; a session bound by the `x-communityoverview-session-id` header must be the same one (`session_mismatch`). A first successful write stores a session the browser has not saved yet (a failed one leaves none behind), and a response after a successful write carries `toolResult.session_view_changed`. A pending write from a tainted turn is confirmed in the session that turn was attached to; a confirmed view session result omits layout `nodes` |
 | POST | `/ui/chat/stream` | POST SSE: LLM rounds, optional capped reasoning, tool start/finish, final chat response; 15-second keep-alive comments |
 | POST | `/ui/chat/confirm` | Execute one bound pending action with `{ "token": "…", "conversation_id": "…" }` under the confirming request's authorization; returns `{ "outcome": "ok" \| "failed", "message", "result" }` (`result` is the raw tool result; refusals also carry `error_code`) |
 | POST | `/ui/chat/simple` | Simple chat with single message |
@@ -2068,7 +2093,7 @@ own.
 | POST | `/ui/upload/extract` | Extract text only (no LLM analysis) |
 | GET | `/ui/info` | Get service info (provider, tools) |
 | GET | `/ui/supported-formats` | Get supported document formats |
-| GET | `/ui/capabilities` | UI feature availability: `llm_available`, `llm_provider`, `model_profiles`, and `staged_sessions` (whether a session can be staged here, i.e. `GRAPH_STAGED_SESSIONS`) with `session_write_mode_default`. The web app offers the staged choice only when `staged_sessions` is true |
+| GET | `/ui/capabilities` | UI feature availability: `llm_available`, `llm_provider`, `model_profiles`, and `staged_sessions` (whether a session can be staged here, i.e. `GRAPH_STAGED_SESSIONS`) with `session_write_mode_default`. The web app offers the staged choice only when `staged_sessions` is true. Also `auth_active` (whether the web UI is behind an auth layer), `admin` (whether the hook grants this caller the `admin` action), `sign_in_url` (the built-in form login, or null) and `export_requires_admin` (`EXPORT_REQUIRES_ADMIN`): the web app shows Log out only with an auth layer, and Export graph to every reader when export needs read access only, otherwise inside Admin for callers granted `admin` |
 
 Chat replies include ordered `pending_actions` cards when a tool result marks the
 turn as containing untrusted file content. Only the fixed read/view tool set runs

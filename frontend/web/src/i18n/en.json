@@ -495,6 +495,9 @@
     "hide_classic_surfaces": "Command box only",
     "hide_classic_surfaces_hint": "Hides the search bar and the add-node and view buttons; use the assistant's command box instead. Menus stay available.",
     "hide_classic_surfaces_signed_out": "Sign in to use this setting.",
+    "hide_classic_surfaces_no_sign_in": "This setting needs a signed-in user, and this instance has no sign-in.",
+    "hide_classic_surfaces_managed_sign_in": "This setting needs a signed-in user; sign-in is managed by your deployment.",
+    "sign_in": "Sign in",
     "hide_classic_surfaces_error": "The setting could not be saved. Your previous choice still applies."
   },
   "metamodel": {
@@ -588,7 +591,11 @@
     "controls_group": "Canvas controls",
     "image_ingest_failed": "Could not add the image",
     "freehand_drawing_hint": "Draw a stroke on the canvas — press Escape to cancel",
-    "freehand_concurrent_input_blocked": "Finish the current stroke before starting another"
+    "freehand_concurrent_input_blocked": "Finish the current stroke before starting another",
+    "marks_legend_title": "Legend",
+    "marks_legend_move": "Move legend",
+    "marks_legend_collapse": "Collapse legend",
+    "marks_legend_expand": "Expand legend"
   },
   "guide": {
     "title": "Guide",
@@ -1048,6 +1055,7 @@
     "edit_notice_mode_unknown": "Checking this session's mode: edits cannot be saved until it has loaded.",
     "mode_staged_short": "not in the graph until merged",
     "mode_unknown": "Loading how this session writes — edits are paused until it has loaded.",
+    "mode_loading": "Loading",
     "mode_retry": "Retry",
     "ticks_dropped": "{count} ticked change(s) changed since you ticked them and were unticked; check them and tick again",
     "recheck_first": "These changed since you ticked them; check them and tick them first: {names}",

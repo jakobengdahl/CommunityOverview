@@ -22,9 +22,10 @@ Three helper sets live here:
   ``duplicate_annotation`` tools, which cover every v1 type except ``note``
   (kept on its own dedicated tool set above) and ``group`` (node-membership
   boxes, kept on its own tool set below).
-* group-shape helpers (``is_group``, ``build_group_annotation``) — used by
-  the dedicated ``create_group_annotation``/``update_group_members`` MCP
-  tools. Membership itself is edited through the ``group_membership_changed``
+* group-shape helpers (``is_group``, ``build_group_annotation``,
+  ``group_member_origins``, ``rebase_member_positions``) — used by the
+  dedicated ``create_group_annotation``/``update_group_members`` MCP tools
+  and the layout tools. Membership itself is edited through the ``group_membership_changed``
   op (``update_group_members``, not this module), never by re-supplying
   ``member_node_ids`` through a generic patch — see
   ``build_group_annotation``'s docstring for why.
@@ -39,8 +40,9 @@ own inverse op — see the function's docstring and ``SessionStore.apply_state_o
 
 from __future__ import annotations
 
+import math
 import re
-from typing import Any, Dict, FrozenSet, Iterable, List, Optional
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 NOTE_TYPE = "note"
@@ -956,6 +958,84 @@ def build_group_annotation(
     if member_node_ids is not None:
         annotation["member_node_ids"] = list(member_node_ids)
     return annotation
+
+
+def _finite(value: Any) -> bool:
+    """``Number.isFinite`` for a JSON value: a number, not a bool, and finite
+    as a float (an integer too large for one reads as Infinity in the browser)."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def group_member_origins(annotations: Any) -> Dict[str, Tuple[str, float, float]]:
+    """``{member_node_id: (group_id, x, y)}``: the group each node belongs to
+    and that group's top-left.
+
+    A member's stored position is relative to that point, as the canvas keeps
+    ReactFlow's parent-relative coordinates. Mirrors where the canvas draws a
+    group — ``normalizeGeometry`` in
+    ``packages/ui-graph-canvas/src/utils/annotationModel.js``: per coordinate,
+    ``geometry`` wins, then ``position`` (or ``geometry`` when there is no
+    ``position`` object), then 0.
+    """
+    origins: Dict[str, Tuple[str, float, float]] = {}
+    for annotation in annotations if isinstance(annotations, list) else []:
+        if (
+            not isinstance(annotation, dict)
+            or annotation_type_of(annotation) != GROUP_TYPE
+        ):
+            continue
+        geometry = annotation.get("geometry")
+        geometry = geometry if isinstance(geometry, dict) else {}
+        point = annotation.get("position")
+        point = point if isinstance(point, dict) else geometry
+        origin = []
+        for key in ("x", "y"):
+            fallback = point.get(key) if _finite(point.get(key)) else 0
+            value = geometry.get(key) if _finite(geometry.get(key)) else fallback
+            origin.append(float(value))
+        # Browser ops do not validate member_node_ids, so a stored group may
+        # carry anything there; only a list names members.
+        members = annotation.get("member_node_ids")
+        group_id = annotation.get("id")
+        for member in members if isinstance(members, list) else []:
+            if isinstance(member, str):
+                origins[member] = (group_id, origin[0], origin[1])
+    return origins
+
+
+def rebase_member_positions(
+    positions: Dict[str, Any],
+    before: Dict[str, Tuple[str, float, float]],
+    after: Dict[str, Tuple[str, float, float]],
+) -> Dict[str, Dict[str, float]]:
+    """Stored positions that keep each node where it is drawn when its group
+    changes from *before* to *after* (``group_member_origins`` maps).
+
+    Only a node that joins, leaves or changes group is returned: one that
+    stays in the same group keeps its relative position and so moves with
+    the group, as on the canvas. A node with no finite stored position has
+    nothing to rebase.
+    """
+    rebased: Dict[str, Dict[str, float]] = {}
+    for node_id in set(before) | set(after):
+        old, new = before.get(node_id), after.get(node_id)
+        if (old[0] if old else None) == (new[0] if new else None):
+            continue
+        pos = positions.get(node_id)
+        if not isinstance(pos, dict) or not (
+            _finite(pos.get("x")) and _finite(pos.get("y"))
+        ):
+            continue
+        rebased[node_id] = {
+            "x": float(pos["x"]) + (old[1] if old else 0.0) - (new[1] if new else 0.0),
+            "y": float(pos["y"]) + (old[2] if old else 0.0) - (new[2] if new else 0.0),
+        }
+    return rebased
 
 
 # ==================== Generic (non-note, non-group) type helpers ====================

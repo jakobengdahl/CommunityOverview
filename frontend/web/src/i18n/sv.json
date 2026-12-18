@@ -495,6 +495,9 @@
     "hide_classic_surfaces": "Endast kommandorutan",
     "hide_classic_surfaces_hint": "Döljer sökfältet och knapparna för att lägga till noder och vyer; använd assistentens kommandoruta i stället. Menyerna finns kvar.",
     "hide_classic_surfaces_signed_out": "Logga in för att använda den här inställningen.",
+    "hide_classic_surfaces_no_sign_in": "Inställningen kräver en inloggad användare, och den här instansen har ingen inloggning.",
+    "hide_classic_surfaces_managed_sign_in": "Inställningen kräver en inloggad användare; inloggningen hanteras av din driftmiljö.",
+    "sign_in": "Logga in",
     "hide_classic_surfaces_error": "Inställningen kunde inte sparas. Ditt tidigare val gäller fortfarande."
   },
   "metamodel": {
@@ -588,7 +591,11 @@
     "controls_group": "Kontroller för arbetsytan",
     "image_ingest_failed": "Det gick inte att lägga till bilden",
     "freehand_drawing_hint": "Rita ett streck på arbetsytan — tryck Escape för att avbryta",
-    "freehand_concurrent_input_blocked": "Avsluta det pågående strecket innan du börjar ett nytt"
+    "freehand_concurrent_input_blocked": "Avsluta det pågående strecket innan du börjar ett nytt",
+    "marks_legend_title": "Teckenförklaring",
+    "marks_legend_move": "Flytta teckenförklaringen",
+    "marks_legend_collapse": "Fäll ihop teckenförklaringen",
+    "marks_legend_expand": "Fäll ut teckenförklaringen"
   },
   "guide": {
     "title": "Guide",
@@ -1048,6 +1055,7 @@
     "edit_notice_mode_unknown": "Kontrollerar sessionens läge: ändringar kan inte sparas förrän den har laddats.",
     "mode_staged_short": "inte i grafen förrän ihopslaget",
     "mode_unknown": "Läser in hur sessionen skriver — ändringar väntar tills den har lästs in.",
+    "mode_loading": "Läser in",
     "mode_retry": "Försök igen",
     "ticks_dropped": "{count} markerade ändring(ar) har ändrats sedan du markerade dem och avmarkerades; kontrollera och markera igen",
     "recheck_first": "De här har ändrats sedan du markerade dem; kontrollera och markera dem först: {names}",
