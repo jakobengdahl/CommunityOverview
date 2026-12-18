@@ -716,8 +716,10 @@ federation is enabled).
   first result.
 - When nothing matches, or no result has your term in its name or aliases (for
   example only a description mentions it, or the results are only related in
-  meaning), the list says *No close matches* above any results. Enter then does
-  not pick a result for you: choose one, try a broader term, or ask the assistant.
+  meaning), the list says *No close matches* above any results. No result is
+  highlighted then, so Enter does not pick one for you: use the arrow keys or
+  click to choose one, try a broader term, or ask the assistant. If the search
+  itself fails, the list says so instead.
 - Any node can carry **aliases / synonyms** (set them in the node editor). A node
   is found by its aliases too, so an abbreviation or alternate spelling still
   surfaces it — an alias match ranks just below a match on the node's real name.

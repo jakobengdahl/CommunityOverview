@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { isFederatedNode } from '@community-graph/ui-graph-canvas';
 import * as api from '../services/api';
 import { useI18n } from '../i18n';
 import useGraphStore from '../store/graphStore';
@@ -107,20 +108,23 @@ export async function searchVisibleNodes(query, options) {
 }
 
 /**
- * `searchVisibleNodes` plus whether every hit is a weak match: the search
- * returned nothing, came from the backend's meaning-based fallback (no text
- * matched), or no hit reaches the backend's primary name/alias tier. Only for
- * telling the user; the order is the backend's.
+ * `searchVisibleNodes` plus whether every hit is a weak match: no hit has the
+ * query in its name or aliases. When the backend fell back to meaning-based
+ * ranking, its local hits are weak whatever their names, but federated hits
+ * appended after them were still matched on text. Only for telling the user;
+ * the order is the backend's.
  */
 export async function searchVisibleNodeMatches(query, { limit = 10, federationDepth } = {}) {
   const result = await api.searchGraph(query, { limit, federationDepth });
   const nodes = (result.nodes || []).filter((n) => n.type !== 'Community');
   const needle = query.trim().toLowerCase();
   const namesQuery = (node) =>
+    (!result.semantic || isFederatedNode(node)) &&
     [node.name, ...(node.aliases || [])].some(
       (text) => typeof text === 'string' && text.toLowerCase().includes(needle)
     );
-  return { nodes, weak: Boolean(result.semantic) || !nodes.some(namesQuery) };
+  // An empty needle is a match-all query: every name "contains" it.
+  return { nodes, weak: !needle || !nodes.some(namesQuery) };
 }
 
 /**

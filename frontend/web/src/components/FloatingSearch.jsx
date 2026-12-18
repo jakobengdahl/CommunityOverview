@@ -29,6 +29,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
   const [expanded, setExpanded] = useState(false);
   const [results, setResults] = useState([]);
   const [weakMatch, setWeakMatch] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   // The query Enter was pressed for before its results arrived; it searches at
   // once and selects the first result when they land.
   const [enterQuery, setEnterQuery] = useState(null);
@@ -41,6 +42,8 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
   const containerRef = useRef(null);
   const debounceRef = useRef(null);
   const activeSearchRef = useRef(0);
+  // The pending debounced search, so Enter can run it at once.
+  const runSearchRef = useRef(null);
   const selectionRef = useRef(0);
 
   useLayoutEffect(() => {
@@ -194,7 +197,8 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
 
   // Debounced search
   useEffect(() => {
-    if (query.length < 2) {
+    if (query.trim().length < 2) {
+      runSearchRef.current = null;
       activeSearchRef.current += 1;
       setResults([]);
       setResultsQuery(null);
@@ -206,9 +210,9 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
     // Set when the query or depth changes, so a response that settles afterwards
     // cannot repopulate results the user has already typed past or cleared.
     let cancelled = false;
-    const delay = enterQuery === query ? 0 : 300;
-    clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
+    const run = async () => {
+      clearTimeout(debounceRef.current);
+      runSearchRef.current = null;
       const searchId = activeSearchRef.current + 1;
       activeSearchRef.current = searchId;
       setIsLoading(true);
@@ -220,27 +224,35 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         if (cancelled || activeSearchRef.current !== searchId) return;
         setResults(nodes);
         setWeakMatch(weak);
+        setSearchFailed(false);
         setResultsQuery(query);
-        setSelectedIndex(0);
+        // Nothing is highlighted among weak matches, so Enter never picks one.
+        setSelectedIndex(weak ? -1 : 0);
         setShowDropdown(true);
       } catch (err) {
         if (cancelled || activeSearchRef.current !== searchId) return;
         console.error('Search error:', err);
         setResults([]);
-        setWeakMatch(true);
+        setWeakMatch(false);
+        setSearchFailed(true);
         setResultsQuery(query);
+        setShowDropdown(true);
       } finally {
         if (!cancelled && activeSearchRef.current === searchId) {
           setIsLoading(false);
         }
       }
-    }, delay);
+    };
+    runSearchRef.current = run;
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(run, 300);
 
     return () => {
       cancelled = true;
+      runSearchRef.current = null;
       clearTimeout(debounceRef.current);
     };
-  }, [query, federationDepth, enterQuery]);
+  }, [query, federationDepth]);
 
   // Click outside to close
   useEffect(() => {
@@ -346,9 +358,10 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (query.length < 2) return;
+      if (query.trim().length < 2) return;
       if (resultsQuery !== query || isLoading) {
         setEnterQuery(query);
+        runSearchRef.current?.();
       } else if (showDropdown && results[selectedIndex]) {
         selectResult(results[selectedIndex]);
       } else {
@@ -371,7 +384,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
     }
   };
 
-  const showHint = weakMatch && resultsQuery === query && !isLoading;
+  const showHint = (weakMatch || searchFailed) && resultsQuery === query && !isLoading;
 
   return (
     <div
@@ -429,7 +442,9 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         <div className="floating-search-dropdown">
           {showHint && (
             <div className="floating-search-hint" role="status">
-              {t('floating_search.no_close_matches')}
+              {t(
+                searchFailed ? 'floating_search.search_failed' : 'floating_search.no_close_matches'
+              )}
             </div>
           )}
           {results.map((node, index) => {
