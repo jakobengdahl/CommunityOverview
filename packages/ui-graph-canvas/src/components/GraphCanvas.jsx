@@ -3718,6 +3718,8 @@ function GraphCanvasInner({
   // Kept current via the ref above so the detector's fixed-identity timer
   // always calls the latest closures (fresh selection state, etc.).
   longPressFireRef.current = (payload) => {
+    // Read-only presenting has no context menus, right-click or long-press.
+    if (readOnlyRef.current) return;
     const syntheticEvent = {
       clientX: payload.x,
       clientY: payload.y,
