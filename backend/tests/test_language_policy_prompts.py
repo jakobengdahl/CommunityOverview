@@ -10,7 +10,11 @@ from backend.llm.language_policy import (
     format_language_policy_for_prompt,
     get_language_policy,
 )
-from backend.llm.user_guidance import describe_write_mode, format_user_guidance
+from backend.llm.user_guidance import (
+    describe_write_mode,
+    format_user_guidance,
+    format_view_change_guidance,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -82,6 +86,8 @@ def test_chat_prompt_and_mcp_instructions_share_policy_and_user_guidance():
     )
     assert format_user_guidance() in prompt
     assert format_user_guidance() in instructions
+    assert format_view_change_guidance("chat") in prompt
+    assert format_view_change_guidance("mcp") in instructions
 
 
 def test_mcp_instructions_state_the_configured_default_write_mode():

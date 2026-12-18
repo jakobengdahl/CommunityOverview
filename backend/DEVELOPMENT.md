@@ -1425,6 +1425,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `update_node` | Update node properties |
 | `batch_update_nodes` | Update many nodes in one call (max 100); partial success — one node failing (not found, conflict, forbidden) does not stop the others; rejects the whole call on over-cap or duplicate ids; result is compact with per-node status but no full node bodies |
 | `delete_nodes` | Delete nodes by ID |
+| `update_edge` | Update an edge's `label`, `type` or `metadata` in place; keeps its id and history, stages in a staged session, `expected_revision` optional |
 | `archive_nodes` / `unarchive_nodes` | Hide/restore nodes via the `archived` flag (see Archived lifecycle) |
 | `archive_edges` / `unarchive_edges` | Hide/restore edges via the `archived` flag |
 | `describe_graph` | Describe visible graph content and relationship patterns |
@@ -2086,7 +2087,7 @@ own.
 |--------|----------|-------------|
 | POST | `/ui/chat` | Process chat with conversation history. Optional `visualization_session_id` names the session the browser canvas shows (a session bound only by the `x-communityoverview-session-id` header counts too). Outside a collection (kiosk) chat the assistant then also gets the MCP layout and annotation tools (`add_nodes_to_session`, `get_visualization_layout`, `apply_visualization_layout`, `list_annotations` and the create/update/delete tools for annotations, group boxes and sticky notes) bound to that session, with their MCP authorization and refusals; a session bound by the `x-communityoverview-session-id` header must be the same one (`session_mismatch`). A first successful write stores a session the browser has not saved yet (a failed one leaves none behind), and a response after a successful write carries `toolResult.session_view_changed`. A pending write from a tainted turn is confirmed in the session that turn was attached to; a confirmed view session result omits layout `nodes` |
 | POST | `/ui/chat/stream` | POST SSE: LLM rounds, optional capped reasoning, tool start/finish, final chat response; 15-second keep-alive comments |
-| POST | `/ui/chat/confirm` | Execute one bound pending action with `{ "token": "…", "conversation_id": "…" }` under the confirming request's authorization; returns `{ "outcome": "ok" \| "failed", "message", "result" }` (`result` is the raw tool result; refusals also carry `error_code`) |
+| POST | `/ui/chat/confirm` | Execute one bound pending action with `{ "token": "…", "conversation_id": "…" }` under the confirming request's authorization; returns `{ "outcome": "ok" \| "failed", "message", "result" }` (`result` is the raw tool result; refusals also carry `error_code`). A pending action's `reason` is `attachment` (a write after file content, needs an authenticated principal) or `view_replace` (a chat `clear_visualization` or `search_graph` with `action="replace_visualization"` while the browser reports a non-empty view; confirmable without sign-in, as it writes nothing). MCP clients are not held |
 | POST | `/ui/chat/simple` | Simple chat with single message |
 | POST | `/ui/propose-nodes` | Extract entities from text (returns proposals) |
 | POST | `/ui/upload` | Upload and analyze document |

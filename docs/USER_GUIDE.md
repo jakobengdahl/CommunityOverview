@@ -121,7 +121,13 @@ node. A dialog lets you select the relationship type.
 ![Edge creation](images/create-edge.png)
 *Hover over a node to reveal the connection handle (small circle), then drag to the target node to create an edge.*
 
-**Edge appearance:** Right-click an edge → **Edit** to open the connection dialog.
+**Edge labels:** Each edge shows its label along the line, or its relationship type when
+it has no label. Labels are small and faded so nodes stay in front; hovering or selecting
+the edge shows its label in full, and labels are hidden when you zoom far out.
+
+**Editing an edge:** Double-click an edge, or right-click it → **Edit**, to open the
+connection dialog. Changing the type or label there updates the same edge: it keeps its
+id and its **History** tab. In a staged session the change is staged like any other edit.
 Besides the relationship type and label, the **Appearance** section
 lets you control how the edge is drawn on the canvas:
 
@@ -723,6 +729,15 @@ federation is enabled).
 **Tips:**
 - Searches are fuzzy — partial words and approximate spellings are matched.
 - Results show the node type alongside the name.
+- Press **Enter** to add the highlighted result (the first one by default) to the
+  canvas; pressed while you are still typing, it searches at once and takes the
+  first result.
+- When nothing matches, or no result has your term in its name or aliases (for
+  example only a description mentions it, or the results are only related in
+  meaning), the list says *No close matches* above any results. No result is
+  highlighted then, so Enter does not pick one for you: use the arrow keys or
+  click to choose one, try a broader term, or ask the assistant. If the search
+  itself fails, the list says so instead.
 - Any node can carry **aliases / synonyms** (set them in the node editor). A node
   is found by its aliases too, so an abbreviation or alternate spelling still
   surfaces it — an alias match ranks just below a match on the node's real name.
@@ -748,7 +763,8 @@ Type any question in natural language. The assistant has full access to the grap
 
 While a request runs, an animation and progress list show each LLM round and
 each tool starting and finishing, including its name. The final answer appears
-when the chat finishes. If the provider supplies separate reasoning, a collapsed
+when the chat finishes, and the list folds into a collapsed **Steps (n)** line
+under it; click it to see the steps again. If the provider supplies separate reasoning, a collapsed
 **Reasoning** dropdown appears for that round; click it to read the text. Each
 round is limited to 12,000 characters. Reasoning stays in memory for the open
 chat and is never included in later prompts or saved to graph/session history.
@@ -775,6 +791,18 @@ without this restriction; earlier messages and file text are no longer sent. The
 collection kiosks, where a new conversation starts each time the kiosk is opened.
 
 ![Pending action card in the chat](images/chat-pending-action.png)
+
+#### How the assistant changes your view
+
+Answering a question does not by itself change what you see: the assistant
+puts nodes in the view when you ask to see, show or add them, or agree when it
+offers. It adds a focused selection of the most relevant nodes, says what it
+left out and offers to add more; ask for "all" to get everything.
+
+Clearing or replacing everything in a view that has content never happens
+directly. The assistant's request appears as a card titled **Replace everything
+in the view?**; only **Confirm and run** on that card changes the view, and
+**Dismiss** leaves it as it is. This applies with and without sign-in.
 
 The assistant responds in whatever language you write in — switch mid-conversation freely.
 

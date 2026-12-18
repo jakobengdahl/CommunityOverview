@@ -181,6 +181,29 @@ function ChatPanel({
     });
   };
 
+  const renderProgressSteps = (steps, live) => (
+    <ol
+      className="chat-progress"
+      aria-live={live ? 'polite' : undefined}
+      aria-label={t('chat.progress_label')}
+    >
+      {steps.map((step, index) =>
+        step.kind === 'reasoning' ? (
+          <li key={index}>
+            <details className="chat-reasoning">
+              <summary>{t('chat.reasoning_round', { round: step.round })}</summary>
+              <div>{step.text}</div>
+            </details>
+          </li>
+        ) : (
+          <li key={index} aria-current={live && index === steps.length - 1 ? 'step' : undefined}>
+            {t(`chat.progress_${step.kind}`, { round: step.round, tool: step.tool })}
+          </li>
+        )
+      )}
+    </ol>
+  );
+
   // Apply the visualization side-effects a chat response's toolResult implies
   // (save view, clear, add/replace/update nodes, marks, guides). Shared by the
   // typed-message path (handleSend) and the form-submit path (handleSubmitForm)
@@ -643,6 +666,9 @@ function ChatPanel({
         expertAgentId:
           activeExperts.length > 0 ? activeExperts[activeExperts.length - 1] : undefined,
         collectionShortName,
+        // The server holds a clear or replace of a view with content for the
+        // user's confirmation; it knows the view has content only from this.
+        visibleNodeIds: nodes.map((n) => n.id),
       });
 
       if (isStaleSessionEpoch(requestEpoch)) return;
@@ -873,38 +899,21 @@ function ChatPanel({
                   </div>
                 )}
 
-                {(msg.progressSteps?.length > 0 ||
-                  (isProcessing &&
-                    idx === chatMessages.length - 1 &&
-                    progressSteps.length > 0)) && (
-                  <ol
-                    className="chat-progress"
-                    aria-live="polite"
-                    aria-label={t('chat.progress_label')}
-                  >
-                    {(msg.progressSteps || progressSteps).map((step, index) =>
-                      step.kind === 'reasoning' ? (
-                        <li key={index}>
-                          <details className="chat-reasoning">
-                            <summary>{t('chat.reasoning_round', { round: step.round })}</summary>
-                            <div>{step.text}</div>
-                          </details>
-                        </li>
-                      ) : (
-                        <li
-                          key={index}
-                          aria-current={
-                            isProcessing && !msg.progressSteps && index === progressSteps.length - 1
-                              ? 'step'
-                              : undefined
-                          }
-                        >
-                          {t(`chat.progress_${step.kind}`, { round: step.round, tool: step.tool })}
-                        </li>
-                      )
-                    )}
-                  </ol>
+                {/* A reply's tool steps stay collapsed; only a running request's
+                    steps show open, as its progress. */}
+                {msg.progressSteps?.length > 0 && (
+                  <details className="chat-progress-log">
+                    <summary>
+                      {t('chat.progress_summary', { count: msg.progressSteps.length })}
+                    </summary>
+                    {renderProgressSteps(msg.progressSteps, false)}
+                  </details>
                 )}
+                {!msg.progressSteps &&
+                  isProcessing &&
+                  idx === chatMessages.length - 1 &&
+                  progressSteps.length > 0 &&
+                  renderProgressSteps(progressSteps, true)}
 
                 {msg.proposal && (
                   <div className="proposal-card">
