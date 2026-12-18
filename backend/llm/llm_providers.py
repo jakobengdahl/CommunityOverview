@@ -248,7 +248,7 @@ class ClaudeProvider(LLMProvider):
             api_key=api_key,
             base_url=base_url,
         )
-        self.model = model or "claude-sonnet-4-6"
+        self.model = model or os.getenv("LLM_MODEL") or "claude-sonnet-4-6"
 
     def _cap_nonstreaming(self, max_tokens: int) -> int:
         """Keep a limit within what the installed SDK allows without streaming."""
@@ -349,7 +349,10 @@ class OpenAIProvider(LLMProvider):
             api_key=api_key,
             base_url=resolved_base_url,
         )
-        self.model = model or os.getenv("OPENAI_MODEL", "gpt-4o")
+        # Same precedence as backend/agents/config.py: LLM_MODEL, then OPENAI_MODEL.
+        self.model = (
+            model or os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4o"
+        )
         self._tool_calling = os.getenv("OPENAI_TOOL_CALLING", "true").lower() != "false"
 
     def create_completion(
