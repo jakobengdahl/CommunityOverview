@@ -239,6 +239,7 @@ class MCPTransport(str, Enum):
 
     HTTP = "http"  # HTTP/SSE transport
     STDIO = "stdio"  # stdio transport (subprocess)
+    BUILTIN = "builtin"  # served in-process by MCPLoader; nothing is spawned
 
 
 @dataclass
@@ -250,9 +251,9 @@ class MCPIntegration:
         id: Unique identifier used as namespace prefix (e.g., "GRAPH", "WEB")
         name: Human-readable name
         description: Description of what this integration provides
-        transport: How to connect (http or stdio)
+        transport: How to connect (http, stdio or builtin)
         url: URL for HTTP transport (e.g., "http://localhost:8000/mcp/sse")
-        command: Command for stdio transport (e.g., ["npx", "-y", "@anthropic/fetch-mcp"])
+        command: Command for stdio transport (e.g., ["npx", "-y", "some-mcp-server"])
         env: Environment variables to pass to stdio subprocess
         enabled: Whether this integration is active
     """
@@ -588,14 +589,13 @@ class AgentsSettings:
             )
         )
 
-        # WEB: Fetch MCP server for web content
+        # WEB: built-in fetch executor (MCPLoader._execute_fetch_tool)
         integrations.append(
             MCPIntegration(
                 id="WEB",
                 name="Web Fetch",
                 description="Fetch and convert web content",
-                transport=MCPTransport.STDIO,
-                command=["npx", "-y", "@anthropic/fetch-mcp"],
+                transport=MCPTransport.BUILTIN,
                 enabled=True,
             )
         )
@@ -612,18 +612,16 @@ class AgentsSettings:
             )
         )
 
-        # SEARCH: Brave Search MCP (only if the API key is configured).
-        # The env holds a secret *reference*, not the value: it is resolved
-        # through a SecretProvider (see backend/agents/secrets/) at the point the
-        # tool subprocess is launched, so no secret is inlined into config.
+        # SEARCH: built-in Brave Search executor (only if the API key is
+        # configured). The env holds a secret *reference*, not the value, so no
+        # secret is inlined into config (see backend/agents/secrets/).
         if os.environ.get("BRAVE_API_KEY"):
             integrations.append(
                 MCPIntegration(
                     id="SEARCH",
                     name="Brave Search",
                     description="Search the web using Brave Search",
-                    transport=MCPTransport.STDIO,
-                    command=["npx", "-y", "@anthropic/brave-search-mcp"],
+                    transport=MCPTransport.BUILTIN,
                     env={"BRAVE_API_KEY": f"{SECRET_REF_PREFIX}BRAVE_API_KEY"},
                     enabled=True,
                 )
