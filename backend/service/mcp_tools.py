@@ -1227,6 +1227,7 @@ def register_mcp_tools(
         A node "id" that is not a UUID and not an existing node's is a
         placeholder: the server assigns the real id, edges in this call that
         use the placeholder follow it, and id_mapping maps placeholder to id.
+        Other references to it (metadata, later calls) must use id_mapping.
 
         Returns:
             Dict with result (added_node_ids, added_edge_ids, success, message,

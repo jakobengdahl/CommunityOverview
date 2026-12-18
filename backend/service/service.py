@@ -1044,7 +1044,7 @@ class GraphService:
         allow_federated_endpoints: bool = True,
         assign_ids: bool = False,
     ) -> Dict[str, Any]:
-        """``assign_ids``: callers outside the server (MCP, REST, chat) may
+        """``assign_ids``: the MCP tool and the in-app assistant may
         name a new node with a placeholder id; it gets a server id and the
         result's ``id_mapping`` maps placeholder to real id."""
         return self._write(

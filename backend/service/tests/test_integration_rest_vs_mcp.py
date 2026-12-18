@@ -29,7 +29,7 @@ from backend.api_host.config import AppConfig
 
 
 def _uid(label):
-    """A node id both entry points keep: they replace non-UUID ids."""
+    """A node id the MCP add_nodes tool keeps: it replaces non-UUID ids."""
     return str(uuid.uuid5(uuid.NAMESPACE_OID, label))
 
 

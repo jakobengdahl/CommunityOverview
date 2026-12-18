@@ -157,20 +157,24 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
-def _follow_placeholders(value: Any, mapping: Dict[str, str]) -> Any:
-    if isinstance(value, dict):
-        return {k: _follow_placeholders(v, mapping) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_follow_placeholders(v, mapping) for v in value]
-    if not isinstance(value, str):
-        return value
-    if value in mapping:
-        return mapping[value]
-    for sep in (":", "/"):
-        head, found, tail = value.rpartition(sep)
-        if found and tail in mapping:
-            return head + found + mapping[tail]
-    return value
+def _assign_node_id(node: Dict[str, Any], mapping: Dict[str, str]) -> Dict[str, Any]:
+    node = dict(node)
+    if isinstance(node.get("id"), str) and node["id"] in mapping:
+        node["id"] = mapping[node["id"]]
+    metadata = node.get("metadata")
+    if (
+        node.get("type") in _SAVED_VIEW_NODE_TYPES
+        and isinstance(metadata, dict)
+        and isinstance(metadata.get("node_ids"), list)
+    ):
+        node["metadata"] = {
+            **metadata,
+            "node_ids": [
+                mapping.get(i, i) if isinstance(i, str) else i
+                for i in metadata["node_ids"]
+            ],
+        }
+    return node
 
 
 def assign_node_ids(
@@ -181,12 +185,12 @@ def assign_node_ids(
     """Give each new node whose id is a client placeholder a server id.
 
     A placeholder is a string id that is neither UUID-shaped nor an existing
-    node's (``exists``); edges naming it are pointed at the new id. UUIDs are
-    kept: clients that mint their own (and retry with ``expect_absent``) rely
-    on them. An id used twice in the call is left alone so the duplicate is
-    still refused. Node metadata naming a placeholder - as the whole value or
-    after a final ``:`` or ``/`` (``agent:<id>``, ``internal://agent/<id>``)
-    - follows it too. Returns the rewritten nodes and edges and the mapping.
+    node's (``exists``); edges in the call naming it, and a SavedView's
+    ``metadata.node_ids``, are pointed at the new id. Nothing else is
+    rewritten: the returned mapping lets the caller fix other references.
+    UUIDs are kept: clients that mint their own (and retry with
+    ``expect_absent``) rely on them. An id used twice in the call is left
+    alone so the duplicate is still refused.
     """
     ids = [n.get("id") for n in nodes if isinstance(n, dict)]
     mapping = {
@@ -199,20 +203,7 @@ def assign_node_ids(
     }
     if not mapping:
         return nodes, edges, {}
-    nodes = [
-        {
-            **n,
-            **({"id": mapping[n["id"]]} if n.get("id") in mapping else {}),
-            **(
-                {"metadata": _follow_placeholders(n["metadata"], mapping)}
-                if "metadata" in n
-                else {}
-            ),
-        }
-        if isinstance(n, dict)
-        else n
-        for n in nodes
-    ]
+    nodes = [_assign_node_id(n, mapping) if isinstance(n, dict) else n for n in nodes]
     edges = [
         {
             **e,

@@ -1040,7 +1040,6 @@ def _register_node_crud_endpoints(router: APIRouter, service: GraphService) -> N
                 event_correlation_id=request.event_correlation_id,
                 expected_session_seq=request.expected_session_seq,
                 expect_absent=request.expect_absent,
-                assign_ids=True,
             )
         _raise_for_access_denied(result)
         if not result.get("success", True):

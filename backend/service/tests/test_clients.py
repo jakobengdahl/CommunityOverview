@@ -144,23 +144,15 @@ class TestRESTAPIClient:
         assert response.status_code == 404
 
     def test_add_nodes_endpoint(self, api_client):
-        """POST /api/graph/nodes replaces a placeholder id; edges follow it."""
+        """Test POST /api/graph/nodes endpoint."""
         response = api_client.post(
             "/api/graph/nodes",
-            json={
-                "nodes": [
-                    {"type": "Actor", "name": "New REST Actor"},
-                    {"id": "tmp", "type": "Actor", "name": "Placeholder Actor"},
-                ],
-                "edges": [{"source": "New REST Actor", "target": "tmp"}],
-            },
+            json={"nodes": [{"type": "Actor", "name": "New REST Actor"}], "edges": []},
         )
         assert response.status_code == 200
         data = response.json()
         assert data["success"] is True
-        assert len(data["added_node_ids"]) == 2
-        assert data["id_mapping"]["tmp"] in data["added_node_ids"]
-        assert api_client.get("/api/graph/nodes/tmp").status_code == 404
+        assert len(data["added_node_ids"]) == 1
 
     def test_update_node_endpoint(self, populated_api_client):
         """Test PATCH /api/graph/nodes/{id} endpoint."""

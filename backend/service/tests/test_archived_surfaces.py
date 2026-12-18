@@ -15,7 +15,7 @@ from backend.api_host import create_app
 from backend.api_host.config import AppConfig
 
 
-# Ids the entry points keep: they replace non-UUID ids.
+# Ids the MCP add_nodes tool keeps: it replaces non-UUID ids.
 N1 = "3d0f6c3a-5b1e-4f7a-8c2d-1e9b0a4c6d71"
 N2 = "3d0f6c3a-5b1e-4f7a-8c2d-1e9b0a4c6d72"
 
