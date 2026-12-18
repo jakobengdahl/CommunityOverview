@@ -69,6 +69,7 @@ function DesktopShell({
         onClear={onClear}
         onToggleDrawer={onToggleDrawer}
         onSummonEveryone={onSummonEveryone}
+        onEnterPresentation={onEnterFullscreen}
       />
       <SessionDrawer
         graphName={graphName}

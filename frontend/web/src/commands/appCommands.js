@@ -187,7 +187,7 @@ export function buildAppCommands(
       'commands.toggle_lock_description',
       () => handlers.onToggleLock()
     ),
-    command('canvas:fullscreen', 'fullscreen.enter', 'commands.fullscreen_description', () =>
+    command('canvas:fullscreen', 'presentation.enter', 'commands.presentation_description', () =>
       handlers.onEnterFullscreen()
     ),
     ...ANNOTATION_TOOLS.map((tool) =>

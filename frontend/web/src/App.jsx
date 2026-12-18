@@ -226,8 +226,14 @@ function App() {
   // (handleImageIngest below); see createSelfEchoDedup for why the confirming
   // SSE echo of the same op must be swallowed, not reapplied.
   const selfIngestedImageAnnotationIdsRef = useRef(createSelfEchoDedup());
+  // Presentation mode: the fullscreen canvas plus a read-only canvas and the
+  // session name as a title.
   const { enterFullscreenCanvas, exitFullscreenCanvas, fullscreenCanvasActive } =
     useFullscreenCanvas(appRef);
+  const presentationActiveRef = useRef(false);
+  useLayoutEffect(() => {
+    presentationActiveRef.current = fullscreenCanvasActive;
+  }, [fullscreenCanvasActive]);
   const [notification, setNotification] = useState(null);
   const [isOffline, setIsOffline] = useState(() => window.navigator?.onLine === false);
   const [saveViewDialog, setSaveViewDialog] = useState(null);
@@ -1470,6 +1476,12 @@ function App() {
       if (e.key !== 'Escape') return;
       if (e.repeat) return;
       if (dialogOpenRef.current) return;
+      // Escape leaves presentation mode; a quick second press must not then
+      // read as the double-Escape clear.
+      if (presentationActiveRef.current) {
+        lastEscapeRef.current = 0;
+        return;
+      }
       const now = Date.now();
       if (now - lastEscapeRef.current < 400) {
         requestClearRef.current('keyboard');
@@ -4158,6 +4170,8 @@ function App() {
     onEnterFullscreen: enterFullscreenCanvas,
     hideClassicSurfaces,
   };
+  const presentationTitle =
+    currentSessionName?.trim() || stats?.federation?.local_graph_name?.trim() || '';
 
   const appContent = (
     <div
@@ -4182,6 +4196,7 @@ function App() {
           clearGroupsFlag={clearGroupsFlag}
           onExpand={handleExpand}
           onEdit={handleEdit}
+          readOnly={fullscreenCanvasActive}
           onAppearance={openAppearance}
           onDelete={handleDelete}
           onHide={handleHide}
@@ -4206,7 +4221,7 @@ function App() {
           isReferenceTargetAvailable={isReferenceTargetAvailable}
           onShowOnly={handleShowOnly}
           onSelectionChange={handleSelectionChange}
-          onNodeDoubleClick={handleNodeDoubleClick}
+          onNodeDoubleClick={fullscreenCanvasActive ? undefined : handleNodeDoubleClick}
           onViewNodeHistory={handleViewNodeHistory}
           focusNodeId={focusNodeId}
           onFocusComplete={clearFocusNode}
@@ -4468,6 +4483,9 @@ function App() {
           }}
           viewportRequest={viewportRequest}
         />
+        {fullscreenCanvasActive && presentationTitle && (
+          <h1 className="presentation-title">{presentationTitle}</h1>
+        )}
       </div>
 
       {isMobile ? (
@@ -4496,7 +4514,7 @@ function App() {
         />
       )}
       {fullscreenCanvasActive && (
-        <FullscreenExitButton onExit={exitFullscreenCanvas} label={t('fullscreen.exit')} />
+        <FullscreenExitButton onExit={exitFullscreenCanvas} label={t('presentation.exit')} />
       )}
       <ActivityDrawer
         open={activityOpen}

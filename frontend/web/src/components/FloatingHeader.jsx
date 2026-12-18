@@ -1,4 +1,4 @@
-import { List, Feather, XCircle, BroadcastPin } from 'react-bootstrap-icons';
+import { List, Feather, XCircle, BroadcastPin, Easel } from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import './FloatingHeader.css';
 import WriteModeBar from './WriteModeBar';
@@ -63,6 +63,7 @@ function FloatingHeader({
   onClear,
   onToggleDrawer,
   onSummonEveryone,
+  onEnterPresentation,
 }) {
   const { t } = useI18n();
   // A named session is shown by its name so users can tell views apart; the
@@ -109,6 +110,16 @@ function FloatingHeader({
             aria-label={t('summon.bring_everyone')}
           >
             <BroadcastPin size={15} />
+          </button>
+        )}
+        {onEnterPresentation && (
+          <button
+            className="floating-header-present"
+            onClick={() => onEnterPresentation()}
+            title={t('presentation.enter_tooltip')}
+            aria-label={t('presentation.enter')}
+          >
+            <Easel size={15} />
           </button>
         )}
         <button

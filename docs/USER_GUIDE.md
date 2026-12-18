@@ -964,11 +964,18 @@ Copy insertion into a staged session is not yet supported: it returns
 `staged_target_not_supported` (HTTP 409) without making changes. Reference
 insertion remains available in staged sessions.
 
-The session menu includes **Fullscreen canvas**, which hides application chrome
-while preserving the current canvas, selection, assistant, and drawer state.
-Use the subtle return button or Escape to leave it. The shortcut is
-Ctrl+Shift+F on Windows/Linux and Cmd+Shift+F on macOS. If browser fullscreen is
-unavailable or denied, the same action automatically uses an in-app focus mode.
+**Presentation mode** shows the current view cleanly in a meeting. Start it from
+the easel button in the header, from **Presentation mode** in the session menu,
+or with Ctrl+Shift+F on Windows/Linux and Cmd+Shift+F on macOS. It hides the
+assistant, toolbar, search, header and annotation tools, shows the session name
+(or the graph name for an unnamed session) as a title, and fits the view to the
+screen. The canvas is read-only while presenting: you can pan, zoom, select and
+use a node's **+** button to show related nodes, but nodes cannot be moved,
+connected, edited or deleted, annotations cannot be changed, and right-click
+menus are off. Leave with the return button in the corner or Escape; pressing
+Escape twice to leave does not clear the board. The canvas, selection, assistant
+and drawer are as you left them. If browser fullscreen is unavailable or denied,
+presentation mode runs inside the browser window instead.
 
 Use **Create a copy** in a session's context menu to open a separate copy of
 the whole session, named “Copy of <name>” (“Kopia av <name>” in Swedish). The
@@ -1713,6 +1720,7 @@ leaving you in it without the controls to get out.
 | **Ctrl+Shift+Z** / **Cmd+Shift+Z** / **Ctrl+Y** | Redo your most recently undone canvas action |
 | **Space + drag** | Pan the canvas |
 | **Scroll wheel** | Zoom in/out |
+| **Ctrl+Shift+F** / **Cmd+Shift+F** | Start or leave presentation mode (Escape also leaves it) |
 
 ---
 

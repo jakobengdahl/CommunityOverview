@@ -428,6 +428,25 @@ describe('App handler wiring', () => {
     expect(nodeIds()).toEqual([]);
   });
 
+  it('presents a read-only canvas under its title and leaves on Escape without clearing', async () => {
+    api.getGraphStats.mockResolvedValueOnce({
+      total_nodes: 0,
+      total_edges: 0,
+      federation: { local_graph_name: 'Policy map' },
+    });
+    await renderApp();
+    fireEvent.click(screen.getByRole('button', { name: en.presentation.enter }));
+    await waitFor(() => expect(canvas().readOnly).toBe(true));
+    expect(canvas().onNodeDoubleClick).toBeUndefined();
+    expect(screen.getByRole('heading', { name: 'Policy map' })).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(canvas().readOnly).toBe(false);
+    expect(screen.queryByRole('heading', { name: 'Policy map' })).toBeNull();
+    expect(nodeIds()).toEqual(['a', 'b']);
+  });
+
   it('aborts a template insertion before capture when the session changes during readiness', async () => {
     await renderApp();
     act(() => canvas().onSaveView({ nodes: [] }));
