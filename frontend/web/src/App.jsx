@@ -45,6 +45,7 @@ import { useViewportMode } from './hooks/useViewportMode';
 import { useFullscreenCanvas } from './hooks/useFullscreenCanvas';
 import FullscreenExitButton from './components/FullscreenExitButton';
 import { decideClearAction } from './utils/clearBoard';
+import { sessionShareUrl } from './utils/sessionShareUrl';
 import { dropIntoFreshSession, receiveRemoteSessionDeleted } from './utils/sessionLifecycle';
 import {
   agentCreateToCanvas,
@@ -3375,16 +3376,19 @@ function App() {
     [sessionId, syncRef, requestSessionSnapshot, switchToSession, showNotification, t]
   );
 
+  // `notify: false` lets a caller confirm the copy itself (the header button).
   const handleCopySessionLink = useCallback(
-    async (targetId) => {
+    async (targetId, { notify = true } = {}) => {
       let link;
       try {
         ({ session_url: link } = await api.getSession(targetId));
-        if (!link) throw new Error();
       } catch {
         showNotification('error', t('sessions.link_unavailable'));
-        return;
+        return false;
       }
+      // The server only knows its public URL when one is configured; otherwise
+      // the address this app was opened at is the best shareable link.
+      link ||= sessionShareUrl(targetId);
       try {
         await navigator.clipboard.writeText(link);
       } catch {
@@ -3398,7 +3402,8 @@ function App() {
           document.body.removeChild(el);
         }
       }
-      showNotification('success', t('sessions.link_copied'));
+      if (notify) showNotification('success', t('sessions.link_copied'));
+      return true;
     },
     [showNotification, t]
   );

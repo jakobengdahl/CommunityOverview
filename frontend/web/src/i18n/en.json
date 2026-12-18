@@ -564,7 +564,9 @@
     "menu": "Menu",
     "session_id_tooltip": "Session ID — share with an external AI to connect it to this window",
     "clear_canvas_tooltip": "Clear canvas — remove all nodes and edges (or press Esc twice)",
-    "clear_canvas_aria": "Clear canvas"
+    "clear_canvas_aria": "Clear canvas",
+    "copy_link": "Copy link to this session",
+    "link_copied": "Link copied"
   },
   "clear_confirm": {
     "named_title": "Clear this visualization?",
