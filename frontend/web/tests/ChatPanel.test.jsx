@@ -693,6 +693,46 @@ describe('ChatPanel', () => {
     });
   });
 
+  describe('Undo of the assistant view change', () => {
+    const UNDO = /undo view change|ångra ändringen i vyn/i;
+    const realPublish = useGraphStore.getState().publishMembership;
+    afterEach(() => useGraphStore.setState({ publishMembership: realPublish }));
+
+    const reply = async (toolResult) => {
+      api.sendChatMessage.mockResolvedValueOnce({ content: 'Done.', toolResult });
+      render(<ChatPanel />);
+      const user = userEvent.setup();
+      await user.type(screen.getByPlaceholderText(/question|fråga|action|åtgärd/i), 'go');
+      await user.click(screen.getByRole('button', { name: /send|skicka/i }));
+      await waitFor(() => expect(screen.getByText('Done.')).toBeInTheDocument());
+      return user;
+    };
+
+    it('puts back the nodes and positions the view had before the reply', async () => {
+      const publish = vi.fn();
+      const existing = { id: 'existing', type: 'Goal', position: { x: 5, y: 6 } };
+      useGraphStore.setState({
+        nodes: [existing],
+        publishMembership: publish,
+        assistantViewUndo: null,
+      });
+      const user = await reply({ action: 'add_to_visualization', nodes: [{ id: 'new' }] });
+      await user.click(screen.getByRole('button', { name: UNDO }));
+      expect(publish).toHaveBeenLastCalledWith(
+        'nodes_replaced',
+        ['existing'],
+        expect.objectContaining({ view: { positions: { existing: { x: 5, y: 6 } } } })
+      );
+      expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
+    });
+
+    it('offers no undo for a reply that left the view alone', async () => {
+      useGraphStore.setState({ assistantViewUndo: null });
+      await reply({ action: 'mark_nodes', marks: [] });
+      expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
+    });
+  });
+
   describe('Collection form', () => {
     it('renders an assistant present_form and submits structured answers', async () => {
       useGraphStore.setState({

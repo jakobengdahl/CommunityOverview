@@ -332,6 +332,9 @@ const useGraphStore = create((set, get) => ({
   // api.sendChatMessage; every reset to the welcome message starts a new one.
   chatMessages: [DEFAULT_WELCOME_MESSAGE],
   chatConversationId: crypto.randomUUID(),
+  // The view before the assistant's latest change to it, for a one-step undo:
+  // { messageId, snapshot } (utils/assistantViewUndo). Session-scoped.
+  assistantViewUndo: null,
 
   // Monotonic counter bumped on every visualization-session switch. Any handler
   // that awaits a network call captures it first and drops its post-await
@@ -912,6 +915,8 @@ const useGraphStore = create((set, get) => ({
     set({ chatMessages: [...chatMessages, { ...message, id: message.id || Date.now() }] });
   },
 
+  setAssistantViewUndo: (undo) => set({ assistantViewUndo: undo }),
+
   updateChatMessage: (id, patch) => {
     const { chatMessages } = get();
     set({
@@ -922,7 +927,11 @@ const useGraphStore = create((set, get) => ({
   clearChatMessages: (t, language) => {
     const { presentation } = get();
     const welcomeMessage = createWelcomeMessage(presentation, t, language);
-    set({ chatMessages: [welcomeMessage], chatConversationId: crypto.randomUUID() });
+    set({
+      chatMessages: [welcomeMessage],
+      chatConversationId: crypto.randomUUID(),
+      assistantViewUndo: null,
+    });
   },
 
   // Reset all session-scoped UI state when switching visualization sessions so
@@ -942,6 +951,7 @@ const useGraphStore = create((set, get) => ({
     set((state) => ({
       chatMessages: [welcomeMessage],
       chatConversationId: crypto.randomUUID(),
+      assistantViewUndo: null,
       activeExperts: [],
       detailNode: null,
       editingNode: null,

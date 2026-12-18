@@ -72,6 +72,7 @@
     "externalLink": "Extern",
     "reasoning_round": "Resonemang · omgång {round}",
     "progress_label": "Chattförlopp",
+    "progress_summary": "Steg ({count})",
     "progress_llm_started": "LLM-omgång {round} startad",
     "progress_tool_started": "Verktyg startat: {tool}",
     "progress_tool_finished": "Verktyg klart: {tool}",
@@ -122,7 +123,11 @@
     "pending_action_unknown": "Bekräftelsen gäller inte längre. Skicka begäran igen.",
     "pending_action_denied": "Du får inte bekräfta den här åtgärden.",
     "pending_action_failed": "Åtgärden misslyckades: {message}",
-    "pending_action_failed_no_reason": "Åtgärden misslyckades."
+    "pending_action_failed_no_reason": "Åtgärden misslyckades.",
+    "pending_action_view_title": "Ersätta allt i vyn?",
+    "pending_action_view_notice": "Assistenten vill rensa eller ersätta allt i din vy. Inget ändras förrän du bekräftar.",
+    "undo_view_change": "Ångra ändringen i vyn",
+    "undo_view_change_done": "Ändringen i vyn är ångrad."
   },
   "detail": {
     "summary": "Sammanfattning",

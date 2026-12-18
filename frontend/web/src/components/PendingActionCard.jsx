@@ -5,8 +5,8 @@ import MarkdownMessage from './MarkdownMessage';
 import './PendingActionCard.css';
 
 /**
- * A write the server refused after file content entered the conversation
- * (ADR 0010 §5). Shows the tool and arguments exactly as the server recorded
+ * A call the server held for confirmation: a write after file content entered
+ * the conversation (ADR 0010 §5), or a clear or replace of a view with content. Shows the tool and arguments exactly as the server recorded
  * them; only this button runs it, through the confirmation route. The route
  * answers with an explicit outcome (no assistant turn): a failure shows its
  * message; a successful run shows its message and hands the raw tool result to
@@ -26,6 +26,8 @@ function PendingActionCard({ action, conversationId, disabled = false, onConfirm
   const [localSettled, setSettled] = useState(null);
   const [busy, setBusy] = useState(false);
   const settled = action.settled ?? localSettled;
+  // The server also holds a clear or replace of a view with content.
+  const isViewReplace = action.reason === 'view_replace';
 
   const settle = (key, params, reply = null) => {
     const outcome = { key, params, reply };
@@ -72,8 +74,10 @@ function PendingActionCard({ action, conversationId, disabled = false, onConfirm
 
   return (
     <div className="pending-action-card">
-      <h4>{t('chat.pending_action_title')}</h4>
-      <p className="pending-action-notice">{t('chat.pending_action_notice')}</p>
+      <h4>{t(isViewReplace ? 'chat.pending_action_view_title' : 'chat.pending_action_title')}</h4>
+      <p className="pending-action-notice">
+        {t(isViewReplace ? 'chat.pending_action_view_notice' : 'chat.pending_action_notice')}
+      </p>
       <p>
         <strong>{t('chat.pending_action_tool')}</strong> <code>{action.tool}</code>
       </p>

@@ -6,6 +6,7 @@ import {
   XCircleFill,
   Robot,
   Mortarboard,
+  ArrowCounterclockwise,
 } from 'react-bootstrap-icons';
 import useGraphStore, { isStaleSessionEpoch } from '../store/graphStore';
 import { useI18n } from '../i18n';
@@ -19,6 +20,7 @@ import CommandBoxHint from './CommandBoxHint';
 import CollectionForm from './CollectionForm';
 import MarkdownMessage from './MarkdownMessage';
 import PendingActionCard from './PendingActionCard';
+import { changesView, restoreView, snapshotView } from '../utils/assistantViewUndo';
 import './ChatPanel.css';
 
 /** Extract a present_form spec from a chat response, or null if none. */
@@ -93,6 +95,8 @@ function ChatPanel({
     modelProfileSelectionEnabled,
     selectedModelProfileId,
     setSelectedModelProfileId,
+    assistantViewUndo,
+    setAssistantViewUndo,
   } = useGraphStore();
 
   const { t, language } = useI18n();
@@ -180,6 +184,57 @@ function ChatPanel({
       ),
     });
   };
+
+  // The view before a request, taken before it is sent: the assistant's session
+  // tools change the stored layout during the turn, before its reply arrives.
+  const snapshotCurrentView = () => snapshotView(useGraphStore.getState(), getCaptureState);
+
+  // Offer a one-step undo on the message whose result changed the view; it
+  // replaces the undo an earlier reply offered.
+  const recordViewUndo = (messageId, before, toolResult) => {
+    if (changesView(toolResult)) setAssistantViewUndo({ messageId, snapshot: before });
+  };
+
+  const handleUndoViewChange = () => {
+    if (!assistantViewUndo) return;
+    setAssistantViewUndo(null);
+    restoreView(assistantViewUndo.snapshot, publishMembership);
+    addChatMessage({
+      role: 'assistant',
+      content: t('chat.undo_view_change_done'),
+      displayOnly: true,
+      timestamp: new Date(),
+    });
+  };
+
+  const applyConfirmedAction = async (messageId, result) => {
+    const before = snapshotCurrentView();
+    await applyToolResultSideEffects(result);
+    recordViewUndo(messageId, before, result);
+  };
+
+  const renderProgressSteps = (steps, live) => (
+    <ol
+      className="chat-progress"
+      aria-live={live ? 'polite' : undefined}
+      aria-label={t('chat.progress_label')}
+    >
+      {steps.map((step, index) =>
+        step.kind === 'reasoning' ? (
+          <li key={index}>
+            <details className="chat-reasoning">
+              <summary>{t('chat.reasoning_round', { round: step.round })}</summary>
+              <div>{step.text}</div>
+            </details>
+          </li>
+        ) : (
+          <li key={index} aria-current={live && index === steps.length - 1 ? 'step' : undefined}>
+            {t(`chat.progress_${step.kind}`, { round: step.round, tool: step.tool })}
+          </li>
+        )
+      )}
+    </ol>
+  );
 
   // Apply the visualization side-effects a chat response's toolResult implies
   // (save view, clear, add/replace/update nodes, marks, guides). Shared by the
@@ -325,6 +380,7 @@ function ChatPanel({
     setError(null);
     const requestEpoch = useGraphStore.getState().sessionEpoch;
     const requestSteps = [];
+    const viewBefore = snapshotCurrentView();
 
     try {
       const conversationMessages = historyForLLM(chatMessages);
@@ -354,6 +410,7 @@ function ChatPanel({
       const toolResult = response.toolResult;
 
       const assistantMessage = {
+        id: crypto.randomUUID(),
         role: 'assistant',
         content: response.content,
         pendingActions: response.pending_actions,
@@ -380,6 +437,7 @@ function ChatPanel({
       // throwing side effect must not drop it from the replayed history.
       addChatMessage(assistantMessage);
       await applyToolResultSideEffects(toolResult);
+      recordViewUndo(assistantMessage.id, viewBefore, toolResult);
     } catch (err) {
       if (isStaleSessionEpoch(requestEpoch)) return;
       console.error('[ChatPanel] Error:', err);
@@ -626,6 +684,7 @@ function ChatPanel({
     setProgressSteps([]);
     const requestEpoch = useGraphStore.getState().sessionEpoch;
     const requestSteps = [];
+    const viewBefore = snapshotCurrentView();
 
     try {
       const conversationMessages = historyForLLM(chatMessages);
@@ -647,7 +706,9 @@ function ChatPanel({
 
       if (isStaleSessionEpoch(requestEpoch)) return;
 
+      const replyId = crypto.randomUUID();
       addChatMessage({
+        id: replyId,
         role: 'assistant',
         content: response.content,
         pendingActions: response.pending_actions,
@@ -658,6 +719,7 @@ function ChatPanel({
         form: formFromResponse(response),
       });
       await applyToolResultSideEffects(response.toolResult);
+      recordViewUndo(replyId, viewBefore, response.toolResult);
     } catch (err) {
       if (isStaleSessionEpoch(requestEpoch)) return;
       addChatMessage({
@@ -873,38 +935,21 @@ function ChatPanel({
                   </div>
                 )}
 
-                {(msg.progressSteps?.length > 0 ||
-                  (isProcessing &&
-                    idx === chatMessages.length - 1 &&
-                    progressSteps.length > 0)) && (
-                  <ol
-                    className="chat-progress"
-                    aria-live="polite"
-                    aria-label={t('chat.progress_label')}
-                  >
-                    {(msg.progressSteps || progressSteps).map((step, index) =>
-                      step.kind === 'reasoning' ? (
-                        <li key={index}>
-                          <details className="chat-reasoning">
-                            <summary>{t('chat.reasoning_round', { round: step.round })}</summary>
-                            <div>{step.text}</div>
-                          </details>
-                        </li>
-                      ) : (
-                        <li
-                          key={index}
-                          aria-current={
-                            isProcessing && !msg.progressSteps && index === progressSteps.length - 1
-                              ? 'step'
-                              : undefined
-                          }
-                        >
-                          {t(`chat.progress_${step.kind}`, { round: step.round, tool: step.tool })}
-                        </li>
-                      )
-                    )}
-                  </ol>
+                {/* A reply's tool steps stay collapsed; only a running request's
+                    steps show open, as its progress. */}
+                {msg.progressSteps?.length > 0 && (
+                  <details className="chat-progress-log">
+                    <summary>
+                      {t('chat.progress_summary', { count: msg.progressSteps.length })}
+                    </summary>
+                    {renderProgressSteps(msg.progressSteps, false)}
+                  </details>
                 )}
+                {!msg.progressSteps &&
+                  isProcessing &&
+                  idx === chatMessages.length - 1 &&
+                  progressSteps.length > 0 &&
+                  renderProgressSteps(progressSteps, true)}
 
                 {msg.proposal && (
                   <div className="proposal-card">
@@ -1016,10 +1061,22 @@ function ChatPanel({
                     action={action}
                     conversationId={chatConversationId}
                     disabled={isProcessing}
-                    onConfirmed={applyToolResultSideEffects}
+                    onConfirmed={(result) => applyConfirmedAction(msg.id, result)}
                     onSettled={(settled) => settlePendingAction(msg.id, action.token, settled)}
                   />
                 ))}
+
+                {assistantViewUndo && assistantViewUndo.messageId === msg.id && (
+                  <button
+                    type="button"
+                    className="chat-undo-view-button"
+                    onClick={handleUndoViewChange}
+                    disabled={isProcessing}
+                  >
+                    <ArrowCounterclockwise size={12} aria-hidden="true" />
+                    {t('chat.undo_view_change')}
+                  </button>
+                )}
 
                 {msg.form && (
                   <CollectionForm
