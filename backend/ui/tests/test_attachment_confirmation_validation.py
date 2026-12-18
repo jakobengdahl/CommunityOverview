@@ -170,3 +170,54 @@ def test_confirmation_uses_http_authentication_not_default_actor(
     assert sum(
         n.name == "Protected" for n in service._graph_service.storage.nodes.values()
     ) == bool(authentication)
+
+
+REPLACE = call("search_graph", query="", action="replace_visualization")
+
+
+@pytest.mark.parametrize(
+    "calls, visible, held",
+    [
+        ([REPLACE], ["shown"], True),
+        ([call("clear_visualization")], ["shown"], True),
+        ([REPLACE], [], False),
+        (
+            [call("search_graph", query="", action="add_to_visualization")],
+            ["shown"],
+            False,
+        ),
+    ],
+)
+def test_whole_view_replace_waits_for_confirmation_only_on_a_view_with_content(
+    chat_service, calls, visible, held
+):
+    service, llm = chat_service
+    search = MagicMock(return_value={"nodes": [], "edges": []})
+    service._processor.tools_map["search_graph"] = search
+    llm.mock_tool_call_sequence = [calls]
+    result = service.process_message(
+        [{"role": "user", "content": "show"}], visible_node_ids=visible
+    )
+    assert [a["reason"] for a in result["pending_actions"]] == (
+        ["view_replace"] if held else []
+    )
+    if calls[0]["name"] == "search_graph":
+        assert search.called is not held
+
+
+def test_view_confirmation_runs_the_replace_without_authentication(chat_service):
+    """An instance without sign-in still confirms a view replace; it writes nothing."""
+    service, llm = chat_service
+    node = {"id": "n1", "name": "N", "type": "Actor"}
+    service._processor.tools_map["search_graph"] = MagicMock(
+        return_value={"nodes": [node], "edges": [], "action": "replace_visualization"}
+    )
+    llm.mock_tool_call_sequence = [[REPLACE]]
+    with use_request_authorization(actor_id="owner"):
+        (card,) = service.process_message(
+            [{"role": "user", "content": "replace"}], visible_node_ids=["shown"]
+        )["pending_actions"]
+        confirmed = service.confirm_action(card["token"], card["conversation_id"])
+    assert confirmed["outcome"] == "ok"
+    assert confirmed["result"]["action"] == "replace_visualization"
+    assert confirmed["result"]["nodes"] == [node]

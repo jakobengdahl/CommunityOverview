@@ -100,7 +100,7 @@ describe('ChatPanel session-switch epoch guard', () => {
     expect(useGraphStore.getState().chatMessages).toHaveLength(1);
   });
 
-  it('shows live ordered steps and preserves them with the final answer', async () => {
+  it('shows live ordered steps and keeps them collapsed with the final answer', async () => {
     let finish;
     api.sendChatMessage.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
     render(<ChatPanel />);
@@ -118,6 +118,8 @@ describe('ChatPanel session-switch epoch guard', () => {
       finish({ content: 'answer', toolResult: null });
     });
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    // The finished reply's steps are kept, collapsed until opened.
+    expect(document.querySelector('details.chat-progress-log').open).toBe(false);
     expect(useGraphStore.getState().chatMessages.at(-1).progressSteps).toEqual([
       { kind: 'llm_started', round: 1 },
       { kind: 'tool_started', tool: 'search_graph' },

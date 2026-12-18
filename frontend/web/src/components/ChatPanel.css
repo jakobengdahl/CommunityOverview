@@ -1010,8 +1010,18 @@
   font-weight: 600;
 }
 
+.chat-progress-log {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.chat-progress-log > summary,
 .chat-reasoning summary {
   cursor: pointer;
+}
+
+.chat-progress-log > summary {
+  opacity: 0.75;
 }
 
 .chat-reasoning div {
