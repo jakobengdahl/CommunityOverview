@@ -1,6 +1,6 @@
 // covers: frontend/web/src/components/ChatPanel.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ChatPanel from '../src/components/ChatPanel';
 import useGraphStore from '../src/store/graphStore';
@@ -726,6 +726,14 @@ describe('ChatPanel', () => {
       expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
     });
 
+    it('drops the offer once the view changes after the reply', async () => {
+      useGraphStore.setState({ nodes: [{ id: 'existing' }], assistantViewUndo: null });
+      await reply({ action: 'add_to_visualization', nodes: [{ id: 'new' }] });
+      expect(screen.getByRole('button', { name: UNDO })).toBeInTheDocument();
+      act(() => useGraphStore.getState().publishMembership('nodes_removed', ['existing']));
+      expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
+    });
+
     it('offers no undo for a reply that left the view alone', async () => {
       useGraphStore.setState({ assistantViewUndo: null });
       await reply({ action: 'mark_nodes', marks: [] });
@@ -756,6 +764,7 @@ describe('ChatPanel', () => {
           },
         ],
         chatPanelOpen: true,
+        nodes: [{ id: 'shown' }],
       });
 
       api.sendChatMessage.mockResolvedValue({
@@ -778,6 +787,9 @@ describe('ChatPanel', () => {
       expect(lastMsg.content).toContain('save_collection_response');
       expect(lastMsg.content).toContain('"field_id":"role"');
       expect(lastMsg.content).toContain('Manager');
+      // The server holds a clear or replace for confirmation only on a view it
+      // knows has content.
+      expect(api.sendChatMessage.mock.calls[0][2].visibleNodeIds).toEqual(['shown']);
     });
   });
 });

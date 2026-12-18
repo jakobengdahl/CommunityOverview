@@ -2412,6 +2412,24 @@ class TestVisualizationActionSemantics:
         assert tr["action"] == "add_to_visualization"
         assert any(n.get("name") == "Additive Agency" for n in tr.get("nodes", []))
 
+    def test_answer_only_search_leaves_the_view_unchanged(self, chat_service):
+        service, mock_llm = chat_service
+        service.graph_service.add_nodes(
+            nodes=[{"type": "Actor", "name": "Answer Agency"}], edges=[]
+        )
+        mock_llm.mock_tool_calls = [
+            {
+                "name": "search_graph",
+                "input": {"query": "Answer Agency", "action": "none"},
+            }
+        ]
+        mock_llm.mock_text_response = "One agency matches."
+
+        result = service.process_message([{"role": "user", "content": "which?"}])
+
+        assert not (result["toolResult"] or {}).get("nodes")
+        assert (result["toolResult"] or {}).get("action") is None
+
     def test_replace_action_is_preserved(self, chat_service):
         service, mock_llm = chat_service
         service.graph_service.add_nodes(

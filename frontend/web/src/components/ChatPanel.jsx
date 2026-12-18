@@ -702,6 +702,9 @@ function ChatPanel({
         expertAgentId:
           activeExperts.length > 0 ? activeExperts[activeExperts.length - 1] : undefined,
         collectionShortName,
+        // The server holds a clear or replace of a view with content for the
+        // user's confirmation; it knows the view has content only from this.
+        visibleNodeIds: nodes.map((n) => n.id),
       });
 
       if (isStaleSessionEpoch(requestEpoch)) return;

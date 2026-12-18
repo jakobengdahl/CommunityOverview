@@ -2401,6 +2401,7 @@ function App() {
   const handleNodePositionChange = useCallback(
     (nodeId, _position, nodeType) => {
       syncRef.current?.noteUserMoved([nodeId]);
+      useGraphStore.getState().setAssistantViewUndo(null);
       if (nodeType && CANVAS_ANNOTATION_TYPES.has(nodeType)) {
         publishAnnotationChange('geometry');
         return;
@@ -3066,6 +3067,10 @@ function App() {
       },
       onRemoteOps: (ops, meta = {}) => {
         if (meta.sessionId && meta.sessionId !== sessionId) return;
+        // Undoing the assistant's change would wipe a collaborator's later one.
+        if (meta.clientId && meta.clientId !== api.getClientId()) {
+          useGraphStore.getState().setAssistantViewUndo(null);
+        }
         (ops || []).forEach((op) => {
           const generation = sessionGenerationRef.current;
           // Hold from receipt through the canvas commit, including queued work.

@@ -333,7 +333,8 @@ const useGraphStore = create((set, get) => ({
   chatMessages: [DEFAULT_WELCOME_MESSAGE],
   chatConversationId: crypto.randomUUID(),
   // The view before the assistant's latest change to it, for a one-step undo:
-  // { messageId, snapshot } (utils/assistantViewUndo). Session-scoped.
+  // { messageId, snapshot } (utils/assistantViewUndo). Session-scoped; any later
+  // change to the view (own or a collaborator's) drops it.
   assistantViewUndo: null,
 
   // Monotonic counter bumped on every visualization-session switch. Any handler
@@ -419,6 +420,9 @@ const useGraphStore = create((set, get) => ({
     nodeIds,
     { nodes = [], edges = [], onDrawn = null, draw = null, view = null } = {}
   ) => {
+    // A later membership change would be wiped by restoring the snapshot taken
+    // before the assistant's change, so it ends the offer to undo that change.
+    if (get().assistantViewUndo) set({ assistantViewUndo: null });
     if (membershipPublisher?.(op, nodeIds, { nodes, edges, onDrawn, view })) return true;
     const state = get();
     const dropped =

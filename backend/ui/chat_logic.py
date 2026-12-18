@@ -130,6 +130,15 @@ def _replaces_whole_view(tool_name, tool_input):
     )
 
 
+def _answers_only(tool_name, tool_input):
+    """Whether a search only informs the answer and leaves the view as it is."""
+    return (
+        tool_name == "search_graph"
+        and isinstance(tool_input, dict)
+        and tool_input.get("action") == "none"
+    )
+
+
 # The MCP session-layout and annotation tools the assistant uses on the
 # visualization session its chat is attached to. ChatService binds them to that
 # session per request; they are advertised only when bound. Their results
@@ -433,6 +442,11 @@ The default is ADDITIVE. Only clear or replace the current view when the user
 EXPLICITLY asks for it; the app then asks the user to confirm before the view
 changes. When in doubt, add — never silently clear the canvas.
 
+0. ANSWER ONLY — a question about the graph ("vilka X...", "finns det...",
+   "sok i databasen efter X") that does not ask to see, show or add anything:
+   -> Pass action="none" to search_graph(); its results inform your answer and
+      the view stays as it is
+
 1. ADDITIVE (the default) — "LAGG TILL X" / "ADD X" / "VISA X" / "SHOW X" /
    "inkludera X", and any plain request to bring nodes into the view that does
    NOT say replace/clear/instead:
@@ -686,10 +700,10 @@ TONE AND STYLE:
 - English examples: Instead of "Excellent! I found 3 initiatives!", write "I found 3 initiatives:"
 
 EXAMPLE INTERACTIONS:
-User: "Vilka initiativ har vi kring AI?"
--> Use search_graph(query="AI", node_types=["Initiative"]) and present results in ONE response
+User: "Vilka initiativ har vi kring AI?" (a QUESTION — answer it, leave the view)
+-> Use search_graph(query="AI", node_types=["Initiative"], action="none") and present results in ONE response
 
-User: "Visa SCB" or "Show SCB" (REPLACE current visualization)
+User: "Visa SCB" or "Show SCB" (ADD to current visualization)
 -> Use search_graph(query="SCB", action="add_to_visualization")
 -> If no results for "SCB", try search_graph(query="Statistiska centralbyran", action="add_to_visualization")
 -> Respond with found nodes summary
@@ -712,7 +726,7 @@ User: "Replace the view with all actors" / "clear the view and show all actors"
 -> The app asks the user to confirm; once confirmed the view shows the actors
 
 User: "Vilka aktorer arbetar med AI?" (a QUESTION — answer it, leave the view)
--> Search, then answer in text; do not add the results to the view
+-> Use search_graph(query="AI", node_types=["Actor"], action="none") and answer in text
 -> Offer to show them: "Vill du att jag lagger till dem i vyn?"
 
 User: "Visa relaterade noder for NIS2" (ADD related nodes to current)
@@ -1266,8 +1280,12 @@ class ChatProcessor:
                         },
                         "action": {
                             "type": "string",
-                            "enum": ["add_to_visualization", "replace_visualization"],
-                            "description": "How results affect the current view. 'add_to_visualization' ADDS results to the current view, keeping existing content (for 'lagg till X', 'visa X' and any plain additive request). 'replace_visualization' REPLACES the current view (only when the user EXPLICITLY asks to replace/clear-and-show, e.g. 'replace the view with X', 'show only X'); the app asks the user to confirm it first. When omitted the default is ADDITIVE — a plain request never clears the view.",
+                            "enum": [
+                                "add_to_visualization",
+                                "replace_visualization",
+                                "none",
+                            ],
+                            "description": "How results affect the current view. 'add_to_visualization' ADDS results to the current view, keeping existing content (for 'lagg till X', 'visa X' and any plain additive request). 'replace_visualization' REPLACES the current view (only when the user EXPLICITLY asks to replace/clear-and-show, e.g. 'replace the view with X', 'show only X'); the app asks the user to confirm it first. 'none' returns the results to you only and leaves the view unchanged (for answering a question). When omitted the default is ADDITIVE — a plain request never clears the view.",
                         },
                         "include_archived": {
                             "type": "boolean",
@@ -2399,6 +2417,10 @@ class ChatProcessor:
                 tool_results.append({"tool_use_id": tool_id, "result": tool_result})
                 continue
 
+            if _answers_only(tool_name, tool_input):
+                tool_results.append({"tool_use_id": tool_id, "result": tool_result})
+                continue
+
             # Accumulate nodes and edges from tools that return them
             if tool_result and isinstance(tool_result, dict):
                 if "nodes" in tool_result and isinstance(tool_result["nodes"], list):
@@ -2558,11 +2580,13 @@ class ChatProcessor:
             final_tool_result["action"] = visualization_action or "add_to_visualization"
 
         # If no accumulated data but we have tool results, use the last one
-        # A view session tool's result, a refusal included, is never one.
+        # A view session tool's result, a refusal included, is never one, nor
+        # is an answer-only search's.
         view_session_calls = {
             block.get("id")
             for block in tool_uses
             if block.get("name") in VIEW_SESSION_TOOLS
+            or _answers_only(block.get("name"), block.get("input"))
         }
         canvas_results = [
             tr for tr in tool_results if tr["tool_use_id"] not in view_session_calls
