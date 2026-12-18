@@ -72,6 +72,7 @@
     "externalLink": "External",
     "reasoning_round": "Reasoning · round {round}",
     "progress_label": "Chat progress",
+    "progress_summary": "Steps ({count})",
     "progress_llm_started": "LLM round {round} started",
     "progress_tool_started": "Tool started: {tool}",
     "progress_tool_finished": "Tool finished: {tool}",
@@ -122,7 +123,9 @@
     "pending_action_unknown": "This confirmation is no longer valid. Send the request again.",
     "pending_action_denied": "You are not allowed to confirm this action.",
     "pending_action_failed": "The action failed: {message}",
-    "pending_action_failed_no_reason": "The action failed."
+    "pending_action_failed_no_reason": "The action failed.",
+    "pending_action_view_title": "Replace everything in the view?",
+    "pending_action_view_notice": "The assistant wants to clear or replace everything in your view. Nothing changes until you confirm."
   },
   "detail": {
     "summary": "Summary",

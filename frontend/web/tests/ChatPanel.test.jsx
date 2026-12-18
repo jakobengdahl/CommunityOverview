@@ -716,6 +716,7 @@ describe('ChatPanel', () => {
           },
         ],
         chatPanelOpen: true,
+        nodes: [{ id: 'shown' }],
       });
 
       api.sendChatMessage.mockResolvedValue({
@@ -738,6 +739,9 @@ describe('ChatPanel', () => {
       expect(lastMsg.content).toContain('save_collection_response');
       expect(lastMsg.content).toContain('"field_id":"role"');
       expect(lastMsg.content).toContain('Manager');
+      // The server holds a clear or replace for confirmation only on a view it
+      // knows has content.
+      expect(api.sendChatMessage.mock.calls[0][2].visibleNodeIds).toEqual(['shown']);
     });
   });
 });
