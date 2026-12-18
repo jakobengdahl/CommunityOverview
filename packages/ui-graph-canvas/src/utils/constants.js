@@ -105,6 +105,21 @@ export function resolveEdgeOpacity(edgeIntensity, isDimmed) {
   return Math.max(floor, Math.min(intensity, DIMMED_EDGE_OPACITY_CEILING));
 }
 
+// Edge labels sit along the edge, muted next to node text: below this zoom
+// they are unreadable clutter and are not drawn, and at rest they render at
+// EDGE_LABEL_OPACITY (hover/selection restore full opacity, GraphCanvas.css).
+export const EDGE_LABEL_MIN_ZOOM = 0.6;
+export const EDGE_LABEL_OPACITY = 0.6;
+
+/**
+ * Resting opacity of an edge's label: muted, and never brighter than the
+ * edge's own stroke, so a dimmed edge does not keep a bright label.
+ */
+export function resolveEdgeLabelOpacity(strokeOpacity) {
+  const stroke = Number.isFinite(strokeOpacity) ? strokeOpacity : 1;
+  return Math.min(EDGE_LABEL_OPACITY, stroke);
+}
+
 // Lazy loading thresholds
 export const LAZY_LOAD_THRESHOLD = 200;
 export const INITIAL_LOAD_COUNT = 100;

@@ -173,6 +173,7 @@ _STAGING_TOOLS = frozenset(
         "add_nodes",
         "update_node",
         "delete_nodes",
+        "update_edge",
         "delete_edges",
         "archive_nodes",
         "unarchive_nodes",
@@ -1427,6 +1428,56 @@ def register_mcp_tools(
             event_session_id=event_session_id,
             event_correlation_id=event_correlation_id,
             expected_revisions=expected_revisions,
+            expected_session_seq=expected_session_seq,
+        )
+
+    @register_tool
+    def update_edge(
+        edge_id: str,
+        updates: Dict[str, Any],
+        event_session_id: Optional[str] = None,
+        event_correlation_id: Optional[str] = None,
+        expected_revision: Optional[int] = None,
+        visualization_session_id: Optional[str] = None,
+        expected_session_seq: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Update an existing edge in place, keeping its id and history
+
+        Use this to relabel or retype a connection instead of deleting and
+        re-adding it, which would give it a new id and lose its history.
+
+        Args:
+            edge_id: ID of the edge to update
+            updates: Dict with fields to update: `label` (free text shown on
+                the canvas), `type` (a relationship type valid between the
+                endpoints; null resets it to RELATES_TO) and `metadata`
+                (replaces the whole metadata object)
+            event_session_id: Optional session ID for webhook loop prevention
+            event_correlation_id: Optional correlation ID for chaining events
+            expected_revision: Optional. The edge's `revision` as you last
+                read it; if it has moved, nothing is written and the result
+                has error="entity_revision_conflict" and `current_revision`.
+            visualization_session_id: Optional. The session to act in. In a
+                staged session the change is held in the session's layer
+                (result has staged=true) and the graph is not changed; in a
+                direct session it lands in the graph as without one. A session
+                that does not exist is refused with session_not_found.
+            expected_session_seq: Optional, with a session: the session
+                sequence number you last read. If another participant changed
+                the session since, nothing is written and the result has
+                error="session_seq_conflict".
+
+        Returns:
+            Dict with the updated edge or error
+        """
+        return service.update_edge(
+            edge_id,
+            updates,
+            event_origin="mcp",
+            event_session_id=event_session_id,
+            event_correlation_id=event_correlation_id,
+            expected_revision=expected_revision,
             expected_session_seq=expected_session_seq,
         )
 
