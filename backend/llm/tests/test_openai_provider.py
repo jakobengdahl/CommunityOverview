@@ -356,6 +356,7 @@ def test_tool_call_round_trip_preserves_ids_names_and_arguments(provider):
 
 
 def test_constructor_resolves_base_url_and_model(openai_cls, monkeypatch):
+    monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.setenv("OPENAI_BASE_URL", "http://env.example/v1")
     monkeypatch.setenv("OPENAI_MODEL", "env-model")
     provider = OpenAIProvider("k")
@@ -371,6 +372,19 @@ def test_constructor_resolves_base_url_and_model(openai_cls, monkeypatch):
     provider = OpenAIProvider("k")
     openai_cls.assert_called_with(api_key="k", base_url=None)
     assert provider.model == "gpt-4o"
+
+
+def test_llm_model_env_wins_over_provider_specific_env_and_defaults(
+    openai_cls, monkeypatch
+):
+    monkeypatch.setenv("LLM_MODEL", "shared-model")
+    monkeypatch.setenv("OPENAI_MODEL", "openai-model")
+    assert OpenAIProvider("k").model == "shared-model"
+    assert OpenAIProvider("k", model="explicit").model == "explicit"
+    with patch("anthropic.Anthropic"):
+        assert ClaudeProvider("k").model == "shared-model"
+        monkeypatch.delenv("LLM_MODEL")
+        assert ClaudeProvider("k").model == "claude-sonnet-4-6"
 
 
 def test_create_provider_selects_by_argument(openai_cls):
