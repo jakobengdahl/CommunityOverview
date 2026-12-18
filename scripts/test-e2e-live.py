@@ -193,6 +193,10 @@ def test_crud_workflow():
     data = response.json()
     assert data.get("nodes_added", 0) >= 1, f"Expected nodes to be added: {data}"
     log(f"  ✓ Added {data.get('nodes_added', 0)} nodes")
+    # The server replaces placeholder ids and reports the ones it assigned.
+    ids = data.get("id_mapping", {})
+    node_1 = ids.get("e2e-test-node-1", "e2e-test-node-1")
+    node_2 = ids.get("e2e-test-node-2", "e2e-test-node-2")
 
     # 2. Get node details
     log("  Getting node details...")
@@ -200,15 +204,12 @@ def test_crud_workflow():
         f"{SERVER_URL}/execute_tool",
         json={
             "tool_name": "get_node_details",
-            "arguments": {"node_id": "e2e-test-node-1"},
+            "arguments": {"node_id": node_1},
         },
     )
     assert response.status_code == 200, f"Get details failed: {response.text}"
     data = response.json()
-    assert (
-        data.get("id") == "e2e-test-node-1"
-        or data.get("node", {}).get("id") == "e2e-test-node-1"
-    )
+    assert data.get("id") == node_1 or data.get("node", {}).get("id") == node_1
     log("  ✓ Got node details")
 
     # 3. Update node
@@ -218,7 +219,7 @@ def test_crud_workflow():
         json={
             "tool_name": "update_node",
             "arguments": {
-                "node_id": "e2e-test-node-1",
+                "node_id": node_1,
                 "updates": {"description": "Updated by e2e test"},
             },
         },
@@ -232,14 +233,14 @@ def test_crud_workflow():
         f"{SERVER_URL}/execute_tool",
         json={
             "tool_name": "get_related_nodes",
-            "arguments": {"node_id": "e2e-test-node-1", "depth": 1},
+            "arguments": {"node_id": node_1, "depth": 1},
         },
     )
     assert response.status_code == 200, f"Get related failed: {response.text}"
     data = response.json()
     # Should find the connected node
     node_ids = [n.get("id") for n in data.get("nodes", [])]
-    assert "e2e-test-node-2" in node_ids, f"Expected related node, got {node_ids}"
+    assert node_2 in node_ids, f"Expected related node, got {node_ids}"
     log("  ✓ Got related nodes")
 
     # 5. Delete nodes (cleanup)
@@ -249,7 +250,7 @@ def test_crud_workflow():
         json={
             "tool_name": "delete_nodes",
             "arguments": {
-                "node_ids": ["e2e-test-node-1", "e2e-test-node-2"],
+                "node_ids": [node_1, node_2],
                 "confirmed": True,
             },
         },

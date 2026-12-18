@@ -16,14 +16,20 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from backend.config import config_loader
 from backend.llm.language_policy import format_language_policy_for_prompt
+from backend.llm.user_guidance import format_user_guidance
 from backend.runtime.authorization import use_request_authorization
 from backend.runtime.session_context import current_session_id
 
 logger = logging.getLogger(__name__)
 
 
-def build_mcp_instructions(skills_fallback: bool | None = None) -> str:
-    """Build MCP instructions dynamically from the loaded schema configuration."""
+def build_mcp_instructions(
+    skills_fallback: bool | None = None, default_write_mode: str | None = None
+) -> str:
+    """Build MCP instructions dynamically from the loaded schema configuration.
+
+    ``default_write_mode`` is the write mode new sessions get here, when known.
+    """
     if skills_fallback is None:
         skills_config = config_loader.get_skills_config().mcp
         skills_fallback = skills_config.enabled and skills_config.fallback
@@ -87,6 +93,7 @@ DATA MANAGEMENT:
 - Follow the graph language policy below for any new or updated graph content.
 
 {language_policy_section}
+{format_user_guidance(default_write_mode)}
 VISUALIZATION:
 - If the user asks to see the graph visually or mentions "widget", "canvas", or "visualize",
   call 'show_graph_widget'; clients that support interactive MCP UI render it in the chat.

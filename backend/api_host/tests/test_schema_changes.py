@@ -20,6 +20,7 @@ from backend.api_host.server import create_app, create_worker_runtime
 from backend.config import config_loader
 from backend.core import GraphStorage, Node
 from backend.core.events.models import EntityKind, EventType
+from backend.core.write_modes import WRITE_MODE_DIRECT
 from backend.runtime.extensions import RuntimeExtensions
 from backend.skills.loader import MCPSkillsConfig, SkillsConfig
 from backend.skills.mcp import (
@@ -125,7 +126,8 @@ def test_accepted_change_recomputes_and_announces_with_standard_events(live):
         "Published tables"
     )
     assert 'get_skill(uri, file="SKILL.md")' in instructions
-    assert discover(live.client) == build_mcp_instructions(True) != instructions
+    rebuilt = build_mcp_instructions(True, WRITE_MODE_DIRECT)
+    assert discover(live.client) == rebuilt != instructions
     expected = SkillsExtension(
         [
             GraphSemanticsProvider(
@@ -139,7 +141,7 @@ def test_accepted_change_recomputes_and_announces_with_standard_events(live):
     assert [(e.event_type, e.entity.kind) for e in live.dispatched] == [
         (EventType.SCHEMA_UPDATE, EntityKind.SCHEMA)
     ]
-    assert live.seen == [(build_mcp_instructions(True), expected)]
+    assert live.seen == [(rebuilt, expected)]
     assert live.events == [ResourcesListChanged(), ResourceUpdated(uri=SKILL_URI)]
 
     assert live.apply(lambda raw: None) == {"accepted": True, "changed": False}

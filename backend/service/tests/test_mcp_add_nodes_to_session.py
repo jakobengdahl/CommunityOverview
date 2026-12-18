@@ -51,7 +51,7 @@ def tools(tmp_path):
     storage = GraphStorage(json_path=os.path.join(tmp_path, "g.json"))
     service = GraphService(storage)
     tools_map, manager = _wire(storage, service)
-    tools_map["add_nodes"](
+    service.add_nodes(
         nodes=[
             {"id": "alpha", "type": "Initiative", "name": "Alpha"},
             {"id": "beta", "type": "Actor", "name": "Beta"},
@@ -230,7 +230,7 @@ class TestAddNodesToSession:
         storage = GraphStorage(json_path=os.path.join(tmp_path, "g.json"))
         service = GraphService(storage)
         tools_map, manager = _wire(storage, service)
-        tools_map["add_nodes"](
+        service.add_nodes(
             nodes=[
                 {"id": "alpha", "type": "Initiative", "name": "Alpha"},
                 {"id": "beta", "type": "Actor", "name": "Beta"},
@@ -456,7 +456,7 @@ class TestAddNodesToSession:
         storage = GraphStorage(json_path=os.path.join(tmp_path, "g.json"))
         service = GraphService(storage)
         tools_map, manager = _wire(storage, service, max_ops_per_batch=2)
-        tools_map["add_nodes"](
+        service.add_nodes(
             nodes=[
                 {"id": "alpha", "type": "Initiative", "name": "Alpha"},
                 {"id": "beta", "type": "Actor", "name": "Beta"},
@@ -674,7 +674,7 @@ class TestAddNodesToSession:
         storage = GraphStorage(json_path=os.path.join(tmp_path, "g.json"))
         service = GraphService(storage)
         tools_map, manager = _wire(storage, service)
-        tools_map["add_nodes"](
+        service.add_nodes(
             nodes=[{"id": "alpha", "type": "Initiative", "name": "Alpha"}], edges=[]
         )
         sid = _session(manager)
@@ -745,7 +745,7 @@ class TestAddNodesToSession:
         storage = GraphStorage(json_path=os.path.join(tmp_path, "g.json"))
         service = GraphService(storage)
         tools_map, manager = _wire(storage, service, bucket_refill_per_sec=0.0)
-        tools_map["add_nodes"](
+        service.add_nodes(
             nodes=[
                 {"id": f"n{i}", "type": "Actor", "name": f"N{i}"} for i in range(201)
             ],
@@ -829,7 +829,7 @@ class TestAddNodesToSession:
         tools_map, manager = _wire(
             storage, service, max_ops_per_batch=1, max_op_batch_bytes=9
         )
-        tools_map["add_nodes"](
+        service.add_nodes(
             nodes=[{"id": "alpha", "type": "Initiative", "name": "Alpha"}], edges=[]
         )
         sid = _session(manager)
@@ -914,7 +914,7 @@ class TestAddNodesToSession:
             service,
             max_op_batch_bytes=len(json.dumps(unique_ids, default=str)) + slack,
         )
-        tools_map["add_nodes"](
+        service.add_nodes(
             nodes=[{"id": "alpha", "type": "Initiative", "name": "Alpha"}], edges=[]
         )
         sid = _session(manager)
@@ -933,7 +933,7 @@ class TestAddNodesToSession:
         service = GraphService(storage)
         tools_map, manager = _wire(storage, service, max_op_batch_bytes=50)
         long_id = "n" * 30
-        tools_map["add_nodes"](
+        service.add_nodes(
             nodes=[{"id": long_id, "type": "Actor", "name": "Long"}], edges=[]
         )
         sid = _session(manager)
@@ -1011,7 +1011,7 @@ class TestAddNodesToSession:
         storage = GraphStorage(json_path=os.path.join(tmp_path, "g.json"))
         service = GraphService(storage)
         tools_map, manager = _wire(storage, service)
-        tools_map["add_nodes"](
+        service.add_nodes(
             nodes=[
                 {"id": "alpha", "type": "Initiative", "name": "Alpha"},
                 {"id": "beta", "type": "Actor", "name": "Beta"},

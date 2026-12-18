@@ -1224,8 +1224,14 @@ def register_mcp_tools(
                 the session since, nothing is written and the result has
                 error="session_seq_conflict".
 
+        A node "id" that is not a UUID and not an existing node's is a
+        placeholder: the server assigns the real id, edges in this call that
+        use the placeholder follow it, and id_mapping maps placeholder to id.
+        Other references to it (metadata, later calls) must use id_mapping.
+
         Returns:
-            Dict with result (added_node_ids, added_edge_ids, success, message)
+            Dict with result (added_node_ids, added_edge_ids, success, message,
+            and id_mapping when placeholders were replaced)
         """
         return service.add_nodes(
             nodes=nodes,
@@ -1235,6 +1241,7 @@ def register_mcp_tools(
             event_correlation_id=event_correlation_id,
             expect_absent=expect_absent,
             expected_session_seq=expected_session_seq,
+            assign_ids=True,
         )
 
     @register_tool

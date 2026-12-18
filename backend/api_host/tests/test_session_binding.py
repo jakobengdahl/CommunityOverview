@@ -46,6 +46,11 @@ def client(staged_config, mock_llm_provider):
         yield TestClient(create_app(staged_config))
 
 
+def _uid(label):
+    """A node id the MCP add_nodes tool keeps: it replaces non-UUID ids."""
+    return str(uuid.uuid5(uuid.NAMESPACE_OID, label))
+
+
 def _node(client, node_id):
     return client.app.state.graph_storage.get_node(node_id)
 
@@ -533,7 +538,7 @@ def _call_add(client, mcp_session, node_id, rpc_id, headers=None):
         {
             "name": "add_nodes",
             "arguments": {
-                "nodes": [{"id": node_id, "type": "Actor", "name": node_id}],
+                "nodes": [{"id": _uid(node_id), "type": "Actor", "name": node_id}],
                 "edges": [],
             },
         },
@@ -554,12 +559,12 @@ def test_over_the_mcp_transport_a_call_acts_in_its_own_header_session(transport)
     mcp_session = _open_mcp(transport)
     _call_add(transport, mcp_session, "p1", 2, {SESSION_ID_HEADER: staged})
     store = transport.app.state.write_modes.layer_store
-    assert _node(transport, "p1") is None
-    assert [e["entity_id"] for e in store.load_layer(staged)] == ["p1"]
+    assert _node(transport, _uid("p1")) is None
+    assert [e["entity_id"] for e in store.load_layer(staged)] == [_uid("p1")]
     # A later call without the header, on a connection opened in no session,
     # is in no session at all.
     _call_add(transport, mcp_session, "p2", 3)
-    assert _node(transport, "p2") is not None
+    assert _node(transport, _uid("p2")) is not None
 
 
 def test_an_mcp_connection_opened_in_a_session_stays_in_it(transport):
@@ -571,9 +576,9 @@ def test_an_mcp_connection_opened_in_a_session_stays_in_it(transport):
         refused = _call_add(transport, mcp_session, f"x{rpc_id}", rpc_id, headers)
         assert "session_mismatch" in refused.text
         assert staged not in refused.text
-        assert _node(transport, f"x{rpc_id}") is None
+        assert _node(transport, _uid(f"x{rpc_id}")) is None
     store = transport.app.state.write_modes.layer_store
-    assert [e["entity_id"] for e in store.load_layer(staged)] == ["p1"]
+    assert [e["entity_id"] for e in store.load_layer(staged)] == [_uid("p1")]
     assert store.load_layer(other) == []
 
 
@@ -668,7 +673,11 @@ async def test_an_sse_mcp_connection_opened_in_a_session_stays_in_it(client):
                         "name": "add_nodes",
                         "arguments": {
                             "nodes": [
-                                {"id": f"sse{rpc_id}", "type": "Actor", "name": "SSE"}
+                                {
+                                    "id": _uid(f"sse{rpc_id}"),
+                                    "type": "Actor",
+                                    "name": "SSE",
+                                }
                             ],
                             "edges": [],
                         },
@@ -682,9 +691,9 @@ async def test_an_sse_mcp_connection_opened_in_a_session_stays_in_it(client):
                 else:
                     assert "session_mismatch" in result
                     assert staged not in result
-                assert _node(client, f"sse{rpc_id}") is None
+                assert _node(client, _uid(f"sse{rpc_id}")) is None
         store = client.app.state.write_modes.layer_store
-        assert [e["entity_id"] for e in store.load_layer(staged)] == ["sse2"]
+        assert [e["entity_id"] for e in store.load_layer(staged)] == [_uid("sse2")]
         assert store.load_layer(other) == []
     finally:
         stream.cancel()
@@ -1268,7 +1277,9 @@ def test_streaming_chat_writes_stay_in_the_requested_staged_session(
         {
             "name": "add_nodes",
             "input": {
-                "nodes": [{"id": "streamed", "type": "Actor", "name": "streamed"}],
+                "nodes": [
+                    {"id": _uid("streamed"), "type": "Actor", "name": "streamed"}
+                ],
                 "edges": [],
             },
         }
@@ -1285,7 +1296,9 @@ def test_streaming_chat_writes_stay_in_the_requested_staged_session(
         if line.startswith("data: ")
     ]
     assert steps[-1]["kind"] == "chat_finished"
-    assert _node(client, "streamed") is None
-    staged_node = client.get("/api/nodes/streamed", headers={SESSION_ID_HEADER: sid})
+    assert _node(client, _uid("streamed")) is None
+    staged_node = client.get(
+        f"/api/nodes/{_uid('streamed')}", headers={SESSION_ID_HEADER: sid}
+    )
     assert staged_node.status_code == 200
-    assert staged_node.json()["node"]["id"] == "streamed"
+    assert staged_node.json()["node"]["id"] == _uid("streamed")

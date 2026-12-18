@@ -51,7 +51,9 @@ class TestChatServiceInit:
 
         assert service._assistant_attachment_access == "off"
         assert service._tools_map["search_graph"] == service._search_graph_tool
-        assert service._tools_map["add_nodes"] == graph_service.add_nodes
+        add_nodes = service._tools_map["add_nodes"]
+        assert add_nodes.func == graph_service.add_nodes
+        assert add_nodes.keywords == {"assign_ids": True}
         assert service._tools_map["update_node"] == graph_service.update_node
 
         expected_tools = (

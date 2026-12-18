@@ -11,6 +11,9 @@ Verifies that:
 import io
 import pytest
 
+# The chat add_nodes tool keeps a UUID id and replaces any other.
+CHAT_ADDED_ID = "b2a7e4c1-9f3d-4c8e-a6b5-0d1e2f3a4b5c"
+
 
 class TestChatEndpoint:
     """Tests for /ui/chat endpoint."""
@@ -73,7 +76,7 @@ class TestChatEndpoint:
                 "input": {
                     "nodes": [
                         {
-                            "id": "chat-added-1",
+                            "id": CHAT_ADDED_ID,
                             "name": "Chat Added Node",
                             "type": "Initiative",
                             "description": "Added via chat",
@@ -93,7 +96,7 @@ class TestChatEndpoint:
         assert response.status_code == 200
 
         # Verify node was added to GraphService
-        result = graph_service.get_node_details("chat-added-1")
+        result = graph_service.get_node_details(CHAT_ADDED_ID)
         assert result["success"]
         assert result["node"]["name"] == "Chat Added Node"
 

@@ -32,6 +32,7 @@ from backend.config.model_profiles import (
     resolve_profile_reference,
 )
 from backend.llm.language_policy import format_language_policy_for_prompt
+from backend.llm.user_guidance import format_user_guidance
 from backend.service.attachment_tools import (
     attachment_graph_dispatch,
     audit_attachment_refusal,
@@ -212,17 +213,18 @@ def _build_system_prompt() -> str:
         node_types_section=node_types_section,
         relationship_types_section=rel_types_section,
         language_policy_section=language_policy_section,
+        user_guidance_section=format_user_guidance(),
         write_verification_section=_WRITE_VERIFICATION_SECTION,
         prompt_suffix=prompt_suffix,
     )
 
 
-# add_nodes() nodes carry no client-side id (ids are server-generated) and
-# edge endpoints accept a name, so a node created in the same call can only be
-# referenced by the name it is being created with.
+# Ids of new nodes are server-generated; a placeholder id or the exact name
+# lets an edge in the same call point at a node that has no id yet.
 _SAME_CALL_EDGE_EXEMPTION = (
     "Exception: an edge in add_nodes() that points at a node created in that "
-    "same call uses the new node's exact name, since it has no ID yet."
+    "same call uses the new node's exact name or a placeholder id you gave it; "
+    "the result's id_mapping gives the real ID for each placeholder."
 )
 
 
@@ -294,11 +296,11 @@ When user says "visualization", determine from context:
 - "Load the AI view" -> list sessions and offer the matching server-provided links
 
 LANGUAGE HANDLING:
-- Respond in the same language the user is using (Swedish, English, etc.)
-- Technical terms and node types should remain in English for consistency when appropriate
+- Respond in the same language the user is using
 - Follow the graph language policy below for any new or updated graph content
 
 {language_policy_section}
+{user_guidance_section}
 CRITICAL - API RATE LIMIT OPTIMIZATION:
 To avoid rate limit errors (429), follow these strict rules:
 1. MINIMIZE the number of API calls - combine operations whenever possible

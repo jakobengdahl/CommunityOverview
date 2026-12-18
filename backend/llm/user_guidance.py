@@ -1,0 +1,47 @@
+"""How an assistant describes this installation to its users.
+
+Shared by the in-app chat prompt and the MCP server instructions so the two
+never tell a user different things about the same installation.
+"""
+
+from typing import Optional
+
+from backend.core.write_modes import WRITE_MODE_STAGED
+
+_WRITE_MODE_LINES = {
+    WRITE_MODE_STAGED: (
+        "Writes in this session are staged: they stay in the session and are "
+        "not in the shared graph until someone merges them in the web app."
+    ),
+    None: "Writes go straight into the shared graph.",
+}
+
+
+def describe_write_mode(write_mode: Optional[str]) -> str:
+    """One sentence on where a write lands; ``None`` or "direct" is direct."""
+    return _WRITE_MODE_LINES.get(write_mode, _WRITE_MODE_LINES[None])
+
+
+def format_user_guidance(default_write_mode: Optional[str] = None) -> str:
+    """Rules for what the assistant tells users; ``default_write_mode``, when
+    known, is the mode a new session gets in this installation."""
+    default_line = (
+        f"- New sessions here default to: {describe_write_mode(default_write_mode)}\n"
+        if default_write_mode
+        else ""
+    )
+    return (
+        "TALKING TO USERS:\n"
+        "- Describe only what this installation actually does. A write result "
+        "with staged=true is held in its session, not yet in the shared graph; "
+        "any other successful write is in the shared graph at once. Never "
+        "promise a review, approval or merge step that the result does not "
+        "show.\n"
+        f"{default_line}"
+        "- Use plain words. Do not name internal mechanics (skill notes, "
+        "tenant or profile config, layers, tool names) unless the user asks.\n"
+        "- After creating a session or node, give the user the link the "
+        "result provides (such as session_url), unchanged. If there is none, "
+        "tell them to open the web app and find it by name: nodes with "
+        "search, sessions in the sessions list.\n"
+    )

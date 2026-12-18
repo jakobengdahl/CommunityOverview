@@ -1042,7 +1042,11 @@ class GraphService:
         expect_absent: bool = False,
         expected_session_seq: Optional[int] = None,
         allow_federated_endpoints: bool = True,
+        assign_ids: bool = False,
     ) -> Dict[str, Any]:
+        """``assign_ids``: the MCP tool and the in-app assistant may
+        name a new node with a placeholder id; it gets a server id and the
+        result's ``id_mapping`` maps placeholder to real id."""
         return self._write(
             "add_nodes",
             expected_session_seq,
@@ -1055,6 +1059,7 @@ class GraphService:
                 event_correlation_id=event_correlation_id,
                 expect_absent=expect_absent,
                 allow_federated_endpoints=allow_federated_endpoints,
+                assign_ids=assign_ids,
             ),
             added_node_ids=[],
             added_edge_ids=[],
@@ -1071,10 +1076,47 @@ class GraphService:
         event_correlation_id: Optional[str] = None,
         expect_absent: bool = False,
         allow_federated_endpoints: bool = True,
+        assign_ids: bool = False,
     ) -> Dict[str, Any]:
         """``add_nodes`` with the session's write mode already resolved by the
         caller, so a caller holding the graph write lock never asks the
         session store again."""
+        id_mapping: Dict[str, str] = {}
+        if assign_ids:
+            # A node only the session layer holds is not a placeholder either.
+            nodes, edges, id_mapping = mutations.assign_node_ids(
+                nodes,
+                edges,
+                staging.knows_node()
+                if staging is not None
+                else lambda node_id: node_id in self._storage.nodes,
+            )
+        result = self._add_nodes_with_ids(
+            staging,
+            nodes=nodes,
+            edges=edges,
+            event_origin=event_origin,
+            event_session_id=event_session_id,
+            event_correlation_id=event_correlation_id,
+            expect_absent=expect_absent,
+            allow_federated_endpoints=allow_federated_endpoints,
+        )
+        if id_mapping and isinstance(result, dict):
+            result["id_mapping"] = id_mapping
+        return result
+
+    def _add_nodes_with_ids(
+        self,
+        staging: Optional[StagedWrite],
+        *,
+        nodes: List[Dict[str, Any]],
+        edges: List[Dict[str, Any]],
+        event_origin: Optional[str] = None,
+        event_session_id: Optional[str] = None,
+        event_correlation_id: Optional[str] = None,
+        expect_absent: bool = False,
+        allow_federated_endpoints: bool = True,
+    ) -> Dict[str, Any]:
         if staging is not None:
             # Nothing lands in the graph, so no attachment changes hands.
             return mutations.add_nodes(
