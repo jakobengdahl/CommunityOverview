@@ -1003,6 +1003,8 @@ function GraphCanvasInner({
   // the freehand capture already uses.
   const activeToolRef = useRef(activeTool);
   activeToolRef.current = activeTool;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   const eraserActive = activeTool.kind === 'eraser';
   // Any tool that places an object on the canvas: everything except the three
   // modes and `image` (which opens a file picker instead of placing).
@@ -1051,6 +1053,14 @@ function GraphCanvasInner({
       setActiveTool({ kind: 'select' });
     }
   }, [annotationToolboxPortalContainer, isCompact]);
+  // Read-only unmounts the toolbox and blocks its Escape disarm, so a tool
+  // armed before presenting would otherwise keep drawing, placing or erasing
+  // with nothing left to turn it off.
+  useEffect(() => {
+    if (!readOnly) return;
+    setFreehandActive(false);
+    setActiveTool({ kind: 'select' });
+  }, [readOnly]);
   const freehandCaptureRef = useRef(null);
   const freehandPrimaryPointerIdRef = useRef(null);
   const freehandPreviewPathRef = useRef(null);
@@ -4037,7 +4047,7 @@ function GraphCanvasInner({
     // spec). Accepting both is what makes the Surface pen's back end work
     // rather than only the one platform that takes the first route.
     const wantsErase = (event) =>
-      isEraserTipEvent(event) || activeToolRef.current?.kind === 'eraser';
+      !readOnlyRef.current && (isEraserTipEvent(event) || activeToolRef.current?.kind === 'eraser');
 
     // Resolve what sits under the pointer through the DOM rather than through
     // ReactFlow's own hit-testing: the eraser has to work against whatever is
@@ -4260,7 +4270,7 @@ function GraphCanvasInner({
 
     const armedPlacement = () => {
       const tool = activeToolRef.current;
-      if (!tool) return null;
+      if (!tool || readOnlyRef.current) return null;
       if (tool.kind === 'select' || tool.kind === 'eraser' || tool.kind === 'freehand') return null;
       if (tool.kind === 'image') return null;
       return tool;
