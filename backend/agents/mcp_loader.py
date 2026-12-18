@@ -155,17 +155,24 @@ class StdioMCPClient:
     def __init__(self, command: List[str], env: Dict[str, str], workspace: str):
         from mcp.client.stdio import StdioServerParameters
 
-        # npx treats its cwd as the npm project: a .npmrc or node_modules there
-        # decides what code runs. The workspace is agent-writable, so the
-        # process starts in a fresh private directory outside it instead.
+        # npx treats its cwd as the npm project and loads $HOME/.npmrc and the
+        # cached package under $HOME/.npm: any of them decides what code runs.
+        # The workspace is agent-writable, so the process starts in a fresh
+        # private directory outside it that also serves as its HOME and cache.
         self.cwd = tempfile.mkdtemp(prefix="communityoverview-mcp-")
         real_cwd = os.path.realpath(self.cwd)
         real_workspace = os.path.realpath(workspace)
         if os.path.commonpath([real_cwd, real_workspace]) in (real_cwd, real_workspace):
             os.rmdir(self.cwd)
             raise ValueError("the temp directory overlaps the agent workspace")
+        env = {
+            **env,
+            "HOME": self.cwd,
+            "npm_config_cache": os.path.join(self.cwd, ".npm"),
+            "npm_config_userconfig": os.path.join(self.cwd, ".npmrc"),
+        }
         self._params = StdioServerParameters(
-            command=command[0], args=list(command[1:]), env=env or None, cwd=self.cwd
+            command=command[0], args=list(command[1:]), env=env, cwd=self.cwd
         )
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(
@@ -308,6 +315,13 @@ def _prepare_workspace() -> str:
     unsafe = _unsafe_workspace_reason(root)
     if unsafe:
         raise ValueError(f"Agent workspace is not private: {unsafe}")
+    # Agents could otherwise write the service user's own dotfiles (.npmrc,
+    # shell and tool configs), which other processes of this user trust.
+    home = os.path.expanduser("~")
+    if os.path.isabs(home):
+        real_root = os.path.realpath(root)
+        if os.path.commonpath([real_root, os.path.realpath(home)]) == real_root:
+            raise ValueError("Agent workspace must not be HOME or contain it")
     return root
 
 
@@ -851,8 +865,9 @@ class MCPLoader:
 
         Any configuration other than the pinned command is refused outright,
         and the server is spawned from fs_server_command() with only the
-        default inherited environment, from a cwd outside the workspace (see
-        StdioMCPClient). A server that cannot start (no Node.js
+        default inherited environment, from a cwd outside the workspace that is
+        also its HOME and npm cache (see StdioMCPClient). A workspace that is
+        HOME or contains it is refused (see _prepare_workspace). A server that cannot start (no Node.js
         in the image, no network for npx) falls back to the built-in executor,
         which is confined to the same workspace, so agents keep their file tools.
         """

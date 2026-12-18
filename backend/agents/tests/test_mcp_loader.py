@@ -171,9 +171,11 @@ def read_file(path: str) -> str:
 
 @server.tool()
 def list_directory(path: str) -> str:
+    import json
     import os
 
-    return os.getcwd()
+    keys = ("HOME", "npm_config_cache", "npm_config_userconfig")
+    return json.dumps({"cwd": os.getcwd(), **{k: os.environ.get(k) for k in keys}})
 
 
 @server.tool()
@@ -203,10 +205,10 @@ class TestFilesystemServer:
         return [sys.executable, script]
 
     def test_fs_tools_reach_the_spawned_server(self, tmp_path, workspace, monkeypatch):
-        """Calls route to the server, which runs outside the agent-writable workspace.
+        """Calls route to the server, whose cwd, HOME and npm config are private.
 
-        npx reads .npmrc and node_modules from its cwd, so a cwd inside the
-        workspace would let an agent choose the code the next start runs.
+        npx reads .npmrc and node_modules from its cwd and $HOME, so any of them
+        inside the workspace would let an agent choose the code the next start runs.
         """
         (workspace / "a.txt").write_text("hi", encoding="utf-8")
         integration = self._pin(monkeypatch, *self._fake_server(tmp_path), workspace)
@@ -215,14 +217,38 @@ class TestFilesystemServer:
             tools = loader.connect(integration)
             execute = loader.create_tool_executor()
             result = execute("FS__read_file", {"path": "a.txt"})
-            cwd = Path(execute("FS__list_directory", {"path": "."})["content"])
+            seen = json.loads(execute("FS__list_directory", {"path": "."})["content"])
         finally:
             loader.disconnect_all()
 
+        cwd = Path(seen["cwd"])
         assert sorted(t.original_name for t in tools) == ["list_directory", "read_file"]
         assert result == {"content": "served:hi"}
         assert workspace.resolve() not in [cwd.resolve(), *cwd.resolve().parents]
+        assert Path(seen["HOME"]) == cwd
+        assert Path(seen["npm_config_cache"]).parent == cwd
+        assert Path(seen["npm_config_userconfig"]).parent == cwd
         assert not cwd.exists()
+
+    @pytest.mark.parametrize("home_below", ["", "sub"])
+    def test_a_workspace_that_is_or_contains_home_is_never_spawned_on(
+        self, tmp_path, workspace, monkeypatch, caplog, home_below
+    ):
+        """Agents could rewrite HOME's .npmrc or npm cache; the built-in executor serves."""
+        (workspace / "a.txt").write_text("hi", encoding="utf-8")
+        home = workspace / home_below
+        home.mkdir(exist_ok=True)
+        monkeypatch.setenv("HOME", str(home))
+        integration = self._pin(monkeypatch, *self._fake_server(tmp_path), workspace)
+        loader = MCPLoader([integration])
+        with caplog.at_level(logging.WARNING, logger=mcp_loader.__name__):
+            loader.connect(integration)
+
+        result = loader.create_tool_executor()("FS__read_file", {"path": "a.txt"})
+
+        assert loader._connections["FS"].client is None
+        assert result == {"path": "a.txt", "content": "hi"}
+        assert [r.levelno for r in caplog.records] == [logging.WARNING]
 
     @pytest.mark.parametrize("enabled", [True, False])
     @pytest.mark.parametrize(
