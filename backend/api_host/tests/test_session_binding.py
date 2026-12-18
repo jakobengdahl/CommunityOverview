@@ -46,6 +46,11 @@ def client(staged_config, mock_llm_provider):
         yield TestClient(create_app(staged_config))
 
 
+def _uid(label):
+    """A node id the server keeps: entry points replace non-UUID ids."""
+    return str(uuid.uuid5(uuid.NAMESPACE_OID, label))
+
+
 def _node(client, node_id):
     return client.app.state.graph_storage.get_node(node_id)
 
@@ -63,7 +68,7 @@ def _add(client, headers, node_id="s1"):
         "/api/nodes",
         headers=headers,
         json={
-            "nodes": [{"id": node_id, "type": "Actor", "name": node_id}],
+            "nodes": [{"id": _uid(node_id), "type": "Actor", "name": node_id}],
             "edges": [],
         },
     )
@@ -74,15 +79,15 @@ def test_a_rest_write_in_a_staged_session_stages_and_the_graph_is_untouched(clie
     response = _add(client, {SESSION_ID_HEADER: sid})
     assert response.status_code == 200
     assert response.json()["staged"] is True
-    assert _node(client, "s1") is None
-    assert client.get("/api/nodes/s1").status_code == 404
+    assert _node(client, _uid("s1")) is None
+    assert client.get(f"/api/nodes/{_uid('s1')}").status_code == 404
 
 
 def test_without_the_header_the_same_write_lands_as_before(client):
     _staged(client)
     response = _add(client, {})
     assert response.status_code == 200 and "staged" not in response.json()
-    assert _node(client, "s1") is not None
+    assert _node(client, _uid("s1")) is not None
 
 
 @pytest.mark.parametrize(
@@ -98,7 +103,7 @@ def test_a_header_that_does_not_resolve_is_refused_and_nothing_lands(
     response = _add(client, headers)
     assert response.status_code == status
     assert response.json()["detail"]["error"] == code
-    assert _node(client, "s1") is None
+    assert _node(client, _uid("s1")) is None
 
 
 def test_two_different_session_headers_are_a_mismatch(client):
@@ -106,11 +111,14 @@ def test_two_different_session_headers_are_a_mismatch(client):
     response = client.post(
         "/api/nodes",
         headers=[(SESSION_ID_HEADER, sid), (SESSION_ID_HEADER, UNKNOWN)],
-        json={"nodes": [{"id": "s1", "type": "Actor", "name": "s1"}], "edges": []},
+        json={
+            "nodes": [{"id": _uid("s1"), "type": "Actor", "name": "s1"}],
+            "edges": [],
+        },
     )
     assert response.status_code == 400
     assert response.json()["detail"]["error"] == "session_mismatch"
-    assert _node(client, "s1") is None
+    assert _node(client, _uid("s1")) is None
 
 
 @pytest.mark.parametrize(
@@ -152,17 +160,17 @@ def test_a_composing_read_in_a_staged_session_answers_from_the_composed_view(
         json={
             "nodes": [
                 {
-                    "id": "staged-only",
+                    "id": _uid("staged-only"),
                     "type": "Actor",
                     "name": "staged-only",
                     "tags": ["staged-only"],
                 },
-                {"id": "staged-agent", "type": "Agent", "name": "staged-agent"},
+                {"id": _uid("staged-agent"), "type": "Agent", "name": "staged-agent"},
             ],
             "edges": [],
         },
     )
-    modes = "/agents/modes?agent_id=staged-agent"
+    modes = f"/agents/modes?agent_id={_uid('staged-agent')}"
     staged_agent = client.get(modes, headers={SESSION_ID_HEADER: sid})
     assert staged_agent.json()["agent"]["agent_mode"] == "manual"
     assert client.get(modes).status_code == 404
@@ -172,7 +180,7 @@ def test_a_composing_read_in_a_staged_session_answers_from_the_composed_view(
     plain = client.post("/api/search", json=query)
     assert composed.status_code == 200
     assert [(n["id"], n["staged_state"]) for n in composed.json()["nodes"]] == [
-        ("staged-only", "created")
+        (_uid("staged-only"), "created")
     ]
     assert plain.json()["nodes"] == []
 
@@ -181,9 +189,12 @@ def test_a_direct_session_header_changes_nothing(client):
     sid = client.post("/api/sessions", json={"name": "plain"}).json()["id"]
     response = _add(client, {SESSION_ID_HEADER: sid})
     assert response.status_code == 200 and "staged" not in response.json()
-    assert _node(client, "s1") is not None
+    assert _node(client, _uid("s1")) is not None
     assert (
-        client.get("/api/nodes/s1", headers={SESSION_ID_HEADER: sid}).status_code == 200
+        client.get(
+            f"/api/nodes/{_uid('s1')}", headers={SESSION_ID_HEADER: sid}
+        ).status_code
+        == 200
     )
 
 
@@ -200,7 +211,7 @@ def test_direct_to_staged_over_rest_then_writes_stage(client):
     assert response.status_code == 200
     assert response.json()["write_mode"] == "staged"
     assert _add(client, {SESSION_ID_HEADER: sid}).json()["staged"] is True
-    assert _node(client, "s1") is None
+    assert _node(client, _uid("s1")) is None
 
 
 def test_deleting_a_staged_session_with_work_needs_discard_staged_and_retires_it(
@@ -261,19 +272,19 @@ def test_an_mcp_write_naming_a_staged_session_stages(client):
     sid = _staged(client)
     tools = client.app.state.tools_map
     result = tools["add_nodes"](
-        nodes=[{"id": "m1", "type": "Actor", "name": "m1"}],
+        nodes=[{"id": _uid("m1"), "type": "Actor", "name": "m1"}],
         edges=[],
         visualization_session_id=sid,
     )
     assert result["staged"] is True
-    assert _node(client, "m1") is None
+    assert _node(client, _uid("m1")) is None
     unknown = tools["add_nodes"](
-        nodes=[{"id": "m2", "type": "Actor", "name": "m2"}],
+        nodes=[{"id": _uid("m2"), "type": "Actor", "name": "m2"}],
         edges=[],
         visualization_session_id=UNKNOWN,
     )
     assert unknown["error"] == "session_not_found"
-    assert _node(client, "m2") is None
+    assert _node(client, _uid("m2")) is None
 
 
 def test_an_mcp_header_and_argument_naming_two_sessions_are_a_mismatch(client):
@@ -479,7 +490,7 @@ def test_an_invalid_staged_patch_is_422_like_a_direct_one(client):
     sid = _staged(client)
     _add(client, {})
     response = client.patch(
-        "/api/nodes/s1",
+        f"/api/nodes/{_uid('s1')}",
         headers={SESSION_ID_HEADER: sid},
         json={"updates": {"description": "x" * 2001}},
     )
@@ -533,7 +544,7 @@ def _call_add(client, mcp_session, node_id, rpc_id, headers=None):
         {
             "name": "add_nodes",
             "arguments": {
-                "nodes": [{"id": node_id, "type": "Actor", "name": node_id}],
+                "nodes": [{"id": _uid(node_id), "type": "Actor", "name": node_id}],
                 "edges": [],
             },
         },
@@ -554,12 +565,12 @@ def test_over_the_mcp_transport_a_call_acts_in_its_own_header_session(transport)
     mcp_session = _open_mcp(transport)
     _call_add(transport, mcp_session, "p1", 2, {SESSION_ID_HEADER: staged})
     store = transport.app.state.write_modes.layer_store
-    assert _node(transport, "p1") is None
-    assert [e["entity_id"] for e in store.load_layer(staged)] == ["p1"]
+    assert _node(transport, _uid("p1")) is None
+    assert [e["entity_id"] for e in store.load_layer(staged)] == [_uid("p1")]
     # A later call without the header, on a connection opened in no session,
     # is in no session at all.
     _call_add(transport, mcp_session, "p2", 3)
-    assert _node(transport, "p2") is not None
+    assert _node(transport, _uid("p2")) is not None
 
 
 def test_an_mcp_connection_opened_in_a_session_stays_in_it(transport):
@@ -571,9 +582,9 @@ def test_an_mcp_connection_opened_in_a_session_stays_in_it(transport):
         refused = _call_add(transport, mcp_session, f"x{rpc_id}", rpc_id, headers)
         assert "session_mismatch" in refused.text
         assert staged not in refused.text
-        assert _node(transport, f"x{rpc_id}") is None
+        assert _node(transport, _uid(f"x{rpc_id}")) is None
     store = transport.app.state.write_modes.layer_store
-    assert [e["entity_id"] for e in store.load_layer(staged)] == ["p1"]
+    assert [e["entity_id"] for e in store.load_layer(staged)] == [_uid("p1")]
     assert store.load_layer(other) == []
 
 
@@ -668,7 +679,11 @@ async def test_an_sse_mcp_connection_opened_in_a_session_stays_in_it(client):
                         "name": "add_nodes",
                         "arguments": {
                             "nodes": [
-                                {"id": f"sse{rpc_id}", "type": "Actor", "name": "SSE"}
+                                {
+                                    "id": _uid(f"sse{rpc_id}"),
+                                    "type": "Actor",
+                                    "name": "SSE",
+                                }
                             ],
                             "edges": [],
                         },
@@ -682,9 +697,9 @@ async def test_an_sse_mcp_connection_opened_in_a_session_stays_in_it(client):
                 else:
                     assert "session_mismatch" in result
                     assert staged not in result
-                assert _node(client, f"sse{rpc_id}") is None
+                assert _node(client, _uid(f"sse{rpc_id}")) is None
         store = client.app.state.write_modes.layer_store
-        assert [e["entity_id"] for e in store.load_layer(staged)] == ["sse2"]
+        assert [e["entity_id"] for e in store.load_layer(staged)] == [_uid("sse2")]
         assert store.load_layer(other) == []
     finally:
         stream.cancel()
@@ -727,11 +742,11 @@ def test_the_archive_route_stages_in_a_staged_session(client):
     response = client.post(
         "/api/nodes/archive",
         headers={SESSION_ID_HEADER: sid},
-        json={"node_ids": ["s1"], "archived": True},
+        json={"node_ids": [_uid("s1")], "archived": True},
     )
     assert response.status_code == 200, response.text
     assert response.json()["staged"] is True
-    assert _node(client, "s1").archived is False
+    assert _node(client, _uid("s1")).archived is False
 
 
 def test_layer_full_is_422_over_rest(staged_config, mock_llm_provider):
@@ -768,7 +783,7 @@ def test_mcp_session_tools_ask_the_hook_and_forward_discard(client, asked):
     tools["set_session_write_mode"](session_id=other, write_mode="staged")
     assert any(c["target"] == "set_session_write_mode" for c in asked)
     tools["add_nodes"](
-        nodes=[{"id": "m1", "type": "Actor", "name": "m1"}],
+        nodes=[{"id": _uid("m1"), "type": "Actor", "name": "m1"}],
         edges=[],
         visualization_session_id=sid,
     )
@@ -819,7 +834,7 @@ def test_a_stale_expected_session_seq_is_409_over_rest(client):
         "/api/nodes",
         headers={SESSION_ID_HEADER: sid},
         json={
-            "nodes": [{"id": "s2", "type": "Actor", "name": "s2"}],
+            "nodes": [{"id": _uid("s2"), "type": "Actor", "name": "s2"}],
             "edges": [],
             "expected_session_seq": 0,
         },
@@ -853,7 +868,7 @@ def test_a_session_known_only_by_its_push_channel_writes_directly(client):
     client.app.state.session_registry.get_or_create(sid)
     response = _add(client, {SESSION_ID_HEADER: sid})
     assert response.status_code == 200 and "staged" not in response.json()
-    assert _node(client, "s1") is not None
+    assert _node(client, _uid("s1")) is not None
 
 
 def test_the_widget_tool_composes_in_a_session_header_per_message(transport):
@@ -921,7 +936,7 @@ def test_a_read_tool_naming_a_staged_session_composes_in_it(client):
         query="staged-only", visualization_session_id=sid
     )
     assert [(n["id"], n["staged_state"]) for n in result["nodes"]] == [
-        ("staged-only", "created")
+        (_uid("staged-only"), "created")
     ]
 
 
@@ -936,12 +951,12 @@ def test_a_bound_header_naming_an_unknown_session_is_not_a_push(client):
 @pytest.mark.parametrize("falsy", ["", 0, False, [], {}])
 def test_a_falsy_non_string_session_argument_is_not_read_as_none(client, falsy):
     result = client.app.state.tools_map["add_nodes"](
-        nodes=[{"id": "z", "type": "Actor", "name": "z"}],
+        nodes=[{"id": _uid("z"), "type": "Actor", "name": "z"}],
         edges=[],
         visualization_session_id=falsy,
     )
     assert result["error"] == "session_not_found"
-    assert client.app.state.graph_storage.get_node("z") is None
+    assert client.app.state.graph_storage.get_node(_uid("z")) is None
 
 
 def test_an_empty_push_argument_still_means_no_push(client):
@@ -1000,7 +1015,10 @@ def test_each_mcp_message_carries_its_own_authorization_headers(
             mcp_session = _open_mcp(
                 c, {"x-communityoverview-workspace-id": "opened-with"}
             )
-            args = {"nodes": [{"id": "q1", "type": "Actor", "name": "q"}], "edges": []}
+            args = {
+                "nodes": [{"id": _uid("q1"), "type": "Actor", "name": "q"}],
+                "edges": [],
+            }
             _call(
                 c,
                 mcp_session,
@@ -1009,7 +1027,10 @@ def test_each_mcp_message_carries_its_own_authorization_headers(
                 2,
                 {"x-communityoverview-workspace-id": "ws-per-message"},
             )
-            args2 = {"nodes": [{"id": "q2", "type": "Actor", "name": "q"}], "edges": []}
+            args2 = {
+                "nodes": [{"id": _uid("q2"), "type": "Actor", "name": "q"}],
+                "edges": [],
+            }
             _call(c, mcp_session, "add_nodes", args2, 3)
     assert seen[0] == "ws-per-message"
     assert seen[-1] == ""
@@ -1078,18 +1099,21 @@ def test_a_staged_session_is_never_materialised_past_the_hook(
 def test_rest_delete_nodes_in_a_staged_session_stages_a_tombstone(client):
     client.post(
         "/api/nodes",
-        json={"nodes": [{"id": "m1", "type": "Actor", "name": "m1"}], "edges": []},
+        json={
+            "nodes": [{"id": _uid("m1"), "type": "Actor", "name": "m1"}],
+            "edges": [],
+        },
     )
     sid = _staged(client)
     response = client.request(
         "DELETE",
         "/api/nodes",
         headers={SESSION_ID_HEADER: sid},
-        json={"node_ids": ["m1"], "confirmed": True},
+        json={"node_ids": [_uid("m1")], "confirmed": True},
     )
     assert response.status_code == 200, response.text
     assert response.json().get("staged") is True
-    assert _node(client, "m1") is not None
+    assert _node(client, _uid("m1")) is not None
 
 
 def test_an_instance_that_cannot_read_the_stores_records_acts_in_no_session(
@@ -1111,13 +1135,13 @@ def test_an_instance_that_cannot_read_the_stores_records_acts_in_no_session(
         tools["search_graph"](query="x", visualization_session_id=sid),
         tools["delete_visualization_session"](session_id=sid, confirm=True),
         tools["add_nodes"](
-            nodes=[{"id": "u", "type": "Actor", "name": "u"}],
+            nodes=[{"id": _uid("u"), "type": "Actor", "name": "u"}],
             edges=[],
             visualization_session_id=sid,
         ),
     ):
         assert result["error"] == "staged_unsupported"
-    assert _node(client, "u") is None
+    assert _node(client, _uid("u")) is None
     # A request naming no session is untouched.
     assert _add(client, {}, "plain").status_code == 200
 
@@ -1154,15 +1178,17 @@ def test_a_staged_sessions_own_canvas_resolves_its_staged_nodes(client):
     sid = _staged(client)
     _add(client, {SESSION_ID_HEADER: sid}, node_id="staged-only")
     tools = client.app.state.tools_map
-    added = tools["add_nodes_to_session"](session_id=sid, node_ids=["staged-only"])
+    added = tools["add_nodes_to_session"](
+        session_id=sid, node_ids=[_uid("staged-only")]
+    )
     assert added["success"] is True, added
     layout = tools["get_visualization_layout"](session_id=sid)
     assert [(n["id"], n["type"], n["staged_state"]) for n in layout["nodes"]] == [
-        ("staged-only", "Actor", "created")
+        (_uid("staged-only"), "Actor", "created")
     ]
     resolved = client.get(f"/api/sessions/{sid}", params={"resolve": "true"}).json()
     assert [(n["id"], n["staged_state"]) for n in resolved["resolved"]["nodes"]] == [
-        ("staged-only", "created")
+        (_uid("staged-only"), "created")
     ]
 
 
@@ -1173,7 +1199,12 @@ def test_similarity_and_subtypes_compose_over_rest(client):
         headers={SESSION_ID_HEADER: sid},
         json={
             "nodes": [
-                {"id": "n1", "type": "Actor", "name": "Zyxwv", "subtypes": ["Zed"]}
+                {
+                    "id": _uid("n1"),
+                    "type": "Actor",
+                    "name": "Zyxwv",
+                    "subtypes": ["Zed"],
+                }
             ],
             "edges": [],
         },
@@ -1184,7 +1215,9 @@ def test_similarity_and_subtypes_compose_over_rest(client):
     )
     subtypes = client.get("/api/meta/subtypes", headers=headers)
     assert similar.status_code == 200
-    assert [s["node"]["id"] for s in similar.json()["similar_nodes"]][:1] == ["n1"]
+    assert [s["node"]["id"] for s in similar.json()["similar_nodes"]][:1] == [
+        _uid("n1")
+    ]
     assert "Zed" in subtypes.json()["subtypes"].get("Actor", [])
     plain = client.get("/api/meta/subtypes").json()["subtypes"]
     assert "Zed" not in plain.get("Actor", [])
@@ -1227,7 +1260,7 @@ def test_session_resolve_asks_the_hook_as_the_requesting_caller(client):
     sid = _staged(client)
     _add(client, {SESSION_ID_HEADER: sid}, node_id="staged-only")
     client.app.state.tools_map["add_nodes_to_session"](
-        session_id=sid, node_ids=["staged-only"]
+        session_id=sid, node_ids=[_uid("staged-only")]
     )
     seen = []
     hook = client.app.state.graph_service.authorization_hook
@@ -1268,7 +1301,9 @@ def test_streaming_chat_writes_stay_in_the_requested_staged_session(
         {
             "name": "add_nodes",
             "input": {
-                "nodes": [{"id": "streamed", "type": "Actor", "name": "streamed"}],
+                "nodes": [
+                    {"id": _uid("streamed"), "type": "Actor", "name": "streamed"}
+                ],
                 "edges": [],
             },
         }
@@ -1285,7 +1320,9 @@ def test_streaming_chat_writes_stay_in_the_requested_staged_session(
         if line.startswith("data: ")
     ]
     assert steps[-1]["kind"] == "chat_finished"
-    assert _node(client, "streamed") is None
-    staged_node = client.get("/api/nodes/streamed", headers={SESSION_ID_HEADER: sid})
+    assert _node(client, _uid("streamed")) is None
+    staged_node = client.get(
+        f"/api/nodes/{_uid('streamed')}", headers={SESSION_ID_HEADER: sid}
+    )
     assert staged_node.status_code == 200
-    assert staged_node.json()["node"]["id"] == "streamed"
+    assert staged_node.json()["node"]["id"] == _uid("streamed")

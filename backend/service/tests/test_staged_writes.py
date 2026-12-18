@@ -315,6 +315,22 @@ def test_a_node_delete_tombstones_every_incident_edge_in_the_same_op(world):
     assert len({e["session_seq"] for e in result["entries"]}) == 1
 
 
+def test_a_staged_placeholder_id_is_replaced_and_its_edges_follow(world):
+    sid = world.staged_session()
+    with bind_session(sid):
+        result = world.service.add_nodes(
+            [{"id": "new_init", "type": "Actor", "name": "C"}],
+            [{"source": "a", "target": "new_init", "type": "RELATES_TO"}],
+            assign_ids=True,
+        )
+    real = result["id_mapping"]["new_init"]
+    assert result["added_node_ids"] == [real]
+    layer = world.layer(sid)
+    assert ("node", real) in layer and ("node", "new_init") not in layer
+    (edge,) = [e for (kind, _), e in layer.items() if kind == "edge"]
+    assert (edge["staged"]["source"], edge["staged"]["target"]) == ("a", real)
+
+
 def test_an_edge_to_a_tombstoned_node_is_refused(world):
     sid = world.staged_session()
     with bind_session(sid):

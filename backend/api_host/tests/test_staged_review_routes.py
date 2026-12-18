@@ -1,3 +1,4 @@
+# covers: backend/service/staged_review.py
 """The review, merge and discard routes and tools over HTTP and MCP
 (docs/SESSION_OVERLAY_CONTRACT.md §16.2, §16.3), including named entries,
 resolutions, refusal details and per-request authorization."""
@@ -5,6 +6,7 @@ resolutions, refusal details and per-request authorization."""
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from unittest.mock import patch
 
 import pytest
@@ -30,7 +32,13 @@ def _staged(client) -> str:
     return response.json()["id"]
 
 
-def _stage_node(client, sid, node_id="s1", name="Staged"):
+def _uid(label):
+    """A node id REST keeps: it replaces non-UUID ids."""
+    return str(uuid.uuid5(uuid.NAMESPACE_OID, label))
+
+
+def _stage_node(client, sid, node_id=None, name="Staged"):
+    node_id = node_id or _uid("s1")
     response = client.post(
         "/api/nodes",
         headers={SESSION_ID_HEADER: sid},
@@ -50,12 +58,12 @@ def test_diff_merge_over_rest_lands_the_staged_node(client):
     assert diff.status_code == 200
     body = diff.json()
     assert body["count"] == 1
-    assert body["items"][0]["entity_id"] == "s1"
+    assert body["items"][0]["entity_id"] == _uid("s1")
     assert body["items"][0]["status"] == "clean"
     merged = client.post(f"/api/sessions/{sid}/staged/merge", json={"merge_id": "m1"})
     assert merged.status_code == 200, merged.text
     assert merged.json()["merged"][0]["outcome"] == "applied"
-    assert _storage(client).get_node("s1") is not None
+    assert _storage(client).get_node(_uid("s1")) is not None
     assert client.get(f"/api/sessions/{sid}/staged").json()["count"] == 0
 
 
@@ -64,17 +72,17 @@ def test_discard_over_rest_leaves_the_graph_alone(client):
     _stage_node(client, sid)
     response = client.post(f"/api/sessions/{sid}/staged/discard", json={})
     assert response.status_code == 200
-    assert response.json()["removed_entries"] == [["node", "s1"]]
-    assert _storage(client).get_node("s1") is None
+    assert response.json()["removed_entries"] == [["node", _uid("s1")]]
+    assert _storage(client).get_node(_uid("s1")) is None
 
 
 def test_a_merge_or_discard_naming_a_reviewed_version_restaged_since_is_refused(client):
     sid = _staged(client)
     _stage_node(client, sid, name="Reviewed")
     reviewed = client.get(f"/api/sessions/{sid}/staged").json()["items"][0]
-    entry = {"kind": "node", "entity_id": "s1", "version": reviewed["version"]}
+    entry = {"kind": "node", "entity_id": _uid("s1"), "version": reviewed["version"]}
     restaged = client.patch(
-        "/api/nodes/s1",
+        f"/api/nodes/{_uid('s1')}",
         headers={SESSION_ID_HEADER: sid},
         json={"updates": {"name": "Later"}},
     )
@@ -86,7 +94,7 @@ def test_a_merge_or_discard_naming_a_reviewed_version_restaged_since_is_refused(
         response = client.post(f"/api/sessions/{sid}/staged/{path}", json=body)
         assert response.status_code == 409, response.text
         assert response.json()["detail"]["error"] == "merge_raced"
-    assert _storage(client).get_node("s1") is None
+    assert _storage(client).get_node(_uid("s1")) is None
     assert client.get(f"/api/sessions/{sid}/staged").json()["count"] == 1
 
 
@@ -129,8 +137,8 @@ def test_refusals_carry_their_code_and_status(client):
     from backend.core import Node
 
     sid = _staged(client)
-    _stage_node(client, sid, "t", "Mine")
-    storage.add_nodes([Node(id="t", type="Actor", name="Theirs")], [])
+    _stage_node(client, sid, _uid("t"), "Mine")
+    storage.add_nodes([Node(id=_uid("t"), type="Actor", name="Theirs")], [])
     blocked = client.post(f"/api/sessions/{sid}/staged/merge", json={"merge_id": "m"})
     assert blocked.status_code == 409
     assert blocked.json()["detail"]["error"] == "merge_blocked"
@@ -139,7 +147,7 @@ def test_refusals_carry_their_code_and_status(client):
         f"/api/sessions/{sid}/staged/merge",
         json={
             "merge_id": "m",
-            "resolutions": [{"kind": "node", "entity_id": "t", "choice": "nope"}],
+            "resolutions": [{"kind": "node", "entity_id": _uid("t"), "choice": "nope"}],
         },
     )
     assert bad.status_code == 422
@@ -155,20 +163,20 @@ def test_refusals_carry_their_code_and_status(client):
 def test_the_mcp_tools_review_merge_and_discard(client):
     tools = client.app.state.tools_map
     sid = _staged(client)
-    _stage_node(client, sid, "s1")
-    _stage_node(client, sid, "s2")
+    _stage_node(client, sid, _uid("s1"))
+    _stage_node(client, sid, _uid("s2"))
     diff = tools["get_staged_changes"](session_id=sid)
     assert diff["count"] == 2
     merged = tools["merge_staged_changes"](
         session_id=sid,
         merge_id="mcp-1",
-        entries=[{"kind": "node", "entity_id": "s1"}],
+        entries=[{"kind": "node", "entity_id": _uid("s1")}],
     )
     assert merged["success"] is True, merged
-    assert _storage(client).get_node("s1") is not None
+    assert _storage(client).get_node(_uid("s1")) is not None
     discarded = tools["discard_staged_changes"](session_id=sid)
-    assert discarded["removed_entries"] == [["node", "s2"]]
-    assert _storage(client).get_node("s2") is None
+    assert discarded["removed_entries"] == [["node", _uid("s2")]]
+    assert _storage(client).get_node(_uid("s2")) is None
     with bind_session(UNKNOWN):
         mismatch = tools["get_staged_changes"](session_id=sid)
     assert mismatch["error"] == "session_mismatch"
@@ -180,51 +188,51 @@ def test_the_mcp_tools_review_merge_and_discard(client):
 # RA06
 def test_discard_over_rest_removes_only_the_named_entries(client):
     sid = _staged(client)
-    _stage_node(client, sid, "s1")
-    _stage_node(client, sid, "s2")
+    _stage_node(client, sid, _uid("s1"))
+    _stage_node(client, sid, _uid("s2"))
     r = client.post(
         f"/api/sessions/{sid}/staged/discard",
-        json={"entries": [{"kind": "node", "entity_id": "s1"}]},
+        json={"entries": [{"kind": "node", "entity_id": _uid("s1")}]},
     )
-    assert r.json()["removed_entries"] == [["node", "s1"]]
+    assert r.json()["removed_entries"] == [["node", _uid("s1")]]
     assert client.get(f"/api/sessions/{sid}/staged").json()["count"] == 1
 
 
 # RA08
 def test_merge_over_rest_merges_only_the_named_entries(client):
     sid = _staged(client)
-    _stage_node(client, sid, "s1")
-    _stage_node(client, sid, "s2")
+    _stage_node(client, sid, _uid("s1"))
+    _stage_node(client, sid, _uid("s2"))
     r = client.post(
         f"/api/sessions/{sid}/staged/merge",
-        json={"merge_id": "m", "entries": [{"kind": "node", "entity_id": "s1"}]},
+        json={"merge_id": "m", "entries": [{"kind": "node", "entity_id": _uid("s1")}]},
     )
     assert r.status_code == 200, r.text
-    assert _storage(client).get_node("s2") is None
+    assert _storage(client).get_node(_uid("s2")) is None
 
 
 # RA07
 def test_merge_over_rest_carries_the_resolutions(client):
     sid = _staged(client)
-    _stage_node(client, sid, "t", "Mine")
-    _storage(client).add_nodes([Node(id="t", type="Actor", name="Theirs")], [])
+    _stage_node(client, sid, _uid("t"), "Mine")
+    _storage(client).add_nodes([Node(id=_uid("t"), type="Actor", name="Theirs")], [])
     r = client.post(
         f"/api/sessions/{sid}/staged/merge",
         json={
             "merge_id": "m",
             "resolutions": [
-                {"kind": "node", "entity_id": "t", "choice": "take_session"}
+                {"kind": "node", "entity_id": _uid("t"), "choice": "take_session"}
             ],
         },
     )
     assert r.status_code == 200, r.text
-    assert _storage(client).get_node("t").name == "Mine"
+    assert _storage(client).get_node(_uid("t")).name == "Mine"
 
 
 # RA05 / RA12 / RA13 / RA14
 def test_refusal_details_and_statuses(client):
     sid, other = _staged(client), _staged(client)
-    _stage_node(client, sid, "s1")
+    _stage_node(client, sid, _uid("s1"))
     raced = client.post(
         f"/api/sessions/{sid}/staged/merge",
         json={"merge_id": "m1", "entries": [{"kind": "node", "entity_id": "zz"}]},
@@ -240,8 +248,15 @@ def test_refusal_details_and_statuses(client):
         "/api/nodes",
         headers={SESSION_ID_HEADER: other},
         json={
-            "nodes": [{"id": "n", "type": "Actor", "name": "N"}],
-            "edges": [{"id": "e", "source": "n", "target": "n", "type": "RELATES_TO"}],
+            "nodes": [{"id": _uid("n"), "type": "Actor", "name": "N"}],
+            "edges": [
+                {
+                    "id": "e",
+                    "source": _uid("n"),
+                    "target": _uid("n"),
+                    "type": "RELATES_TO",
+                }
+            ],
         },
     )
     assert inc.status_code == 200, inc.text
@@ -257,21 +272,23 @@ def test_refusal_details_and_statuses(client):
 def test_mcp_discard_honours_entries_and_merge_honours_resolutions(client):
     tools = client.app.state.tools_map
     sid = _staged(client)
-    _stage_node(client, sid, "s1")
-    _stage_node(client, sid, "s2")
+    _stage_node(client, sid, _uid("s1"))
+    _stage_node(client, sid, _uid("s2"))
     d = tools["discard_staged_changes"](
-        session_id=sid, entries=[{"kind": "node", "entity_id": "s1"}]
+        session_id=sid, entries=[{"kind": "node", "entity_id": _uid("s1")}]
     )
-    assert d["removed_entries"] == [["node", "s1"]]
-    _stage_node(client, sid, "t", "Mine")
-    _storage(client).add_nodes([Node(id="t", type="Actor", name="Theirs")], [])
+    assert d["removed_entries"] == [["node", _uid("s1")]]
+    _stage_node(client, sid, _uid("t"), "Mine")
+    _storage(client).add_nodes([Node(id=_uid("t"), type="Actor", name="Theirs")], [])
     m = tools["merge_staged_changes"](
         session_id=sid,
         merge_id="mm",
-        resolutions=[{"kind": "node", "entity_id": "t", "choice": "take_session"}],
+        resolutions=[
+            {"kind": "node", "entity_id": _uid("t"), "choice": "take_session"}
+        ],
     )
     assert m["success"] is True, m
-    assert _storage(client).get_node("t").name == "Mine"
+    assert _storage(client).get_node(_uid("t")).name == "Mine"
 
 
 @pytest.mark.parametrize(
@@ -321,7 +338,7 @@ def test_review_routes_authorize_using_each_requests_headers(
             context.graph_operation,
             context.session_id,
         ) == (action, target, operation, session)
-    assert _storage(client).get_node("s1") is None
+    assert _storage(client).get_node(_uid("s1")) is None
     allowed = client.request(
         method,
         f"/api/sessions/{sid}/{suffix}",

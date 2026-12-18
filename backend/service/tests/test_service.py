@@ -4,6 +4,8 @@ Unit tests for GraphService.
 Tests the business logic layer in isolation.
 """
 
+import uuid
+
 from backend.service import GraphService
 
 
@@ -188,6 +190,50 @@ class TestGraphServiceCRUD:
         assert result["success"] is True
         assert len(result["added_node_ids"]) == 2
         assert len(result["added_edge_ids"]) == 1
+
+    def test_assign_ids_replaces_placeholders_and_keeps_uuids_and_existing_ids(
+        self, empty_service: GraphService
+    ):
+        """A placeholder id becomes a server UUID that edges follow; a UUID
+        and an existing node's id are kept."""
+        empty_service.add_nodes(
+            nodes=[{"id": "existing", "type": "Actor", "name": "Old"}], edges=[]
+        )
+        own = str(uuid.uuid4())
+        result = empty_service.add_nodes(
+            nodes=[
+                {"id": "new_init", "type": "Initiative", "name": "Init"},
+                {"id": own, "type": "Actor", "name": "Own"},
+            ],
+            edges=[
+                {"source": "existing", "target": "new_init", "type": "BELONGS_TO"},
+                {"source": own, "target": "new_init", "type": "BELONGS_TO"},
+            ],
+            assign_ids=True,
+        )
+
+        assert result["success"] is True
+        real = result["id_mapping"]["new_init"]
+        assert result["id_mapping"] == {"new_init": real}
+        assert str(uuid.UUID(real)) == real
+        assert set(result["added_node_ids"]) == {real, own}
+        storage = empty_service._storage
+        assert "new_init" not in storage.nodes
+        assert {(e.source, e.target) for e in storage.edges.values()} == {
+            ("existing", real),
+            (own, real),
+        }
+
+    def test_without_assign_ids_a_supplied_id_is_kept(
+        self, empty_service: GraphService
+    ):
+        """Internal callers (imports, templates) keep the ids they supply."""
+        result = empty_service.add_nodes(
+            nodes=[{"id": "n1", "type": "Actor", "name": "Actor 1"}], edges=[]
+        )
+
+        assert result["added_node_ids"] == ["n1"]
+        assert "id_mapping" not in result
 
     def test_agent_batch_write_rejects_inapplicable_edge(
         self, empty_service: GraphService

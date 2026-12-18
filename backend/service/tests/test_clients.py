@@ -144,15 +144,23 @@ class TestRESTAPIClient:
         assert response.status_code == 404
 
     def test_add_nodes_endpoint(self, api_client):
-        """Test POST /api/graph/nodes endpoint."""
+        """POST /api/graph/nodes replaces a placeholder id; edges follow it."""
         response = api_client.post(
             "/api/graph/nodes",
-            json={"nodes": [{"type": "Actor", "name": "New REST Actor"}], "edges": []},
+            json={
+                "nodes": [
+                    {"type": "Actor", "name": "New REST Actor"},
+                    {"id": "tmp", "type": "Actor", "name": "Placeholder Actor"},
+                ],
+                "edges": [{"source": "New REST Actor", "target": "tmp"}],
+            },
         )
         assert response.status_code == 200
         data = response.json()
         assert data["success"] is True
-        assert len(data["added_node_ids"]) == 1
+        assert len(data["added_node_ids"]) == 2
+        assert data["id_mapping"]["tmp"] in data["added_node_ids"]
+        assert api_client.get("/api/graph/nodes/tmp").status_code == 404
 
     def test_update_node_endpoint(self, populated_api_client):
         """Test PATCH /api/graph/nodes/{id} endpoint."""
@@ -456,10 +464,12 @@ class TestMCPClient:
         """Test MCP add_nodes tool."""
         tools_map, service = mcp_tools
         result = tools_map["add_nodes"](
-            nodes=[{"type": "Actor", "name": "MCP Added Actor"}], edges=[]
+            nodes=[{"id": "new_init", "type": "Actor", "name": "MCP Added Actor"}],
+            edges=[],
         )
 
         assert result["success"] is True
+        assert result["added_node_ids"] == [result["id_mapping"]["new_init"]]
         # Verify via service
         stats = service.get_graph_stats()
         assert stats["total_nodes"] == 1
@@ -695,12 +705,12 @@ class TestMultiClientScenarios:
         mcp_tools = register_mcp_tools(mock_mcp, service)
 
         # Client 1 (MCP) adds a node
-        mcp_tools["add_nodes"](
+        added = mcp_tools["add_nodes"](
             nodes=[{"id": "shared-1", "type": "Actor", "name": "Shared Node"}], edges=[]
         )
 
         # Client 2 should see the node
-        result = service.get_node_details("shared-1")
+        result = service.get_node_details(added["id_mapping"]["shared-1"])
         assert result["success"] is True
 
     def test_llm_workflow_simulation(self, temp_dir):

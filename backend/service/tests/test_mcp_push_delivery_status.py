@@ -64,7 +64,7 @@ def _wire(tmp_path, *, with_registry=True, with_manager=True, session_manager=No
     tools = register_mcp_tools(
         mock_mcp, service, session_registry=registry, session_manager=manager
     )
-    tools["add_nodes"](
+    service.add_nodes(
         nodes=[
             {"id": "alpha", "type": "Actor", "name": "Alpha"},
             {"id": "beta", "type": "Actor", "name": "Beta"},
@@ -359,7 +359,7 @@ async def test_a_session_auto_add_agent_does_not_make_a_push_delivered(tmp_path)
         session_manager=manager,
         auto_add_registry=SessionAutoAddRegistry(),
     )
-    tools["add_nodes"](
+    service.add_nodes(
         nodes=[{"id": "alpha", "type": "Actor", "name": "Alpha"}], edges=[]
     )
     session_id = _new_session(tools)
@@ -1203,7 +1203,7 @@ def test_an_attached_consumer_whose_enqueue_failed_is_not_delivered(tmp_path):
     tools = register_mcp_tools(
         mock_mcp, service, session_registry=_EnqueueFailsRegistry()
     )
-    tools["add_nodes"](
+    service.add_nodes(
         nodes=[{"id": "alpha", "type": "Actor", "name": "Alpha"}], edges=[]
     )
 
@@ -1270,7 +1270,7 @@ def test_a_registry_that_cannot_report_consumers_makes_no_delivery_claim(tmp_pat
     mock_mcp = Mock()
     mock_mcp.tool = MagicMock(return_value=lambda f: f)
     tools = register_mcp_tools(mock_mcp, service, session_registry=blind)
-    tools["add_nodes"](
+    service.add_nodes(
         nodes=[{"id": "alpha", "type": "Actor", "name": "Alpha"}], edges=[]
     )
 

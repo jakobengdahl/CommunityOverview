@@ -1042,8 +1042,17 @@ class GraphService:
         expect_absent: bool = False,
         expected_session_seq: Optional[int] = None,
         allow_federated_endpoints: bool = True,
+        assign_ids: bool = False,
     ) -> Dict[str, Any]:
-        return self._write(
+        """``assign_ids``: callers outside the server (MCP, REST, chat) may
+        name a new node with a placeholder id; it gets a server id and the
+        result's ``id_mapping`` maps placeholder to real id."""
+        id_mapping: Dict[str, str] = {}
+        if assign_ids:
+            nodes, edges, id_mapping = mutations.assign_node_ids(
+                nodes, edges, lambda node_id: node_id in self._storage.nodes
+            )
+        result = self._write(
             "add_nodes",
             expected_session_seq,
             partial(
@@ -1059,6 +1068,9 @@ class GraphService:
             added_node_ids=[],
             added_edge_ids=[],
         )
+        if id_mapping and isinstance(result, dict):
+            result["id_mapping"] = id_mapping
+        return result
 
     def _add_nodes_resolved(
         self,

@@ -1,3 +1,4 @@
+# covers: backend/service/json_response.py, backend/service/rest_api.py
 """
 Stored graph content that json.loads accepts must not make JSON responses 500.
 
@@ -36,6 +37,8 @@ from backend.service.serializers import (
 )
 
 LONE_SURROGATE = "\ud800"
+# REST add keeps a UUID id and replaces any other.
+KEPT_ID = "6f1c2b9e-0d4a-4e57-9a3b-2c8d7e5f1a90"
 
 
 def _nested(depth: int) -> dict:
@@ -160,11 +163,13 @@ class TestDeeplyNestedMetadata:
     def test_rest_write_and_read_past_the_old_depth_limit(self, client):
         # Past Pydantic's serializer depth; shallow enough that the request
         # parser accepts it on Python 3.11, whose C json recurses per level.
-        body = '{"nodes":[{"id":"deeper","type":"Actor","name":"Deeper","metadata":'
+        body = (
+            f'{{"nodes":[{{"id":"{KEPT_ID}","type":"Actor","name":"Deeper","metadata":'
+        )
         body += '{"a":' * 800 + "{}" + "}" * 800 + '}],"edges":[]}'
 
         assert _post_raw(client, "/api/nodes", body).status_code == 200
-        response = client.get("/api/nodes/deeper")
+        response = client.get(f"/api/nodes/{KEPT_ID}")
         assert response.status_code == 200
         assert _depth(response.json()["node"]["metadata"]) == 800
 
@@ -197,13 +202,16 @@ class TestLoneSurrogates:
     BODY = (
         '{"nodes":['
         '{"id":"bad\\ud800","type":"Actor","name":"Surrogate id"},'
-        '{"id":"field","type":"Actor","name":"Surrogate field",'
+        f'{{"id":"{KEPT_ID}","type":"Actor","name":"Surrogate field",'
         '"metadata":{"note":"x\\ud800y"}}'
         '],"edges":[]}'
     )
 
-    def test_export_with_lone_surrogate_id_succeeds(self, client):
-        assert _post_raw(client, "/api/nodes", self.BODY).status_code == 200
+    def test_export_with_lone_surrogate_id_succeeds(self, storage, client):
+        # REST replaces a non-UUID id, so the stored id comes from storage.
+        storage.add_nodes(
+            [Node(id=f"bad{LONE_SURROGATE}", type=NodeType.ACTOR, name="Bad")], []
+        )
 
         response = client.get("/api/export")
 
@@ -214,7 +222,7 @@ class TestLoneSurrogates:
     def test_node_with_lone_surrogate_field_is_readable(self, client):
         assert _post_raw(client, "/api/nodes", self.BODY).status_code == 200
 
-        response = client.get("/api/nodes/field")
+        response = client.get(f"/api/nodes/{KEPT_ID}")
 
         assert response.status_code == 200
         assert response.json()["node"]["metadata"]["note"] == f"x{LONE_SURROGATE}y"
@@ -242,12 +250,12 @@ class TestRenderingOfOrdinaryContent:
 
     def test_non_finite_metadata_renders_as_null(self, client):
         body = (
-            '{"nodes":[{"id":"nan","type":"Actor","name":"NaN",'
+            f'{{"nodes":[{{"id":"{KEPT_ID}","type":"Actor","name":"NaN",'
             '"metadata":{"score":NaN,"high":Infinity,"low":-Infinity}}],"edges":[]}'
         )
         assert _post_raw(client, "/api/nodes", body).status_code == 200
 
-        response = client.get("/api/nodes/nan")
+        response = client.get(f"/api/nodes/{KEPT_ID}")
 
         assert response.status_code == 200
         assert response.json()["node"]["metadata"] == {
@@ -536,10 +544,10 @@ class TestErrorResponses:
         return TestClient(app, raise_server_exceptions=False)
 
     def test_duplicate_id_echoing_a_lone_surrogate_keeps_its_conflict_status(
-        self, error_client
+        self, storage, error_client
     ):
         node = '{"nodes":[{"id":"dup\\ud800","type":"Actor","name":"A"}],"edges":[]'
-        assert _post_raw(error_client, "/api/nodes", node + "}").status_code == 200
+        storage.add_nodes([Node(id="dup\ud800", type=NodeType.ACTOR, name="A")], [])
 
         response = _post_raw(
             error_client, "/api/nodes", node + ',"expect_absent":true}'

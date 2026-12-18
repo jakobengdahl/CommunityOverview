@@ -1,3 +1,4 @@
+# covers: backend/service/rest_api.py, backend/service/mcp_tools.py
 """
 HTTP contract of ``POST /api/sessions/{id}/summon`` and the staged-session
 case of the ``summon_session_viewport`` MCP tool: the route asks the hook under
@@ -152,15 +153,16 @@ def test_mcp_summon_in_a_staged_session_frames_a_staged_node(staged_client):
         visualization_session_id=sid,
     )
     assert staged["staged"] is True
-    assert staged_client.app.state.graph_storage.get_node("staged-1") is None
-    added = tools["add_nodes_to_session"](session_id=sid, node_ids=["staged-1"])
+    staged_id = staged["id_mapping"]["staged-1"]
+    assert staged_client.app.state.graph_storage.get_node(staged_id) is None
+    added = tools["add_nodes_to_session"](session_id=sid, node_ids=[staged_id])
     assert added.get("success") is True, added
     tools["apply_visualization_layout"](
-        session_id=sid, positions={"staged-1": {"x": 40, "y": 60}}
+        session_id=sid, positions={staged_id: {"x": 40, "y": 60}}
     )
     viewer = _listen(staged_client, sid)
 
-    result = tools["summon_session_viewport"](session_id=sid, node_ids=["staged-1"])
+    result = tools["summon_session_viewport"](session_id=sid, node_ids=[staged_id])
 
     assert result["success"] is True, result
     (event,) = _summons(viewer)
