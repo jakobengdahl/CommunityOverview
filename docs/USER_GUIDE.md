@@ -711,6 +711,13 @@ federation is enabled).
 **Tips:**
 - Searches are fuzzy — partial words and approximate spellings are matched.
 - Results show the node type alongside the name.
+- Press **Enter** to add the highlighted result (the first one by default) to the
+  canvas; pressed while you are still typing, it searches at once and takes the
+  first result.
+- When nothing matches, or no result has your term in its name or aliases (for
+  example only a description mentions it, or the results are only related in
+  meaning), the list says *No close matches* above any results. Enter then does
+  not pick a result for you: choose one, try a broader term, or ask the assistant.
 - Any node can carry **aliases / synonyms** (set them in the node editor). A node
   is found by its aliases too, so an abbreviation or alternate spelling still
   surfaces it — an alias match ranks just below a match on the node's real name.
