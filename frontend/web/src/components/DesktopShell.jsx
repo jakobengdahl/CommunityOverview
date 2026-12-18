@@ -14,6 +14,7 @@ import SessionDrawer from './SessionDrawer';
  */
 function DesktopShell({
   sessionId,
+  sessionName,
   graphName,
   writeModeProps,
   roster,
@@ -61,6 +62,7 @@ function DesktopShell({
         drawerOpen={drawerOpen}
         writeModeProps={writeModeProps}
         sessionId={sessionId}
+        sessionName={sessionName}
         roster={roster}
         currentClientId={currentClientId}
         onClear={onClear}
