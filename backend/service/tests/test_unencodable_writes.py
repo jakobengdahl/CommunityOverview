@@ -1,4 +1,3 @@
-# covers: backend/core/storage_backends.py
 """
 A write the server acknowledges is durable, or it is refused.
 
@@ -20,7 +19,6 @@ would leave.
 
 import io
 import json
-import uuid
 import zipfile
 from pathlib import Path
 from typing import Any, Dict
@@ -95,12 +93,8 @@ def storage(path):
 
 
 @pytest.fixture
-def service(storage) -> GraphService:
-    return GraphService(storage)
-
-
-@pytest.fixture
-def client(service) -> TestClient:
+def client(storage) -> TestClient:
+    service = GraphService(storage)
     app = FastAPI()
     app.include_router(
         create_rest_router(service, import_job_store=InMemoryExecutionStore()),
@@ -131,20 +125,15 @@ def _add(client, *nodes, edges=()):
     )
 
 
-def _uid(label: str) -> str:
-    """A node id the REST add keeps: it replaces non-UUID ids."""
-    return str(uuid.uuid5(uuid.NAMESPACE_OID, label))
-
-
 def _actor(node_id: str, **fields) -> Dict[str, Any]:
     return {"id": node_id, "type": "Actor", "name": "Actor", **fields}
 
 
 class TestLoneSurrogatesAreDurable:
     def test_an_added_node_with_a_surrogate_id_survives_a_restart(
-        self, service, storage, path
+        self, client, storage, path
     ):
-        assert service.add_nodes([_actor(SURROGATE_ID)], [])["success"]
+        assert _add(client, _actor(SURROGATE_ID)).status_code == 200
 
         assert SURROGATE_ID in _restarted(storage, path).nodes
 
@@ -152,56 +141,41 @@ class TestLoneSurrogatesAreDurable:
         self, client, storage, path
     ):
         metadata = {"note": f"a{SURROGATE}b", f"k{SURROGATE}": [SURROGATE]}
-        assert _add(client, _actor(_uid("m"), metadata=metadata)).status_code == 200
+        assert _add(client, _actor("m", metadata=metadata)).status_code == 200
 
-        assert _restarted(storage, path).nodes[_uid("m")].metadata == metadata
+        assert _restarted(storage, path).nodes["m"].metadata == metadata
 
-    def test_writes_after_a_surrogate_node_are_durable_too(
-        self, service, client, storage, path
-    ):
-        assert service.add_nodes([_actor(SURROGATE_ID)], [])["success"]
-        assert _add(client, _actor(_uid("later"))).status_code == 200
+    def test_writes_after_a_surrogate_node_are_durable_too(self, client, storage, path):
+        assert _add(client, _actor(SURROGATE_ID)).status_code == 200
+        assert _add(client, _actor("later")).status_code == 200
         response = _send(
-            client,
-            "PATCH",
-            f"/api/nodes/{_uid('later')}",
-            {"updates": {"name": "Renamed"}},
+            client, "PATCH", "/api/nodes/later", {"updates": {"name": "Renamed"}}
         )
         assert response.status_code == 200
 
         restarted = _restarted(storage, path)
-        assert restarted.nodes[_uid("later")].name == "Renamed"
+        assert restarted.nodes["later"].name == "Renamed"
         assert SURROGATE_ID in restarted.nodes
 
     def test_an_update_writing_a_surrogate_survives_a_restart(
         self, client, storage, path
     ):
-        assert _add(client, _actor(_uid("u"))).status_code == 200
+        assert _add(client, _actor("u")).status_code == 200
         response = _send(
             client,
             "PATCH",
-            f"/api/nodes/{_uid('u')}",
+            "/api/nodes/u",
             {"updates": {"metadata": {"note": SURROGATE}}},
         )
         assert response.status_code == 200
 
-        assert _restarted(storage, path).nodes[_uid("u")].metadata == {
-            "note": SURROGATE
-        }
+        assert _restarted(storage, path).nodes["u"].metadata == {"note": SURROGATE}
 
     def test_an_edge_with_a_surrogate_in_metadata_survives_a_restart(
         self, client, storage, path
     ):
-        edge = {
-            "id": "e",
-            "source": _uid("a"),
-            "target": _uid("b"),
-            "metadata": {"n": SURROGATE},
-        }
-        assert (
-            _add(client, _actor(_uid("a")), _actor(_uid("b")), edges=[edge]).status_code
-            == 200
-        )
+        edge = {"id": "e", "source": "a", "target": "b", "metadata": {"n": SURROGATE}}
+        assert _add(client, _actor("a"), _actor("b"), edges=[edge]).status_code == 200
 
         assert _restarted(storage, path).edges["e"].metadata == {"n": SURROGATE}
 
@@ -248,8 +222,8 @@ class TestLoneSurrogatesAreDurable:
         restarted = _restarted(storage, path)
         assert restarted.nodes[SURROGATE_ID].metadata == {"n": SURROGATE}
 
-    def test_the_mutation_history_keeps_the_event(self, service, storage, path):
-        assert service.add_nodes([_actor(SURROGATE_ID)], [])["success"]
+    def test_the_mutation_history_keeps_the_event(self, client, storage, path):
+        assert _add(client, _actor(SURROGATE_ID)).status_code == 200
 
         history = _restarted(storage, path).get_node_history(SURROGATE_ID)
         assert [record["entity_id"] for record in history] == [SURROGATE_ID]
@@ -288,9 +262,7 @@ class TestStoredSurrogatesStayUsable:
 
 
 def test_ordinary_text_is_still_written_as_utf8(client, storage, path):
-    assert (
-        _add(client, _actor(_uid("se"), metadata={"ort": "Malmö"})).status_code == 200
-    )
+    assert _add(client, _actor("se", metadata={"ort": "Malmö"})).status_code == 200
     storage._io_executor.submit(lambda: None).result()
     journal = storage._persistence_backend.journal_path.read_bytes()
     history = path.with_name("graph.history.ndjson").read_bytes()
@@ -310,54 +282,42 @@ def test_the_embedding_sidecar_round_trips_a_surrogate_id():
 class TestDeepMetadata:
     def test_metadata_at_the_cap_is_accepted_and_durable(self, client, storage, path):
         metadata = _nested(MAX_METADATA_DEPTH)
-        assert _add(client, _actor(_uid("d"), metadata=metadata)).status_code == 200
+        assert _add(client, _actor("d", metadata=metadata)).status_code == 200
 
-        assert _restarted(storage, path).nodes[_uid("d")].metadata == metadata
+        assert _restarted(storage, path).nodes["d"].metadata == metadata
 
     def test_the_cap_is_800_levels_exactly(self, client, storage):
         # Literal numbers, so raising the cap fails here and not only the
         # tests that are written relative to MAX_METADATA_DEPTH.
         assert MAX_METADATA_DEPTH == 800
-        assert (
-            _add(client, _actor(_uid("ok"), metadata=_nested(800))).status_code == 200
-        )
+        assert _add(client, _actor("ok", metadata=_nested(800))).status_code == 200
 
-        refused = _add(client, _actor(_uid("no"), metadata=_nested(801)))
+        refused = _add(client, _actor("no", metadata=_nested(801)))
 
         assert refused.status_code == 400
-        assert _uid("no") not in storage.nodes
+        assert "no" not in storage.nodes
 
     def test_history_and_edge_at_the_cap_survive_a_restart(self, client, storage, path):
         metadata = _nested(MAX_METADATA_DEPTH)
-        edge = {
-            "id": "e",
-            "source": _uid("d"),
-            "target": _uid("o"),
-            "metadata": metadata,
-        }
+        edge = {"id": "e", "source": "d", "target": "o", "metadata": metadata}
         assert (
-            _add(
-                client,
-                _actor(_uid("d"), metadata=metadata),
-                _actor(_uid("o")),
-                edges=[edge],
-            )
+            _add(client, _actor("d", metadata=metadata), _actor("o"), edges=[edge])
         ).status_code == 200
 
         restarted = _restarted(storage, path)
 
         # History appends swallow failures, so check they actually landed.
-        history = restarted.get_node_history(_uid("d"))
+        history = restarted.get_node_history("d")
         assert [entry["after"]["metadata"] for entry in history] == [metadata]
         assert restarted.edges["e"].metadata == metadata
         assert restarted.get_edge_history("e")
 
     def test_an_add_past_the_cap_is_refused_and_adds_nothing(self, client, storage):
-        edge = {"id": "e", "source": _uid("ok"), "target": _uid("deep")}
+        edge = {"id": "e", "source": "ok", "target": "deep"}
         response = _add(
             client,
-            _actor(_uid("ok")),
-            _actor(_uid("deep"), metadata=_nested(MAX_METADATA_DEPTH + 1)),
+            _actor("ok"),
+            _actor("deep", metadata=_nested(MAX_METADATA_DEPTH + 1)),
             edges=[edge],
         )
 
@@ -368,18 +328,18 @@ class TestDeepMetadata:
     def test_an_edge_past_the_cap_is_refused(self, client, storage):
         edge = {
             "id": "e",
-            "source": _uid("a"),
-            "target": _uid("b"),
+            "source": "a",
+            "target": "b",
             "metadata": _nested(MAX_METADATA_DEPTH + 1),
         }
-        response = _add(client, _actor(_uid("a")), _actor(_uid("b")), edges=[edge])
+        response = _add(client, _actor("a"), _actor("b"), edges=[edge])
 
         assert response.status_code == 400
         assert not storage.nodes and not storage.edges
 
     def test_a_folded_extra_field_counts_toward_the_depth(self, client, storage):
         # Unknown keys fold into metadata, one level down.
-        node = _actor(_uid("x"), extra=_nested(MAX_METADATA_DEPTH))
+        node = _actor("x", extra=_nested(MAX_METADATA_DEPTH))
 
         assert _add(client, node).status_code == 400
 
@@ -387,11 +347,11 @@ class TestDeepMetadata:
     def test_an_update_past_the_cap_is_refused_and_changes_nothing(
         self, client, storage, path, merge
     ):
-        assert _add(client, _actor(_uid("u"), metadata={"keep": 1})).status_code == 200
+        assert _add(client, _actor("u", metadata={"keep": 1})).status_code == 200
         response = _send(
             client,
             "PATCH",
-            f"/api/nodes/{_uid('u')}",
+            "/api/nodes/u",
             {
                 "updates": {"metadata": {"k": _nested(MAX_METADATA_DEPTH)}},
                 "metadata_merge": merge,
@@ -400,33 +360,30 @@ class TestDeepMetadata:
 
         assert response.status_code == 422
         assert "nests deeper" in response.json()["detail"]
-        assert _restarted(storage, path).nodes[_uid("u")].metadata == {"keep": 1}
+        assert _restarted(storage, path).nodes["u"].metadata == {"keep": 1}
 
     def test_an_update_through_a_folded_extra_field_is_refused(self, client, storage):
-        assert _add(client, _actor(_uid("u"))).status_code == 200
+        assert _add(client, _actor("u")).status_code == 200
         response = _send(
             client,
             "PATCH",
-            f"/api/nodes/{_uid('u')}",
+            "/api/nodes/u",
             {"updates": {"extra": _nested(MAX_METADATA_DEPTH)}},
         )
 
         assert response.status_code == 422
-        assert storage.nodes[_uid("u")].metadata == {}
+        assert storage.nodes["u"].metadata == {}
 
     def test_nesting_through_lists_counts_too(self, client, storage):
-        at_cap = _actor(_uid("ok"), metadata={"l": _nested_lists(MAX_METADATA_DEPTH)})
-        past = _actor(_uid("no"), metadata={"l": _nested_lists(MAX_METADATA_DEPTH + 1)})
+        at_cap = _actor("ok", metadata={"l": _nested_lists(MAX_METADATA_DEPTH)})
+        past = _actor("no", metadata={"l": _nested_lists(MAX_METADATA_DEPTH + 1)})
 
         assert _add(client, at_cap).status_code == 200
         assert _add(client, past).status_code == 400
 
     def test_an_edge_update_past_the_cap_is_refused(self, client, storage):
-        edge = {"id": "e", "source": _uid("a"), "target": _uid("b")}
-        assert (
-            _add(client, _actor(_uid("a")), _actor(_uid("b")), edges=[edge]).status_code
-            == 200
-        )
+        edge = {"id": "e", "source": "a", "target": "b"}
+        assert _add(client, _actor("a"), _actor("b"), edges=[edge]).status_code == 200
         response = _send(
             client,
             "PATCH",
@@ -438,26 +395,24 @@ class TestDeepMetadata:
         assert storage.edges["e"].metadata == {}
 
     def test_a_whole_graph_import_past_the_cap_is_refused(self, client, storage):
-        assert _add(client, _actor(_uid("kept"))).status_code == 200
-        document = {
-            "nodes": [_actor(_uid("d"), metadata=_nested(MAX_METADATA_DEPTH + 1))]
-        }
+        assert _add(client, _actor("kept")).status_code == 200
+        document = {"nodes": [_actor("d", metadata=_nested(MAX_METADATA_DEPTH + 1))]}
         response = _send(client, "POST", "/api/import", document)
 
         assert response.status_code == 422
         detail = response.json()["detail"]
         assert detail["error_code"] == "validation_failed"
         assert detail["errors"][0]["location"] == "nodes[0]"
-        assert set(storage.nodes) == {_uid("kept")}
+        assert set(storage.nodes) == {"kept"}
 
     def test_an_import_with_a_deep_edge_is_refused(self, client, storage):
         document = {
-            "nodes": [_actor(_uid("a")), _actor(_uid("b"))],
+            "nodes": [_actor("a"), _actor("b")],
             "edges": [
                 {
                     "id": "e",
-                    "source": _uid("a"),
-                    "target": _uid("b"),
+                    "source": "a",
+                    "target": "b",
                     "metadata": _nested(MAX_METADATA_DEPTH + 1),
                 }
             ],
@@ -470,7 +425,7 @@ class TestDeepMetadata:
 
     def test_an_archive_import_past_the_cap_is_refused(self, client, storage):
         archive = _archive(
-            {"nodes": [_actor(_uid("d"), metadata=_nested(MAX_METADATA_DEPTH + 1))]}
+            {"nodes": [_actor("d", metadata=_nested(MAX_METADATA_DEPTH + 1))]}
         )
         response = client.post(
             "/api/import/archive",
@@ -485,12 +440,12 @@ class TestDeepMetadata:
         self, client, storage
     ):
         document = {
-            "nodes": [_actor(_uid("a")), _actor(_uid("b"))],
+            "nodes": [_actor("a"), _actor("b")],
             "edges": [
                 {
                     "id": "e",
-                    "source": _uid("a"),
-                    "target": _uid("b"),
+                    "source": "a",
+                    "target": "b",
                     "metadata": _nested(MAX_METADATA_DEPTH + 1),
                 }
             ],
@@ -502,14 +457,12 @@ class TestDeepMetadata:
         assert not storage.nodes and not storage.edges
 
     def test_a_merge_import_past_the_cap_is_rejected_by_the_plan(self, client, storage):
-        document = {
-            "nodes": [_actor(_uid("d"), metadata=_nested(MAX_METADATA_DEPTH + 1))]
-        }
+        document = {"nodes": [_actor("d", metadata=_nested(MAX_METADATA_DEPTH + 1))]}
         response = _merge(client, document)
 
         assert response.status_code == 422
         assert response.json()["detail"]["error_code"] == "import_merge_blocked"
-        assert _uid("d") not in storage.nodes
+        assert "d" not in storage.nodes
 
 
 class TestFederatedAdoptDepth:
@@ -587,10 +540,7 @@ class TestStoredDeepMetadataStaysUsable:
     def test_it_loads_exports_and_takes_a_rename(self, client, storage, path):
         assert client.get("/api/export").status_code == 200
         response = _send(
-            client,
-            "PATCH",
-            "/api/nodes/deep",
-            {"updates": {"name": "Renamed"}},
+            client, "PATCH", "/api/nodes/deep", {"updates": {"name": "Renamed"}}
         )
         assert response.status_code == 200
 

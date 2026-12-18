@@ -335,10 +335,9 @@ export default function CreateAgentDialog({
         });
       } else {
         // CREATE new agent
-        // UUIDs, which the server keeps: the metadata below names both ids,
-        // and a placeholder id would be replaced under it.
-        const subscriptionId = crypto.randomUUID();
-        const agentId = crypto.randomUUID();
+        const idPrefix = 'agent-' + Date.now().toString(36);
+        const subscriptionId = idPrefix + '-subscription';
+        const agentId = idPrefix + '-node';
 
         // Create the EventSubscription node
         const subscriptionNode = {

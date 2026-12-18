@@ -576,7 +576,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | POST | `/api/functions/{function_id}/invoke` | Manually run an enabled operator function; accepts `input`, optional `correlation_id`, and `Idempotency-Key`; returns a run record; version 4 session-targeted functions require the staged-session header (see *Manual user functions*) |
 | GET | `/api/nodes/{id}` | Get node details |
 | POST | `/api/nodes/{id}/related` | Get related nodes |
-| POST | `/api/nodes` | Add nodes and edges (`expect_absent` optional; see *Entity revisions*). A node `id` that is neither a UUID nor an existing node's is a placeholder: the server assigns the id, edges in the same request follow it, and `id_mapping` maps placeholder to id. Same for MCP `add_nodes` and the chat assistant |
+| POST | `/api/nodes` | Add nodes and edges (`expect_absent` optional; see *Entity revisions*) |
 | PATCH | `/api/nodes/{id}` | Update a node (`expected_revision` optional) |
 | DELETE | `/api/nodes` | Delete nodes (`expected_revisions` optional) |
 | POST | `/api/nodes/archive` | Archive/unarchive nodes (`archived` flag; hide-by-default vs. permanent delete) |

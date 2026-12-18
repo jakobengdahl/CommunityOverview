@@ -55,10 +55,15 @@ def test_external_language_policy_instructions_allow_user_language_separately():
 
 
 def test_no_language_is_assumed_when_none_is_configured():
-    policy = get_language_policy({})
+    # default_language always has a code default; it is no policy.
+    presentation = {"default_language": "en", "language_policy": {}}
+    policy = get_language_policy(presentation)
 
     assert policy["primary_language"] is None
     assert policy["allowed_languages"] == []
+    assert format_language_policy_for_prompt(
+        presentation
+    ) == format_language_policy_for_prompt({})
 
 
 def test_chat_prompt_and_mcp_instructions_share_policy_and_user_guidance():

@@ -7,9 +7,9 @@ def get_language_policy(presentation: Dict[str, Any]) -> Dict[str, Any]:
     Only configured values: no language is assumed when none is configured.
     """
     policy = dict(presentation.get("language_policy") or {})
-    primary_language = policy.get("primary_language") or presentation.get(
-        "default_language"
-    )
+    # Not ``default_language``: that has a code default, and an assistant
+    # must not state a policy nobody configured.
+    primary_language = policy.get("primary_language") or None
     allowed_languages = policy.get("allowed_languages") or (
         [primary_language] if primary_language else []
     )

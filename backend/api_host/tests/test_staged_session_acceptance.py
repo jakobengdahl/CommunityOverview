@@ -24,7 +24,6 @@ The multi-instance criterion lives in
 from __future__ import annotations
 
 import dataclasses
-import uuid
 from unittest.mock import patch
 
 import pytest
@@ -52,11 +51,6 @@ def _session(client, write_mode="staged") -> str:
     response = client.post("/api/sessions", json=body)
     assert response.status_code == 200, response.text
     return response.json()["id"]
-
-
-def _uid(label):
-    """A node id REST keeps: it replaces non-UUID ids."""
-    return str(uuid.uuid5(uuid.NAMESPACE_OID, label))
 
 
 def _h(sid):
@@ -126,24 +120,24 @@ def _main(client):
 def test_two_staged_sessions_and_the_main_graph_never_see_each_others_work(client):
     a = _session(client)
     b = _session(client)
-    _add(client, a, [{"id": _uid("kelp"), "type": "Actor", "name": "Kelp Forum"}])
-    _add(client, b, [{"id": _uid("reef"), "type": "Actor", "name": "Reef Council"}])
+    _add(client, a, [{"id": "kelp", "type": "Actor", "name": "Kelp Forum"}])
+    _add(client, b, [{"id": "reef", "type": "Actor", "name": "Reef Council"}])
     _patch(client, a, "node-1", {"description": "as table A sees it"})
     _patch(client, b, "node-1", {"description": "as table B sees it"})
 
     # Each session reads its own work composed over main, and nothing else.
-    assert _node(client, a, _uid("kelp"))["staged_state"] == "created"
-    assert _node(client, a, _uid("reef")) is None
-    assert _node(client, b, _uid("reef"))["staged_state"] == "created"
-    assert _node(client, b, _uid("kelp")) is None
+    assert _node(client, a, "kelp")["staged_state"] == "created"
+    assert _node(client, a, "reef") is None
+    assert _node(client, b, "reef")["staged_state"] == "created"
+    assert _node(client, b, "kelp") is None
     assert _node(client, a, "node-1")["description"] == "as table A sees it"
     assert _node(client, b, "node-1")["description"] == "as table B sees it"
-    assert set(_diff(client, a)) == {("node", _uid("kelp")), ("node", "node-1")}
-    assert set(_diff(client, b)) == {("node", _uid("reef")), ("node", "node-1")}
+    assert set(_diff(client, a)) == {("node", "kelp"), ("node", "node-1")}
+    assert set(_diff(client, b)) == {("node", "reef"), ("node", "node-1")}
 
     # Main, through the route and in storage, holds none of it.
     for read in (lambda i: _node(client, None, i), _main(client).get_node):
-        assert read(_uid("kelp")) is None and read(_uid("reef")) is None
+        assert read("kelp") is None and read("reef") is None
     assert _node(client, None, "node-1")["description"] == ORIGINAL_DESCRIPTION
     assert _main(client).get_node("node-1").description == ORIGINAL_DESCRIPTION
 
@@ -151,11 +145,11 @@ def test_two_staged_sessions_and_the_main_graph_never_see_each_others_work(clien
     # and B's diff now reports what main did meanwhile.
     merged = client.post(f"/api/sessions/{a}/staged/merge", json={"merge_id": "a-1"})
     assert merged.status_code == 200, merged.text
-    assert _main(client).get_node(_uid("kelp")) is not None
+    assert _main(client).get_node("kelp") is not None
     assert _main(client).get_node("node-1").description == "as table A sees it"
-    assert _node(client, b, _uid("kelp"))["staged_state"] == "none"
+    assert _node(client, b, "kelp")["staged_state"] == "none"
     assert _node(client, b, "node-1")["description"] == "as table B sees it"
-    assert _node(client, None, _uid("reef")) is None
+    assert _node(client, None, "reef") is None
     assert _diff(client, b)[("node", "node-1")]["status"] == "conflict"
     assert _diff(client, a) == {}
 
@@ -166,7 +160,7 @@ def test_two_staged_sessions_and_the_main_graph_never_see_each_others_work(clien
 def test_lexical_search_finds_staged_content_in_the_owning_session_only(client):
     a = _session(client)
     b = _session(client)
-    _add(client, a, [{"id": _uid("kelp"), "type": "Actor", "name": "Kelp Forum"}])
+    _add(client, a, [{"id": "kelp", "type": "Actor", "name": "Kelp Forum"}])
     _patch(
         client,
         a,
@@ -174,7 +168,7 @@ def test_lexical_search_finds_staged_content_in_the_owning_session_only(client):
         {"name": "Seagrass Programme", "description": "beds", "tags": []},
     )
 
-    assert _search(client, a, "kelp") == {_uid("kelp"): "created"}
+    assert _search(client, a, "kelp") == {"kelp": "created"}
     assert _search(client, a, "seagrass") == {"node-2": "updated"}
     # The main content the session replaced no longer matches in the session...
     assert _search(client, a, "test") == {"node-1": "none", "node-3": "none"}
@@ -194,28 +188,28 @@ def test_mcp_search_and_traversal_compose_in_the_named_session_only(client):
     _add(
         client,
         a,
-        [{"id": _uid("kelp"), "type": "Actor", "name": "Kelp Forum"}],
+        [{"id": "kelp", "type": "Actor", "name": "Kelp Forum"}],
         [
             {
                 "id": "kelp-link",
-                "source": _uid("kelp"),
+                "source": "kelp",
                 "target": "node-1",
                 "type": "RELATES_TO",
             }
         ],
     )
     found = tools["search_graph"](query="kelp", visualization_session_id=a)
-    assert [n["id"] for n in found["nodes"]] == [_uid("kelp")]
+    assert [n["id"] for n in found["nodes"]] == ["kelp"]
     assert (
         tools["search_graph"](query="kelp", visualization_session_id=b)["nodes"] == []
     )
     assert tools["search_graph"](query="kelp")["nodes"] == []
     related = tools["get_related_nodes"](node_id="node-1", visualization_session_id=a)
-    assert _uid("kelp") in {n["id"] for n in related["nodes"]}
+    assert "kelp" in {n["id"] for n in related["nodes"]}
     for sid in (b, None):
         kwargs = {"visualization_session_id": sid} if sid else {}
         related = tools["get_related_nodes"](node_id="node-1", **kwargs)
-        assert _uid("kelp") not in {n["id"] for n in related["nodes"]}
+        assert "kelp" not in {n["id"] for n in related["nodes"]}
 
 
 class KeywordModel:
@@ -255,13 +249,13 @@ def test_semantic_search_composes_in_the_owning_session_only(client):
         # Checked after every step, so a staged write that reaches the index
         # and is later overwritten or removed still fails here.
         assert store.get_embedding_count() == indexed
-        assert not store.has_embedding(_uid("watch"))
+        assert not store.has_embedding("watch")
         assert store.get_vector_list("node-3")[:3] == [1.0, 0.0, 0.0]
 
     main_index_holds_main_content_only()
     a = _session(client)
     b = _session(client)
-    _add(client, a, [{"id": _uid("watch"), "type": "Actor", "name": "Ocean Watch"}])
+    _add(client, a, [{"id": "watch", "type": "Actor", "name": "Ocean Watch"}])
     main_index_holds_main_content_only()
     # A also moves node-3 off the topic: its main vector must not answer in A.
     _patch(client, a, "node-3", {"description": "a guide to the forest floor"})
@@ -272,7 +266,7 @@ def test_semantic_search_composes_in_the_owning_session_only(client):
         main_index_holds_main_content_only()
         return found
 
-    assert semantic(a, "ocean") == {_uid("watch"): "created"}
+    assert semantic(a, "ocean") == {"watch": "created"}
     assert semantic(a, "forest") == {"node-3": "updated"}
     for sid in (b, None):
         assert set(semantic(sid, "ocean")) == {"node-3"}
@@ -285,11 +279,11 @@ def test_traversal_walks_staged_edges_in_the_owning_session_only(client):
     _add(
         client,
         a,
-        [{"id": _uid("kelp"), "type": "Actor", "name": "Kelp Forum"}],
+        [{"id": "kelp", "type": "Actor", "name": "Kelp Forum"}],
         [
             {
                 "id": "kelp-link",
-                "source": _uid("kelp"),
+                "source": "kelp",
                 "target": "node-1",
                 "type": "RELATES_TO",
             }
@@ -311,11 +305,11 @@ def test_traversal_walks_staged_edges_in_the_owning_session_only(client):
     assert removed.status_code == 200, removed.text
 
     nodes, edges = _related(client, a, "node-1")
-    assert nodes.get(_uid("kelp")) == "created" and edges.get("kelp-link") == "created"
+    assert nodes.get("kelp") == "created" and edges.get("kelp-link") == "created"
     assert "edge-1" not in edges and "node-2" not in nodes
     for sid in (b, None):
         nodes, edges = _related(client, sid, "node-1")
-        assert _uid("kelp") not in nodes and "kelp-link" not in edges
+        assert "kelp" not in nodes and "kelp-link" not in edges
         assert "edge-1" in edges and "node-2" in nodes
     assert _main(client).edges.get("edge-1") is not None
 
@@ -396,13 +390,13 @@ def test_a_selective_merge_takes_a_dependency_closed_subset_and_leaves_the_rest(
         client,
         a,
         [
-            {"id": _uid("kelp"), "type": "Actor", "name": "Kelp Forum"},
-            {"id": _uid("later"), "type": "Actor", "name": "Decide later"},
+            {"id": "kelp", "type": "Actor", "name": "Kelp Forum"},
+            {"id": "later", "type": "Actor", "name": "Decide later"},
         ],
         [
             {
                 "id": "kelp-link",
-                "source": _uid("kelp"),
+                "source": "kelp",
                 "target": "node-1",
                 "type": "RELATES_TO",
             }
@@ -413,7 +407,7 @@ def test_a_selective_merge_takes_a_dependency_closed_subset_and_leaves_the_rest(
     assert not events
     assert all(item["staged_by"] == "author" for item in diff.values())
     assert diff[("edge", "kelp-link")]["depends_on"] == [
-        {"kind": "node", "entity_id": _uid("kelp")}
+        {"kind": "node", "entity_id": "kelp"}
     ]
     edge = {"kind": "edge", "entity_id": "kelp-link"}
 
@@ -424,7 +418,7 @@ def test_a_selective_merge_takes_a_dependency_closed_subset_and_leaves_the_rest(
     assert incomplete.status_code == 422, incomplete.text
     detail = incomplete.json()["detail"]
     assert detail["error"] == "merge_incomplete"
-    assert {"kind": "node", "entity_id": _uid("kelp")} in detail["missing"]
+    assert {"kind": "node", "entity_id": "kelp"} in detail["missing"]
     assert _main(client).edges.get("kelp-link") is None
 
     client.headers["x-communityoverview-actor-id"] = "reviewer"
@@ -432,37 +426,37 @@ def test_a_selective_merge_takes_a_dependency_closed_subset_and_leaves_the_rest(
         f"/api/sessions/{a}/staged/merge",
         json={
             "merge_id": "s-1",
-            "entries": [edge, {"kind": "node", "entity_id": _uid("kelp")}],
+            "entries": [edge, {"kind": "node", "entity_id": "kelp"}],
         },
     )
     assert merged.status_code == 200, merged.text
     record = _main(client).layer_store.load_merge("s-1")
     assert record["session_id"] == a and record["actor"] == "reviewer"
     assert {(i["kind"], i["entity_id"]) for i in record["entries"]} == {
-        ("node", _uid("kelp")),
+        ("node", "kelp"),
         ("edge", "kelp-link"),
     }
-    assert {e.entity.id for e in events} == {_uid("kelp"), "kelp-link"}
+    assert {e.entity.id for e in events} == {"kelp", "kelp-link"}
     assert all(e.origin.event_correlation_id == "s-1" for e in events)
-    assert _main(client).get_node(_uid("kelp")) is not None
-    assert _main(client).edges.get("kelp-link").source == _uid("kelp")
-    assert _main(client).get_node(_uid("later")) is None
+    assert _main(client).get_node("kelp") is not None
+    assert _main(client).edges.get("kelp-link").source == "kelp"
+    assert _main(client).get_node("later") is None
     assert _main(client).get_node("node-2").name == "Test Project"
-    assert set(_diff(client, a)) == {("node", _uid("later")), ("node", "node-2")}
+    assert set(_diff(client, a)) == {("node", "later"), ("node", "node-2")}
 
     # Discard one entry, then the rest: main never sees either.
     one = client.post(
         f"/api/sessions/{a}/staged/discard",
-        json={"entries": [{"kind": "node", "entity_id": _uid("later")}]},
+        json={"entries": [{"kind": "node", "entity_id": "later"}]},
     )
     assert one.status_code == 200, one.text
     assert set(_diff(client, a)) == {("node", "node-2")}
-    assert _node(client, a, _uid("later")) is None
+    assert _node(client, a, "later") is None
     rest = client.post(f"/api/sessions/{a}/staged/discard", json={})
     assert rest.status_code == 200, rest.text
     assert _diff(client, a) == {}
     assert _node(client, a, "node-2")["name"] == "Test Project"
-    assert _main(client).get_node(_uid("later")) is None
+    assert _main(client).get_node("later") is None
     assert _main(client).get_node("node-2").name == "Test Project"
 
 
@@ -473,20 +467,18 @@ def test_a_selective_merge_takes_a_dependency_closed_subset_and_leaves_the_rest(
 def test_direct_mode_writes_land_in_the_main_graph_as_before(client, session):
     sid = _session(client, write_mode=None) if session == "direct" else None
     staged = _session(client)
-    added = _add(
-        client, sid, [{"id": _uid("plain"), "type": "Actor", "name": "Plain Write"}]
-    )
+    added = _add(client, sid, [{"id": "plain", "type": "Actor", "name": "Plain Write"}])
     assert not added.get("staged")
     updated = _patch(client, sid, "node-1", {"description": "written directly"})
     assert not updated.get("staged")
 
-    assert _main(client).get_node(_uid("plain")) is not None
+    assert _main(client).get_node("plain") is not None
     assert _main(client).get_node("node-1").description == "written directly"
     # Every reader sees it at once, a staged session included, and nothing was
     # held for review anywhere.
     for reader in (None, staged):
-        assert _node(client, reader, _uid("plain"))["name"] == "Plain Write"
-        assert _search(client, reader, "plain write").keys() == {_uid("plain")}
+        assert _node(client, reader, "plain")["name"] == "Plain Write"
+        assert _search(client, reader, "plain write").keys() == {"plain"}
     assert _diff(client, staged) == {}
     if sid:
         response = client.post(

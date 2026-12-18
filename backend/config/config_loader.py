@@ -239,7 +239,7 @@ class LanguagePolicyConfig(BaseModel):
     """Per-graph language policy for graph content.
 
     Unset fields stay empty: an assistant and the web app state only what the
-    configuration says, and fall back to ``default_language`` for the language.
+    configuration says, and no policy at all when none is configured.
     """
 
     mode: str = "preferred"

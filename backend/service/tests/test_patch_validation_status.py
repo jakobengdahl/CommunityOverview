@@ -273,7 +273,6 @@ def test_agent_mode_errors_survive_node_create_and_update(open_client):
         },
     )
     assert created.status_code == 200
-    agent_id = created.json()["id_mapping"]["agent-good"]
-    update = _patch(open_client, "nodes", agent_id, {"metadata": invalid})
+    update = _patch(open_client, "nodes", "agent-good", {"metadata": invalid})
     assert update.status_code == 422
     assert update.json()["detail"]["agent_mode_error"] == "built_in_not_found"
