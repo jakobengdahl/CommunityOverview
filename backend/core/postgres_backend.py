@@ -127,6 +127,18 @@ SCOPE_POLICY_SUFFIX = "_scope_policy"
 # the row-level layer underneath that, not a replacement for it.
 SCOPED_TABLES = ("graph_nodes", "graph_edges")
 
+# An edge's endpoints as plain columns, generated from the document, and the
+# key each is read from. They exist for the row-level security policy: a
+# policy is a security qual, and PostgreSQL will not use a qual as an index
+# condition ahead of one unless every function in it is leakproof.
+# `doc->>'source'` calls `jsonb_object_field_text`, which is not; a column
+# compared with `texteq` is. So under a policy the expression indexes go
+# unused and these columns' indexes do not - see `_ensure_endpoint_columns`.
+# GENERATED ... STORED rather than written by this application, so no writer
+# can leave one disagreeing with the document: an instance of an older
+# release, which names only `id, doc, scope_id`, keeps them right as well.
+EDGE_ENDPOINT_COLUMNS = (("source_id", "source"), ("target_id", "target"))
+
 # The layer store's tables (docs/SESSION_OVERLAY_CONTRACT.md §7), created
 # only by an instance constructed with `staged_sessions=True`. Each carries
 # the scope column from birth and, where a scope is configured, the same
@@ -553,6 +565,10 @@ class PostgresGraphPersistenceBackend:
         # statement below is then the one this backend issued before the
         # column existed.
         self._scope_column = False
+        # Settled by the migration too: whether graph_edges carries the
+        # generated endpoint columns, and so whether a statement filtering on
+        # an endpoint names them or the JSONB expression.
+        self._endpoint_columns = False
         # min_size 0: a backend that is constructed and never used holds no
         # connection. The contract creates backends freely, and so does an
         # instance that boots against a store it turns out not to read.
@@ -736,10 +752,10 @@ class PostgresGraphPersistenceBackend:
                     if self._session_store:
                         self._create_session_tables(conn)
             # Outside the migration transaction, on purpose, and one
-            # connection each. Every level of the traversal filters on
-            # doc->>'source' and doc->>'target', which no index covers by
-            # default. Measured at depth 3 on 20k nodes: 3.7 ms against
-            # 61 ms unindexed at 60k edges, and 89 ms against 258 ms at 300k.
+            # connection each. Every level of the traversal filters on the
+            # edge's source and target, which no index covers by default.
+            # Measured at depth 3 on 20k nodes: 3.7 ms against 61 ms
+            # unindexed at 60k edges, and 89 ms against 258 ms at 300k.
             #
             # Best-effort, and deliberately not fatal: the same least-privilege
             # role the guards above exist for may hold DML and no DDL, and a
@@ -757,10 +773,22 @@ class PostgresGraphPersistenceBackend:
             # "must be owner of table graph_edges" on every boot, and a warning
             # saying its traversals would scan when they were seeking. A
             # warning that fires when nothing is wrong is worse than none.
-            for name, expression in (
-                ("graph_edges_source_idx", "((doc->>'source'))"),
-                ("graph_edges_target_idx", "((doc->>'target'))"),
-            ):
+            #
+            # Which pair depends on the endpoint columns: where they are there
+            # every statement filters on them, and an index on the expression
+            # would be maintained on every write and read by nothing.
+            self._endpoint_columns = self._ensure_endpoint_columns()
+            if self._endpoint_columns:
+                endpoint_indexes = (
+                    ("graph_edges_source_id_idx", "(source_id)"),
+                    ("graph_edges_target_id_idx", "(target_id)"),
+                )
+            else:
+                endpoint_indexes = (
+                    ("graph_edges_source_idx", "((doc->>'source'))"),
+                    ("graph_edges_target_idx", "((doc->>'target'))"),
+                )
+            for name, expression in endpoint_indexes:
                 try:
                     with self._connection() as conn:
                         state = self._index_state(conn, name)
@@ -1023,6 +1051,98 @@ class PostgresGraphPersistenceBackend:
             return "missing"
         return "valid" if row[0] else "invalid"
 
+    # -- the edge endpoint columns -------------------------------------------
+
+    _ENDPOINT_COLUMN_STATE = (
+        "SELECT a.attname, a.attgenerated = 's', pg_get_expr(d.adbin, d.adrelid)"
+        " FROM pg_attribute a"
+        " JOIN pg_class c ON c.oid = a.attrelid"
+        " JOIN pg_namespace n ON n.oid = c.relnamespace"
+        " LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum"
+        " WHERE n.nspname = %s AND c.relname = 'graph_edges'"
+        " AND a.attname = ANY(%s) AND a.attnum > 0 AND NOT a.attisdropped"
+    )
+
+    def _endpoint_column_state(self, conn) -> Dict[str, bool]:
+        """{column: generated from its document key} for the columns present."""
+        rows = conn.execute(
+            self._ENDPOINT_COLUMN_STATE,
+            (self.schema, [column for column, _ in EDGE_ENDPOINT_COLUMNS]),
+        ).fetchall()
+        expected = {
+            column: f"(doc ->> '{key}'::text)" for column, key in EDGE_ENDPOINT_COLUMNS
+        }
+        return {
+            name: bool(generated) and expression == expected[name]
+            for name, generated, expression in rows
+        }
+
+    def _ensure_endpoint_columns(self) -> bool:
+        """Provision the generated endpoint columns; True if statements may use them.
+
+        Best-effort, outside the migrating transaction and in one of its own,
+        like the indexes and the scope column and for their reason: `ALTER
+        TABLE` needs ownership, and a role holding DML only still boots and
+        filters on the JSONB expression as before. Concurrent boots are safe
+        without the advisory lock: `ALTER TABLE` takes its ACCESS EXCLUSIVE
+        lock before it checks `IF NOT EXISTS`, so the second one finds the
+        column the first added.
+
+        A stored generated column REWRITES the table, under that lock, once:
+        measured at 60 000 edges, 0.33 s. docs/PERSISTENCE_BACKENDS.md tells an
+        operator of a large live store to add them in a window of their own.
+
+        A column of the right name that is not generated from the right key is
+        not used: nothing this backend writes names it, so it would disagree
+        with the document and the traversal would miss the edges it holds.
+        """
+        try:
+            with self._connection() as conn, conn.transaction():
+                present = self._endpoint_column_state(conn)
+                missing = [
+                    sql.SQL(
+                        "ADD COLUMN IF NOT EXISTS {} text"
+                        " GENERATED ALWAYS AS ((doc->>{})) STORED"
+                    ).format(sql.Identifier(column), sql.Literal(key))
+                    for column, key in EDGE_ENDPOINT_COLUMNS
+                    if column not in present
+                ]
+                if missing:
+                    conn.execute(
+                        sql.SQL("ALTER TABLE {} ").format(self._table("graph_edges"))
+                        + sql.SQL(", ").join(missing)
+                    )
+        except Exception:
+            # What took is read back below; which statement failed is not the
+            # question.
+            pass
+        with self._connection() as conn:
+            state = self._endpoint_column_state(conn)
+        wrong = sorted(name for name, derived in state.items() if not derived)
+        if wrong:
+            logger.warning(
+                f"graph_edges in schema {self.schema!r} has {', '.join(wrong)} "
+                f"but not generated from the edge document, so the traversal "
+                f"filters on the document instead and, under a row-level "
+                f"security policy, cannot use an index for it"
+            )
+        return len(state) == len(EDGE_ENDPOINT_COLUMNS) and all(state.values())
+
+    def _endpoint(self, end: str, alias: Optional[str] = None) -> sql.Composable:
+        """The edge's `end` ('source' or 'target') as a statement should read it.
+
+        The generated column where the store has it, so that a policy in force
+        leaves the condition index-supported; the JSONB expression otherwise,
+        which the expression indexes serve where no policy applies.
+        """
+        column = dict((key, name) for name, key in EDGE_ENDPOINT_COLUMNS)[end]
+        # Constants of this module only, so composed as text: the fallback
+        # stays byte-for-byte the statement a store without the columns ran.
+        prefix = f"{alias}." if alias else ""
+        if self._endpoint_columns:
+            return sql.SQL(prefix + column)
+        return sql.SQL(prefix + "doc->>{}").format(sql.Literal(end))
+
     # -- the scope seam ------------------------------------------------------
 
     _COLUMN_PRESENT = (
@@ -1152,20 +1272,16 @@ class PostgresGraphPersistenceBackend:
         One transaction per table makes that unreachable rather than unlikely -
         a failure rolls the whole step back and the catalog is re-read.
 
-        THE POLICY IS CREATED ONLY FOR A STORE THAT ASKED FOR ONE, and that is
-        a measurement rather than a preference. A policy applies to a query as
-        a security qual, and PostgreSQL will not let a qual that is not
-        leakproof be evaluated before one - so the traversal's index condition,
-        `doc->>'source' = ...`, stops being usable as one the moment a policy
-        applies to the reading role. `jsonb_object_field_text` is not marked
-        leakproof (`pg_proc.proleakproof` is false; `texteq`, which the primary
-        key uses, is true), so the expression indexes go unused and every level
-        of every walk reads the edge table instead - the 3.7 ms against 61 ms
-        this file measures elsewhere, in the wrong direction. Charging that to
-        a store that keeps no scopes apart would be charging it for a guarantee
-        it did not ask for and does not get; charging it to one that did is the
-        price of the second layer, and it is written down in
-        docs/PERSISTENCE_BACKENDS.md rather than discovered.
+        THE POLICY IS CREATED ONLY FOR A STORE THAT ASKED FOR ONE. A policy
+        applies to a query as a security qual, and PostgreSQL will not let a
+        qual that is not leakproof be evaluated before one - so an index
+        condition on `doc->>'source'` stops being usable as one the moment a
+        policy applies to the reading role, because `jsonb_object_field_text`
+        is not leakproof (`texteq` is). The traversal filters on the generated
+        endpoint columns for that reason, which keeps its indexes under the
+        policy; a store that could not take those columns still pays the
+        sequential scan, and a store that keeps no scopes apart should not be
+        exposed to that for a guarantee it did not ask for.
 
         The COLUMN lands either way. It is inert without a policy - a nullable
         text column nothing reads unless this instance names it - and having it
@@ -1720,12 +1836,12 @@ class PostgresGraphPersistenceBackend:
     SELECT e.id AS edge_id, far.id AS far_id, (fn.id IS NOT NULL) AS is_node
     FROM {edges} e
     CROSS JOIN LATERAL (
-      SELECT CASE WHEN e.doc->>'source' = ANY(%(frontier)s)
-                  THEN e.doc->>'target' ELSE e.doc->>'source' END AS id
+      SELECT CASE WHEN {source} = ANY(%(frontier)s)
+                  THEN {target} ELSE {source} END AS id
     ) far
     LEFT JOIN {nodes} fn ON fn.id = far.id {node_scope}
-    WHERE (e.doc->>'source' = ANY(%(frontier)s)
-           OR e.doc->>'target' = ANY(%(frontier)s))
+    WHERE ({source} = ANY(%(frontier)s)
+           OR {target} = ANY(%(frontier)s))
       AND (%(archived_ok)s OR NOT COALESCE((e.doc->>'archived')::boolean, false))
       AND (%(any_type)s OR e.doc->>'type' = ANY(%(types)s))
       AND (%(archived_ok)s OR far.id = %(anchor)s OR fn.id IS NULL
@@ -1783,6 +1899,8 @@ class PostgresGraphPersistenceBackend:
         query = sql.SQL(self._LEVEL).format(
             edges=self._table("graph_edges"),
             nodes=self._table("graph_nodes"),
+            source=self._endpoint("source", "e"),
+            target=self._endpoint("target", "e"),
             **{
                 name: (
                     sql.SQL(text).format(col=sql.Identifier(SCOPE_COLUMN))
@@ -2352,9 +2470,14 @@ class PostgresGraphPersistenceBackend:
         for source, target, type_name, listed in conditions.triples:
             rows = conn.execute(
                 sql.SQL(
-                    "SELECT id FROM {} WHERE doc->>'source' = %s"
-                    " AND doc->>'target' = %s AND doc->>'type' = %s{}"
-                ).format(self._table("graph_edges"), scope),
+                    "SELECT id FROM {} WHERE {} = %s"
+                    " AND {} = %s AND doc->>'type' = %s{}"
+                ).format(
+                    self._table("graph_edges"),
+                    self._endpoint("source"),
+                    self._endpoint("target"),
+                    scope,
+                ),
                 (source, target, type_name, *scope_params),
             ).fetchall()
             # Compared as sorted in Python, as the server's collation need not
@@ -2408,9 +2531,11 @@ class PostgresGraphPersistenceBackend:
             for endpoint in ("source", "target"):
                 row = conn.execute(
                     sql.SQL(
-                        "SELECT 1 FROM {} WHERE doc->>{} = %s{}"
+                        "SELECT 1 FROM {} WHERE {} = %s{}"
                         " AND NOT (id = ANY(%s::text[])) LIMIT 1"
-                    ).format(self._table("graph_edges"), sql.Literal(endpoint), scope),
+                    ).format(
+                        self._table("graph_edges"), self._endpoint(endpoint), scope
+                    ),
                     (operation.entity_id, *scope_params, written_edges),
                 ).fetchone()
                 if row is not None:
@@ -3415,8 +3540,13 @@ class PostgresGraphPersistenceBackend:
             rows = conn.execute(
                 sql.SQL(
                     "SELECT id, COALESCE((doc->>'revision')::bigint, 0) FROM {}"
-                    " WHERE (doc->>'source' = %s OR doc->>'target' = %s){}"
-                ).format(self._table("graph_edges"), edge_scope),
+                    " WHERE ({} = %s OR {} = %s){}"
+                ).format(
+                    self._table("graph_edges"),
+                    self._endpoint("source"),
+                    self._endpoint("target"),
+                    edge_scope,
+                ),
                 (check.entity_id, check.entity_id, *edge_params),
             ).fetchall()
             # Compared as sorted in Python: the server's collation need not
