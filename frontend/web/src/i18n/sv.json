@@ -913,7 +913,9 @@
     "placeholder": "Sök i grafen...",
     "aria_label": "Sök",
     "local_graph": "Lokal",
-    "in_view_badge": "i vyn"
+    "in_view_badge": "i vyn",
+    "no_close_matches": "Inga nära träffar — prova ett bredare ord eller fråga assistenten",
+    "search_failed": "Sökningen misslyckades — försök igen"
   },
   "mobile_nav": {
     "bottom_nav": "Appnavigering",

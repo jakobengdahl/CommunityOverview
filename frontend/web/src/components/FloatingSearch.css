@@ -145,6 +145,12 @@
   background: color-mix(in srgb, var(--co-accent) 15%, transparent);
 }
 
+.floating-search-hint {
+  padding: 8px 10px;
+  color: #aaa;
+  font-size: 0.8rem;
+}
+
 .floating-search-result-dot {
   width: 8px;
   height: 8px;
