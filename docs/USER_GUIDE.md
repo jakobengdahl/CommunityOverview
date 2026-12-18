@@ -603,7 +603,8 @@ controls.
 
 The header shows the session's name once it has one (otherwise the graph name), the
 session ID and session controls; a long name is shortened, and hovering shows it in
-full. Renaming the session updates the header straight away. Recent nodes appear under the
+full. Renaming the session updates the header straight away. The link button beside the
+session ID copies a link to the session that you can share; "Link copied" confirms it. Recent nodes appear under the
 clock button when there is navigation history; choose a node to return to it. A staged
 session has an amber header and a pending-change count: select the count to review
 changes. Where staged sessions are available, the pencil button in a direct session
@@ -1038,7 +1039,7 @@ AI apps:
 | **Search previous sessions** | Filters the recent-session list by name or ID |
 | **Getting started** | Reopens the first-run guide (shown only when the installation has it on) |
 | **Connect to session (via ID)** | Joins an existing session by entering its ID (format `1234-5678-9012-3456`) |
-| **Recent sessions** | The most recently used sessions — shown by name if you have named them, otherwise by ID. Click one to load it; the current session is saved automatically first. Hover a row and open the **⋮** menu for per-session actions: **Name session**, **Create a copy** (opens a separate copy of the session), **Copy link** (copies the shareable `?session=…` URL to the clipboard), **Copy pulse-trigger URL** (on the session you are currently in — see [8.4](#84-external-pulse-triggers)), and **Delete session**. |
+| **Recent sessions** | The most recently used sessions — shown by name if you have named them, otherwise by ID. Click one to load it; the current session is saved automatically first. Hover a row and open the **⋮** menu for per-session actions: **Name session**, **Create a copy** (opens a separate copy of the session), **Copy link** (copies the shareable `?session=…` URL to the clipboard — the installation's public address when one is configured, otherwise the address you opened the app at), **Copy pulse-trigger URL** (on the session you are currently in — see [8.4](#84-external-pulse-triggers)), and **Delete session**. |
 | **Recent activity** | Opens the activity panel — this session's annotation/canvas activity with undo, plus a read-only audit log of graph changes (see [5.2](#52-recent-activity-audit-log)) |
 | **Lock / Unlock visualization** | Guards the current board against accidental clearing. While locked, **Esc × 2** does nothing at all, and the top-bar **clear** button asks for an emphatic confirmation warning that everything on the board will be removed. The setting is remembered in your browser. |
 | **Settings** | Opens the Settings dialog (see below) |

@@ -69,6 +69,7 @@ function DesktopShell({
         onClear={onClear}
         onToggleDrawer={onToggleDrawer}
         onSummonEveryone={onSummonEveryone}
+        onCopyLink={onCopySessionLink && ((id) => onCopySessionLink(id, { notify: false }))}
       />
       <SessionDrawer
         graphName={graphName}

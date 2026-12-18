@@ -170,6 +170,7 @@
   cursor: default;
 }
 
+.floating-header-copy-link,
 .floating-header-summon,
 .floating-header-clear {
   background: transparent;
@@ -196,6 +197,32 @@
   color: #b3b8ff;
 }
 
+.floating-header-copy-link:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.floating-header-copy-link-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* Out of flow so the confirmation never widens the bar. */
+.floating-header-link-copied {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(26, 26, 26, 0.92);
+  border: 1px solid #333;
+  color: #fff;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .floating-header-clear:hover {
   background: rgba(229, 115, 115, 0.15);
   color: #e57373;
@@ -211,12 +238,14 @@
    the bar's height, and therefore that clearance, unchanged. */
 @media (pointer: coarse) {
   .floating-header-hamburger,
+  .floating-header-copy-link,
   .floating-header-summon,
   .floating-header-clear {
     position: relative;
   }
 
   .floating-header-hamburger::after,
+  .floating-header-copy-link::after,
   .floating-header-summon::after,
   .floating-header-clear::after {
     content: '';
