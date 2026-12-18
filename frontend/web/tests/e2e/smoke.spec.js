@@ -86,7 +86,7 @@ test.describe('desktop shell', () => {
     const name = `Toolbar actor ${uniqueToken()}`;
     await openApp(page);
 
-    await page.locator('.floating-toolbar-item[aria-label="Actor"]').click();
+    await page.locator('.floating-toolbar-item[aria-label="Create Actor"]').click();
     const dialog = page.locator('.create-node-dialog');
     await expect(dialog).toBeVisible();
     await dialog.locator('#create-name').fill(name);

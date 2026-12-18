@@ -416,6 +416,8 @@ class PresentationConfig(BaseModel):
     # A visitor's own explicit open/collapse choice (persisted client-side) always
     # takes precedence over this once made.
     default_chat_collapsed: bool = False
+    # Whether the web UI offers its first-run guide over an empty canvas.
+    first_run_guide: bool = True
     language_policy: LanguagePolicyConfig = Field(default_factory=LanguagePolicyConfig)
     widget_url: str = ""  # URL template for the graph widget
     expert_agents: List[ExpertAgentConfig] = Field(default_factory=list)
@@ -1060,6 +1062,7 @@ def get_presentation() -> Dict[str, Any]:
     - default_language: Default language code
     - default_chat_collapsed: Whether the assistant panel starts collapsed
       for a visitor with no stored preference of their own
+    - first_run_guide: Whether the web UI offers its first-run guide
     - theme: Design-token overrides for the web UI (keys in THEME_KEYS)
     """
     loader = _get_loader()
@@ -1080,6 +1083,7 @@ def get_presentation() -> Dict[str, Any]:
         "prompt_suffix": pres.prompt_suffix,
         "default_language": pres.default_language,
         "default_chat_collapsed": pres.default_chat_collapsed,
+        "first_run_guide": pres.first_run_guide,
         "language_policy": pres.language_policy.model_dump(),
         "widget_url": pres.widget_url,
         "expert_agents": [agent.model_dump() for agent in pres.expert_agents],

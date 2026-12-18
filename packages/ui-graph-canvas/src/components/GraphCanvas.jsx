@@ -1564,6 +1564,7 @@ function GraphCanvasInner({
       const visuals = resolveEdgeVisuals(edge.metadata);
       const opacity = resolveEdgeOpacity(edgeIntensity, dimmedEdgeIds.includes(edge.id));
       const staged = stagedStates?.edges?.[edge.id] ?? null;
+      const edgeText = edge.label || edge.type || '';
       return {
         id: edge.id,
         source: edge.source,
@@ -1592,7 +1593,8 @@ function GraphCanvasInner({
           metadata: edge.metadata || {},
           stagedState: staged,
         },
-        label: staged ? `${edge.type || ''} · ${stagedLabels[staged] || staged}` : edge.type,
+        // A free-text label says more than the schema type, so it wins when set.
+        label: staged ? `${edgeText} · ${stagedLabels[staged] || staged}` : edgeText,
         labelStyle: { fill: staged ? STAGED_EDGE_COLOR : '#888', fontSize: 10, fontWeight: 500 },
         labelBgStyle: { fill: '#1a1a1a', fillOpacity: 0.8 },
       };
@@ -3642,6 +3644,17 @@ function GraphCanvasInner({
     [onNodeDoubleClickCallback]
   );
 
+  // Double-clicking an edge opens its editor, as double-clicking a node does.
+  // `edge.data` holds the domain fields; the React Flow edge's own `type` is
+  // the renderer ('floating') and its `label` the display text.
+  const handleEdgeDoubleClick = useCallback(
+    (event, edge) => {
+      event.preventDefault();
+      onEditEdge?.(edge.id, edge.data);
+    },
+    [onEditEdge]
+  );
+
   // Edge context menu handler. When the right-clicked edge is part of a
   // larger multi-edge selection, dim/restore (and the future bulk actions
   // this same array shape supports) apply to the whole selection — mirroring
@@ -5622,6 +5635,7 @@ function GraphCanvasInner({
             onPaneContextMenu={onPaneContextMenu}
             onNodeContextMenu={onNodeContextMenu}
             onEdgeContextMenu={onEdgeContextMenu}
+            onEdgeDoubleClick={handleEdgeDoubleClick}
             onSelectionContextMenu={onSelectionContextMenu}
             onNodeDoubleClick={handleNodeDoubleClick}
             onNodeClick={onNodeClick}

@@ -1046,6 +1046,25 @@ describe('EdgeContextMenu', () => {
     expect(document.activeElement).toBe(worksForBtn);
   });
 
+  it('reads the type from the domain fields and edits with them, not the display label', () => {
+    const onEditEdge = vi.fn();
+    const data = { type: 'WORKS_FOR', label: 'funds', metadata: {} };
+    render(
+      <EdgeContextMenu
+        menu={{ x: 0, y: 0, edge: { id: 'e1', type: 'floating', label: 'funds', data } }}
+        labels={labels}
+        relationshipTypes={relationshipTypes}
+        onSetEdgeType={vi.fn()}
+        onEditEdge={onEditEdge}
+        onClose={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^change type$/i }));
+    expect(screen.getByRole('button', { name: /WORKS_FOR$/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    expect(onEditEdge).toHaveBeenCalledWith('e1', data);
+  });
+
   it('ArrowDown/ArrowUp rove focus among the root-level items, wrapping at the ends', () => {
     render(
       <EdgeContextMenu
