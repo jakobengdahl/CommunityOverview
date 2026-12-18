@@ -927,7 +927,9 @@ export function EdgeContextMenu({
   const validRelationshipTypes = (relationshipTypes || []).filter(
     (rt) => rt && typeof rt.type === 'string' && rt.type.length > 0
   );
-  const currentType = menu.edge.label || menu.edge.data?.type || '';
+  // `label` is the canvas display text (a free-text label wins over the
+  // type there), so the type comes from the domain fields in `data`.
+  const currentType = menu.edge.data?.type || menu.edge.label || '';
   const isGeneral = !currentType || currentType === 'RELATES_TO';
 
   // The type an edge already has is not a valid "change to" target — offering
@@ -988,7 +990,7 @@ export function EdgeContextMenu({
           type="button"
           data-menu-item="root"
           onClick={() => {
-            onEditEdge(menu.edge.id, menu.edge);
+            onEditEdge(menu.edge.id, menu.edge.data);
             onClose();
           }}
         >
