@@ -50,6 +50,7 @@ from backend.runtime.attachment_access import (
 
 from backend.runtime.authorization import request_authenticated_principal
 from backend.ui.attachment_confirmation import (
+    REASON_VIEW_REPLACE,
     confirmation_outcome,
     pending_actions,
     refusal,
@@ -1222,6 +1223,8 @@ class ChatService:
                 "lock": threading.Lock(),
                 "api_key_override": api_key is not None,
                 "view_session": view_session,
+                # False for an empty view and when no canvas is reported (kiosk).
+                "view_has_content": bool(visible_node_ids),
             }
 
             # skills_context is passed separately as skills_override so it lands
@@ -1301,10 +1304,12 @@ class ChatService:
         entry = pending_actions.peek(token)
         if entry is None:
             return confirmation_outcome(refusal("confirmation_unknown"))
-        _, name, arguments, context = entry
+        _, name, arguments, context, reason = entry
         if (
             context is None
-            or not context.get("principal")
+            # A view confirmation only runs a whole-view clear or replace, no
+            # write, so an instance without authentication can confirm it.
+            or (not context.get("principal") and reason != REASON_VIEW_REPLACE)
             or request_authenticated_principal() != context["principal"]
             or request_actor() != context["actor"]
             or conversation_id != context["conversation_id"]

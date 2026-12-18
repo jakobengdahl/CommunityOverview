@@ -16,7 +16,10 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from backend.config import config_loader
 from backend.llm.language_policy import format_language_policy_for_prompt
-from backend.llm.user_guidance import format_user_guidance
+from backend.llm.user_guidance import (
+    format_user_guidance,
+    format_view_change_guidance,
+)
 from backend.runtime.authorization import use_request_authorization
 from backend.runtime.session_context import current_session_id
 
@@ -94,6 +97,7 @@ DATA MANAGEMENT:
 
 {language_policy_section}
 {format_user_guidance(default_write_mode)}
+{format_view_change_guidance("mcp")}
 VISUALIZATION:
 - If the user asks to see the graph visually or mentions "widget", "canvas", or "visualize",
   call 'show_graph_widget'; clients that support interactive MCP UI render it in the chat.

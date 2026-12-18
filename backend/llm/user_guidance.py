@@ -45,3 +45,42 @@ def format_user_guidance(default_write_mode: Optional[str] = None) -> str:
         "tell them to open the web app and find it by name: nodes with "
         "search, sessions in the sessions list.\n"
     )
+
+
+# How an assistant changes what a user sees. Onboarding users found the
+# assistant adding unrelated nodes to a view while answering a question,
+# adding dozens of nodes at once, and replacing whole views; these rules hold
+# on every surface, only the way a whole-view replace is confirmed differs.
+_VIEW_CHANGE_RULES = (
+    "Answering a question does not by itself mean changing the view. Search "
+    "and read the graph to answer; put nodes in the view only when the user "
+    "asks to see, show, add or arrange them, or agrees when you offer it.",
+    "When adding to a view, weigh relevance and add a focused selection (as a "
+    "rule of thumb at most about 10 nodes) unless the user explicitly asks for "
+    "everything or all of something. Say what you left out and offer to add "
+    "more.",
+    "Removing or replacing everything in a view is rarely appropriate and "
+    "needs the user's explicit confirmation first. The default is to add to "
+    "what is there.",
+)
+
+_VIEW_CONFIRMATION_LINES = {
+    "chat": (
+        "To clear or replace a view that has content, make the call: the app "
+        "does not run it but shows the user a Confirm button for it, and the "
+        "result says so. Tell the user what would replace the view and that "
+        "it waits for their confirmation; do not add the results another way "
+        "meanwhile."
+    ),
+    "mcp": (
+        "Before clear_visualization or action='replace_visualization' on a "
+        "view that has content, ask the user and wait for an explicit yes in "
+        "this conversation."
+    ),
+}
+
+
+def format_view_change_guidance(surface: str) -> str:
+    """Rules for changing the user's view; ``surface`` is "chat" or "mcp"."""
+    rules = (*_VIEW_CHANGE_RULES, _VIEW_CONFIRMATION_LINES[surface])
+    return "CHANGING THE USER'S VIEW:\n" + "".join(f"- {rule}\n" for rule in rules)
