@@ -265,6 +265,12 @@ body.graph-suppress-selection * {
   .react-flow__edge .react-flow__edge-path {
     stroke-opacity: 1 !important;
   }
+
+  /* The inline label opacity follows the dim too, so lift it with the line. */
+  .react-flow__edge .react-flow__edge-text,
+  .react-flow__edge .react-flow__edge-textbg {
+    opacity: 1 !important;
+  }
 }
 
 /* Pulse/static animation state for edges carrying an "animated" attribute.

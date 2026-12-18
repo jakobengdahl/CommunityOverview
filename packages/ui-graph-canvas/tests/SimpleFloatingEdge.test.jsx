@@ -1,6 +1,8 @@
 // covers: packages/ui-graph-canvas/src/components/SimpleFloatingEdge.jsx
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { URL as NodeURL } from 'node:url';
 import SimpleFloatingEdge from '../src/components/SimpleFloatingEdge';
 import { EDGE_LABEL_MIN_ZOOM, EDGE_LABEL_OPACITY } from '../src/utils/constants';
 
@@ -55,4 +57,34 @@ describe('SimpleFloatingEdge', () => {
     hoisted.zoom = EDGE_LABEL_MIN_ZOOM - 0.1;
     expect(renderEdge({}).label).toBeUndefined();
   });
+
+  it.each(['react-flow__edge-text', 'react-flow__edge-textbg'])(
+    'a more-contrast preference lifts the muted %s to full opacity',
+    (labelClass) => {
+      const style = document.createElement('style');
+      style.textContent = readFileSync(
+        new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
+        'utf8'
+      );
+      document.head.appendChild(style);
+      const edge = document.createElement('div');
+      edge.className = 'react-flow__edge';
+      const labelEl = edge.appendChild(document.createElement('div'));
+      labelEl.className = labelClass;
+      try {
+        const contrastRules = [...style.sheet.cssRules]
+          .filter((rule) => rule.conditionText === '(prefers-contrast: more)')
+          .flatMap((rule) => [...rule.cssRules]);
+        const lifting = contrastRules.filter(
+          (rule) =>
+            labelEl.matches(rule.selectorText) &&
+            rule.style.getPropertyValue('opacity') === '1' &&
+            rule.style.getPropertyPriority('opacity') === 'important'
+        );
+        expect(lifting).toHaveLength(1);
+      } finally {
+        style.remove();
+      }
+    }
+  );
 });
