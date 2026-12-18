@@ -1,9 +1,8 @@
 // covers: frontend/web/src/components/ChatPanel.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ChatPanel from '../src/components/ChatPanel';
-import { agentOpEndsUndo } from '../src/utils/assistantViewUndo';
 import useGraphStore from '../src/store/graphStore';
 
 // Mock the API module
@@ -691,79 +690,6 @@ describe('ChatPanel', () => {
       expect(nodesArg.find((n) => n.id === 'a1').name).toBe('New name');
       expect(addSpy).not.toHaveBeenCalled();
       expect(clearSpy).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Undo of the assistant view change', () => {
-    const UNDO = /undo view change|ångra ändringen i vyn/i;
-    const realPublish = useGraphStore.getState().publishMembership;
-    afterEach(() => useGraphStore.setState({ publishMembership: realPublish }));
-
-    const reply = async (toolResult, duringTurn = () => {}) => {
-      api.sendChatMessage.mockImplementationOnce(async () => {
-        duringTurn();
-        return { content: 'Done.', toolResult };
-      });
-      render(<ChatPanel />);
-      const user = userEvent.setup();
-      await user.type(screen.getByPlaceholderText(/question|fråga|action|åtgärd/i), 'go');
-      await user.click(screen.getByRole('button', { name: /send|skicka/i }));
-      await waitFor(() => expect(screen.getByText('Done.')).toBeInTheDocument());
-      return user;
-    };
-
-    it('puts back the nodes and positions the view had before the reply', async () => {
-      const publish = vi.fn();
-      const existing = { id: 'existing', type: 'Goal', position: { x: 5, y: 6 } };
-      useGraphStore.setState({
-        nodes: [existing],
-        publishMembership: publish,
-        assistantViewUndo: null,
-      });
-      const user = await reply({ action: 'add_to_visualization', nodes: [{ id: 'new' }] });
-      await user.click(screen.getByRole('button', { name: UNDO }));
-      expect(publish).toHaveBeenLastCalledWith(
-        'nodes_replaced',
-        ['existing'],
-        expect.objectContaining({ view: { positions: { existing: { x: 5, y: 6 } } } })
-      );
-      expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
-    });
-
-    it.each([
-      ['after the reply', false],
-      ['while the reply is pending', true],
-    ])('offers no undo once the view changes %s', async (_when, duringTurn) => {
-      useGraphStore.setState({ nodes: [{ id: 'existing' }], assistantViewUndo: null });
-      const otherChange = () => useGraphStore.getState().noteViewEdit();
-      await reply(
-        { action: 'add_to_visualization', nodes: [{ id: 'new' }] },
-        duringTurn ? otherChange : undefined
-      );
-      if (!duringTurn) {
-        expect(screen.getByRole('button', { name: UNDO })).toBeInTheDocument();
-        act(() => useGraphStore.getState().publishMembership('nodes_removed', ['existing']));
-      }
-      expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
-    });
-
-    it.each([
-      ['marked nodes', { action: 'mark_nodes', marks: [] }],
-      // Annotations are not in the snapshot an undo restores.
-      ['only wrote annotations', { session_view_changed: true }],
-    ])('offers no undo for a reply that %s', async (_what, toolResult) => {
-      useGraphStore.setState({ assistantViewUndo: null });
-      await reply(toolResult);
-      expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
-    });
-
-    it("keeps the offer through its own reply's ops, not a later agent op", async () => {
-      useGraphStore.setState({ assistantViewUndo: null });
-      await reply({ session_view_changed: true, session_layout_changed: true, session_seq: 7 });
-      const { assistantViewUndo } = useGraphStore.getState();
-      expect(screen.getByRole('button', { name: UNDO })).toBeInTheDocument();
-      expect(agentOpEndsUndo(assistantViewUndo, 7)).toBe(false);
-      expect(agentOpEndsUndo(assistantViewUndo, 8)).toBe(true);
     });
   });
 

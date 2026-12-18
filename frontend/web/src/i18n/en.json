@@ -125,9 +125,7 @@
     "pending_action_failed": "The action failed: {message}",
     "pending_action_failed_no_reason": "The action failed.",
     "pending_action_view_title": "Replace everything in the view?",
-    "pending_action_view_notice": "The assistant wants to clear or replace everything in your view. Nothing changes until you confirm.",
-    "undo_view_change": "Undo view change",
-    "undo_view_change_done": "View change undone."
+    "pending_action_view_notice": "The assistant wants to clear or replace everything in your view. Nothing changes until you confirm."
   },
   "detail": {
     "summary": "Summary",

@@ -6,7 +6,6 @@ import {
   XCircleFill,
   Robot,
   Mortarboard,
-  ArrowCounterclockwise,
 } from 'react-bootstrap-icons';
 import useGraphStore, { isStaleSessionEpoch } from '../store/graphStore';
 import { useI18n } from '../i18n';
@@ -20,7 +19,6 @@ import CommandBoxHint from './CommandBoxHint';
 import CollectionForm from './CollectionForm';
 import MarkdownMessage from './MarkdownMessage';
 import PendingActionCard from './PendingActionCard';
-import { changesView, restoreView, snapshotView } from '../utils/assistantViewUndo';
 import './ChatPanel.css';
 
 /** Extract a present_form spec from a chat response, or null if none. */
@@ -95,8 +93,6 @@ function ChatPanel({
     modelProfileSelectionEnabled,
     selectedModelProfileId,
     setSelectedModelProfileId,
-    assistantViewUndo,
-    setAssistantViewUndo,
   } = useGraphStore();
 
   const { t, language } = useI18n();
@@ -184,44 +180,6 @@ function ChatPanel({
       ),
     });
   };
-
-  // The view before a request, taken before it is sent: the assistant's session
-  // tools change the stored layout during the turn, before its reply arrives.
-  const snapshotCurrentView = () => {
-    const state = useGraphStore.getState();
-    return { snapshot: snapshotView(state, getCaptureState), editSeq: state.viewEditSeq };
-  };
-
-  // Apply a reply to the view and offer a one-step undo on its message when it
-  // changed the view; it replaces the undo an earlier reply offered. A view
-  // change by the user or a collaborator since `before` was taken means no
-  // offer: restoring `before` would discard it.
-  const applyReplyToView = async (messageId, before, toolResult) => {
-    const untouched = useGraphStore.getState().viewEditSeq === before.editSeq;
-    await applyToolResultSideEffects(toolResult);
-    if (untouched && changesView(toolResult)) {
-      setAssistantViewUndo({
-        messageId,
-        snapshot: before.snapshot,
-        seq: toolResult.session_seq,
-      });
-    }
-  };
-
-  const handleUndoViewChange = () => {
-    if (!assistantViewUndo) return;
-    setAssistantViewUndo(null);
-    restoreView(assistantViewUndo.snapshot, publishMembership);
-    addChatMessage({
-      role: 'assistant',
-      content: t('chat.undo_view_change_done'),
-      displayOnly: true,
-      timestamp: new Date(),
-    });
-  };
-
-  const applyConfirmedAction = (messageId, result) =>
-    applyReplyToView(messageId, snapshotCurrentView(), result);
 
   const renderProgressSteps = (steps, live) => (
     <ol
@@ -390,7 +348,6 @@ function ChatPanel({
     setError(null);
     const requestEpoch = useGraphStore.getState().sessionEpoch;
     const requestSteps = [];
-    const viewBefore = snapshotCurrentView();
 
     try {
       const conversationMessages = historyForLLM(chatMessages);
@@ -420,7 +377,6 @@ function ChatPanel({
       const toolResult = response.toolResult;
 
       const assistantMessage = {
-        id: crypto.randomUUID(),
         role: 'assistant',
         content: response.content,
         pendingActions: response.pending_actions,
@@ -446,7 +402,7 @@ function ChatPanel({
       // Record the reply before side effects: the signed state covers it, and a
       // throwing side effect must not drop it from the replayed history.
       addChatMessage(assistantMessage);
-      await applyReplyToView(assistantMessage.id, viewBefore, toolResult);
+      await applyToolResultSideEffects(toolResult);
     } catch (err) {
       if (isStaleSessionEpoch(requestEpoch)) return;
       console.error('[ChatPanel] Error:', err);
@@ -693,7 +649,6 @@ function ChatPanel({
     setProgressSteps([]);
     const requestEpoch = useGraphStore.getState().sessionEpoch;
     const requestSteps = [];
-    const viewBefore = snapshotCurrentView();
 
     try {
       const conversationMessages = historyForLLM(chatMessages);
@@ -718,9 +673,7 @@ function ChatPanel({
 
       if (isStaleSessionEpoch(requestEpoch)) return;
 
-      const replyId = crypto.randomUUID();
       addChatMessage({
-        id: replyId,
         role: 'assistant',
         content: response.content,
         pendingActions: response.pending_actions,
@@ -730,7 +683,7 @@ function ChatPanel({
         toolUsed: response.toolUsed,
         form: formFromResponse(response),
       });
-      await applyReplyToView(replyId, viewBefore, response.toolResult);
+      await applyToolResultSideEffects(response.toolResult);
     } catch (err) {
       if (isStaleSessionEpoch(requestEpoch)) return;
       addChatMessage({
@@ -1072,22 +1025,10 @@ function ChatPanel({
                     action={action}
                     conversationId={chatConversationId}
                     disabled={isProcessing}
-                    onConfirmed={(result) => applyConfirmedAction(msg.id, result)}
+                    onConfirmed={applyToolResultSideEffects}
                     onSettled={(settled) => settlePendingAction(msg.id, action.token, settled)}
                   />
                 ))}
-
-                {assistantViewUndo && assistantViewUndo.messageId === msg.id && (
-                  <button
-                    type="button"
-                    className="chat-undo-view-button"
-                    onClick={handleUndoViewChange}
-                    disabled={isProcessing}
-                  >
-                    <ArrowCounterclockwise size={12} aria-hidden="true" />
-                    {t('chat.undo_view_change')}
-                  </button>
-                )}
 
                 {msg.form && (
                   <CollectionForm

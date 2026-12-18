@@ -1024,25 +1024,6 @@
   opacity: 0.75;
 }
 
-.chat-undo-view-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin-top: 0.5rem;
-  padding: 0.25rem 0.6rem;
-  border: 1px solid currentColor;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.chat-undo-view-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 .chat-reasoning div {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -125,9 +125,7 @@
     "pending_action_failed": "Åtgärden misslyckades: {message}",
     "pending_action_failed_no_reason": "Åtgärden misslyckades.",
     "pending_action_view_title": "Ersätta allt i vyn?",
-    "pending_action_view_notice": "Assistenten vill rensa eller ersätta allt i din vy. Inget ändras förrän du bekräftar.",
-    "undo_view_change": "Ångra ändringen i vyn",
-    "undo_view_change_done": "Ändringen i vyn är ångrad."
+    "pending_action_view_notice": "Assistenten vill rensa eller ersätta allt i din vy. Inget ändras förrän du bekräftar."
   },
   "detail": {
     "summary": "Sammanfattning",
