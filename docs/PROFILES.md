@@ -231,7 +231,8 @@ The presentation section controls the UI and AI behavior:
     "prompt_prefix": "You are a knowledge agent for my domain...",
     "prompt_suffix": "Always confirm before making changes.",
     "default_language": "en",
-    "default_chat_collapsed": false
+    "default_chat_collapsed": false,
+    "first_run_guide": true
   }
 }
 ```
@@ -245,6 +246,7 @@ The presentation section controls the UI and AI behavior:
 | `prompt_suffix` | Appended to the AI system prompt |
 | `default_language` | Default UI language (`"en"` or `"sv"`) |
 | `default_chat_collapsed` | Whether the assistant panel starts collapsed for a visitor with no stored preference of their own (default `false`, i.e. open). A visitor's own explicit open/collapse choice, once made, is stored in their browser and takes precedence over this on every later visit until they reset it |
+| `first_run_guide` | Whether the web UI shows its short first-run guide over an empty canvas and offers **Getting started** in the session menu (default `true`). Set `false` for an installation that does its own onboarding |
 | `theme` | Optional accent colour for the web UI: `accent`, `accent_hover`, `accent_contrast` (see [THEMING.md](THEMING.md)). An unknown key or a value that is not a plain CSS colour is skipped with a warning |
 | `skills_config` | Skills loader settings (see below) |
 
