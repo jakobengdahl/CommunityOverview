@@ -289,6 +289,12 @@ function jsonReplacerIgnoringFunctions(_key, value) {
   return typeof value === 'function' ? '\u0000fn' : value;
 }
 
+// Read-only canvases swallow the right-click instead of showing an editing menu
+// or falling through to the browser's own.
+function preventContextMenu(event) {
+  event.preventDefault();
+}
+
 /**
  * Value-equality for two ReactFlow node or edge arrays, used to decide
  * whether a freshly-rebuilt array actually differs from what is already
@@ -590,6 +596,11 @@ function GraphCanvasInner({
   // node shared between sessions is not left at the old coordinates) and refits
   // the view to the newly loaded content instead of lingering on the old camera.
   sessionKey = null,
+  // Presentation: pan, zoom, selection and node expand keep working; dragging,
+  // connecting, context menus, annotation editing, paste/drop creation and the
+  // editing shortcuts are off. Entering it refits the view, as does a resize
+  // while it lasts (a fullscreen switch changes the canvas size).
+  readOnly = false,
   nodePreviewEnabled = true,
   contextMenuLabels = {},
   annotationToolboxLabels = {},
@@ -1653,7 +1664,7 @@ function GraphCanvasInner({
           stagedLabel,
           previewEnabled: nodePreviewEnabled,
           onExpand: onExpand ? () => onExpand(node.id, node) : null,
-          onEdit: onEdit ? () => onEdit(node.id, node) : null,
+          onEdit: onEdit && !readOnly ? () => onEdit(node.id, node) : null,
           ...shaped?.data,
         },
         position: node._savedPosition || { x: 0, y: 0 },
@@ -1691,6 +1702,7 @@ function GraphCanvasInner({
     activeFocusRootId,
     onExpand,
     onEdit,
+    readOnly,
     highlightedNodeIds,
     dimmedNodeIds,
     nodeMarks,
@@ -1928,6 +1940,22 @@ function GraphCanvasInner({
     const raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 800 }));
     return () => cancelAnimationFrame(raf);
   }, [sessionKey, fitView, fitPadding]);
+
+  // Entering a read-only presentation frames the whole view, and a resize while
+  // it lasts reframes it (entering browser fullscreen resizes after the switch).
+  useEffect(() => {
+    if (!readOnly) return undefined;
+    let raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 400 }));
+    const refit = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 400 }));
+    };
+    window.addEventListener('resize', refit);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', refit);
+    };
+  }, [readOnly, fitView, fitPadding]);
 
   // Entering focus narrows the canvas to a handful of nodes and leaving it
   // widens back out; either way the camera has to reframe or the user is left
@@ -2892,7 +2920,7 @@ function GraphCanvasInner({
   // lands at the viewport centre: unlike a drop, a paste carries no cursor
   // position of its own.
   useEffect(() => {
-    if (!onImageIngest) return undefined;
+    if (!onImageIngest || readOnly) return undefined;
     const handlePaste = (event) => {
       const tag = event.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target?.isContentEditable) return;
@@ -2907,7 +2935,7 @@ function GraphCanvasInner({
     };
     document.addEventListener('paste', handlePaste);
     return () => document.removeEventListener('paste', handlePaste);
-  }, [onImageIngest, ingestImageFile, viewportCenterPosition]);
+  }, [onImageIngest, readOnly, ingestImageFile, viewportCenterPosition]);
 
   // Clipboard URL paste (Ctrl/Cmd+V) — the human creation path for a `url`
   // reference (docs/ANNOTATION_CONTRACT.md's "Reference tiles"), guarded the
@@ -2924,6 +2952,7 @@ function GraphCanvasInner({
   // The event is only consumed when something is actually created, leaving
   // every other paste to whatever else would have handled it.
   useEffect(() => {
+    if (readOnly) return undefined;
     const handleUrlPaste = (event) => {
       const tag = event.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target?.isContentEditable) return;
@@ -2990,6 +3019,7 @@ function GraphCanvasInner({
     document.addEventListener('paste', handleUrlPaste);
     return () => document.removeEventListener('paste', handleUrlPaste);
   }, [
+    readOnly,
     createAnnotation,
     viewportCenterPosition,
     showNotification,
@@ -4751,6 +4781,7 @@ function GraphCanvasInner({
       }
     };
     const handleKeyDown = (e) => {
+      if (readOnly) return;
       const tag = e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
 
@@ -4891,6 +4922,7 @@ function GraphCanvasInner({
     freehandActive,
     attachModeId,
     overlapPicker,
+    readOnly,
   ]);
 
   // Create group when signal changes (triggered from toolbar). Unlike
@@ -5528,6 +5560,24 @@ function GraphCanvasInner({
     [nodes, annotationContextValue.labels, isReferenceTargetAvailable]
   );
 
+  // An explicit per-node `draggable` overrides the canvas-wide `nodesDraggable`
+  // (annotations carry one), so read-only has to pin it on every node.
+  // Annotations are not selectable either: their edit surfaces open from a
+  // selection, and GraphCanvas.css takes their pointer events away.
+  const flowNodes = useMemo(
+    () =>
+      readOnly
+        ? nodesWithAriaLabels.map((n) => ({
+            ...n,
+            draggable: false,
+            connectable: false,
+            deletable: false,
+            ...(ANNOTATION_TYPES.has(n.type) && { selectable: false }),
+          }))
+        : nodesWithAriaLabels,
+    [nodesWithAriaLabels, readOnly]
+  );
+
   const marksLegend = useMemo(() => {
     const seen = new Map();
     for (const mark of Object.values(nodeMarks)) {
@@ -5548,7 +5598,7 @@ function GraphCanvasInner({
 
   return (
     <AnnotationContext.Provider value={annotationContextValue}>
-      <div className="graph-canvas-container">
+      <div className={`graph-canvas-container${readOnly ? ' is-read-only' : ''}`}>
         {inputNodes.length > 0 &&
           visibleNodes.length > LAZY_LOAD_THRESHOLD &&
           loadedNodeCount < visibleNodes.length && (
@@ -5609,25 +5659,25 @@ function GraphCanvasInner({
           }}
         >
           <ReactFlow
-            nodes={nodesWithAriaLabels}
+            nodes={flowNodes}
             edges={edges}
             onNodesChange={onNodesChange}
             onSelectionStart={onSelectionStart}
             onSelectionEnd={() => marqueeCleanupRef.current?.()}
             onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
+            onConnect={readOnly ? undefined : onConnect}
             onNodeDragStart={onNodeDragStart}
             onNodeDrag={onNodeDrag}
             onNodeDragStop={onNodeDragStop}
-            onPaneContextMenu={onPaneContextMenu}
-            onNodeContextMenu={onNodeContextMenu}
-            onEdgeContextMenu={onEdgeContextMenu}
-            onSelectionContextMenu={onSelectionContextMenu}
+            onPaneContextMenu={readOnly ? preventContextMenu : onPaneContextMenu}
+            onNodeContextMenu={readOnly ? preventContextMenu : onNodeContextMenu}
+            onEdgeContextMenu={readOnly ? preventContextMenu : onEdgeContextMenu}
+            onSelectionContextMenu={readOnly ? preventContextMenu : onSelectionContextMenu}
             onNodeDoubleClick={handleNodeDoubleClick}
             onNodeClick={onNodeClick}
             onPaneClick={handlePaneClick}
-            onDragOver={onDragOver}
-            onDrop={onDrop}
+            onDragOver={readOnly ? undefined : onDragOver}
+            onDrop={readOnly ? undefined : onDrop}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             fitView
@@ -5650,13 +5700,15 @@ function GraphCanvasInner({
             // abandons as soon as a second one arrives, which leaves pinch to
             // ReactFlow. Marquee selection IS suppressed: it is what swallowed
             // the press before this gesture existed.
-            panOnDrag={panOnDrag}
+            // Read-only drags pan with any button: there is nothing to marquee-select for.
+            panOnDrag={readOnly ? true : panOnDrag}
             selectionOnDrag={
-              freehandActive || eraserActive || placementArmed ? false : !isTouchMode
+              readOnly || freehandActive || eraserActive || placementArmed ? false : !isTouchMode
             }
             selectionMode={SelectionMode.Partial}
             selectNodesOnDrag={true}
-            nodesDraggable={!freehandActive && !eraserActive}
+            nodesDraggable={!readOnly && !freehandActive && !eraserActive}
+            nodesConnectable={!readOnly}
             // Two-finger pinch zooms. This is ReactFlow's default; it is
             // stated explicitly because the actual fix for pinch lives in CSS
             // (GraphCanvas.css's touch-action rules) and this is the prop a
@@ -5825,7 +5877,7 @@ function GraphCanvasInner({
               AnnotationToolbox instance and the same onCreate/onDragCreate
               handlers below; only where its DOM lands, and its variant,
               differ. */}
-          {!activeFocusRootId && !(isCompact && annotationToolboxPortalContainer) && (
+          {!readOnly && !activeFocusRootId && !(isCompact && annotationToolboxPortalContainer) && (
             <AnnotationToolbox
               onCreate={(kind, options) => createAnnotationAtViewportCenter(kind, options)}
               onSelectTool={handleSelectTool}
@@ -5843,7 +5895,8 @@ function GraphCanvasInner({
               activeKind={activeTool.kind}
             />
           )}
-          {!activeFocusRootId &&
+          {!readOnly &&
+            !activeFocusRootId &&
             isCompact &&
             annotationToolboxPortalContainer &&
             createPortal(

@@ -6,6 +6,14 @@
   overflow: hidden;
 }
 
+/* Read-only (presentation): annotations and groups are part of the picture, not
+   something to edit. ReactFlow puts an inline pointer-events on node wrappers
+   and some annotation parts set their own, hence !important on both. */
+.graph-canvas-container.is-read-only .react-flow__node:not(.react-flow__node-custom),
+.graph-canvas-container.is-read-only .react-flow__node:not(.react-flow__node-custom) * {
+  pointer-events: none !important;
+}
+
 /* Applied to <body> while multi-selecting nodes (shift/ctrl-drag). Prevents the
    browser from highlighting surrounding UI text (session id, search terms,
    labels) as an accidental side effect of the modifier-click. */
