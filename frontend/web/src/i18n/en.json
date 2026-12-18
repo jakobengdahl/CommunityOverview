@@ -900,7 +900,8 @@
     "placeholder": "Search graph...",
     "aria_label": "Search",
     "local_graph": "Local",
-    "in_view_badge": "in view"
+    "in_view_badge": "in view",
+    "no_close_matches": "No close matches — try a broader term or ask the assistant"
   },
   "mobile_nav": {
     "bottom_nav": "App navigation",

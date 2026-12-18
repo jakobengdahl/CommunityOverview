@@ -167,3 +167,63 @@ describe('FloatingSearch async behavior', () => {
     expect(container.querySelector('.floating-search-spinner')).toBeFalsy();
   });
 });
+
+describe('FloatingSearch Enter and weak-match hint', () => {
+  async function typeAndEnter(response, value = 'census') {
+    vi.useFakeTimers();
+    const store = makeStore();
+    api.searchGraph.mockResolvedValue(response);
+    api.getRelatedNodes.mockResolvedValue({ edges: [] });
+    const view = render(<FloatingSearch />);
+    const input = view.container.querySelector('input');
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await act(async () => {
+      vi.advanceTimersByTime(0);
+    });
+    return { ...view, store };
+  }
+
+  it('Enter before the debounce searches at once and adds the first result', async () => {
+    const { container, store } = await typeAndEnter({
+      nodes: [
+        { id: 'n1', name: 'Census 2030', type: 'Capability' },
+        { id: 'n2', name: 'Census frame', type: 'Capability' },
+      ],
+    });
+
+    expect(api.searchGraph).toHaveBeenCalledWith('census', expect.any(Object));
+    expect(store.publishMembership).toHaveBeenCalledWith('nodes_added', ['n1'], expect.anything());
+    expect(container.querySelector('.floating-search-hint')).toBeFalsy();
+  });
+
+  it('a name match ranked below a description-only hit still counts as a close match', async () => {
+    const { container, store } = await typeAndEnter({
+      nodes: [
+        { id: 'd1', name: 'Population register', type: 'Capability' },
+        { id: 'n1', name: 'Census frame', type: 'Capability' },
+      ],
+    });
+
+    expect(store.publishMembership).toHaveBeenCalledWith('nodes_added', ['d1'], expect.anything());
+    expect(container.querySelector('.floating-search-hint')).toBeFalsy();
+  });
+
+  it('semantic-fallback hits show the hint and are not auto-selected by Enter', async () => {
+    const { container, store } = await typeAndEnter({
+      nodes: [{ id: 'r1', name: 'R package census', type: 'Capability' }],
+      semantic: true,
+    });
+
+    expect(container.querySelector('.floating-search-hint')).toBeTruthy();
+    expect(container.querySelectorAll('.floating-search-result')).toHaveLength(1);
+    expect(store.publishMembership).not.toHaveBeenCalled();
+  });
+
+  it('no results show the hint', async () => {
+    const { container } = await typeAndEnter({ nodes: [] });
+
+    expect(container.querySelector('.floating-search-hint')).toBeTruthy();
+    expect(container.querySelector('.floating-search-result')).toBeFalsy();
+  });
+});

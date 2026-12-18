@@ -102,9 +102,25 @@ export function commandSuggestion(command, t) {
  * The graph search FloatingSearch runs, minus the types it never lists. Shared
  * so the search bar and the command box offer the same nodes for a query.
  */
-export async function searchVisibleNodes(query, { limit = 10, federationDepth } = {}) {
+export async function searchVisibleNodes(query, options) {
+  return (await searchVisibleNodeMatches(query, options)).nodes;
+}
+
+/**
+ * `searchVisibleNodes` plus whether every hit is a weak match: the search
+ * returned nothing, came from the backend's meaning-based fallback (no text
+ * matched), or no hit reaches the backend's primary name/alias tier. Only for
+ * telling the user; the order is the backend's.
+ */
+export async function searchVisibleNodeMatches(query, { limit = 10, federationDepth } = {}) {
   const result = await api.searchGraph(query, { limit, federationDepth });
-  return (result.nodes || []).filter((n) => n.type !== 'Community');
+  const nodes = (result.nodes || []).filter((n) => n.type !== 'Community');
+  const needle = query.trim().toLowerCase();
+  const namesQuery = (node) =>
+    [node.name, ...(node.aliases || [])].some(
+      (text) => typeof text === 'string' && text.toLowerCase().includes(needle)
+    );
+  return { nodes, weak: Boolean(result.semantic) || !nodes.some(namesQuery) };
 }
 
 /**
