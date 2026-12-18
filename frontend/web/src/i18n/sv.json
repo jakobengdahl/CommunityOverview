@@ -560,7 +560,9 @@
     "menu": "Meny",
     "session_id_tooltip": "Sessions-ID — dela med en extern AI för att ansluta den till detta fönster",
     "clear_canvas_tooltip": "Rensa canvas — ta bort alla noder och kanter (eller tryck Esc två gånger)",
-    "clear_canvas_aria": "Rensa canvas"
+    "clear_canvas_aria": "Rensa canvas",
+    "copy_link": "Kopiera länk till den här sessionen",
+    "link_copied": "Länken kopierad"
   },
   "clear_confirm": {
     "named_title": "Rensa den här visualiseringen?",

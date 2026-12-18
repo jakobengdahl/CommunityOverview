@@ -1,10 +1,11 @@
 // covers: frontend/web/src/components/FloatingHeader.jsx
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 
 import FloatingHeader from '../src/components/FloatingHeader';
 import { I18nProvider, useI18n } from '../src/i18n';
+import en from '../src/i18n/en.json';
 
 describe('FloatingHeader', () => {
   it('toggles the session drawer from the hamburger button', () => {
@@ -95,6 +96,26 @@ describe('FloatingHeader', () => {
     rerender(header('  '));
     expect(screen.getByTitle('Graph')).not.toHaveClass('is-session-name');
     expect(screen.getByText('1626-9849')).toBeInTheDocument();
+  });
+
+  it('copies the session link and confirms it briefly, only after a successful copy', async () => {
+    vi.useFakeTimers();
+    const onCopyLink = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    render(
+      <I18nProvider>
+        <FloatingHeader sessionId="1626-9849" onCopyLink={onCopyLink} />
+      </I18nProvider>
+    );
+    const button = screen.getByRole('button', { name: en.header.copy_link });
+    await act(async () => fireEvent.click(button));
+    expect(screen.queryByRole('status')).toBeNull();
+
+    await act(async () => fireEvent.click(button));
+    expect(onCopyLink).toHaveBeenLastCalledWith('1626-9849');
+    expect(screen.getByRole('status')).toHaveClass('floating-header-link-copied');
+    act(() => vi.advanceTimersByTime(2000));
+    expect(screen.queryByRole('status')).toBeNull();
+    vi.useRealTimers();
   });
 
   it('falls back to the i18n default title when no title prop is given', () => {

@@ -1,10 +1,12 @@
-import { List, Feather, XCircle, BroadcastPin } from 'react-bootstrap-icons';
+import { useEffect, useState } from 'react';
+import { List, Feather, XCircle, BroadcastPin, Link45deg, Check2 } from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import './FloatingHeader.css';
 import WriteModeBar from './WriteModeBar';
 import NodeHistoryPanel from './NodeHistoryPanel';
 
 const MAX_VISIBLE_DOTS = 5;
+const LINK_COPIED_MS = 2000;
 
 function initialFor(name) {
   const trimmed = (name || '').trim();
@@ -63,8 +65,15 @@ function FloatingHeader({
   onClear,
   onToggleDrawer,
   onSummonEveryone,
+  onCopyLink,
 }) {
   const { t } = useI18n();
+  const [linkCopied, setLinkCopied] = useState(false);
+  useEffect(() => {
+    if (!linkCopied) return undefined;
+    const timer = setTimeout(() => setLinkCopied(false), LINK_COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [linkCopied]);
   // A named session is shown by its name so users can tell views apart; the
   // id chip stays beside it for copying.
   const name = sessionName?.trim();
@@ -96,6 +105,24 @@ function FloatingHeader({
         {sessionId && (
           <span className="floating-header-session-id" title={t('header.session_id_tooltip')}>
             {sessionId}
+          </span>
+        )}
+        {sessionId && onCopyLink && (
+          <span className="floating-header-copy-link-wrap">
+            <button
+              className="floating-header-copy-link"
+              onClick={async () => setLinkCopied(!!(await onCopyLink(sessionId)))}
+              title={t('header.copy_link')}
+              aria-label={t('header.copy_link')}
+            >
+              {linkCopied ? <Check2 size={15} /> : <Link45deg size={15} />}
+            </button>
+            {/* Floats below the bar so it never widens the row at narrow widths. */}
+            {linkCopied && (
+              <span className="floating-header-link-copied" role="status">
+                {t('header.link_copied')}
+              </span>
+            )}
           </span>
         )}
         {writeModeProps && <WriteModeBar {...writeModeProps} />}
