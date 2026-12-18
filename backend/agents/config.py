@@ -200,21 +200,31 @@ def agent_workspace_dir() -> str:
 FS_SERVER_PACKAGE = "@modelcontextprotocol/server-filesystem@2.4.3"
 
 
-def fs_root_refusal(command: Optional[List[str]]) -> Optional[str]:
-    """Why an FS integration's command would serve more than the workspace, or None.
+def fs_server_command() -> List[str]:
+    """The only command the FS integration may run: the pinned server on the workspace."""
+    return ["npx", "-y", FS_SERVER_PACKAGE, agent_workspace_dir()]
 
-    The filesystem server is confined to the directories named in its
-    arguments, so the command must end with agent_workspace_dir() and no other
-    argument may name an existing directory. That keeps MCP_INTEGRATIONS from
-    swapping in, or adding, a root of its own.
+
+def fs_integration_refusal(integration: "MCPIntegration") -> Optional[str]:
+    """Why an FS stdio integration cannot be run as configured, or None.
+
+    The filesystem server's confinement holds only for the pinned package
+    rooted at agent_workspace_dir(), so MCP_INTEGRATIONS may neither swap the
+    executable, package or arguments nor add a root (relative ones included,
+    since the server resolves them against its own working directory). Its
+    `env` is refused too: variables such as NODE_OPTIONS or npm_config_registry
+    would let configuration inject code or replace the package.
     """
-    if not command or len(command) < 2:
-        return "its command must end with the agent workspace directory"
-    root = os.path.abspath(os.path.expanduser(command[-1]))
-    if root != agent_workspace_dir():
+    if integration.id != "FS" or integration.transport != MCPTransport.STDIO:
+        return None
+    command = integration.command or []
+    expected = fs_server_command()
+    if len(command) != len(expected) or command[:-1] != expected[:-1]:
+        return f"its command must be {' '.join(expected[:-1])} <agent workspace>"
+    if os.path.abspath(os.path.expanduser(command[-1])) != expected[-1]:
         return "its root is not the agent workspace directory"
-    if any(os.path.isdir(os.path.expanduser(arg)) for arg in command[1:-1]):
-        return "it names a directory other than the agent workspace"
+    if integration.env:
+        return "it sets environment variables, which can change what the server runs"
     return None
 
 
@@ -516,14 +526,10 @@ class AgentsSettings:
                         env=item.get("env", {}),
                         enabled=item.get("enabled", True),
                     )
-                    refusal = (
-                        fs_root_refusal(integration.command)
-                        if integration.id == "FS"
-                        and integration.transport == MCPTransport.STDIO
-                        else None
-                    )
+                    refusal = fs_integration_refusal(integration)
                     if refusal:
-                        # Kept but disabled so the status API shows why it is off.
+                        # Kept but disabled; MCPLoader.unavailable_integrations
+                        # recomputes the reason so the agent is told why.
                         logger.warning("MCP_INTEGRATIONS: FS disabled: %s", refusal)
                         integration.enabled = False
                     mcp_integrations.append(integration)
@@ -601,7 +607,7 @@ class AgentsSettings:
                 name="Filesystem",
                 description="Read and write files",
                 transport=MCPTransport.STDIO,
-                command=["npx", "-y", FS_SERVER_PACKAGE, agent_workspace_dir()],
+                command=fs_server_command(),
                 enabled=True,
             )
         )

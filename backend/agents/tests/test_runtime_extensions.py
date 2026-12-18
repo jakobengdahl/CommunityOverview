@@ -1,3 +1,4 @@
+# covers: backend/runtime/extensions.py
 """Admission cannot bypass guards, and diagnostics cannot block them."""
 
 import threading

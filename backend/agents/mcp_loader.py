@@ -26,9 +26,9 @@ from .config import (
     MCPIntegration,
     MCPTransport,
     agent_workspace_dir,
-    fs_root_refusal,
+    fs_integration_refusal,
+    fs_server_command,
 )
-from .secrets import EnvSecretProvider
 from backend.core.events.delivery import (
     MAX_REDIRECTS,
     is_safe_url,
@@ -836,19 +836,19 @@ class MCPLoader:
     ) -> tuple[List[NamespacedTool], Optional[StdioMCPClient]]:
         """Spawn the filesystem server on agent_workspace_dir(), or fall back.
 
-        A command whose root is not the workspace is refused outright. A
-        server that cannot start (no Node.js in the image, no network for
-        npx) falls back to the built-in executor, which is confined to the
-        same workspace, so agents keep their file tools.
+        Any configuration other than the pinned command is refused outright,
+        and the server is spawned from fs_server_command() with only the
+        default inherited environment. A server that cannot start (no Node.js
+        in the image, no network for npx) falls back to the built-in executor,
+        which is confined to the same workspace, so agents keep their file tools.
         """
-        refusal = fs_root_refusal(integration.command)
+        refusal = fs_integration_refusal(integration)
         if refusal:
             raise ValueError(f"FS integration refused: {refusal}")
 
         try:
             root = _prepare_workspace()
-            env = integration.resolved_env(EnvSecretProvider())
-            client = StdioMCPClient(integration.command, env, cwd=root)
+            client = StdioMCPClient(fs_server_command(), {}, cwd=root)
             server_tools = client.start()
         except Exception as e:
             logger.warning(
@@ -1018,7 +1018,10 @@ class MCPLoader:
             elif integration is None:
                 reasons[integration_id] = "not configured"
             elif not integration.enabled:
-                reasons[integration_id] = "disabled"
+                refusal = fs_integration_refusal(integration)
+                reasons[integration_id] = (
+                    f"refused: {refusal}" if refusal else "disabled"
+                )
             else:
                 reasons[integration_id] = "offers no tools"
         return reasons
