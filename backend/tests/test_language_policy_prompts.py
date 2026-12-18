@@ -1,9 +1,16 @@
+# covers: backend/llm/language_policy.py, backend/llm/user_guidance.py
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from backend.llm.language_policy import format_language_policy_for_prompt
+from backend.core.write_modes import WRITE_MODE_DIRECT, WRITE_MODE_STAGED
+from backend.llm.language_policy import (
+    format_language_policy_for_prompt,
+    get_language_policy,
+)
+from backend.llm.user_guidance import describe_write_mode, format_user_guidance
 
 
 @pytest.fixture(autouse=True)
@@ -45,3 +52,60 @@ def test_external_language_policy_instructions_allow_user_language_separately():
     assert "Allowed languages for graph content: en" in instructions
     assert "Graph content must be written in English." in instructions
     assert "You may still respond to the user in their own language" in instructions
+
+
+def test_no_language_is_assumed_when_none_is_configured():
+    policy = get_language_policy({})
+
+    assert policy["primary_language"] is None
+    assert policy["allowed_languages"] == []
+
+
+def test_chat_prompt_and_mcp_instructions_share_policy_and_user_guidance():
+    from backend.api_host.mcp_mount import build_mcp_instructions
+    from backend.config import config_loader
+    from backend.ui.chat_logic import _build_system_prompt
+
+    presentation = config_loader.get_presentation()
+    prompt = _build_system_prompt()
+    instructions = build_mcp_instructions(skills_fallback=False)
+
+    assert format_language_policy_for_prompt(presentation) in prompt
+    assert (
+        format_language_policy_for_prompt(presentation, external_agent=True)
+        in instructions
+    )
+    assert format_user_guidance() in prompt
+    assert format_user_guidance() in instructions
+
+
+def test_mcp_instructions_state_the_configured_default_write_mode():
+    from backend.api_host.mcp_mount import build_mcp_instructions
+
+    staged = build_mcp_instructions(
+        skills_fallback=False, default_write_mode=WRITE_MODE_STAGED
+    )
+
+    assert format_user_guidance(WRITE_MODE_STAGED) in staged
+    assert describe_write_mode(WRITE_MODE_STAGED) in staged
+    assert describe_write_mode(WRITE_MODE_DIRECT) != describe_write_mode(
+        WRITE_MODE_STAGED
+    )
+
+
+@pytest.mark.parametrize("mode", [WRITE_MODE_STAGED, WRITE_MODE_DIRECT])
+def test_chat_turn_reports_the_sessions_actual_write_mode(mode):
+    from backend.ui.chat_service import ChatService
+
+    manager = SimpleNamespace(
+        write_modes=SimpleNamespace(mode_of={"sid": mode}.__getitem__)
+    )
+    chat = SimpleNamespace(
+        _graph_service=SimpleNamespace(
+            session_gate=SimpleNamespace(session_manager=manager)
+        )
+    )
+
+    context = ChatService._format_write_mode_context(chat, "sid")
+
+    assert describe_write_mode(mode) in context

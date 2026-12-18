@@ -33,6 +33,7 @@ from backend.runtime import session_context
 from backend.runtime.authorization import GRAPH_ACTION_MUTATE, GRAPH_ACTION_READ
 from backend.service.access import authorize_graph_access
 from backend.llm.llm_providers import provider_max_tokens
+from backend.llm.user_guidance import describe_write_mode
 from backend.ui.chat_logic import (
     VIEW_SESSION_TOOLS,
     VIEW_SESSION_WRITE_TOOLS,
@@ -956,6 +957,18 @@ class ChatService:
             f"{selected_part}"
         )
 
+    def _format_write_mode_context(self, view_session: Optional[str]) -> str:
+        """Where this turn's writes land, so the reply describes it truly."""
+        mode = None
+        manager = self._graph_service.session_gate.session_manager
+        if view_session and manager is not None:
+            try:
+                mode = manager.write_modes.mode_of(view_session)
+            except Exception:
+                logger.warning("could not read the session write mode", exc_info=True)
+                return ""
+        return f"WRITE MODE: {describe_write_mode(mode)}"
+
     def process_message(
         self,
         messages: List[Dict[str, Any]],
@@ -1112,8 +1125,18 @@ class ChatService:
                     {**self._processor.tools_map, **(tools_override or {})}
                 )
 
-            visualization_context = self._format_visualization_context(
-                visible_node_ids, selected_node_ids
+            visualization_context = (
+                "\n\n".join(
+                    part
+                    for part in (
+                        self._format_visualization_context(
+                            visible_node_ids, selected_node_ids
+                        ),
+                        self._format_write_mode_context(view_session),
+                    )
+                    if part
+                )
+                or None
             )
 
             # Per-collection tool allowlist (enforced server-side in ChatProcessor).

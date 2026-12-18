@@ -236,13 +236,17 @@ from backend.skills.loader import SkillsConfig  # noqa: E402,F401 — mid-module
 
 
 class LanguagePolicyConfig(BaseModel):
-    """Per-graph language policy for graph content."""
+    """Per-graph language policy for graph content.
+
+    Unset fields stay empty: an assistant and the web app state only what the
+    configuration says, and fall back to ``default_language`` for the language.
+    """
 
     mode: str = "preferred"
-    primary_language: str = "en"
-    allowed_languages: List[str] = Field(default_factory=lambda: ["en", "sv"])
-    description_sv: str = "Engelska är huvudspråk i grafen. Svenska accepteras när det är naturligt eller etablerat."
-    description_en: str = "English is the primary graph language. Swedish is accepted when natural or established."
+    primary_language: str = ""
+    allowed_languages: List[str] = Field(default_factory=list)
+    description_sv: str = ""
+    description_en: str = ""
 
 
 class GuideStepConfig(BaseModel):

@@ -878,6 +878,7 @@ def _create_app(
     mcp_instructions = partial(
         build_mcp_instructions,
         skills_fallback=skills_config.enabled and skills_config.fallback,
+        default_write_mode=session_settings.default_write_mode,
     )
     # Initialize MCPServer with dynamic instructions built from schema configuration
     mcp = MCPServer(
