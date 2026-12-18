@@ -336,6 +336,9 @@ const useGraphStore = create((set, get) => ({
   // { messageId, snapshot } (utils/assistantViewUndo). Session-scoped; any later
   // change to the view (own or a collaborator's) drops it.
   assistantViewUndo: null,
+  // Counts view changes that are not the assistant's own, so a reply whose
+  // request was overtaken by one offers no undo that would discard it.
+  viewEditSeq: 0,
 
   // Monotonic counter bumped on every visualization-session switch. Any handler
   // that awaits a network call captures it first and drops its post-await
@@ -422,7 +425,7 @@ const useGraphStore = create((set, get) => ({
   ) => {
     // A later membership change would be wiped by restoring the snapshot taken
     // before the assistant's change, so it ends the offer to undo that change.
-    if (get().assistantViewUndo) set({ assistantViewUndo: null });
+    get().noteViewEdit();
     if (membershipPublisher?.(op, nodeIds, { nodes, edges, onDrawn, view })) return true;
     const state = get();
     const dropped =
@@ -920,6 +923,10 @@ const useGraphStore = create((set, get) => ({
   },
 
   setAssistantViewUndo: (undo) => set({ assistantViewUndo: undo }),
+
+  /** A change to the view that an undo of the assistant's change would wipe. */
+  noteViewEdit: () =>
+    set((state) => ({ assistantViewUndo: null, viewEditSeq: state.viewEditSeq + 1 })),
 
   updateChatMessage: (id, patch) => {
     const { chatMessages } = get();

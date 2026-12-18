@@ -2412,17 +2412,17 @@ class TestVisualizationActionSemantics:
         assert tr["action"] == "add_to_visualization"
         assert any(n.get("name") == "Additive Agency" for n in tr.get("nodes", []))
 
-    def test_answer_only_search_leaves_the_view_unchanged(self, chat_service):
+    @pytest.mark.parametrize("tool", ["search_graph", "get_related_nodes"])
+    def test_answer_only_read_leaves_the_view_unchanged(self, chat_service, tool):
         service, mock_llm = chat_service
-        service.graph_service.add_nodes(
+        added = service.graph_service.add_nodes(
             nodes=[{"type": "Actor", "name": "Answer Agency"}], edges=[]
         )
-        mock_llm.mock_tool_calls = [
-            {
-                "name": "search_graph",
-                "input": {"query": "Answer Agency", "action": "none"},
-            }
-        ]
+        args = {
+            "search_graph": {"query": "Answer Agency"},
+            "get_related_nodes": {"node_id": added["added_node_ids"][0]},
+        }[tool]
+        mock_llm.mock_tool_calls = [{"name": tool, "input": {**args, "action": "none"}}]
         mock_llm.mock_text_response = "One agency matches."
 
         result = service.process_message([{"role": "user", "content": "which?"}])

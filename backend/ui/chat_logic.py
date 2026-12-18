@@ -130,10 +130,14 @@ def _replaces_whole_view(tool_name, tool_input):
     )
 
 
+# The node-returning reads; action="none" keeps their result out of the view.
+_ANSWER_ONLY_TOOLS = frozenset({"search_graph", "get_related_nodes"})
+
+
 def _answers_only(tool_name, tool_input):
-    """Whether a search only informs the answer and leaves the view as it is."""
+    """Whether a read only informs the answer and leaves the view as it is."""
     return (
-        tool_name == "search_graph"
+        tool_name in _ANSWER_ONLY_TOOLS
         and isinstance(tool_input, dict)
         and tool_input.get("action") == "none"
     )
@@ -443,9 +447,10 @@ EXPLICITLY asks for it; the app then asks the user to confirm before the view
 changes. When in doubt, add — never silently clear the canvas.
 
 0. ANSWER ONLY — a question about the graph ("vilka X...", "finns det...",
-   "sok i databasen efter X") that does not ask to see, show or add anything:
-   -> Pass action="none" to search_graph(); its results inform your answer and
-      the view stays as it is
+   "sok i databasen efter X", "vad ar X kopplat till?") that does not ask to
+   see, show or add anything:
+   -> Pass action="none" to search_graph() and get_related_nodes(); their
+      results inform your answer and the view stays as it is
 
 1. ADDITIVE (the default) — "LAGG TILL X" / "ADD X" / "VISA X" / "SHOW X" /
    "inkludera X", and any plain request to bring nodes into the view that does
@@ -496,16 +501,19 @@ When user asks to search the graph database using phrases like:
 Process:
 1. Use search_graph() with appropriate query and filters (node_types)
 2. If abbreviation search returns few results, try the full organization name
-3. If user wants to explore connections, use get_related_nodes()
+3. If user wants to explore connections, use get_related_nodes() (action="none"
+   when the user only asks about them)
 4. Present results clearly with node types and summaries
 5. Suggest relevant follow-up queries
 
-Examples (Swedish):
-- "sok i databasen efter AI-projekt" -> search_graph(query="AI-projekt", node_types=["Initiative"])
-- "finns det nagot i natverket om cybersakerhet?" -> search_graph(query="cybersakerhet")
-- "vad har vi i grafen kring Skatteverket?" -> search_graph(query="Skatteverket", node_types=["Actor"])
-- "leta i underlaget efter myndigheter" -> search_graph(node_types=["Actor"])
-- "lagg till SCB" -> search_graph(query="SCB") OR search_graph(query="Statistiska centralbyran")
+Examples (Swedish) — questions answer only; a request to add or show adds:
+- "sok i databasen efter AI-projekt" -> search_graph(query="AI-projekt", node_types=["Initiative"], action="none")
+- "finns det nagot i natverket om cybersakerhet?" -> search_graph(query="cybersakerhet", action="none")
+- "vad har vi i grafen kring Skatteverket?" -> search_graph(query="Skatteverket", node_types=["Actor"], action="none")
+- "leta i underlaget efter myndigheter" -> search_graph(node_types=["Actor"], action="none")
+- "vad ar Skatteverket kopplat till?" -> get_related_nodes(node_id=<found_id>, action="none")
+- "lagg till SCB" -> search_graph(query="SCB", action="add_to_visualization") OR
+  search_graph(query="Statistiska centralbyran", action="add_to_visualization")
 
 WORKFLOW FOR ADDING NODES:
 1. FIRST: Run find_similar_nodes_batch() for ALL new nodes to check for duplicates (ONE call)
@@ -1316,6 +1324,11 @@ class ChatProcessor:
                         "node_id": {
                             "type": "string",
                             "description": "ID of the starting node",
+                        },
+                        "action": {
+                            "type": "string",
+                            "enum": ["add_to_visualization", "none"],
+                            "description": "'add_to_visualization' (the default) ADDS the related nodes to the current view. 'none' returns them to you only and leaves the view unchanged (for answering a question about the node's connections).",
                         },
                         "depth": {
                             "type": "number",

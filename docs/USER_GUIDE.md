@@ -782,8 +782,9 @@ rearranged), an **Undo view change** button appears under that reply. It puts
 the view's nodes and positions back to how they were before the reply, for
 everyone in the session. Only the assistant's latest change can be undone, once;
 annotations it drew are not removed by it. The button goes away as soon as you
-or someone else in the session changes the view, so undoing never discards
-their later changes.
+or someone else in the session changes the view, and does not appear at all if
+the view changed while the assistant was still working, so undoing never
+discards their later changes.
 
 The assistant responds in whatever language you write in — switch mid-conversation freely.
 

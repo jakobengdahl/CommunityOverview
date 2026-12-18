@@ -187,12 +187,21 @@ function ChatPanel({
 
   // The view before a request, taken before it is sent: the assistant's session
   // tools change the stored layout during the turn, before its reply arrives.
-  const snapshotCurrentView = () => snapshotView(useGraphStore.getState(), getCaptureState);
+  const snapshotCurrentView = () => {
+    const state = useGraphStore.getState();
+    return { snapshot: snapshotView(state, getCaptureState), editSeq: state.viewEditSeq };
+  };
 
-  // Offer a one-step undo on the message whose result changed the view; it
-  // replaces the undo an earlier reply offered.
-  const recordViewUndo = (messageId, before, toolResult) => {
-    if (changesView(toolResult)) setAssistantViewUndo({ messageId, snapshot: before });
+  // Apply a reply to the view and offer a one-step undo on its message when it
+  // changed the view; it replaces the undo an earlier reply offered. A view
+  // change by the user or a collaborator since `before` was taken means no
+  // offer: restoring `before` would discard it.
+  const applyReplyToView = async (messageId, before, toolResult) => {
+    const untouched = useGraphStore.getState().viewEditSeq === before.editSeq;
+    await applyToolResultSideEffects(toolResult);
+    if (untouched && changesView(toolResult)) {
+      setAssistantViewUndo({ messageId, snapshot: before.snapshot });
+    }
   };
 
   const handleUndoViewChange = () => {
@@ -207,11 +216,8 @@ function ChatPanel({
     });
   };
 
-  const applyConfirmedAction = async (messageId, result) => {
-    const before = snapshotCurrentView();
-    await applyToolResultSideEffects(result);
-    recordViewUndo(messageId, before, result);
-  };
+  const applyConfirmedAction = (messageId, result) =>
+    applyReplyToView(messageId, snapshotCurrentView(), result);
 
   const renderProgressSteps = (steps, live) => (
     <ol
@@ -436,8 +442,7 @@ function ChatPanel({
       // Record the reply before side effects: the signed state covers it, and a
       // throwing side effect must not drop it from the replayed history.
       addChatMessage(assistantMessage);
-      await applyToolResultSideEffects(toolResult);
-      recordViewUndo(assistantMessage.id, viewBefore, toolResult);
+      await applyReplyToView(assistantMessage.id, viewBefore, toolResult);
     } catch (err) {
       if (isStaleSessionEpoch(requestEpoch)) return;
       console.error('[ChatPanel] Error:', err);
@@ -721,8 +726,7 @@ function ChatPanel({
         toolUsed: response.toolUsed,
         form: formFromResponse(response),
       });
-      await applyToolResultSideEffects(response.toolResult);
-      recordViewUndo(replyId, viewBefore, response.toolResult);
+      await applyReplyToView(replyId, viewBefore, response.toolResult);
     } catch (err) {
       if (isStaleSessionEpoch(requestEpoch)) return;
       addChatMessage({

@@ -698,8 +698,11 @@ describe('ChatPanel', () => {
     const realPublish = useGraphStore.getState().publishMembership;
     afterEach(() => useGraphStore.setState({ publishMembership: realPublish }));
 
-    const reply = async (toolResult) => {
-      api.sendChatMessage.mockResolvedValueOnce({ content: 'Done.', toolResult });
+    const reply = async (toolResult, duringTurn = () => {}) => {
+      api.sendChatMessage.mockImplementationOnce(async () => {
+        duringTurn();
+        return { content: 'Done.', toolResult };
+      });
       render(<ChatPanel />);
       const user = userEvent.setup();
       await user.type(screen.getByPlaceholderText(/question|fråga|action|åtgärd/i), 'go');
@@ -726,11 +729,20 @@ describe('ChatPanel', () => {
       expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
     });
 
-    it('drops the offer once the view changes after the reply', async () => {
+    it.each([
+      ['after the reply', false],
+      ['while the reply is pending', true],
+    ])('offers no undo once the view changes %s', async (_when, duringTurn) => {
       useGraphStore.setState({ nodes: [{ id: 'existing' }], assistantViewUndo: null });
-      await reply({ action: 'add_to_visualization', nodes: [{ id: 'new' }] });
-      expect(screen.getByRole('button', { name: UNDO })).toBeInTheDocument();
-      act(() => useGraphStore.getState().publishMembership('nodes_removed', ['existing']));
+      const otherChange = () => useGraphStore.getState().noteViewEdit();
+      await reply(
+        { action: 'add_to_visualization', nodes: [{ id: 'new' }] },
+        duringTurn ? otherChange : undefined
+      );
+      if (!duringTurn) {
+        expect(screen.getByRole('button', { name: UNDO })).toBeInTheDocument();
+        act(() => useGraphStore.getState().publishMembership('nodes_removed', ['existing']));
+      }
       expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
     });
 

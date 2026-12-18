@@ -95,6 +95,9 @@ const RESYNC_GUARD_TIMEOUT_MS = SYNC_REQUEST_TIMEOUT_MS;
 // How many times one resync may fetch the session while the op stream keeps
 // running ahead of each payload (see resyncFromServer).
 const RESYNC_MAX_FETCHES = 3;
+// The client id the backend's MCP session tools send ops as
+// (_MCP_SESSION_CLIENT_ID in backend/service/mcp_tools.py).
+const MCP_AGENT_CLIENT_ID = 'mcp-agent';
 
 // A broadcast op's node read, bounded like the sync requests: ops apply one
 // at a time, so a read that never settles would hold every later op (and a
@@ -2401,7 +2404,7 @@ function App() {
   const handleNodePositionChange = useCallback(
     (nodeId, _position, nodeType) => {
       syncRef.current?.noteUserMoved([nodeId]);
-      useGraphStore.getState().setAssistantViewUndo(null);
+      useGraphStore.getState().noteViewEdit();
       if (nodeType && CANVAS_ANNOTATION_TYPES.has(nodeType)) {
         publishAnnotationChange('geometry');
         return;
@@ -3068,8 +3071,13 @@ function App() {
       onRemoteOps: (ops, meta = {}) => {
         if (meta.sessionId && meta.sessionId !== sessionId) return;
         // Undoing the assistant's change would wipe a collaborator's later one.
-        if (meta.clientId && meta.clientId !== api.getClientId()) {
+        // The assistant's own session tools send as the MCP agent while its
+        // reply is pending; those ops still end an earlier offer, but must not
+        // keep the reply from offering one.
+        if (meta.clientId === MCP_AGENT_CLIENT_ID) {
           useGraphStore.getState().setAssistantViewUndo(null);
+        } else if (meta.clientId && meta.clientId !== api.getClientId()) {
+          useGraphStore.getState().noteViewEdit();
         }
         (ops || []).forEach((op) => {
           const generation = sessionGenerationRef.current;
