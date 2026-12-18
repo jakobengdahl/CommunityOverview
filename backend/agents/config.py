@@ -195,6 +195,29 @@ def agent_workspace_dir() -> str:
     )
 
 
+#: Official filesystem MCP server, pinned so `npx -y` cannot pull a different
+#: release on each start. It takes its allowed directories as trailing arguments.
+FS_SERVER_PACKAGE = "@modelcontextprotocol/server-filesystem@2.4.3"
+
+
+def fs_root_refusal(command: Optional[List[str]]) -> Optional[str]:
+    """Why an FS integration's command would serve more than the workspace, or None.
+
+    The filesystem server is confined to the directories named in its
+    arguments, so the command must end with agent_workspace_dir() and no other
+    argument may name an existing directory. That keeps MCP_INTEGRATIONS from
+    swapping in, or adding, a root of its own.
+    """
+    if not command or len(command) < 2:
+        return "its command must end with the agent workspace directory"
+    root = os.path.abspath(os.path.expanduser(command[-1]))
+    if root != agent_workspace_dir():
+        return "its root is not the agent workspace directory"
+    if any(os.path.isdir(os.path.expanduser(arg)) for arg in command[1:-1]):
+        return "it names a directory other than the agent workspace"
+    return None
+
+
 def _euid_tag() -> str:
     """A per-user component for the no-home fallback path."""
     getuid = getattr(os, "geteuid", None)
@@ -493,6 +516,16 @@ class AgentsSettings:
                         env=item.get("env", {}),
                         enabled=item.get("enabled", True),
                     )
+                    refusal = (
+                        fs_root_refusal(integration.command)
+                        if integration.id == "FS"
+                        and integration.transport == MCPTransport.STDIO
+                        else None
+                    )
+                    if refusal:
+                        # Kept but disabled so the status API shows why it is off.
+                        logger.warning("MCP_INTEGRATIONS: FS disabled: %s", refusal)
+                        integration.enabled = False
                     mcp_integrations.append(integration)
             except (json.JSONDecodeError, KeyError) as e:
                 logger.warning(f"Failed to parse MCP_INTEGRATIONS: {e}")
@@ -568,12 +601,7 @@ class AgentsSettings:
                 name="Filesystem",
                 description="Read and write files",
                 transport=MCPTransport.STDIO,
-                command=[
-                    "npx",
-                    "-y",
-                    "@anthropic/filesystem-mcp",
-                    agent_workspace_dir(),
-                ],
+                command=["npx", "-y", FS_SERVER_PACKAGE, agent_workspace_dir()],
                 enabled=True,
             )
         )

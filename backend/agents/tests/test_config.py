@@ -240,6 +240,24 @@ class TestAgentsSettings:
             assert "CUSTOM" in ids
             assert "GRAPH" not in ids
 
+    def test_mcp_integrations_cannot_widen_the_fs_root(self, tmp_path):
+        """An FS integration rooted anywhere but the workspace is disabled."""
+        workspace = str(tmp_path / "ws")
+        integrations = [
+            {"id": "FS", "transport": "stdio", "command": ["fs", "/"]},
+            {"id": "FS", "transport": "stdio", "command": ["fs", "/", workspace]},
+            {"id": "FS", "transport": "stdio", "command": ["fs", workspace]},
+        ]
+        env = {
+            AGENTS_WORKSPACE_ENV_VAR: workspace,
+            "MCP_INTEGRATIONS": json.dumps(integrations),
+        }
+
+        with patch.dict(os.environ, env, clear=True):
+            settings = AgentsSettings.from_env()
+
+        assert [i.enabled for i in settings.mcp_integrations] == [False, False, True]
+
     def test_default_mcp_integrations(self):
         """Test that GRAPH integration is included by default."""
         with patch.dict(os.environ, {"AGENTS_ENABLED": "true"}, clear=True):

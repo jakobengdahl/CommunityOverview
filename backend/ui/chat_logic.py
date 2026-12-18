@@ -48,6 +48,7 @@ from backend.runtime.attachment_access import (
 from backend.runtime.content_logging import (
     content_logging,
     is_tainted,
+    log_failure,
     mark_tainted,
     argument_sizes,
     safe_tool_name,
@@ -225,8 +226,8 @@ _SAME_CALL_EDGE_EXEMPTION = (
 )
 
 
-# Read-backs name get_related_nodes because the chat tool set has no
-# get_node_details; it always returns the anchor node in full, by ID.
+# Read-backs name get_related_nodes: it always returns the anchor node in full,
+# by ID, together with the edges a write may have changed.
 _WRITE_VERIFICATION_RULES = (
     "VERIFY AFTER EVERY WRITE: A successful result from add_nodes(), "
     "update_node() or another write tool is not proof that the graph changed. "
@@ -1289,6 +1290,25 @@ class ChatProcessor:
                 },
             },
             {
+                "name": "get_node_details",
+                "description": "Get complete information about one node by ID, including its metadata and tags.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "node_id": {
+                            "type": "string",
+                            "description": "ID of the node",
+                        },
+                    },
+                    "required": ["node_id"],
+                },
+            },
+            {
+                "name": "get_graph_stats",
+                "description": "Get the size and composition of the graph: node and edge counts by type.",
+                "input_schema": {"type": "object", "properties": {}},
+            },
+            {
                 "name": "find_similar_nodes",
                 "description": "Find similar nodes based on name for duplicate detection. Use this BEFORE proposing to add a new node.",
                 "input_schema": {
@@ -1772,11 +1792,14 @@ class ChatProcessor:
         """
         allowed = set(tool_allowlist) if tool_allowlist else None
         bound = tools_override or {}
+        # Executable only through the collection-mode overlay; offering it
+        # elsewhere invites a call that can only end in "not found".
+        bound_only = VIEW_SESSION_TOOLS | {"save_collection_response"}
         return [
             t
             for t in self.tool_definitions
             if (allowed is None or t.get("name") in allowed)
-            and (t.get("name") not in VIEW_SESSION_TOOLS or t.get("name") in bound)
+            and (t.get("name") not in bound_only or t.get("name") in bound)
             and (
                 t.get("name") not in ATTACHMENT_TOOLS
                 or attachment_tool_allowed(
@@ -1827,9 +1850,11 @@ class ChatProcessor:
         key_to_use = api_key if api_key else self.default_api_key
 
         if not key_to_use:
-            provider_name = provider_to_use.upper()
+            key_env = (
+                "OPENAI_API_KEY" if provider_to_use == "openai" else "ANTHROPIC_API_KEY"
+            )
             return None, (
-                f"❌ Error: No API key available. Please set {provider_name}_API_KEY "
+                f"❌ Error: No API key available. Please set {key_env} "
                 "environment variable or provide your own key in settings."
             )
 
@@ -2275,6 +2300,14 @@ class ChatProcessor:
                         )
                     )
                 except Exception as e:
+                    log_failure(
+                        logger,
+                        logging.WARNING,
+                        "chat_tool_failed",
+                        e,
+                        redact=is_tainted() or tool_name in ATTACHMENT_TOOLS,
+                        context=f"Chat tool {tool_name}",
+                    )
                     tool_result = (
                         attachment_error("failed")
                         if tool_name in ATTACHMENT_TOOLS

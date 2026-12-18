@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import stat
+import sys
 import urllib.parse
 from pathlib import Path
 from unittest.mock import patch
@@ -150,6 +151,93 @@ class TestMCPLoader:
         assert "GRAPH__search_graph" in names
         assert "WEB__fetch" in names
         assert "FS__read_file" not in names
+
+
+# A stand-in for the filesystem MCP server: it serves files relative to its
+# working directory and tags what it returns, so a test can tell a routed call
+# from the built-in executor.
+_FAKE_FS_SERVER = """
+import sys
+from mcp.server.mcpserver import MCPServer
+
+server = MCPServer("fake-fs")
+
+
+@server.tool()
+def read_file(path: str) -> str:
+    with open(path, encoding="utf-8") as f:
+        return "served:" + f.read()
+
+
+@server.tool()
+def edit_file(path: str) -> str:
+    return "edited"
+
+
+server.run("stdio")
+"""
+
+
+class TestFilesystemServer:
+    """The FS integration runs its stdio server, rooted at the workspace only."""
+
+    def _integration(self, tmp_path, *roots):
+        script = tmp_path / "fake_fs_server.py"
+        script.write_text(_FAKE_FS_SERVER, encoding="utf-8")
+        return MCPIntegration(
+            id="FS",
+            name="Filesystem",
+            transport=MCPTransport.STDIO,
+            command=[sys.executable, str(script), *map(str, roots)],
+        )
+
+    def test_fs_tools_reach_the_spawned_server(self, tmp_path, workspace):
+        """Calls route to the server, and only gate-classified tools are exposed."""
+        (workspace / "a.txt").write_text("hi", encoding="utf-8")
+        integration = self._integration(tmp_path, workspace)
+        loader = MCPLoader([integration])
+        try:
+            tools = loader.connect(integration)
+            result = loader.create_tool_executor()("FS__read_file", {"path": "a.txt"})
+        finally:
+            loader.disconnect_all()
+
+        assert [t.original_name for t in tools] == ["read_file"]
+        assert result == {"content": "served:hi"}
+
+    @pytest.mark.parametrize("extra_root", [False, True])
+    def test_root_outside_the_workspace_is_refused(
+        self, tmp_path, workspace, extra_root
+    ):
+        """Neither a different root nor an added one starts a server."""
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        roots = (outside, workspace) if extra_root else (outside,)
+        integration = self._integration(tmp_path, *roots)
+        loader = MCPLoader([integration])
+
+        assert loader.connect_all() == {"FS": []}
+        assert "FS" not in loader._connections
+        assert list(loader.unavailable_integrations(["FS"])) == ["FS"]
+
+    def test_unstartable_server_falls_back_to_the_builtin_executor(
+        self, tmp_path, workspace
+    ):
+        """No Node.js or no network must not cost agents their file tools."""
+        (workspace / "a.txt").write_text("hi", encoding="utf-8")
+        integration = MCPIntegration(
+            id="FS",
+            name="Filesystem",
+            transport=MCPTransport.STDIO,
+            command=[str(tmp_path / "missing-binary"), str(workspace)],
+        )
+        loader = MCPLoader([integration])
+        loader.connect(integration)
+
+        result = loader.create_tool_executor()("FS__read_file", {"path": "a.txt"})
+
+        assert loader._connections["FS"].client is None
+        assert result == {"path": "a.txt", "content": "hi"}
 
 
 class TestToolNamespacing:

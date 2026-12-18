@@ -567,6 +567,16 @@ class AgentWorker:
                     integration_ids=run_setup["mcp_integration_ids"]
                 )
 
+            unavailable = self.mcp_loader.unavailable_integrations(
+                run_setup["mcp_integration_ids"]
+            )
+            if unavailable:
+                logger.warning(
+                    "Agent %s: requested integrations unavailable: %s",
+                    self.config.name,
+                    unavailable,
+                )
+
             from .governance import coerce_autonomy, filter_tool_definitions
             from backend.runtime.attachment_access import agent_attachment_access
 
@@ -617,6 +627,7 @@ class AgentWorker:
                 available_tools=tool_names,
                 schema=schema,
                 skills=self._cached_skills or None,
+                unavailable_integrations=unavailable or None,
             )
 
             # Build user message with event
