@@ -583,7 +583,9 @@ copying the box alone would not be a real duplicate.
 Right-click a node, or any annotation except a group box, and its menu provides the usual
 controls.
 
-The header shows the graph name and session controls. Recent nodes appear under the
+The header shows the session's name once it has one (otherwise the graph name), the
+session ID and session controls; a long name is shortened, and hovering shows it in
+full. Renaming the session updates the header straight away. Recent nodes appear under the
 clock button when there is navigation history; choose a node to return to it. A staged
 session has an amber header and a pending-change count: select the count to review
 changes. Where staged sessions are available, the pencil button in a direct session

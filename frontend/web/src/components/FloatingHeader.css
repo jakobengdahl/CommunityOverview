@@ -232,6 +232,10 @@
 .floating-header-title {
   max-width: 14ch;
 }
+/* Session names run longer than graph names; still truncated by the ellipsis. */
+.floating-header-title.is-session-name {
+  max-width: 28ch;
+}
 /* The name yields space to the search and write-mode control. */
 .floating-header-title.is-expanded {
   max-width: none;

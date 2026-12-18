@@ -4116,6 +4116,7 @@ function App() {
           }
         : null,
     sessionId,
+    sessionName: currentSessionName,
     onSaveView: handleToolbarSaveView,
     onTeleportToSourceGraph: handleTeleportToSourceGraph,
     sessions,

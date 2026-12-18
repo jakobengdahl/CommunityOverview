@@ -78,6 +78,25 @@ describe('FloatingHeader', () => {
     );
   });
 
+  it('shows a named session by its name, keeps the id, and follows renames', () => {
+    const header = (sessionName) => (
+      <I18nProvider>
+        <FloatingHeader graphName="Graph" sessionId="1626-9849" sessionName={sessionName} />
+      </I18nProvider>
+    );
+    const { rerender } = render(header('Draft: Task Team review'));
+    expect(screen.getByTitle('Draft: Task Team review')).toHaveClass('is-session-name');
+    expect(screen.queryByText('Graph')).toBeNull();
+    expect(screen.getByText('1626-9849')).toBeInTheDocument();
+
+    rerender(header('Renamed'));
+    expect(screen.getByTitle('Renamed')).toHaveClass('floating-header-title');
+
+    rerender(header('  '));
+    expect(screen.getByTitle('Graph')).not.toHaveClass('is-session-name');
+    expect(screen.getByText('1626-9849')).toBeInTheDocument();
+  });
+
   it('falls back to the i18n default title when no title prop is given', () => {
     render(
       <I18nProvider>

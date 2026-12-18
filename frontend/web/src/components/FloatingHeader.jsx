@@ -57,6 +57,7 @@ function FloatingHeader({
   drawerOpen,
   writeModeProps,
   sessionId,
+  sessionName,
   roster,
   currentClientId,
   onClear,
@@ -64,7 +65,10 @@ function FloatingHeader({
   onSummonEveryone,
 }) {
   const { t } = useI18n();
-  const heading = graphName?.trim() || title || t('header.title');
+  // A named session is shown by its name so users can tell views apart; the
+  // id chip stays beside it for copying.
+  const name = sessionName?.trim();
+  const heading = name || graphName?.trim() || title || t('header.title');
   // Summoning only makes sense with someone else to bring along.
   const hasOthers = (Array.isArray(roster) ? roster : []).some(
     (m) => m.client_id !== currentClientId
@@ -84,7 +88,7 @@ function FloatingHeader({
           <List size={20} />
         </button>
         <span
-          className={`floating-header-title${drawerOpen ? ' is-expanded' : ''}`}
+          className={`floating-header-title${name ? ' is-session-name' : ''}${drawerOpen ? ' is-expanded' : ''}`}
           title={heading}
         >
           {heading}
