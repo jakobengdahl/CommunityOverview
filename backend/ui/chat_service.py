@@ -251,6 +251,24 @@ class ChatService:
             return False
         return manager.get_or_create(session_id)[1]
 
+    def _stamp_session_seq(self, tool_result: Any, session_id: Optional[str]) -> None:
+        """Name the session seq a layout-changing turn left its session at.
+
+        The browser's undo of that change ignores the turn's own ops, which its
+        op stream can deliver after the reply, by their seq.
+        """
+        if not (
+            session_id
+            and isinstance(tool_result, dict)
+            and tool_result.get("session_layout_changed")
+        ):
+            return
+        stored = self._graph_service.session_gate.session_manager.get_session(
+            session_id
+        )
+        if stored is not None:
+            tool_result["session_seq"] = stored.seq
+
     def _discard_materialized_session(self, session_id: str) -> None:
         """Remove the session a failed write materialised: the MCP tool it
         stands in for stores nothing when it refuses. Nothing else interleaves,
@@ -1281,6 +1299,9 @@ class ChatService:
                     confirmed_call=_confirmation.get("call") if _confirmation else None,
                     start_tainted=start_tainted,
                 )
+            self._stamp_session_seq(
+                result if _confirmation else result.get("toolResult"), view_session
+            )
             if _confirmation is None:
                 result["content"] = (
                     result.get("content") or conversation_states.EMPTY_REPLY_TEXT

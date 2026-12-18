@@ -200,7 +200,11 @@ function ChatPanel({
     const untouched = useGraphStore.getState().viewEditSeq === before.editSeq;
     await applyToolResultSideEffects(toolResult);
     if (untouched && changesView(toolResult)) {
-      setAssistantViewUndo({ messageId, snapshot: before.snapshot });
+      setAssistantViewUndo({
+        messageId,
+        snapshot: before.snapshot,
+        seq: toolResult.session_seq,
+      });
     }
   };
 

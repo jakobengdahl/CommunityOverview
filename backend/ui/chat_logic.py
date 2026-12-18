@@ -165,6 +165,20 @@ VIEW_SESSION_WRITE_TOOLS = frozenset(
     }
 )
 VIEW_SESSION_TOOLS = VIEW_SESSION_READ_TOOLS | VIEW_SESSION_WRITE_TOOLS
+# The writes that change the view's nodes or their layout, which the browser
+# offers to undo; annotations and sticky notes are not part of that undo.
+VIEW_LAYOUT_TOOLS = frozenset({"add_nodes_to_session", "apply_visualization_layout"})
+
+
+def _session_flags(turn_session: Dict[str, bool]) -> Dict[str, bool]:
+    """A result's flags for the view session writes this turn made."""
+    flags = {}
+    if turn_session["view_changed"]:
+        flags["session_view_changed"] = True
+    if turn_session["layout_changed"]:
+        flags["session_layout_changed"] = True
+    return flags
+
 
 _COLOR_NAMES = {
     "#3B82F6": "blue",
@@ -1986,7 +2000,7 @@ class ChatProcessor:
         turn_pending = []
         # Whether a view session write succeeded this turn, kept outside the
         # tool loop so a later failing round still reports it.
-        turn_session = {"view_changed": False}
+        turn_session = {"view_changed": False, "layout_changed": False}
         try:
             if confirmed_call is not None:
                 mark_tainted()
@@ -2114,9 +2128,7 @@ class ChatProcessor:
             return {
                 "content": error_msg,
                 "toolUsed": None,
-                "toolResult": {"session_view_changed": True}
-                if turn_session["view_changed"]
-                else None,
+                "toolResult": _session_flags(turn_session) or None,
                 "pending_actions": turn_pending,
             }
 
@@ -2176,7 +2188,7 @@ class ChatProcessor:
         if pending_extra_actions is None:
             pending_extra_actions = []
         if turn_session is None:
-            turn_session = {"view_changed": False}
+            turn_session = {"view_changed": False, "layout_changed": False}
         active_system_prompt = (
             system_prompt if system_prompt is not None else self.system_prompt
         )
@@ -2422,11 +2434,12 @@ class ChatProcessor:
                 # "nodes" are positions and must not be drawn as node results.
                 if tool_name in VIEW_SESSION_WRITE_TOOLS and outcome == "completed":
                     turn_session["view_changed"] = True
+                    if tool_name in VIEW_LAYOUT_TOOLS:
+                        turn_session["layout_changed"] = True
                 if execution_only and isinstance(tool_result, dict):
                     # A confirmed call's result goes to the canvas, not a model.
                     tool_result = {k: v for k, v in tool_result.items() if k != "nodes"}
-                    if turn_session["view_changed"]:
-                        tool_result["session_view_changed"] = True
+                    tool_result.update(_session_flags(turn_session))
                 tool_results.append({"tool_use_id": tool_id, "result": tool_result})
                 continue
 
@@ -2609,7 +2622,7 @@ class ChatProcessor:
         if turn_session["view_changed"] and isinstance(final_tool_result, dict):
             # The changes reached the session's op stream already; this tells a
             # browser not yet joined to it to join.
-            final_tool_result = {**final_tool_result, "session_view_changed": True}
+            final_tool_result = {**final_tool_result, **_session_flags(turn_session)}
 
         # Preserve a browser capture request even when another tool returned data.
         capture_requests = [

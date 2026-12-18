@@ -7,12 +7,24 @@ const WHOLE_VIEW_ACTIONS = new Set([
   'load_visualization',
 ]);
 
-/** Whether applying a chat tool result changes the view's nodes or layout. */
+/**
+ * Whether applying a chat tool result changes the view's nodes or layout. An
+ * annotation or sticky note written in the session is not part of the snapshot.
+ */
 export function changesView(toolResult) {
   if (!toolResult) return false;
-  if (toolResult.session_view_changed || WHOLE_VIEW_ACTIONS.has(toolResult.action)) return true;
+  if (toolResult.session_layout_changed || WHOLE_VIEW_ACTIONS.has(toolResult.action)) return true;
   if (toolResult.action !== 'mark_nodes' && toolResult.nodes?.length > 0) return true;
   return (toolResult.extra_actions || []).some(changesView);
+}
+
+/**
+ * Whether an op the assistant's session tools sent ends the offer to undo. Its
+ * own reply's ops, sequenced at or before the seq the reply named, can arrive
+ * after the reply and do not.
+ */
+export function agentOpEndsUndo(undo, seq) {
+  return !(undo && typeof undo.seq === 'number' && typeof seq === 'number' && seq <= undo.seq);
 }
 
 /**

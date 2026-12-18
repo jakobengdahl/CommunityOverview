@@ -70,6 +70,7 @@ import { createCaptureFlushQueue, syncForSession } from './utils/captureFlush';
 import { buildCaptureContents, readyBaseline } from './utils/captureContents';
 import { createAnnotationChangeScheduler } from './utils/annotationChangeScheduler';
 import { prepareTemplateCapture } from './utils/templateCapture';
+import { agentOpEndsUndo } from './utils/assistantViewUndo';
 import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
 import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
@@ -3071,11 +3072,11 @@ function App() {
       onRemoteOps: (ops, meta = {}) => {
         if (meta.sessionId && meta.sessionId !== sessionId) return;
         // Undoing the assistant's change would wipe a collaborator's later one.
-        // The assistant's own session tools send as the MCP agent while its
-        // reply is pending; those ops still end an earlier offer, but must not
-        // keep the reply from offering one.
+        // The assistant's own session tools send as the MCP agent; their ops
+        // end an earlier offer, but not the one their own reply made.
         if (meta.clientId === MCP_AGENT_CLIENT_ID) {
-          useGraphStore.getState().setAssistantViewUndo(null);
+          const { assistantViewUndo, setAssistantViewUndo } = useGraphStore.getState();
+          if (agentOpEndsUndo(assistantViewUndo, meta.seq)) setAssistantViewUndo(null);
         } else if (meta.clientId && meta.clientId !== api.getClientId()) {
           useGraphStore.getState().noteViewEdit();
         }

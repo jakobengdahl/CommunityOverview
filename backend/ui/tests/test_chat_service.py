@@ -3248,6 +3248,11 @@ class TestViewSessionTools:
         # Layout rows are positions, not graph nodes for the canvas to draw.
         assert "nodes" not in result["toolResult"]
         assert result["toolResult"]["session_view_changed"] is True
+        assert result["toolResult"]["session_layout_changed"] is True
+        # The browser's undo tells the turn's own ops apart by this seq.
+        assert (
+            result["toolResult"]["session_seq"] == manager.get_session(session.id).seq
+        )
 
     def test_writes_refused_in_read_only_mode(self, view_session_chat, monkeypatch):
         from backend.runtime.authorization import AUTHORIZATION_MODE_ENV
@@ -3427,15 +3432,26 @@ class TestViewSessionTools:
         }
         assert "a" not in manager.get_session(other.id).state.get("positions", {})
 
-    def test_write_is_reported_when_a_later_round_fails(self, view_session_chat):
+    @pytest.mark.parametrize(
+        "write, layout_changed",
+        [
+            (
+                {
+                    "name": "apply_visualization_layout",
+                    "input": {"positions": {"a": {"x": 1, "y": 2}}},
+                },
+                True,
+            ),
+            # An annotation is not part of the view's nodes or layout.
+            ({"name": "create_sticky_note", "input": {"x": 0, "y": 0}}, False),
+        ],
+    )
+    def test_write_is_reported_when_a_later_round_fails(
+        self, view_session_chat, write, layout_changed
+    ):
         service, mock_llm, manager = view_session_chat
         session = _stored_session(manager, ["a"])
-        mock_llm.mock_tool_calls = [
-            {
-                "name": "apply_visualization_layout",
-                "input": {"positions": {"a": {"x": 1, "y": 2}}},
-            }
-        ]
+        mock_llm.mock_tool_calls = [write]
         answer = mock_llm.create_completion
 
         def fail_after_the_write(*args, **kwargs):
@@ -3450,7 +3466,14 @@ class TestViewSessionTools:
             visualization_session_id=session.id,
         )
 
-        assert result["toolResult"] == {"session_view_changed": True}
+        layout = {
+            "session_layout_changed": True,
+            "session_seq": manager.get_session(session.id).seq,
+        }
+        assert result["toolResult"] == {
+            "session_view_changed": True,
+            **(layout if layout_changed else {}),
+        }
 
     def test_prompt_names_the_organising_tools(self, chat_service):
         from backend.ui.chat_logic import VIEW_SESSION_TOOLS

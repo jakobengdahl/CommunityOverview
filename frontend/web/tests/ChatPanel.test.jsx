@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ChatPanel from '../src/components/ChatPanel';
+import { agentOpEndsUndo } from '../src/utils/assistantViewUndo';
 import useGraphStore from '../src/store/graphStore';
 
 // Mock the API module
@@ -746,10 +747,23 @@ describe('ChatPanel', () => {
       expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
     });
 
-    it('offers no undo for a reply that left the view alone', async () => {
+    it.each([
+      ['marked nodes', { action: 'mark_nodes', marks: [] }],
+      // Annotations are not in the snapshot an undo restores.
+      ['only wrote annotations', { session_view_changed: true }],
+    ])('offers no undo for a reply that %s', async (_what, toolResult) => {
       useGraphStore.setState({ assistantViewUndo: null });
-      await reply({ action: 'mark_nodes', marks: [] });
+      await reply(toolResult);
       expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
+    });
+
+    it("keeps the offer through its own reply's ops, not a later agent op", async () => {
+      useGraphStore.setState({ assistantViewUndo: null });
+      await reply({ session_view_changed: true, session_layout_changed: true, session_seq: 7 });
+      const { assistantViewUndo } = useGraphStore.getState();
+      expect(screen.getByRole('button', { name: UNDO })).toBeInTheDocument();
+      expect(agentOpEndsUndo(assistantViewUndo, 7)).toBe(false);
+      expect(agentOpEndsUndo(assistantViewUndo, 8)).toBe(true);
     });
   });
 

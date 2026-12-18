@@ -2600,7 +2600,7 @@ export class SessionSyncClient {
         };
         const changesMembers = MEMBERSHIP_OPS.has(op.op) || op.dropped_node_ids?.length > 0;
         if (changesMembers && typeof data.seq === 'number') this._membershipVersion = data.seq;
-        const meta = { clientId: data.client_id, sessionId: this.sessionId };
+        const meta = { clientId: data.client_id, sessionId: this.sessionId, seq: data.seq };
         if (this._deferRemoteOps && this.handlers.onRemoteOps) {
           this.handlers.onRemoteOps([op], { ...meta, applyBaseline });
         } else if (applyBaseline() && this.handlers.onRemoteOps) {

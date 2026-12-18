@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { snapshotView } from './assistantViewUndo';
+import { agentOpEndsUndo, snapshotView } from './assistantViewUndo';
 
 describe('snapshotView', () => {
   it("takes the session's stored position over the canvas's, and the canvas's over none", () => {
@@ -23,5 +23,16 @@ describe('snapshotView', () => {
       throw new Error('Session state is not loaded yet');
     });
     expect(snapshot.positions).toEqual({ a: { x: 3, y: 4 } });
+  });
+});
+
+describe('agentOpEndsUndo', () => {
+  it.each([
+    ['an op at or before the offer', { seq: 7 }, 7, false],
+    ['a later op', { seq: 7 }, 8, true],
+    ['an op of unknown seq', { seq: 7 }, undefined, true],
+    ['any op, when the offer named no seq', {}, 3, true],
+  ])('decides whether %s ends the offer', (_what, undo, seq, ends) => {
+    expect(agentOpEndsUndo(undo, seq)).toBe(ends);
   });
 });
