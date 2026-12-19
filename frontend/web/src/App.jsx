@@ -361,13 +361,15 @@ function App() {
   // A session is "named" once the user has given it a title; the clear-board
   // guard treats named boards as worth protecting (unnamed ones clear freely).
   const currentSessionName = useMemo(
-    () => sessions.find((s) => s.id === sessionId)?.name || '',
-    [sessions, sessionId]
+    () => sessionStore.getSession(sessionId)?.name || '',
+    [sessionsVersion, sessionId] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // ── Realtime sync (design step 6) ───────────────────────────────────────
   // The sync client owns the op-protocol stream and op emission for the active
   // session. Its create / connect / teardown lifecycle and the connection-scoped
+  // Read from the whole index: a named session is not listed until it has
+  // content, but its title still shows.
   // state (remote positions/annotations, roster, remote selections, op-stream
   // readiness) live in useSyncConnection (STRUCTURE_REVIEW B1 slice 2); handlers
   // are routed through syncHandlersRef so the long-lived client always calls the
@@ -1513,7 +1515,9 @@ function App() {
     let settleBootstrapWait;
     if (sessionStore.isValidSessionId(urlSession)) {
       markModeUnknown(urlSession);
-      sessionStore.touchSession(urlSession);
+      // Listed only once the load finds content: a link to a session that was
+      // never filled (or no longer exists) is not one to return to.
+      sessionStore.touchSession(urlSession, { empty: true });
       // This id came in via a ?session= deep link, so a 404 means the linked
       // session is gone/expired (not a brand-new local one) — surface it rather
       // than silently opening an empty canvas (contract §5.3).
@@ -1546,6 +1550,13 @@ function App() {
             expired = true;
             resolve();
           }, SYNC_REQUEST_TIMEOUT_MS);
+      load
+        .then((hasContent) => {
+          if (!hasContent) return;
+          sessionStore.touchSession(urlSession);
+          setSessionsVersion((v) => v + 1);
+        })
+        .catch(() => {});
         }),
       ])
         .catch(() => {}) // The loader logs errors.
@@ -2118,7 +2129,9 @@ function App() {
       // behaviour of step 4 (an empty, never-edited session never connects).
       const sync = ensureSyncConnected(targetId);
       sync?.syncState(nextState);
-      sessionStore.touchSession(targetId);
+      sessionStore.touchSession(targetId, {
+        empty: !nextState.node_refs.length && !nextState.annotations.length,
+      });
       setSessionsVersion((v) => v + 1);
     },
     [sessionId, ensureSyncConnected, isSessionMaterialized]
@@ -2878,7 +2891,7 @@ function App() {
             await loadSessionFromServer(created.id, { eagerConnect: true });
             setSessionId(created.id);
             reflectSessionUrl(created.id);
-            sessionStore.touchSession(created.id);
+            sessionStore.touchSession(created.id, { empty: true });
             forgetStagedSession(deletedId);
             return true;
           } catch (error) {
@@ -2906,7 +2919,7 @@ function App() {
         await loadSessionFromServer(created.id, { eagerConnect: true });
         setSessionId(created.id);
         reflectSessionUrl(created.id);
-        sessionStore.touchSession(created.id);
+        sessionStore.touchSession(created.id, { empty: true });
         forgetStagedSession(deletedId);
         return true;
       } catch (error) {
@@ -3028,7 +3041,7 @@ function App() {
       // connects now, so the first staged change shows as it happens.
       setSessionId(created.id);
       reflectSessionUrl(created.id);
-      sessionStore.touchSession(created.id);
+      sessionStore.touchSession(created.id, { empty: true });
       setSessionsVersion((v) => v + 1);
       ensureSyncConnected(created.id)?.setBaseline(
         {},
@@ -3316,10 +3329,10 @@ function App() {
     (targetId, { register = true, eagerConnect = false, onMissing } = {}) => {
       requestSessionSnapshot(async () => {
         try {
-          await loadSessionFromServer(targetId, { eagerConnect, onMissing });
+          const hasContent = await loadSessionFromServer(targetId, { eagerConnect, onMissing });
           setSessionId(targetId);
           reflectSessionUrl(targetId);
-          if (register) sessionStore.touchSession(targetId);
+          if (register) sessionStore.touchSession(targetId, { empty: !hasContent });
           setSessionsVersion((v) => v + 1);
         } catch {
           showNotification('error', t('sessions.connect_error'));
@@ -3354,7 +3367,7 @@ function App() {
           await new Promise((resolve) => requestSessionSnapshot(resolve));
           await syncRef.current?.flushPending();
         }
-        const source = sessionStore.listSessions().find((entry) => entry.id === targetId);
+        const source = sessionStore.getSession(targetId);
         const created = await api.copySession(
           targetId,
           // The server caps session names at 200 code points; slicing UTF-16
@@ -3967,10 +3980,10 @@ function App() {
 
   const handleRequestRenameSession = useCallback(
     (id) => {
-      const entry = sessions.find((s) => s.id === id);
+      const entry = sessionStore.getSession(id);
       setRenameDialog({ id, name: entry?.name || '' });
     },
-    [sessions, setRenameDialog]
+    [setRenameDialog]
   );
   const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
   const interactiveGuideActive = useGraphStore((state) => state.guide.isActive);

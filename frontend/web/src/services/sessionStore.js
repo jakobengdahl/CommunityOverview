@@ -7,7 +7,11 @@
  * can offer quick navigation — never any canvas content (decision D6).
  *
  * Storage layout:
- *   graph_sessions_index → [{id, name, updatedAt}]
+ *   graph_sessions_index → [{id, name, updatedAt, empty?}]
+ *
+ * An entry flagged `empty` is a session this browser entered that has not
+ * received any content yet. It is kept (so a later touch can list it) but not
+ * listed: opening it would only find nothing, or no session at all.
  *
  * Names in this list are a cached hint; the drawer refreshes them from the
  * server when it lists sessions.
@@ -65,11 +69,20 @@ export function purgeLegacySnapshots() {
 }
 
 /**
- * List known sessions, most recently updated first.
+ * List known sessions with content, most recently updated first.
  * @returns {Array<{id: string, name: string|null, updatedAt: number}>}
  */
 export function listSessions() {
-  return readIndex().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  return readIndex()
+    .filter((e) => !e.empty)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+/**
+ * The recents entry for a session, listed or not (e.g. a named empty one).
+ */
+export function getSession(id) {
+  return readIndex().find((e) => e.id === id) || null;
 }
 
 /**
@@ -90,15 +103,25 @@ function upsertEntry(index, id, patch) {
 
 /**
  * Record a visit to a session (create or bump its recents entry).
+ * `empty: true` registers a session not known to hold content without listing
+ * it; it never unlists an entry already listed. Any other touch lists it.
  * @param {string} id
- * @param {{name?: string|null}} [patch]
+ * @param {{name?: string|null, empty?: boolean}} [patch]
  */
-export function touchSession(id, patch = {}) {
+export function touchSession(id, { empty = false, ...patch } = {}) {
   if (!id) return;
-  let index = upsertEntry(readIndex(), id, { updatedAt: Date.now(), ...patch });
-  // Evict the oldest entries beyond the cap.
+  let index = readIndex();
+  const existing = index.find((e) => e.id === id);
+  const stillEmpty = empty && (!existing || existing.empty === true);
+  index = upsertEntry(index, id, { updatedAt: Date.now(), ...patch });
+  const entry = index.find((e) => e.id === id);
+  if (stillEmpty) entry.empty = true;
+  else delete entry.empty;
+  // Evict beyond the cap: unlisted (empty) entries first, then the oldest.
   while (index.length > MAX_SESSIONS) {
-    const victim = [...index].sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0))[0];
+    const victim = [...index].sort(
+      (a, b) => !!b.empty - !!a.empty || (a.updatedAt || 0) - (b.updatedAt || 0)
+    )[0];
     if (!victim) break;
     index = index.filter((e) => e.id !== victim.id);
   }

@@ -3659,8 +3659,9 @@ describe('Server-backed session lifecycle', () => {
         expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('9999-0001')
       );
       // No stream has opened since, so a refused rename of the replacement is
-      // not left again, and is logged as the rename it was.
-      openSessionAction('9999-0001', 'Name session');
+      // not left again, and is logged as the rename it was. Still empty, it
+      // is not among the recent sessions: renamed from the header title.
+      fireEvent.click(document.querySelector('.floating-header-title-rename'));
       await screen.findByText('Session name');
       // The edit's save left its own dialog open.
       const renameDialog = [...document.querySelectorAll('.input-dialog')].find(
