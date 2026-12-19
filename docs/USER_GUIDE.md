@@ -136,7 +136,9 @@ node. A dialog lets you select the relationship type.
 
 **Edge labels:** Each edge shows its label along the line, or its relationship type when
 it has no label. Labels are small and faded so nodes stay in front; hovering or selecting
-the edge shows its label in full, and labels are hidden when you zoom far out.
+the edge shows its label in full, and labels are hidden when you zoom far out. A label too
+long for the gap between two close cards is hidden too, rather than showing a cut-off
+fragment; hover or select the edge to read it.
 
 **Editing an edge:** Double-click an edge, or right-click it → **Edit**, to open the
 connection dialog. Changing the type or label there updates the same edge: it keeps its
@@ -778,9 +780,10 @@ federation is enabled).
 - Press **Enter** to add the highlighted result (the first one by default) to the
   canvas; pressed while you are still typing, it searches at once and takes the
   first result.
-- When nothing matches, or no result has your term in its name or aliases (for
-  example only a description mentions it, or the results are only related in
-  meaning), the list says *No close matches* above any results. No result is
+- When nothing matches, or no result has every word of your term in its name,
+  aliases or type (for example only a description mentions it, or the results are
+  only related in meaning), the list says *No close matches* above any results.
+  Case and accents do not matter, so *skane* matches *Skåne*. No result is
   highlighted then, so Enter does not pick one for you: use the arrow keys or
   click to choose one, try a broader term, or ask the assistant. If the search
   itself fails, the list says so instead.
