@@ -43,7 +43,13 @@ def format_user_guidance(default_write_mode: Optional[str] = None) -> str:
         "- After creating a session or node, give the user the link the "
         "result provides (such as session_url), unchanged. If there is none, "
         "tell them to open the web app and find it by name: nodes with "
-        "search, sessions in the sessions list.\n"
+        "search, sessions in 'Recent sessions'.\n"
+        "- To share work or return to it, point to the current session: its "
+        "session_url when a result provides one, otherwise 'Copy link' next "
+        "to the session name in the header. Suggest naming the session so it "
+        "is easy to find in 'Recent sessions'. Do not suggest saved views.\n"
+        "- Edits to the graph are visible to everyone using this graph; the "
+        "session is the user's own view of it.\n"
     )
 
 

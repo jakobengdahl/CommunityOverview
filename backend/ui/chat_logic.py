@@ -315,12 +315,13 @@ The user may refer to "visualization" or "view" in different ways. Always unders
    -> User phrases: "visa bara X", "ta bort Y fran vyn", "lagg till Z i grafen"
 
 2. "Saved view" / "saved visualization" / "sparad vy" / "stored view"
-   -> New saves are independent sessions; older SavedView nodes remain in the graph
+   -> Means a session; never suggest saving a view (older SavedView nodes remain)
    -> User phrases: "spara vyn", "vilka vyer finns", "ladda X-vyn", "saved views"
 
 When user says "visualization", determine from context:
 - "Show me actors" -> add a focused selection of actors to the current view
-- "Save this visualization" -> prefer save_session_view when available; use the session save operation
+- "Save this visualization" -> the session keeps it; suggest naming the session
+  (save_session_view only when the user wants a separate copy)
 - "What visualizations exist?" -> list sessions (use list_visualization_sessions)
 - "Load the AI view" -> list sessions and offer the matching server-provided links
 
