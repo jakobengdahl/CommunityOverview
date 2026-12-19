@@ -30,6 +30,15 @@ export function boundsOfNodes(nodes) {
 }
 
 /**
+ * Whether a measured fit has to wait: no node is shown yet, or a shown one has
+ * no measured size, so a fit now would frame only part of the canvas.
+ */
+export function awaitingMeasure(nodes) {
+  const shown = (nodes || []).filter((n) => !n.hidden);
+  return shown.length === 0 || shown.some((n) => !n.width || !n.height);
+}
+
+/**
  * The viewport that frames `bounds` inside the part of a `width` x `height`
  * canvas that `insets` ({ top, right, bottom, left } px) leave uncovered.
  * `padding` is a fraction of the bounds, as in ReactFlow's fitView.

@@ -40,7 +40,12 @@ import {
 import { useRemotePositions } from '../hooks/useRemotePositions';
 import { useAnimatedLayout } from '../hooks/useAnimatedLayout';
 import { useViewportRequest } from '../hooks/useViewportRequest';
-import { FIT_MAX_ZOOM, boundsOfNodes, viewportForVisibleArea } from '../utils/fitViewport';
+import {
+  FIT_MAX_ZOOM,
+  awaitingMeasure,
+  boundsOfNodes,
+  viewportForVisibleArea,
+} from '../utils/fitViewport';
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
 import {
   applyLayout,
@@ -1970,14 +1975,15 @@ function GraphCanvasInner({
   // is seeded into the ref, so the initial fit still comes from the mount fit
   // below and this effect only reacts to real switches. Deferred a frame so the
   // incoming nodes are committed to the flow before it fits to them. A session
-  // whose nodes are not measured by then gets the measured fit below instead.
+  // with any card not measured by then (ReactFlow keeps the size of a node id
+  // the previous session shared) also gets the measured fit below.
   const mountFitPendingRef = useRef(true);
   useEffect(() => {
     if (fitOnSessionKeyRef.current === sessionKey) return;
     fitOnSessionKeyRef.current = sessionKey;
     const raf = requestAnimationFrame(() => {
       fitToVisibleArea(fitPadding, 800);
-      if (!boundsOfNodes(fitInputsRef.current.getFlowNodes?.())) mountFitPendingRef.current = true;
+      if (awaitingMeasure(fitInputsRef.current.getFlowNodes?.())) mountFitPendingRef.current = true;
     });
     return () => cancelAnimationFrame(raf);
   }, [sessionKey, fitToVisibleArea, fitPadding]);
@@ -1985,9 +1991,7 @@ function GraphCanvasInner({
   // The first fit, once the first nodes are measured: what ReactFlow's own
   // fitView prop would do, but framed in the visible area and zoom-capped.
   useEffect(() => {
-    if (!mountFitPendingRef.current) return;
-    const shown = nodes.filter((n) => !n.hidden);
-    if (shown.length === 0 || shown.some((n) => !n.width || !n.height)) return;
+    if (!mountFitPendingRef.current || awaitingMeasure(nodes)) return;
     mountFitPendingRef.current = false;
     fitToVisibleArea(fitPadding, 800);
   }, [nodes, fitToVisibleArea, fitPadding]);

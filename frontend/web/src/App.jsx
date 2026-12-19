@@ -62,6 +62,7 @@ import {
   openAgentEditor,
   persistNewNodes,
   persistNodeUpdates,
+  serialChooser,
   setEdgeType,
 } from './utils/sessionScopedGraphEdits';
 import {
@@ -1816,8 +1817,9 @@ function App() {
 
   // Callback: Expand node to show related nodes. Past the configured number
   // of new neighbours the chooser asks which to add; it resolves the pending
-  // promise with the answer (null on cancel).
+  // promise with the answer (null on cancel); concurrent expands queue.
   const [expandChoice, setExpandChoice] = useState(null);
+  const chooseNeighbours = useMemo(() => serialChooser(setExpandChoice), []);
   const expandThreshold = presentation?.expand_neighbour_threshold;
   const handleExpand = useCallback(
     (nodeId) =>
@@ -1827,10 +1829,9 @@ function App() {
         addNodesToVisualization,
         showNotification,
         threshold: expandThreshold,
-        chooseNeighbours: (options) =>
-          new Promise((resolve) => setExpandChoice({ ...options, resolve })),
+        chooseNeighbours,
       }),
-    [addNodesToVisualization, showNotification, expandThreshold]
+    [addNodesToVisualization, showNotification, expandThreshold, chooseNeighbours]
   );
   const closeExpandChoice = useCallback(
     (choice) => {

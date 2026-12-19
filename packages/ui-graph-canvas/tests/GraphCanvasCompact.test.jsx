@@ -217,7 +217,7 @@ describe('desktop canvas defaults are unchanged', () => {
     expect(hoisted.flowProps.fitView).toBeUndefined();
   });
 
-  it('fits once measured into the area the insets leave visible, never past FIT_MAX_ZOOM', () => {
+  it('fits once measured into the area the insets leave visible, never past FIT_MAX_ZOOM', async () => {
     const size = (name, value) =>
       vi.spyOn(HTMLElement.prototype, name, 'get').mockReturnValue(value);
     size('clientWidth', 1000);
@@ -226,8 +226,8 @@ describe('desktop canvas defaults are unchanged', () => {
     hoisted.nodesState = single;
     hoisted.liveNodes = single;
     const insets = { top: 80, right: 404, bottom: 0, left: 128 };
-    render(<GraphCanvas nodes={[nodes[0]]} edges={[]} compactMode="off" fitViewInsets={insets} />);
-    vi.restoreAllMocks();
+    const props = { edges: [], compactMode: 'off', fitViewInsets: insets };
+    const { rerender } = render(<GraphCanvas nodes={[nodes[0]]} sessionKey="a" {...props} />);
 
     expect(hoisted.setViewport).toHaveBeenCalledTimes(1);
     const [{ x, y, zoom }] = hoisted.setViewport.mock.calls[0];
@@ -235,6 +235,25 @@ describe('desktop canvas defaults are unchanged', () => {
     // The 200x80 card sits centred between the left rail and the chat panel.
     expect(x).toBe(128 + (1000 - 128 - 404) / 2 - 100);
     expect(y).toBe(80 + (600 - 80) / 2 - 40);
+
+    // A session switch keeps node-1's measured size while node-2 is not yet
+    // measured; once it is, the view refits to frame both cards.
+    const switched = [single[0], { ...nodes[1], position: { x: 300, y: 0 } }];
+    hoisted.nodesState = switched;
+    hoisted.liveNodes = switched;
+    rerender(<GraphCanvas nodes={nodes.slice(0, 2)} sessionKey="b" {...props} />);
+    await flushFrame();
+    hoisted.setViewport.mockClear();
+    hoisted.nodesState = [single[0], { ...switched[1], width: 200, height: 80 }];
+    hoisted.liveNodes = hoisted.nodesState;
+    rerender(<GraphCanvas nodes={nodes.slice(0, 2)} sessionKey="b" {...props} />);
+    vi.restoreAllMocks();
+
+    expect(hoisted.setViewport).toHaveBeenCalledTimes(1);
+    // Centred on the 500px span from node-1's left edge to node-2's right edge.
+    expect(hoisted.setViewport.mock.calls[0][0].x).toBeCloseTo(
+      128 + (1000 - 128 - 404) / 2 - 250 * hoisted.setViewport.mock.calls[0][0].zoom
+    );
   });
 
   it('offers no focus control at all, so nothing about desktop selection changes', () => {

@@ -10,6 +10,7 @@ import {
   loadSavedViewNode,
   persistNewNodes,
   persistNodeUpdates,
+  serialChooser,
   setEdgeType,
 } from '../src/utils/sessionScopedGraphEdits';
 
@@ -431,6 +432,20 @@ describe('expandNode past the threshold', () => {
     const choose = vi.fn();
     expect(await expand(choose, 4)).toBe(true);
     expect(choose).not.toHaveBeenCalled();
+    expect(nodeIds()).toHaveLength(6);
+  });
+
+  it('offers each of two expands in flight in turn instead of dropping one', async () => {
+    const show = vi.fn();
+    const choose = serialChooser(show);
+    const first = expand(choose);
+    const second = expand(choose);
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+    show.mock.calls[0][0].resolve(null);
+    expect(await first).toBe(false);
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
+    show.mock.calls[1][0].resolve({ mode: 'all' });
+    expect(await second).toBe(true);
     expect(nodeIds()).toHaveLength(6);
   });
 });

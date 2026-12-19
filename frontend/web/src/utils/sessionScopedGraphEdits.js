@@ -298,6 +298,21 @@ export function pickNeighbours(choice, { anchorId, neighbourIds, edges }) {
 }
 
 /**
+ * A `chooseNeighbours` that asks one expand at a time: `show` gets the options
+ * plus `resolve`, and the next expand's question waits until that one is
+ * answered, so two expands in flight are both offered instead of one replacing
+ * the other.
+ */
+export function serialChooser(show) {
+  let tail = Promise.resolve();
+  return (options) => {
+    const answer = tail.then(() => new Promise((resolve) => show({ ...options, resolve })));
+    tail = answer.catch(() => {});
+    return answer;
+  };
+}
+
+/**
  * Add a node's neighbours to this canvas.
  *
  * Nothing is persisted, so a stale result is simply dropped. The expansion hangs
