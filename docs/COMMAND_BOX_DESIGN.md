@@ -37,9 +37,9 @@ choices made here under delegated authority, with a reason for each.
 | Debounce | Debounce node/type queries by 150 ms after the last edit; filter the local command registry immediately. Cancel superseded work and discard results for an old query, scope or closed popup. | Reduce query traffic without delaying local commands or showing stale results. |
 | Show | Open when the trigger is satisfied and at least one eligible result exists. The first item starts selected, as in the search bar (owner decision 2026-12-19), except when every `/find` hit is a weak match (no hit has the query in its name or aliases), where the search bar selects nothing either. Loading, no-results and error feedback are non-selectable status text. | One highlight model across the search bar and the box; keyboard users accept the top match without arrowing to it. Chat stays one Esc away. |
 | Hide | Close on Esc, loss of focus outside the box and popup, cleared/short input, no results, submission or acceptance. After Esc, keep closed until the next edit or explicit ArrowDown request. | Dismissal stays effective and stale choices cannot be accepted. |
-| Candidate sets | Plain text includes nodes, node types and readable templates; slash mode includes registered commands, including one insert command per readable template, matching the text after `/`, plus a built-in find item. Bare `/mall` and `/template` list template insert commands. `/find <text>` (or the translated keyword, `/hitta` in Swedish) followed by two non-whitespace characters lists the search bar's node results for the text, in its order. Respect current graph scope and permissions in all modes. | Commands cannot leak into ordinary chat completion; a node can reach the canvas without the search bar. |
+| Candidate sets | Plain text includes nodes, node types and readable templates; slash mode includes registered commands, including one insert command per readable template, matching the text after `/`, plus a built-in find item. Bare `/mall` and `/template` list template insert commands. `/find <text>` (or the translated keyword, `/hitta` in Swedish) followed by two non-whitespace characters lists the search bar's node results for the text, in its order. A type scope lists nodes of one type only: `/find type:<Type> [text]`, or `@<Type>:[text]` after accepting a node type; the type matches a node type's ID or displayed label. Respect current graph scope and permissions in all modes. | Commands cannot leak into ordinary chat completion; a node can reach the canvas without the search bar. |
 | Ranking | Match case-insensitively against displayed labels and declared aliases: exact match, then prefix, then word prefix, then substring. Within a match tier put nodes before node types and templates after both; then sort by locale-aware label and stable ID. Commands use the same match tiers, label and ID tie-breaks in their separate set; `/mall` and `/template` show the full list of template commands. No recency boost or fuzzy matches. | Predictable primary match tiers prevent a weak node match from outranking an exact type match. |
-| Size | Show at most eight results in a scrollable list, scrolling the active item into view. Bare `/` uses the command label/ID ordering. | Bound visual and assistive-technology navigation effort. |
+| Size | Show at most eight results in a scrollable list, scrolling the active item into view. Bare `/` lists every command, grouped by section (find, create, session, view and settings, annotate, expert agents, templates, other) with non-selectable section headers, and label/ID order within a section. Command rows show their one-line description; node rows show the node's type. A slash query matching no command shows a non-selectable "No matching command" line. | Bound navigation effort; let the bare list explain itself. |
 
 For example, an exact node-type label beats a node's substring match. An exact
 node label beats an exact type label. No command competes with either in plain
@@ -50,20 +50,27 @@ results before acceptance is possible.
 
 | Choice | Rule | Reason |
 |---|---|---|
-| Tab | Complete the **selected** suggestion into the draft without running or adding anything: a command becomes `/<label>`, the find item `/find `, a `/find` node `/find <name>`; an `@` node, type or template inserts its reference or label as on acceptance. Prevent default only when an item is selected. Otherwise use native focus traversal; Shift+Tab always traverses backwards. | Completion is reviewable before Enter executes, as in a shell. |
+| Tab | Complete the **selected** suggestion into the draft without running or adding anything: a command becomes `/<label>`, the find item `/find `, a `/find` node `/find <name>`; an `@` node or template inserts its mention, a node type its label. Prevent default only when an item is selected. Otherwise use native focus traversal; Shift+Tab always traverses backwards. | Completion is reviewable before Enter executes, as in a shell. |
 | Arrows | ArrowDown moves one item down (to the first when none is selected), ArrowUp one item up; both stop at the ends, as in the search bar. ArrowDown can reopen an eligible dismissed list. With no eligible list, preserve native caret movement. | One highlight model without accidental wraparound. |
-| Enter | With a selected item, accept it. Shift+Enter on a selected node inserts its reference instead; otherwise Shift+Enter inserts a newline. With no list, send non-empty input as chat, including slash-prefixed text; never resolve or execute a command by parsing the submitted text. `/find` text is never sent as chat. | Keyboard users run the top match directly; chat stays the default once the list is closed. |
-| Esc | Close the list and clear selection, leaving the draft intact; do not submit or move focus. With no list shown, Escape is left to the host: a dialog opened from the box closes on it although focus stayed in the box, before the next command opens. | Let users dismiss assistance without losing their message, then the dialog. |
+| Enter | With a selected item, accept it. Ctrl/Cmd+Enter on a selected node adds it to the canvas; Shift+Enter on a selected node inserts its mention; otherwise Shift+Enter inserts a newline. With no list, send non-empty input as chat, including slash-prefixed text; never resolve or execute a command by parsing the submitted text. `/find` text is never sent as chat. | Keyboard users run the top match directly; chat stays the default once the list is closed. |
+| Esc | Close the list and clear selection, leaving the draft intact; do not submit or move focus. With no list shown, Escape clears a non-empty draft; on an empty box it leaves the box and is left to the host (a panel, sheet or dialog). Capture-phase handlers (dialogs, the canvas's double Escape) leave an Escape the box owns, marked by `data-owns-escape`. | Dismiss assistance without losing the message; one more press clears it; the box never traps focus. |
+| Focus | Ctrl/Cmd+K anywhere, or `/` outside a text field, focuses the box (not inside another dialog). In the command-box-only layout the box is focused once on load unless something else has focus or the pointer is coarse. A dialog a command opens returns focus to the box when it closes, unless it moved focus elsewhere. | Keyboard users reach and return to the box without a pointer. |
 | Composition | During IME composition, do not accept, submit or intercept composition keys; query after composition ends. | Keep text entry safe across input methods. |
 | Edit | Any edit clears the active item immediately, including while awaiting results. | A selection must correspond to the visible, current query. |
 
-Accepting a node (from `@` or `/find`) puts it on the canvas through the search
-bar's add path (`utils/showNodeOnCanvas.js`) and removes the `@` reference or
-`/find` draft it was found with. Inserting a node (Shift+Enter, Tab for `@`, or
-a tap for `@`, as touch has no modifier) replaces the `@` trigger and its query,
-or the whole `/find` draft, with a structured node reference. Accepting a
-template inserts a structured template reference, and accepting a node type
-inserts its displayed label in the same place. All close the list and keep the
+Accepting an `@` node (Enter, Shift+Enter, Tab or a tap) inserts it as a
+mention, as in Slack or Linear: the `@` trigger and its query are replaced by
+`@<name>`, which the draft highlights as a chip (a backdrop under the textarea
+marks it). The box remembers each inserted mention's structured reference
+(`[name](node:<id>)`) and sends the draft to the assistant with every intact
+mention expanded to it, while the chat history shows the draft as typed; an
+`@` that starts an inserted mention never re-triggers suggestions. Ctrl/Cmd+Enter
+on an `@` node, and Enter on a `/find` node, put it on the canvas through the
+search bar's add path (`utils/showNodeOnCanvas.js`) and remove the `@` reference
+or `/find` draft it was found with; Shift+Enter on a `/find` node replaces the
+draft with its mention. Accepting a template inserts it as a mention of its
+template reference; accepting a node type writes `@<Type>:` in place of the
+query and lists that type's nodes. All close the list and keep the
 draft focused without sending chat or creating graph data beyond the canvas add. Accepting a command
 closes the list and invokes its handler only if the input is still in slash mode
 and the command is still available. The handler opens its existing action flow;
@@ -81,12 +88,14 @@ highlighted before acceptance; Tab never runs one.
 | Combobox | Use an editable, labelled `role="combobox"` input with `aria-autocomplete="list"`, `aria-haspopup="listbox"`, `aria-expanded` and `aria-controls` pointing to the mounted popup. | Expose the relationship and open state to assistive technology. |
 | Selection | Popup has `role="listbox"`; items have stable IDs, `role="option"` and `aria-selected`. Keep DOM focus in the input and set `aria-activedescendant` only for the explicitly active, mounted option; remove it on close or edit. | Screen readers can track arrow navigation without moving the typing focus. |
 | Announcements | Use a separate polite status region for result counts, loading, empty results and failures. Include translated result-kind labels in option names; never announce the whole list on every edit. | Make mixed results and asynchronous feedback understandable without excessive speech. |
-| Touch | Rows have at least 44 by 44 CSS-pixel targets; tapping accepts that row with the same semantics as Enter, except an `@` node, which a tap inserts as a reference. Handle the tap before blur dismisses the popup. Scrolling never accepts; tapping outside dismisses and preserves the draft. | Make deliberate selection possible without hover or a hardware keyboard. |
+| Touch | Rows have at least 44 by 44 CSS-pixel targets; tapping accepts that row with the same semantics as Enter. Handle the tap before blur dismisses the popup. Scrolling never accepts; tapping outside dismisses and preserves the draft. | Make deliberate selection possible without hover or a hardware keyboard. |
 | Layout | Anchor the popup above the box, with bounded height and independent scrolling. On desktop it remains below the chat history; reserve space for the composer. On mobile use the visual viewport and safe-area inset to keep the composer above the keyboard and history clear of it. | Suggestions and the single typing surface remain reachable in small viewports. |
 
 A visible send control follows Enter's rules, including the selected-item case,
 so touch and keyboard have the same result. Closing the list does not hide the
-mobile composer. Accessible labels and help explain the Tab and Enter behaviour.
+mobile composer. Accessible labels and help explain the Tab and Enter behaviour;
+the selected item's keys are shown in a footer below the list, never inside a
+row, so a row's name keeps its room.
 
 ## Localization and preference
 
