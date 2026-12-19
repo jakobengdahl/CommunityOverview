@@ -72,6 +72,13 @@ describe('SimpleFloatingEdge', () => {
       { sx: 0, sy: 0, tx: 0, ty: 80, sourcePos: 'bottom', targetPos: 'top' },
       false,
     ],
+    // Side-by-side cards offset vertically: the label's height fits in dy, but
+    // its width reaches back over the cards' left and right faces.
+    [
+      'BELONGS_TO_PROGRAMME',
+      { sx: 150, sy: 37, tx: 250, ty: 53, sourcePos: 'right', targetPos: 'left' },
+      true,
+    ],
   ])('hides %s at rest only when the cards would cover it (%j)', (label, params, unfit) => {
     hoisted.zoom = 1;
     hoisted.edgeParams = params;

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useStore, getBezierPath, BaseEdge } from 'reactflow';
+import { useStore, getBezierPath, BaseEdge, Position } from 'reactflow';
 import { getEdgeParams } from '../utils/graphLayout';
 import { EDGE_LABEL_MIN_ZOOM, resolveEdgeLabelOpacity } from '../utils/constants';
 
@@ -15,15 +15,21 @@ const LABEL_PADDING_Y = 2;
 
 /**
  * Whether `label` fits on the stretch of edge between the two card borders,
- * `dx` by `dy` apart. Edges draw beneath cards, so a label reaching past a
- * border shows only a fragment of its middle. Labels are drawn unrotated and
- * centred between the borders, so the borders stay clear of the label box when
- * either its width fits in `dx` or its height fits in `dy`.
+ * `dx` by `dy` apart, leaving them at faces `sourcePos` and `targetPos`. Edges
+ * draw beneath cards, so a label reaching past a border shows only a fragment
+ * of its middle. Labels are drawn unrotated and centred between the borders, so
+ * a card exited through its left or right face stays clear when the label's
+ * width fits in `dx`, and one exited through its top or bottom face when its
+ * height fits in `dy`.
  */
-export function edgeLabelFits(label, fontSize, dx, dy) {
+export function edgeLabelFits(label, fontSize, dx, dy, sourcePos, targetPos) {
   const width = String(label).length * fontSize * LABEL_CHAR_WIDTH + 2 * LABEL_PADDING_X;
   const height = fontSize * LABEL_LINE_HEIGHT + 2 * LABEL_PADDING_Y;
-  return width <= Math.abs(dx) || height <= Math.abs(dy);
+  const clears = (side) =>
+    side === Position.Left || side === Position.Right
+      ? width <= Math.abs(dx)
+      : height <= Math.abs(dy);
+  return clears(sourcePos) && clears(targetPos);
 }
 
 /**
@@ -71,7 +77,8 @@ function SimpleFloatingEdge({
   // A label that does not fit rests hidden and comes back on hover or
   // selection (GraphCanvas.css), rather than showing a clipped fragment.
   const labelFits =
-    !showLabel || edgeLabelFits(label, labelStyle?.fontSize ?? 10, tx - sx, ty - sy);
+    !showLabel ||
+    edgeLabelFits(label, labelStyle?.fontSize ?? 10, tx - sx, ty - sy, sourcePos, targetPos);
 
   // interactionWidth renders an invisible wider hit-path so edges are easy to
   // click/right-click without thickening the visible stroke.
