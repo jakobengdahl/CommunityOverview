@@ -87,11 +87,24 @@ describe('ChatComposer', () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect(onSend).not.toHaveBeenCalled();
 
+    // An arrow choice that leaves the open list falls back to the first item.
+    let unregister;
+    act(() => (unregister = registry.register(command('settlers'))));
+    type(input, '/sett');
+    key(input, 'ArrowDown');
+    expect(selected()).toBe(1);
+    act(() => unregister());
+    expect(options()).toHaveLength(1);
+    expect(selected()).toBe(0);
+    await act(async () => expect(key(input, 'Enter')).toBe(false));
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(onSend).not.toHaveBeenCalled();
+
     type(input, '/zzz');
     key(input, 'Enter');
     act(() => composer.current.submit());
     expect(onSend).toHaveBeenCalledTimes(2);
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 
   it('offers nodes and node types only after an @ trigger and only commands in slash mode', async () => {

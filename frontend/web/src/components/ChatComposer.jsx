@@ -160,9 +160,13 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   // A closed list holds no selection to reappear when it reopens. An open one
   // starts at its first item, as the search bar's does.
   if (!open && activeKey !== null) setActiveKey(null);
-  let activeIndex = -1;
-  if (open && activeKey === null) activeIndex = preselect ? 0 : -1;
-  else if (open) activeIndex = items.findIndex((item) => keyOf(item) === activeKey);
+  let activeIndex = open ? items.findIndex((item) => keyOf(item) === activeKey) : -1;
+  // A choice the same query's list no longer holds (late results re-ranked it
+  // out, its command went away) falls back to the first item, as a new list.
+  if (open && activeIndex < 0) {
+    if (activeKey !== null) setActiveKey(null);
+    activeIndex = preselect ? 0 : -1;
+  }
   const activeItem = activeIndex >= 0 ? items[activeIndex] : null;
 
   useLayoutEffect(() => {
