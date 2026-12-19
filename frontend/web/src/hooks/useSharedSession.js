@@ -133,7 +133,14 @@ export function useSharedSession({
         // Adopt the mode even from a stale reply: it is a fact about targetId,
         // and adoption never downgrades a session known staged.
         onSessionPayload?.(targetId, payload);
-        if (isStale()) return;
+        // Resolves to whether the session holds content (cards or annotations),
+        // which decides if it is listed among the recent sessions.
+        const hasContent = Boolean(
+          payload?.state?.node_refs?.length ||
+          payload?.resolved?.nodes?.length ||
+          payload?.state?.annotations?.length
+        );
+        if (isStale()) return hasContent;
         // Compute the sync baseline before touching the canvas: it runs the same
         // annotation-transform logic applyServerSession does internally, and
         // applyServerSession itself validates the resolved shape before its first
@@ -155,12 +162,13 @@ export function useSharedSession({
         } catch (syncError) {
           console.error('Error connecting sync client:', syncError);
         }
+        return hasContent;
       } catch (error) {
         if (error?.status === 404) onSessionPayload?.(targetId, null);
         if (isStale()) {
           // Settled direct all the same; the caller decides what that needs.
           if (error?.status === 404) onStaleMissing?.(targetId);
-          return;
+          return false;
         }
         // Session does not exist server-side yet — new / not-yet-saved share URL.
         if (error?.status === 404) {
@@ -181,6 +189,7 @@ export function useSharedSession({
           // (contract §5.3). The caller opts in to that notice via onMissing;
           // the empty-session fallback above still runs so nothing breaks.
           onMissing?.(targetId);
+          return false;
         } else {
           console.error('Error loading session:', error);
           throw error;

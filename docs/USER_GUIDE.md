@@ -64,6 +64,14 @@ it; your browser remembers that. Reopen it any time from **Getting started** in 
 session menu (☰). An installation can turn the guide off (see
 [PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
 
+**Continue where you left off.** When you open the app without a session link and
+this browser has used sessions before, it still starts a new, empty session, but a
+small card lists your most recent sessions (by name, or by ID if unnamed) with when
+each was last opened. Click one to open it, or choose **Start new** to close the
+card and keep the new session. Nothing opens by itself. The card disappears once
+you open a session or put something on the canvas, and it replaces the Getting
+started guide for returning visitors (the guide can still be opened from the menu).
+
 **Powered by CommunityOverview.** The bottom of the session menu (☰) links to the
 open-source project the app is built on, with the app version, so you can run your
 own instance. The link opens in a new tab. An installation can hide it
@@ -1053,7 +1061,7 @@ AI apps:
 | **Search previous sessions** | Filters the recent-session list by name or ID |
 | **Getting started** | Reopens the first-run guide (shown only when the installation has it on) |
 | **Connect to session (via ID)** | Joins an existing session by entering its ID (format `1234-5678-9012-3456`) |
-| **Recent sessions** | The most recently used sessions — shown by name if you have named them, otherwise by ID. Click one to load it; the current session is saved automatically first. Hover a row and open the **⋮** menu for per-session actions: **Name session**, **Create a copy** (opens a separate copy of the session), **Copy link** (copies the shareable `?session=…` URL to the clipboard — the installation's public address when one is configured, otherwise the address you opened the app at), **Copy pulse-trigger URL** (on the session you are currently in — see [8.4](#84-external-pulse-triggers)), and **Delete session**. |
+| **Recent sessions** | The most recently used sessions that have content — shown by name if you have named them, otherwise by ID. A new session appears here once something is put on its canvas. Click one to load it; the current session is saved automatically first. Hover a row and open the **⋮** menu for per-session actions: **Name session**, **Create a copy** (opens a separate copy of the session), **Copy link** (copies the shareable `?session=…` URL to the clipboard — the installation's public address when one is configured, otherwise the address you opened the app at), **Copy pulse-trigger URL** (on the session you are currently in — see [8.4](#84-external-pulse-triggers)), and **Delete session**. |
 | **Recent activity** | Opens the activity panel — this session's annotation/canvas activity with undo, plus a read-only audit log of graph changes (see [5.2](#52-recent-activity-audit-log)) |
 | **Lock / Unlock visualization** | Guards the current board against accidental clearing. While locked, **Esc × 2** does nothing at all, and the top-bar **clear** button asks for an emphatic confirmation warning that everything on the board will be removed. The setting is remembered in your browser. |
 | **Settings** | Opens the Settings dialog (see below) |

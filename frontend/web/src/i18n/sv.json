@@ -392,6 +392,11 @@
     "group": "Grupp",
     "webhook": "Webhook"
   },
+  "continue_panel": {
+    "title": "Fortsätt där du slutade",
+    "last_opened": "Senast öppnad {time}",
+    "start_new": "Börja nytt"
+  },
   "powered_by": {
     "title": "Drivs av CommunityOverview — öppen källkod",
     "subtitle": "Kör din egen"
