@@ -3,6 +3,10 @@
   height: 100%;
   position: relative;
   background: #1a1a1a;
+  /* An edge label's box is the canvas colour, so it masks the line without
+     reading as a grey chip; the text is muted next to node text. */
+  --graph-edge-label-text: #999;
+  --graph-edge-label-bg: #1a1a1a;
   overflow: hidden;
 }
 
@@ -257,6 +261,15 @@ body.graph-suppress-selection * {
   stroke-opacity: 1 !important;
 }
 
+.graph-canvas-container .react-flow__edge-text {
+  fill: var(--graph-edge-label-text);
+}
+
+.graph-canvas-container .react-flow__edge-textbg {
+  fill: var(--graph-edge-label-bg);
+  fill-opacity: 0.85;
+}
+
 /* Edge labels rest muted (inline opacity, see SimpleFloatingEdge) and come
    up to full opacity with the edge they belong to. */
 .react-flow__edge.selected .react-flow__edge-text,
@@ -384,6 +397,8 @@ body.graph-suppress-selection * {
 @media (prefers-color-scheme: light) {
   .graph-canvas-container {
     background: #f5f5f5;
+    --graph-edge-label-text: #555;
+    --graph-edge-label-bg: #f5f5f5;
   }
 
   .graph-lazy-load-info {
@@ -417,10 +432,14 @@ body.graph-suppress-selection * {
    whatever the page scheme, so its background must match that theme too. */
 .graph-canvas-container.graph-card-theme-dark {
   background: #1a1a1a;
+  --graph-edge-label-text: #999;
+  --graph-edge-label-bg: #1a1a1a;
 }
 
 .graph-canvas-container.graph-card-theme-light {
   background: #f5f5f5;
+  --graph-edge-label-text: #555;
+  --graph-edge-label-bg: #f5f5f5;
 }
 
 .federation-depth-control {
