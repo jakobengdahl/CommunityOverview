@@ -36,6 +36,7 @@ function DesktopShell({
   onCopyTriggerUrl,
   onOpenSettings,
   onOpenFirstRunGuide,
+  showPoweredByLink,
   onOpenActivity,
   canvasLocked,
   onToggleLock,
@@ -89,6 +90,7 @@ function DesktopShell({
         onCopyTriggerUrl={onCopyTriggerUrl}
         onOpenSettings={onOpenSettings}
         onOpenFirstRunGuide={onOpenFirstRunGuide}
+        showPoweredByLink={showPoweredByLink}
         onOpenActivity={onOpenActivity}
         canvasLocked={canvasLocked}
         onToggleLock={onToggleLock}

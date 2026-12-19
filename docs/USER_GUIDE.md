@@ -72,6 +72,11 @@ card and keep the new session. Nothing opens by itself. The card disappears once
 you open a session or put something on the canvas, and it replaces the Getting
 started guide for returning visitors (the guide can still be opened from the menu).
 
+**Powered by CommunityOverview.** The bottom of the session menu (☰) links to the
+open-source project the app is built on, with the app version, so you can run your
+own instance. The link opens in a new tab. An installation can hide it
+(`presentation.powered_by_link`).
+
 ---
 
 ## 2. Working with the graph

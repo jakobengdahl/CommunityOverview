@@ -301,3 +301,21 @@
   color: #ccc;
   overflow-wrap: anywhere;
 }
+
+.session-drawer-powered-by {
+  margin-top: 4px;
+  color: #888;
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+
+.session-drawer-powered-by-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.session-drawer-powered-by-subtitle {
+  color: #777;
+}
