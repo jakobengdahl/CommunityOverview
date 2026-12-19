@@ -41,6 +41,7 @@ import { useRemotePositions } from '../hooks/useRemotePositions';
 import { useAnimatedLayout } from '../hooks/useAnimatedLayout';
 import { useViewportRequest } from '../hooks/useViewportRequest';
 import { useCardPlacer } from '../hooks/useCardPlacer';
+import { REVEALING_BODY_CLASS } from '../utils/tooltipPlacement';
 import {
   FIT_MAX_ZOOM,
   awaitingMeasure,
@@ -584,6 +585,9 @@ function GraphCanvasInner({
   lazyLoadShowingLabel = 'Showing {loaded} of {total} nodes',
   lazyLoadMoreLabel = 'Load More',
   lazyLoadHiddenConnectionsLabel = '{count} connections to nodes not yet loaded are hidden — Load More to reveal them',
+  offscreenCardsLabel = '{count} more off-screen',
+  offscreenFitLabel = 'Fit',
+  offscreenDismissLabel = 'Dismiss',
   showMinimap = false,
   schema = null,
   // Session shape selections (docs/design/NODE_SHAPES.md); configured type
@@ -1799,7 +1803,7 @@ function GraphCanvasInner({
       }));
     return undrawn.length ? [...base, ...undrawn] : base;
   }, [activeFocusRootId, getFlowNodes, inputNodes, shapedCardSize]);
-  useCardPlacer({
+  const { revealing, offscreen, fitOffscreen, dismissOffscreen } = useCardPlacer({
     cardPlacerRef,
     nodes,
     getFlowNodes,
@@ -2313,6 +2317,15 @@ function GraphCanvasInner({
     document.body.classList.toggle('graph-menu-open', anyMenuOpen);
     return () => document.body.classList.remove('graph-menu-open');
   }, [anyMenuOpen]);
+  // Nor while cards are being revealed or pulse: the tooltip of the card under
+  // the pointer would cover the cards the user is being shown.
+  // A hint about the last add means nothing in another session or view.
+  useEffect(dismissOffscreen, [sessionKey, activeFocusRootId, dismissOffscreen]);
+  const cardsRevealing = revealing || Object.keys(pulsedNodeIds).length > 0;
+  useEffect(() => {
+    document.body.classList.toggle(REVEALING_BODY_CLASS, cardsRevealing);
+    return () => document.body.classList.remove(REVEALING_BODY_CLASS);
+  }, [cardsRevealing]);
 
   // Select a node together with every node it is directly connected to.
   const selectRelatedNodes = useCallback(
@@ -5907,6 +5920,33 @@ function GraphCanvasInner({
             <div className="graph-agent-arranging" role="status" aria-live="polite">
               <span className="graph-agent-arranging-dot" />
               <span className="graph-agent-arranging-label">{agentArrangingLabel}</span>
+            </div>
+          )}
+
+          {offscreen > 0 && (
+            <div
+              className="graph-offscreen-hint"
+              role="status"
+              style={{
+                bottom: (chromeInsets?.bottom || 0) + 16,
+                left: `calc(${chromeInsets?.left || 0}px + (100% - ${
+                  (chromeInsets?.left || 0) + (chromeInsets?.right || 0)
+                }px) / 2)`,
+              }}
+            >
+              <span>{offscreenCardsLabel.replace('{count}', offscreen)}</span>
+              <button type="button" className="graph-offscreen-hint-fit" onClick={fitOffscreen}>
+                {offscreenFitLabel}
+              </button>
+              <button
+                type="button"
+                className="graph-offscreen-hint-dismiss"
+                onClick={dismissOffscreen}
+                aria-label={offscreenDismissLabel}
+                title={offscreenDismissLabel}
+              >
+                ×
+              </button>
             </div>
           )}
 
