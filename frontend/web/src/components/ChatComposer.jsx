@@ -104,6 +104,8 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   const [frozenInput, setFrozenInput] = useState(null);
   const [failure, setFailure] = useState(null);
   const [popupSpace, setPopupSpace] = useState(null);
+  // The scope a `/find` Enter was pressed in before its results arrived.
+  const [pendingFind, setPendingFind] = useState(null);
   const latestValue = useRef(value);
   useLayoutEffect(() => {
     latestValue.current = value;
@@ -141,6 +143,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     setSelectionScope(scope);
     setActiveKey(null);
   }
+  if (pendingFind !== null && pendingFind !== scope) setPendingFind(null);
 
   const keyOf = (item) => `${item.kind}:${item.id}`;
   // Per item, so a reordered list keeps each option's id: an injective escape
@@ -152,6 +155,8 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
 
   const active = mode !== 'idle' && focused && !disabled;
   const open = active && !dismissed && items.length > 0;
+  // Escape closes the list, or keeps pending results from opening one.
+  const ownsEscape = open || (active && !dismissed && status === 'loading');
   // A closed list holds no selection to reappear when it reopens. An open one
   // starts at its first item, as the search bar's does.
   if (!open && activeKey !== null) setActiveKey(null);
@@ -209,6 +214,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   const close = () => {
     setDismissed(true);
     setActiveKey(null);
+    setPendingFind(null);
   };
 
   const edit = (target) => {
@@ -318,12 +324,25 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
 
   const submit = () => {
     if (activeItem) accept(activeItem);
-    // `/find` text is a search, never a chat message.
-    else if (mode !== 'find') {
+    // `/find` text is a search, never a chat message. Before its results
+    // arrive, Enter adds the first one once they do, as in the search bar.
+    else if (mode === 'find') {
+      if (status === 'loading') {
+        setDismissed(false);
+        setPendingFind(scope);
+      }
+    } else {
       close();
       onSend();
     }
   };
+
+  useEffect(() => {
+    if (pendingFind === null || status === 'loading') return;
+    setPendingFind(null);
+    // Weak hits stay listed for the user to choose from.
+    if (mode === 'find' && preselect && items.length > 0) addToCanvas(items[0].node);
+  }, [pendingFind, status]); // eslint-disable-line react-hooks/exhaustive-deps
   useImperativeHandle(ref, () => ({ submit }));
 
   const handleKeyDown = (e) => {
@@ -350,9 +369,9 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     } else if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit();
-    } else if (e.key === 'Escape' && (open || (active && !dismissed && status === 'loading'))) {
-      // Also while results are loading, so none open after it. Only the list's
-      // Escape: the hosting panel or sheet keeps the rest, an empty list's too.
+    } else if (e.key === 'Escape' && ownsEscape) {
+      // Only the list's Escape: the hosting panel or sheet keeps the rest, an
+      // empty list's too.
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -422,6 +441,8 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
         aria-autocomplete="list"
         aria-haspopup="listbox"
         aria-expanded={open}
+        // Read by dialogs' capture-phase Escape handlers, which defer to it.
+        data-owns-escape={ownsEscape || undefined}
         aria-controls={open ? listboxId : undefined}
         aria-activedescendant={activeItem ? optionId(activeItem) : undefined}
         value={value}

@@ -200,8 +200,11 @@ describe('ChatComposer', () => {
     expect(input).not.toHaveAttribute('aria-controls');
     expect(key(input, 'Tab')).toBe(true);
     // Esc while @ results load keeps them closed when they arrive and stays in the box.
+    // Dialogs' capture-phase Escape handlers defer to the box by this attribute.
     type(input, '@goal');
+    expect(input).toHaveAttribute('data-owns-escape', 'true');
     expect(key(input, 'Escape')).toBe(false);
+    expect(input).not.toHaveAttribute('data-owns-escape');
     await settle();
     expect(options()).toHaveLength(0);
     expect(sheetKeyDown.mock.calls.map(([e]) => e.key)).not.toContain('Escape');
@@ -404,9 +407,11 @@ describe('ChatComposer', () => {
     expect(input).toHaveValue(`${formatNodeReference(goalNode)} `);
     expect(showNodeOnCanvas).not.toHaveBeenCalled();
 
+    // Enter before the results arrive adds the first one once they do.
     type(input, '/find goals');
-    await settle();
     key(input, 'Enter');
+    expect(showNodeOnCanvas).not.toHaveBeenCalled();
+    await settle();
     expect(showNodeOnCanvas).toHaveBeenCalledWith(
       goalNode,
       expect.anything(),
@@ -420,6 +425,7 @@ describe('ChatComposer', () => {
       semantic: true,
     });
     type(input, '/find aims');
+    key(input, 'Enter');
     await settle();
     expect(options()).toHaveLength(1);
     expect(selected()).toBe(-1);

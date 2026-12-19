@@ -104,19 +104,22 @@ describe('SettingsDialog access gating', () => {
 });
 
 describe('SettingsDialog Escape', () => {
-  it('leaves Escape to an open suggestion list outside it, then closes on the next', () => {
+  it.each([
+    ['open', 'aria-expanded', 'true'],
+    ['loading', 'data-owns-escape', 'true'],
+  ])('leaves Escape to a %s suggestion list outside it, then closes on the next', (_, attr, on) => {
     getBuildInfo.mockReturnValue({ version: '', sha: '' });
     const onClose = vi.fn();
     render(
       <>
-        <textarea role="combobox" aria-expanded="true" />
+        <textarea role="combobox" aria-expanded="false" {...{ [attr]: on }} />
         <SettingsDialog stats={null} onClose={onClose} />
       </>
     );
     const box = screen.getByRole('combobox');
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
-    box.setAttribute('aria-expanded', 'false');
+    box.removeAttribute(attr);
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
