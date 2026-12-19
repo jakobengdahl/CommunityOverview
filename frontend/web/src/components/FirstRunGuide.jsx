@@ -15,10 +15,11 @@ function readDismissed() {
 
 /**
  * Whether the first-run guide is on screen. It shows over an empty canvas
- * until dismissed once in this browser; reopen() shows it again on demand,
+ * until dismissed once in this browser, and not to a `returning` visitor (who
+ * gets the continue panel instead); reopen() shows it again on demand,
  * whatever the canvas holds. `enabled` is the installation's switch.
  */
-export function useFirstRunGuide({ enabled, canvasEmpty }) {
+export function useFirstRunGuide({ enabled, canvasEmpty, returning = false }) {
   const [dismissed, setDismissed] = useState(readDismissed);
   const [reopened, setReopened] = useState(false);
 
@@ -34,7 +35,7 @@ export function useFirstRunGuide({ enabled, canvasEmpty }) {
 
   const reopen = useCallback(() => setReopened(true), []);
 
-  const visible = Boolean(enabled) && (reopened || (!dismissed && canvasEmpty));
+  const visible = Boolean(enabled) && (reopened || (!dismissed && canvasEmpty && !returning));
   return { visible, reopened, dismiss, reopen };
 }
 

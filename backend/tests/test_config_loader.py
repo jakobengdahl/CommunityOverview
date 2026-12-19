@@ -475,19 +475,20 @@ class TestConfigLoader:
         assert presentation["theme"] == expected
         assert presentation["title"] == "Capability Test Graph"
 
+    @pytest.mark.parametrize("flag", ["first_run_guide", "powered_by_link"])
     @pytest.mark.parametrize("setting, expected", [("<absent>", True), (False, False)])
-    def test_first_run_guide_is_on_unless_the_installation_turns_it_off(
-        self, tmp_path, setting, expected
+    def test_ui_switch_is_on_unless_the_installation_turns_it_off(
+        self, tmp_path, flag, setting, expected
     ):
         config_loader = self._load_capability_config(tmp_path, [])
         config_path = tmp_path / "schema_config.json"
         raw = json.loads(config_path.read_text())
         if setting != "<absent>":
-            raw["presentation"]["first_run_guide"] = setting
+            raw["presentation"][flag] = setting
         config_path.write_text(json.dumps(raw))
         config_loader.reset_loader()
 
-        assert config_loader.get_presentation()["first_run_guide"] is expected
+        assert config_loader.get_presentation()[flag] is expected
 
     @pytest.mark.parametrize("name", ["<absent>", "", None])
     def test_capability_without_name_keeps_schema_and_its_disabled_flag(

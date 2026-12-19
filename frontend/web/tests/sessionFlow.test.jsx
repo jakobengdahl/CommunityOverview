@@ -24,8 +24,10 @@ vi.mock('@community-graph/ui-graph-canvas', async (importOriginal) => {
     shapeOverrides,
     typeShapes,
     nodeMarks,
+    onAnnotationChange,
   }) {
     canvasProps.baselineEpoch = canvasBaselineEpoch;
+    canvasProps.onAnnotationChange = onAnnotationChange;
     canvasProps.nodeMarks = nodeMarks;
     canvasProps.remoteAnnotationOps = remoteAnnotationOps;
     canvasProps.shapeOverrides = shapeOverrides;
@@ -44,6 +46,7 @@ vi.mock('@community-graph/ui-graph-canvas', async (importOriginal) => {
             label: e.label,
           })),
           groups: [],
+          annotations: canvasProps.viewAnnotations,
         });
       }
     }, [saveViewSignal, onSaveView]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -243,6 +246,7 @@ describe('Server-backed session lifecycle', () => {
     // Reset, or a leftover value from the previous test satisfies the "canvas
     // has rendered" barrier below and it stops being a barrier at all.
     canvasProps.baselineEpoch = null;
+    canvasProps.viewAnnotations = undefined;
     vi.clearAllMocks();
     defaultMockImplementations.forEach(([fn, impl]) => {
       fn.mockReset();
@@ -282,6 +286,70 @@ describe('Server-backed session lifecycle', () => {
         ),
       { timeout: 3000 }
     );
+  });
+
+  it('the continue panel leaves once the canvas holds only an annotation', async () => {
+    sessionStore.touchSession('5555-6666');
+    renderApp();
+    const panel = () => screen.queryByRole('region', { name: 'Continue where you left off' });
+    expect(panel()).toBeInTheDocument();
+
+    canvasProps.viewAnnotations = [{ id: 'note-1', type: 'note', text: 'Why' }];
+    act(() => canvasProps.onAnnotationChange('create'));
+    await waitFor(() => expect(panel()).not.toBeInTheDocument());
+  });
+
+  it('retrying the starting session mode keeps the continue panel', async () => {
+    api.getUiCapabilities.mockImplementation(async () => ({
+      llm_available: false,
+      staged_sessions: true,
+    }));
+    // The switch's answer is lost and the re-read fails: the mode is unknown.
+    api.setSessionWriteMode.mockRejectedValue(new TypeError('Failed to fetch'));
+    const defaultGetSession = api.getSession.getMockImplementation();
+    let startId;
+    api.getSession.mockImplementation(async (id, opts) => {
+      if (id === startId && !opts) throw new TypeError('Failed to fetch');
+      return defaultGetSession(id, opts);
+    });
+    sessionStore.touchSession('7777-8888');
+    renderApp();
+    [startId] = api.setActiveSessionForRequests.mock.calls[0];
+    const panel = () => screen.queryByRole('region', { name: 'Continue where you left off' });
+    fireEvent.click(await screen.findByTestId('write-mode-direct'));
+    fireEvent.click(screen.getByText('Switch to staged…'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
+    expect(panel()).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByTestId('write-mode-unknown'));
+    await waitFor(() =>
+      expect(api.getSession).toHaveBeenCalledWith(
+        startId,
+        expect.objectContaining({ resolve: true })
+      )
+    );
+    expect(panel()).toBeInTheDocument();
+  });
+
+  it('lists an entry saved before the empty flag only once the server shows content', async () => {
+    window.localStorage.setItem(
+      'graph_sessions_index',
+      JSON.stringify([
+        { id: '1111-2222', name: null, updatedAt: 2 },
+        { id: '3333-4444', name: null, updatedAt: 1 },
+      ])
+    );
+    const defaultGetSession = api.getSession.getMockImplementation();
+    api.getSession.mockImplementation(async (id, opts) =>
+      id === '1111-2222'
+        ? { id, state: { node_refs: ['node-b'] }, roster: [] }
+        : defaultGetSession(id, opts)
+    );
+    renderApp();
+    await waitFor(() =>
+      expect(sessionStore.listSessions().map((s) => s.id)).toEqual(['1111-2222'])
+    );
+    expect(sessionStore.getSession('3333-4444').empty).toBe(true);
   });
 
   it('shows a clear read-only offline state when the network is gone', async () => {
@@ -3659,8 +3727,9 @@ describe('Server-backed session lifecycle', () => {
         expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('9999-0001')
       );
       // No stream has opened since, so a refused rename of the replacement is
-      // not left again, and is logged as the rename it was.
-      openSessionAction('9999-0001', 'Name session');
+      // not left again, and is logged as the rename it was. Still empty, it
+      // is not among the recent sessions: renamed from the header title.
+      fireEvent.click(document.querySelector('.floating-header-title-rename'));
       await screen.findByText('Session name');
       // The edit's save left its own dialog open.
       const renameDialog = [...document.querySelectorAll('.input-dialog')].find(

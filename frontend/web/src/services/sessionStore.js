@@ -7,7 +7,13 @@
  * can offer quick navigation — never any canvas content (decision D6).
  *
  * Storage layout:
- *   graph_sessions_index → [{id, name, updatedAt}]
+ *   graph_sessions_index → [{id, name, updatedAt, empty}]
+ *
+ * An entry with `empty: true` is a session this browser entered that has not
+ * received any content yet. It is kept (so a later touch can list it) but not
+ * listed: opening it would only find nothing, or no session at all. Only
+ * `empty: false` lists an entry; one saved before the flag existed is unlisted
+ * until the server settles it (settleSession).
  *
  * Names in this list are a cached hint; the drawer refreshes them from the
  * server when it lists sessions.
@@ -65,11 +71,41 @@ export function purgeLegacySnapshots() {
 }
 
 /**
- * List known sessions, most recently updated first.
+ * List known sessions with content, most recently updated first.
  * @returns {Array<{id: string, name: string|null, updatedAt: number}>}
  */
 export function listSessions() {
-  return readIndex().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  return readIndex()
+    .filter((e) => e.empty === false)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+/**
+ * Ids of entries saved before the `empty` flag existed: their content is
+ * unknown until the server is asked.
+ */
+export function unsettledSessionIds() {
+  return readIndex()
+    .filter((e) => typeof e.empty !== 'boolean')
+    .map((e) => e.id);
+}
+
+/**
+ * Record whether an unsettled entry holds content, without bumping its order.
+ */
+export function settleSession(id, hasContent) {
+  const index = readIndex();
+  const entry = index.find((e) => e.id === id);
+  if (!entry || typeof entry.empty === 'boolean') return;
+  entry.empty = !hasContent;
+  writeIndex(index);
+}
+
+/**
+ * The recents entry for a session, listed or not (e.g. a named empty one).
+ */
+export function getSession(id) {
+  return readIndex().find((e) => e.id === id) || null;
 }
 
 /**
@@ -90,15 +126,23 @@ function upsertEntry(index, id, patch) {
 
 /**
  * Record a visit to a session (create or bump its recents entry).
+ * `empty: true` registers a session not known to hold content without listing
+ * it; it never unlists an entry already listed. Any other touch lists it.
  * @param {string} id
- * @param {{name?: string|null}} [patch]
+ * @param {{name?: string|null, empty?: boolean}} [patch]
  */
-export function touchSession(id, patch = {}) {
+export function touchSession(id, { empty = false, ...patch } = {}) {
   if (!id) return;
-  let index = upsertEntry(readIndex(), id, { updatedAt: Date.now(), ...patch });
-  // Evict the oldest entries beyond the cap.
+  let index = readIndex();
+  const existing = index.find((e) => e.id === id);
+  const stillEmpty = empty && existing?.empty !== false;
+  index = upsertEntry(index, id, { updatedAt: Date.now(), ...patch });
+  index.find((e) => e.id === id).empty = stillEmpty;
+  // Evict beyond the cap: unlisted (empty) entries first, then the oldest.
   while (index.length > MAX_SESSIONS) {
-    const victim = [...index].sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0))[0];
+    const victim = [...index].sort(
+      (a, b) => !!b.empty - !!a.empty || (a.updatedAt || 0) - (b.updatedAt || 0)
+    )[0];
     if (!victim) break;
     index = index.filter((e) => e.id !== victim.id);
   }
