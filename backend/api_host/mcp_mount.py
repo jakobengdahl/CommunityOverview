@@ -17,6 +17,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from backend.config import config_loader
 from backend.llm.language_policy import format_language_policy_for_prompt
 from backend.llm.user_guidance import (
+    format_existing_node_guidance,
     format_user_guidance,
     format_view_change_guidance,
 )
@@ -90,11 +91,11 @@ SEARCH STRATEGY:
 - When users ask about a concept that matches a node type name, search for that type.
 
 DATA MANAGEMENT:
-- ALWAYS check for existing nodes using 'find_similar_nodes' before creating new ones.
 - When adding nodes, use the correct type from the metadata model above.
 - Use 'get_subtypes' to find existing sub-classifications before adding new ones.
 - Follow the graph language policy below for any new or updated graph content.
 
+{format_existing_node_guidance()}
 {language_policy_section}
 {format_user_guidance(default_write_mode)}
 {format_view_change_guidance("mcp")}
