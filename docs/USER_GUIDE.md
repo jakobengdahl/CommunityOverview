@@ -603,8 +603,9 @@ controls.
 
 The header shows the session's name once it has one (otherwise the graph name), the
 session ID and session controls; a long name is shortened, and hovering shows it in
-full. Renaming the session updates the header straight away. The link button beside the
-session ID copies a link to the session that you can share; "Link copied" confirms it. Recent nodes appear under the
+full. Click the name (tooltip "Rename") to rename the session; the header updates straight
+away. The **Share** button beside the session ID copies a link to the session that you can
+share; "Link copied" confirms it. When the header is narrow, Share shows only its link icon. Recent nodes appear under the
 clock button when there is navigation history; choose a node to return to it. A staged
 session has an amber header and a pending-change count: select the count to review
 changes. Where staged sessions are available, the pencil button in a direct session

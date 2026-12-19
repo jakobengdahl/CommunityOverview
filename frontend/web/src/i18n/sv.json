@@ -566,7 +566,9 @@
     "clear_canvas_tooltip": "Rensa canvas — ta bort alla noder och kanter (eller tryck Esc två gånger)",
     "clear_canvas_aria": "Rensa canvas",
     "copy_link": "Kopiera länk till den här sessionen",
-    "link_copied": "Länken kopierad"
+    "link_copied": "Länken kopierad",
+    "share": "Dela",
+    "rename": "Byt namn"
   },
   "clear_confirm": {
     "named_title": "Rensa den här visualiseringen?",

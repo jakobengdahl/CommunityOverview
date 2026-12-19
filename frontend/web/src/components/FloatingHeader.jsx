@@ -75,6 +75,7 @@ function FloatingHeader({
   onSummonEveryone,
   onEnterPresentation,
   onCopyLink,
+  onRename,
 }) {
   const { t } = useI18n();
   const [linkCopied, setLinkCopied] = useState(false);
@@ -91,6 +92,7 @@ function FloatingHeader({
   const hasOthers = (Array.isArray(roster) ? roster : []).some(
     (m) => m.client_id !== currentClientId
   );
+  const titleClass = `floating-header-title${name ? ' is-session-name' : ''}${drawerOpen ? ' is-expanded' : ''}`;
   return (
     <div className="floating-header" id="guide-target-header">
       <div
@@ -105,12 +107,19 @@ function FloatingHeader({
         >
           <List size={20} />
         </button>
-        <span
-          className={`floating-header-title${name ? ' is-session-name' : ''}${drawerOpen ? ' is-expanded' : ''}`}
-          title={heading}
-        >
-          {heading}
-        </span>
+        {sessionId && onRename ? (
+          <button
+            className={`${titleClass} floating-header-title-rename`}
+            onClick={() => onRename(sessionId)}
+            title={t('header.rename')}
+          >
+            {heading}
+          </button>
+        ) : (
+          <span className={titleClass} title={heading}>
+            {heading}
+          </span>
+        )}
         {sessionId && (
           <span className="floating-header-session-id" title={t('header.session_id_tooltip')}>
             {sessionId}
@@ -122,9 +131,11 @@ function FloatingHeader({
               className="floating-header-copy-link"
               onClick={async () => setLinkCopied(!!(await onCopyLink(sessionId)))}
               title={t('header.copy_link')}
-              aria-label={t('header.copy_link')}
+              aria-label={t('header.share')}
             >
               {linkCopied ? <Check2 size={15} /> : <Link45deg size={15} />}
+              {/* Hidden by CSS at narrow widths; aria-label keeps the name. */}
+              <span className="floating-header-share-label">{t('header.share')}</span>
             </button>
             {/* Floats below the bar so it never widens the row at narrow widths. */}
             {linkCopied && (
