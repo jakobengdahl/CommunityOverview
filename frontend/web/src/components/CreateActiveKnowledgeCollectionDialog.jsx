@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useId } from 'react';
 import { ClipboardFill } from 'react-bootstrap-icons';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
+import { useEscapeToClose } from '../hooks/useEscapeToClose';
 import './CreateSubscriptionDialog.css'; // Reuse the same styles
 
 const EXCLUDED_TYPES = [
@@ -252,6 +253,8 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
   };
 
   const shortNameInvalid = shortName.length > 0 && !isShortNameValid(shortName);
+
+  useEscapeToClose(onClose);
 
   return (
     <div className="dialog-overlay" onClick={onClose}>

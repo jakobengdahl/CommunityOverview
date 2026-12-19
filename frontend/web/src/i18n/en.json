@@ -80,7 +80,7 @@
     "progress_error": "Chat failed",
     "progress_interrupted": "Chat connection interrupted",
     "placeholder": "Ask a question or request an action...",
-    "command_box_hint": "Type @ to find nodes and node types, or / for commands such as creating nodes or opening settings.",
+    "command_box_hint": "Type @ to find nodes and node types, / for commands such as creating nodes or opening settings, or /find and a name to put a node on the canvas. The first suggestion is highlighted: Enter accepts it (a node goes on the canvas), Shift+Enter inserts a node reference instead, Tab completes it into the text, Esc closes the list.",
     "command_box_hint_dismiss": "Dismiss hint",
     "placeholder_with_file": "Describe what you want to do with the document...",
     "send": "Send",
@@ -521,7 +521,7 @@
     "hide_classic_surfaces": "Command box only",
     "hide_classic_surfaces_hint": "Hides the search bar and the add-node and view buttons; use the assistant's command box instead. Menus stay available.",
     "hide_classic_surfaces_signed_out": "Sign in to use this setting.",
-    "hide_classic_surfaces_no_sign_in": "This setting needs a signed-in user, and this instance has no sign-in.",
+    "hide_classic_surfaces_no_sign_in": "Unavailable here: the setting is saved per signed-in user, and this instance has no sign-in. An administrator can enable sign-in.",
     "hide_classic_surfaces_managed_sign_in": "This setting needs a signed-in user; sign-in is managed by your deployment.",
     "sign_in": "Sign in",
     "hide_classic_surfaces_error": "The setting could not be saved. Your previous choice still applies."
@@ -1234,7 +1234,7 @@
   },
   "command_box": {
     "label": "Message or command",
-    "help": "Type @ and at least two characters to insert a node or template reference, or start with / for commands. Arrow keys choose a suggestion, Tab accepts the first one, Enter accepts the chosen one or sends the message, Escape closes the list.",
+    "help": "Type @ and at least two characters to find a node, node type or template, start with / for commands, or type /find and a name to find a node. The first suggestion is selected and arrow keys move the selection. Enter runs a command, adds a node to the canvas or inserts the other suggestions; Shift+Enter inserts a node reference into the message; Tab completes the selection into the text without running it; Escape closes the list, and a second Escape closes a dialog the box opened. With no list, Enter sends the message.",
     "suggestions": "Suggestions",
     "kind_node": "Node",
     "kind_template": "Template",
@@ -1244,7 +1244,10 @@
     "no_results": "No suggestions",
     "results": "{count} suggestions",
     "search_failed": "Some suggestions could not be loaded",
-    "command_failed": "Could not run {label}. Your text is kept."
+    "command_failed": "Could not run {label}. Your text is kept.",
+    "find_command": "Find a node and add it to the canvas",
+    "find_keyword": "find",
+    "node_keys": "Enter: add to canvas · Shift+Enter: insert reference"
   },
   "template": {
     "insert_command": "Insert template: {name}",

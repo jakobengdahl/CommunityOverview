@@ -647,6 +647,14 @@
   white-space: nowrap;
 }
 
+.command-box-option-keys {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 0.7rem;
+  color: #999;
+  white-space: nowrap;
+}
+
 .command-box-option-kind {
   flex-shrink: 0;
   font-size: 0.75rem;

@@ -56,7 +56,9 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
+      // An open or loading suggestion list (the command box's) closes first.
+      const listEscape = '[role="combobox"][aria-expanded="true"], [data-owns-escape]';
+      if (e.key === 'Escape' && !e.target?.matches?.(listEscape)) {
         e.stopPropagation();
         if (metamodelExplorerOpen) {
           setMetamodelExplorerOpen(false);

@@ -831,20 +831,32 @@ matching nodes, node types and templates above the input, and the name may conta
 **@** inside a word, as in an e-mail address, does not trigger suggestions.
 Start with **/** to list commands instead, such as creating a node, saving a view or the session actions
 (**/** alone lists them all). Commands are only offered after **/**, so ordinary
-text never runs one.
+text never runs one. Type **/find** and a name (in Swedish also **/hitta**) to
+find a node and put it on the canvas without the search bar.
 
-- **↓** / **↑** choose a suggestion; **Tab** accepts the first one; **Enter**
-  accepts the chosen one; **Esc** closes the list and keeps your text. On a
-  touch screen, tap a row.
-- A node replaces the **@** and what you typed after it with a reference such
-  as `[Labour Force Survey](node:…)`, which the assistant can look up; a node
-  type is inserted as its name. A template inserts a reference containing its ID.
-  These selections do not send the message or create anything.
+The list highlights its first suggestion, as the search bar does (and, like it,
+highlights nothing when **/find** has only weak matches), and the keys work the
+same way:
+
+- **↓** / **↑** move the highlight, stopping at the ends. **Enter** (or **Send**)
+  takes the highlighted suggestion; **Tab** writes it into the input without
+  running it, so you can check or edit it and then press **Enter**; **Esc**
+  closes the list and keeps your text, and a second **Esc** closes a dialog the
+  input opened.
 - A command opens the same dialog or action as its button elsewhere, including
   any confirmation. If it cannot run, your text is kept.
-- With no suggestion chosen, **Enter** and **Send** send your text as a chat
-  message exactly as typed, even when it starts with **/**. **Shift+Enter**
-  adds a new line.
+- A node found with **@** or **/find** is added to the canvas with **Enter**, as
+  from the search bar; what you typed to find it is removed from the input.
+  **Shift+Enter** instead inserts a reference such as
+  `[Labour Force Survey](node:…)`, which the assistant can look up, in place of
+  the **@** and what you typed after it. The highlighted node shows these two
+  keys. On a touch screen, tapping a node found with **@** inserts the reference.
+- A node type is inserted as its name, and a template as a reference containing
+  its ID. These selections do not send the message or create anything.
+- With no suggestion list open, **Enter** and **Send** send your text as a chat
+  message exactly as typed, even when it starts with **/**; press **Esc** first
+  to send text that has suggestions open. **/find** text is never sent as a
+  message. **Shift+Enter** adds a new line.
 
 Collection kiosks have no suggestions or commands.
 
@@ -1331,7 +1343,7 @@ change the schema — editing the metamodel is not part of the open-source core.
 | **Show node preview popup** | Toggle the hover info popup that previews a node's details. Turn it off if the popup gets in the way. |
 | **Edge intensity** | A slider setting the baseline visibility for every connection in this session. Dimmed connections (see [2.4](#24-right-click-context-menu)) always render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
 | **Assistant panel open** | Toggle the chat panel between expanded and collapsed. Your choice is remembered in the browser and used every time you return, overriding this deployment's configured startup default. Click **Reset to default** underneath to forget your choice and go back to that default. |
-| **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option says so and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
+| **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option explains that the setting is saved per signed-in user and that an administrator can enable sign-in, and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
 
 #### Your presence
 
