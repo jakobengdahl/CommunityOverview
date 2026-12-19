@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { assistantAnchorIds, placeNewCards, setCardPlacerRef } from './cardPlacement';
+import {
+  assistantAnchorIds,
+  placeNewCards,
+  setCardPlacerRef,
+  settleAssistantCards,
+} from './cardPlacement';
 
 afterEach(() => setCardPlacerRef(null));
 
 const placerRef = () => {
   const placer = {
     place: vi.fn((nodes) => Object.fromEntries(nodes.map((n, i) => [n.id, { x: i, y: 9 }]))),
+    resolve: vi.fn((cards) => Object.fromEntries(cards.map((c) => [c.id, { x: c.x + 500, y: 0 }]))),
     reveal: vi.fn(),
   };
   setCardPlacerRef({ current: placer });
@@ -65,5 +71,51 @@ describe('placeNewCards', () => {
     const nodes = [{ id: 'a' }];
     expect(placeNewCards({ nodes, viewNodes: [{ id: 'a' }] })).toEqual({ nodes, reveal: null });
     expect(placer.place).not.toHaveBeenCalled();
+  });
+});
+
+describe('settleAssistantCards', () => {
+  it("keeps the assistant's arrangement through resolve, places the rest, moves no existing card and reveals the new ones", () => {
+    const placer = placerRef();
+    const pulse = vi.fn();
+    const at = { old: { x: 0, y: 0 }, laid: { x: 10, y: 10 }, grid: { x: 900, y: 0 } };
+    const { positions, reveal } = settleAssistantCards({
+      addedIds: ['laid', 'grid', 'not-drawn'],
+      positionedIds: ['laid'],
+      viewNodes: [{ id: 'old' }, { id: 'laid' }, { id: 'grid' }],
+      edges: [{ source: 'grid', target: 'old' }],
+      at,
+    });
+    expect(placer.resolve).toHaveBeenCalledWith([{ id: 'laid', x: 10, y: 10 }], {
+      ignoreIds: ['laid', 'grid'],
+      at,
+    });
+    expect(placer.place).toHaveBeenCalledWith([{ id: 'grid' }], {
+      anchorIds: ['old'],
+      fixed: [{ id: 'laid', _savedPosition: { x: 510, y: 0 } }],
+      ignoreIds: ['laid', 'grid'],
+      at,
+    });
+    expect(positions).toEqual({ laid: { x: 510, y: 0 }, grid: { x: 0, y: 9 } });
+
+    reveal(pulse);
+    expect(placer.reveal).toHaveBeenCalledWith(['laid', 'grid'], ['old'], expect.any(Function), {
+      at: positions,
+    });
+    placer.reveal.mock.calls[0][2](['laid', 'grid']);
+    expect(pulse.mock.calls.map(([id]) => id)).toEqual(['laid', 'grid']);
+
+    // After the user asked to rearrange, the assistant's layout stands as given.
+    placer.resolve.mockClear();
+    const rearranged = settleAssistantCards({
+      addedIds: ['laid'],
+      positionedIds: ['laid'],
+      viewNodes: [{ id: 'old' }, { id: 'laid' }],
+      at,
+      rearranged: true,
+    });
+    expect(placer.resolve).not.toHaveBeenCalled();
+    expect(rearranged.positions).toEqual({});
+    expect(rearranged.reveal).toEqual(expect.any(Function));
   });
 });
