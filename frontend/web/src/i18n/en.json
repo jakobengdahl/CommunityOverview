@@ -392,6 +392,11 @@
     "group": "Group",
     "webhook": "Webhook"
   },
+  "continue_panel": {
+    "title": "Continue where you left off",
+    "last_opened": "Last opened {time}",
+    "start_new": "Start new"
+  },
   "powered_by": {
     "title": "Powered by CommunityOverview — open source",
     "subtitle": "Run your own"

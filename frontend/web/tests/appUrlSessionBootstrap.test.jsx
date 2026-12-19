@@ -102,6 +102,7 @@ global.fetch = echoingOpsFetch(() => FakeEventSource.instances);
 import App from '../src/App';
 import * as api from '../src/services/api';
 import useGraphStore from '../src/store/graphStore';
+import * as sessionStore from '../src/services/sessionStore';
 import { I18nProvider } from '../src/i18n';
 import en from '../src/i18n/en.json';
 import { DEFAULT_REQUEST_TIMEOUT_MS, SessionSyncClient } from '../src/services/sessionSyncClient';
@@ -228,6 +229,18 @@ describe('App URL session bootstrap', () => {
     await settleBroadcasts();
     expect(store().nodes.map((n) => n.id)).toEqual(['session-node', 'focus-node']);
     expect(store().focusNodeId).toBe('focus-node');
+  });
+
+  it.each([
+    ['lists the linked session once its load finds content', ['1111-2222'], payload('n')],
+    ['does not list a linked session that never received content', [], null],
+  ])('%s', async (_label, listed, reply) => {
+    await renderApp();
+    await act(async () => {
+      if (reply) bootstrap.resolve(reply);
+      else bootstrap.reject(Object.assign(new Error('gone'), { status: 404 }));
+    });
+    expect(sessionStore.listSessions().map((s) => s.id)).toEqual(listed);
   });
 
   it('releases the original bootstrap waiter during StrictMode cleanup', async () => {

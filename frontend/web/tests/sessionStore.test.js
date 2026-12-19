@@ -1,3 +1,4 @@
+// covers: frontend/web/src/services/sessionStore.js
 import { describe, it, expect, beforeEach } from 'vitest';
 
 import * as sessionStore from '../src/services/sessionStore';
@@ -40,6 +41,19 @@ describe('sessionStore (recents index)', () => {
     expect(sessions).toHaveLength(1);
     expect(sessions[0].id).toBe('1111-2222');
     expect(sessions[0].name).toBeNull();
+  });
+
+  it('keeps a session registered empty out of the list until content lists it', () => {
+    sessionStore.touchSession('1111-2222', { empty: true });
+    expect(sessionStore.hasSession('1111-2222')).toBe(true);
+    expect(sessionStore.listSessions()).toEqual([]);
+
+    sessionStore.touchSession('1111-2222');
+    expect(sessionStore.listSessions().map((s) => s.id)).toEqual(['1111-2222']);
+
+    // A later empty touch (a reload of the link) never unlists it.
+    sessionStore.touchSession('1111-2222', { empty: true });
+    expect(sessionStore.listSessions().map((s) => s.id)).toEqual(['1111-2222']);
   });
 
   it('lists sessions most recently updated first', () => {
