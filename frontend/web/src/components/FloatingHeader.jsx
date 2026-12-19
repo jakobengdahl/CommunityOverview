@@ -111,7 +111,8 @@ function FloatingHeader({
           <button
             className={`${titleClass} floating-header-title-rename`}
             onClick={() => onRename(sessionId)}
-            title={t('header.rename_tooltip', { name: heading })}
+            title={heading}
+            aria-label={t('header.rename_tooltip', { name: heading })}
           >
             {heading}
           </button>
