@@ -45,6 +45,33 @@ describe('reconcileSessionNodes — in-session updates', () => {
   });
 });
 
+describe('reconcileSessionNodes — expand', () => {
+  it('leaves every existing card where it is across expands, also those at x 0', () => {
+    // A laid-out canvas whose left column sits at x 0. The first expand brings
+    // in placed cards, so the canvas switches to saved positions and the
+    // existing cards arrive as (0, 0) placeholders.
+    let canvas = [
+      rfNode('a', { x: 0, y: 300 }),
+      rfNode('b', { x: 0, y: 0 }),
+      rfNode('c', { x: 280, y: 0 }),
+    ];
+    const before = new Map(canvas.map((n) => [n.id, n.position]));
+    for (const added of [
+      ['n1', { x: 600, y: 300 }],
+      ['n2', { x: 600, y: 520 }],
+    ]) {
+      const incoming = [
+        ...canvas.map((n) => rfNode(n.id, before.has(n.id) ? { x: 0, y: 0 } : n.position)),
+        rfNode(added[0], added[1], added[1]),
+      ];
+      canvas = reconcileSessionNodes({ prevNodes: canvas, incomingNodes: incoming });
+    }
+    for (const [id, position] of before) {
+      expect(canvas.find((n) => n.id === id).position).toEqual(position);
+    }
+  });
+});
+
 describe('reconcileSessionNodes — session switch', () => {
   it("uses the new session's saved position for a node shared between sessions", () => {
     // Node "a" sits at (500, 300) in the session being left, and at (20, 40) in
