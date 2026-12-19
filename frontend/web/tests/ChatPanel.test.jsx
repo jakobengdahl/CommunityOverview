@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ChatPanel from '../src/components/ChatPanel';
 import useGraphStore from '../src/store/graphStore';
+import en from '../src/i18n/en.json';
 
 // Mock the API module
 vi.mock('../src/services/api', () => ({
@@ -229,6 +230,7 @@ describe('ChatPanel', () => {
           similar_nodes: [
             { name: 'AI Strategy', similarity_score: 0.85 },
             { name: 'AI Initiative', similarity_score: 0.75 },
+            { name: 'AI Lab', similarity_score: null },
           ],
         },
       });
@@ -243,8 +245,24 @@ describe('ChatPanel', () => {
         expect(
           screen.getByText(/similar nodes found|liknande noder hittades/i)
         ).toBeInTheDocument();
-        expect(screen.getByText(/AI Strategy.*85%/)).toBeInTheDocument();
       });
+      const score = (name) =>
+        screen.getByText(name).closest('li').querySelector('.similar-node-score');
+      expect(score('AI Strategy').textContent).toContain('85');
+      // A missing score renders no percentage rather than "NaN%".
+      expect(score('AI Lab')).toBeNull();
+    });
+
+    it.each([
+      [1, 'selected_nodes_one'],
+      [2, 'selected_nodes'],
+    ])('labels a selection of %i node(s) with its plural form', (count, key) => {
+      const nodes = Array.from({ length: count }, (_, i) => ({ id: `s${i}`, type: 'Actor' }));
+      useGraphStore.setState({ selectedGraphNodes: nodes });
+      render(<ChatPanel />);
+      expect(document.querySelector('.selection-indicator-label').textContent).toBe(
+        en.chat[key].replace('{count}', count)
+      );
     });
 
     it('sends approval message when approve clicked', async () => {
