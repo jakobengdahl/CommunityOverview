@@ -3254,8 +3254,8 @@ class TestViewSessionTools:
     ):
         """Cards in the stored view stay put, also when the browser reports
         none or a moved group would carry them, unless rearrange_existing is
-        passed; the result names the cards the turn added and those it
-        positioned."""
+        passed; the result names the cards the turn added (not those the
+        browser already shows) and those it positioned."""
         service, mock_llm, manager = view_session_chat
         session = _stored_session(manager, ["a"])
         new_id = service.graph_service.add_nodes(
@@ -3293,12 +3293,21 @@ class TestViewSessionTools:
         assert adds["positioned_node_ids"] == [new_id]
         assert adds["revision"] == manager.get_session(session.id).seq
 
-        later_id = service.graph_service.add_nodes(
-            nodes=[{"type": "Actor", "name": "Later Agency"}], edges=[]
-        )["added_node_ids"][0]
+        later_id, shown_id = service.graph_service.add_nodes(
+            nodes=[
+                {"type": "Actor", "name": "Later Agency"},
+                {"type": "Actor", "name": "Shown Agency"},
+            ],
+            edges=[],
+        )["added_node_ids"]
         mock_llm.reset()
         mock_llm.mock_tool_call_sequence = [
-            [{"name": "add_nodes_to_session", "input": {"node_ids": [later_id]}}],
+            [
+                {
+                    "name": "add_nodes_to_session",
+                    "input": {"node_ids": [later_id, shown_id]},
+                }
+            ],
             [
                 {
                     "name": "apply_visualization_layout",
@@ -3315,9 +3324,11 @@ class TestViewSessionTools:
         result = service.process_message(
             [{"role": "user", "content": "add one more and rearrange the view"}],
             visualization_session_id=session.id,
-            visible_node_ids=["a", new_id],
+            # Shown by the browser, its add not stored yet: not new to the view.
+            visible_node_ids=["a", new_id, shown_id],
         )
 
+        assert result["toolResult"]["session_nodes_added"]["node_ids"] == [later_id]
         positions = manager.get_session(session.id).state["positions"]
         assert positions["a"] == {"x": 900, "y": 900}
         (box,) = manager.get_session(session.id).state["annotations"]

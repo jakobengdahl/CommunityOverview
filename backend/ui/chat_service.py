@@ -273,6 +273,20 @@ class ChatService:
                     self._discard_materialized_session(session_id)
                 if kept and isinstance(result, dict) and result.get("success"):
                     result = {**result, "kept_in_place": kept, "message": _KEPT_MESSAGE}
+                if (
+                    _name == "add_nodes_to_session"
+                    and isinstance(result, dict)
+                    and isinstance(result.get("added"), list)
+                ):
+                    # A card the browser already shows may not be stored yet
+                    # (its own add still in flight): it is not new to the view.
+                    shown = [n for n in result["added"] if n in locked]
+                    if shown:
+                        result = {
+                            **result,
+                            "added": [n for n in result["added"] if n not in locked],
+                            "already_in_view": shown,
+                        }
                 return result
 
             parameters = [
