@@ -96,12 +96,13 @@ to equal the URL the connector was configured with:
   advertises, kept so connectors configured against it keep working (G1).
 
 Both front the same core, so an access token whose `aud` is either resource
-is accepted on every proxied MCP route below. A `resource` parameter outside
+is accepted on every authenticated proxied MCP route below. A `resource` parameter outside
 this set is `invalid_target`.
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource/mcp/sse` and `GET /.well-known/oauth-protected-resource` | RFC 9728 metadata. Each path-inserted form names its own resource; the root form names `/mcp`. All return `authorization_servers` = `[issuer]`, `bearer_methods_supported` = `["header"]` and `scopes_supported` (§3). In mixed mode, the open resource (§5) gets its own document. |
+| `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource/mcp/sse` and `GET /.well-known/oauth-protected-resource` | RFC 9728 metadata. Each path-inserted form names its own resource; the root form names `/mcp`. All return `authorization_servers` = `[issuer]`, `bearer_methods_supported` = `["header"]` and `scopes_supported` (§3). |
+| `GET /.well-known/oauth-protected-resource/public/mcp` | Mixed mode only (§5): RFC 9728 metadata for the open resource, with `resource` = `${PUBLIC_BASE_URL}/public/mcp` and no `authorization_servers`, `scopes_supported` or `bearer_methods_supported`, so a client that reads it has nowhere to authorize. 404 in the other modes. |
 | `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata (below). |
 | `GET /.well-known/jwks.json` | Public keys for access tokens and core assertions (§3, §6). |
 | `GET /authorize` | Authorization code with PKCE S256 only. Requires `client_id`; accepts `resource` (RFC 8707) and `scope`. |
@@ -111,11 +112,14 @@ this set is `invalid_target`.
 | `POST /revoke` | RFC 7009, for refresh tokens. |
 | `POST\|GET\|DELETE /mcp` | Proxied MCP, Streamable HTTP, authenticated per §5. Its 401 points to the `/mcp` PRM document. |
 | `GET\|POST /mcp/sse`, `GET\|POST /mcp/sse/{subpath}`, `POST /mcp/messages/`, `GET /sse`, `POST /messages`, `POST /messages/` | Proxied MCP, legacy SSE, as today, authenticated per §5. Their 401 points to the `/mcp/sse` PRM document. |
+| `POST\|GET\|DELETE /public/mcp` | Mixed mode only (§5): proxied MCP, Streamable HTTP, to the same core `/mcp/` upstream, always anonymous. The gateway drops any inbound `Authorization` and never forwards an assertion, so it never answers 401. 404 in the other modes. `/public/mcp` is not a token resource: a `resource` naming it is `invalid_target`. |
 
 Authorization server metadata adds the following to today's fields: `jwks_uri`,
 `revocation_endpoint`, `grant_types_supported: ["authorization_code",
 "refresh_token"]`, `token_endpoint_auth_methods_supported: ["none",
-"client_secret_basic", "client_secret_post"]`,
+"private_key_jwt", "client_secret_basic", "client_secret_post"]`,
+`token_endpoint_auth_signing_alg_values_supported: ["ES256", "RS256"]`
+(for `private_key_jwt`, §2),
 `client_id_metadata_document_supported: true`,
 `authorization_response_iss_parameter_supported: true` (RFC 9207; `/authorize`
 then returns `iss`, equal to `issuer`, in every success and error redirect, so
@@ -135,14 +139,23 @@ URI that matches exactly.
 - **CIMD (default on).** The `client_id` is an HTTPS URL. On first use the
   gateway fetches the document and checks four things: the document's
   `client_id` equals the URL, `redirect_uris` contains the requested URI,
-  `token_endpoint_auth_method` is `none`, and the URL's host is in
-  `GATEWAY_CIMD_ALLOWED_HOSTS`. The fetch is limited to HTTPS on port 443,
-  refuses private, loopback and link-local addresses (re-checked after DNS
+  `token_endpoint_auth_method` is `none` or `private_key_jwt` (Claude's
+  documents use `none`; ChatGPT's may use either, per the requirements
+  table), and the URL's host is in `GATEWAY_CIMD_ALLOWED_HOSTS`. The fetch
+  is limited to HTTPS on port 443, refuses private, loopback and link-local addresses (re-checked after DNS
   resolution), follows no redirects, times out after 5 s and accepts at most
   64 KiB. The result is cached for its `Cache-Control` max-age, clamped
   between 5 minutes and 24 hours. `GATEWAY_CIMD_ALLOWED_HOSTS` holds the hosts
   of the vendor documents the operator trusts. Leaving it empty disables CIMD.
   An open list is not supported.
+  A `private_key_jwt` client authenticates at `/token` with an RFC 7523
+  `client_assertion`: a JWT signed with ES256 or RS256 by a key from the
+  document's `jwks` or `jwks_uri` (the URI fetched under the same host
+  allowlist and fetch limits, and cached like the document), with `iss` and
+  `sub` equal to the `client_id`, `aud` equal to the token endpoint or the
+  issuer, `exp` at most 5 minutes ahead, and a `jti` used only once (kept in
+  the shared store, §3, until `exp`). A missing or failing assertion, or a
+  `none` client that sends one, is `invalid_client`.
 - **DCR (default off for new deployments, on for existing ones during
   rollout).** A registration whose `redirect_uris` are not all on the
   allowlist is refused at registration time, not just at authorize time. Only
@@ -318,7 +331,15 @@ this spec widens it.
    - **Verify when configured.** The auth middleware is installed when
      `compute_auth_active(config)` holds *or* gateway verification is
      configured. A gateway-only deployment (no Basic, no bearer token) thus
-     still verifies. On `/mcp` and `/execute_tool`, ahead of the
+     still verifies. The rules below apply only to `/mcp` and `/mcp/*`, the
+     only core paths the gateway proxies to (every gateway MCP route,
+     legacy SSE included, maps onto them). Every other path, `/execute_tool`
+     included, keeps today's handling: the full chain when
+     `compute_auth_active(config)` holds, and no auth check at all when it
+     does not, so installing the middleware for the gateway changes nothing
+     there. (`/execute_tool` without core auth already serves only
+     `SAFE_TOOLS`, `backend/api_host/tool_routes.py`, so it is no way round
+     the attachment rules.) On `/mcp` and `/mcp/*`, ahead of the
      `MCP_AUTH_ENABLED=false` bypass and the other credentials:
      - **Header present.** Core verifies the assertion: alg pinned to ES256,
        `typ`, `iss`, `aud`, `exp` (lifetime at most 120 s, skew at most 30 s)
@@ -329,9 +350,18 @@ this spec widens it.
        returns 401. It never falls through to anonymous, Basic or bearer.
      - **Header absent, `MCP_GATEWAY_REQUIRED=true`.** 401. No other
        credential is accepted on these paths.
-     - **Header absent, `MCP_GATEWAY_REQUIRED=false`.** The request continues
-       through today's middleware unchanged: Basic or `AUTH_BEARER_TOKEN`
-       where configured, else anonymous.
+     - **Header absent, `MCP_GATEWAY_REQUIRED=false`** (gateway `mixed`).
+       Core's own Basic or `AUTH_BEARER_TOKEN` credentials, where configured
+       and valid, authenticate as today. Otherwise the request continues as
+       anonymous, with no principal and no actor: no `Authorization` header,
+       an unconfigured scheme, or a value that is no valid core credential,
+       such as the Cloud Run ID token the gateway sends with
+       `UPSTREAM_USE_ID_TOKEN` (the 401s for missing or non-matching
+       credentials in today's middleware do not apply here). An anonymous
+       caller gains nothing a missing header would not give it, since these
+       paths admit anonymous callers anyway; this rule, not the
+       `MCP_AUTH_ENABLED=false` bypass, is what admits them, which is why
+       mixed mode requires `MCP_AUTH_ENABLED` not to be `false` (§6.5).
 
    `ActorHeaderMiddleware` fills the actor from the verified identity, so
    `TRUST_FRONT_LAYER_ACTOR` stays `false`.
@@ -352,7 +382,8 @@ this spec widens it.
    - **Gateway mixed.** Gateway verification is configured,
      `MCP_GATEWAY_REQUIRED=false`, `MCP_AUTH_ENABLED` is not `false`, and
      `MCP_ATTACHMENT_PUBLIC_READ` is `false`. The MCP paths admit anonymous
-     callers here, so every attachment tool call, read or write, is refused
+     callers here through the header-absent rule of §6.3, with or without
+     core auth, so every attachment tool call, read or write, is refused
      per call unless the caller carries a verified gateway identity with the
      scopes from §6.4 or core's own credentials; an anonymous call gets the
      auth challenge (§5). This is the case that gives G5 its authenticated
@@ -389,9 +420,10 @@ this spec widens it.
 | Open redirect / code interception | Exact redirect URIs from the operator list; the client's URIs must be a subset; PKCE S256 mandatory; codes single-use and valid 5 minutes; `redirect_uri` re-checked at `/token`; no "any redirect" fallback. |
 | Confused deputy (gateway as client of the identity provider; tokens for another resource) | Server-side pending request bound to `state` and `nonce`; per-provider callback paths; `resource` checked (`invalid_target`); access-token `aud` ≠ assertion `aud`, so neither works in the other's place; core ignores client-supplied actor headers. |
 | DCR abuse (flooding, phishing registrations with attacker redirects) | Off by default; redirect URIs limited to the operator list at registration; rate limit, cap and TTL; CIMD restricted to trusted hosts. |
-| CIMD SSRF or oversized documents | HTTPS only, no private addresses (checked after DNS resolution), no redirects, size and time limits, bounded cache. |
+| CIMD SSRF or oversized documents | HTTPS only, no private addresses (checked after DNS resolution), no redirects, size and time limits, bounded cache; the same rules for a `private_key_jwt` client's `jwks_uri`. |
+| Client assertion replay or forgery (`private_key_jwt`) | Keys only from the trusted CIMD document; `iss`, `sub` and `aud` pinned; at most 5 minutes' lifetime; single-use `jti` in the shared store (§2). |
 | Allowlist bypass | Only verified emails match; no dot or plus folding; exact domain only; GitHub unverified emails ignored; `sub` namespaced by provider; magic links mailed only to allowlisted addresses and bound to the initiating browser; allowlist re-checked on refresh and on every request. |
-| Mixed-mode downgrade | An invalid token is a 401, not anonymous; `/public/mcp` never forwards an assertion; tool-level scope checks in core; attachment tools refuse anonymous callers per call, and public read cannot be combined with gateway verification (§6.5). |
+| Mixed-mode downgrade | An invalid token is a 401, not anonymous; at core, an assertion-less request is anonymous only on `/mcp` and `/mcp/*` with `MCP_GATEWAY_REQUIRED=false`, and other paths keep today's checks (§6.3); `/public/mcp` never forwards an assertion; tool-level scope checks in core; attachment tools refuse anonymous callers per call, and public read cannot be combined with gateway verification (§6.5). |
 | Misconfigured auth flags | `MCP_AUTH_ENABLED=false` never counts as authenticated; `MCP_GATEWAY_REQUIRED=true` with it, or without verification configured, fails at boot (§6.2, §6.5). |
 | Signing key compromise | Keys come from the secret provider; rotation through `kid` with one retiring key; core pins the issuer and its JWKS source. |
 
@@ -412,12 +444,13 @@ unless stated otherwise, and updates [mcp-oauth-gateway.md](../mcp-oauth-gateway
 - **R2. Tokens.** ES256 plus JWKS, 1 h access tokens, refresh tokens with
   rotation, `/revoke`, the shared store interface with its in-memory guard.
   HS256 acceptance ends at a cutover date the owner sets.
-- **R3. CIMD and static clients;** DCR default off for new deployments.
+- **R3. CIMD (`none` and `private_key_jwt`) and static clients;** DCR
+  default off for new deployments.
 - **R4. Core assertion verification** (§6) and the boot-check change, with
   an ADR recording option E. Gateway emission behind
   `GATEWAY_CORE_ASSERTION=true`.
-- **R5. Mixed mode:** gateway modes, `/public/mcp`, per-tool security schemes
-  and scope checks in core.
+- **R5. Mixed mode:** gateway modes, `/public/mcp` and its PRM document,
+  per-tool security schemes and scope checks in core.
 - **R6. Pluggable providers:** extract Google behind the interface, then add
   GitHub and magic link and `GATEWAY_ALLOWLIST`.
 
@@ -436,7 +469,10 @@ Gateway tests extend `test_oauth_flow.py`. Core tests go in the existing
   whose host is not trusted, or which points to a private address or a
   redirect, is refused. A DCR registration with an unlisted redirect is
   refused. An authorize request whose `redirect_uri` is not among the client's
-  is refused. A static client with a wrong secret is refused at `/token`.
+  is refused. A static client with a wrong secret is refused at `/token`. A
+  `private_key_jwt` CIMD client gets a token with a valid client assertion
+  and `invalid_client` with a reused `jti`, a wrong `aud` or a key not in its
+  document.
 - **Tokens:** a wrong `resource` gives `invalid_target`; an access token with
   another `aud` is refused; a reused refresh token revokes its family; a
   refresh after allowlist removal fails; a retiring `kid` still verifies.
@@ -447,8 +483,13 @@ Gateway tests extend `test_oauth_flow.py`. Core tests go in the existing
   `gateway`; an expired, wrong-`aud`, wrong-alg or unknown-`kid` assertion
   gives 401, not anonymous; client-set actor headers are ignored; on a
   deployment with gateway verification and no Basic or bearer auth the
-  assertion is still verified, and with no verification configured the header
-  never reaches the app; with `MCP_GATEWAY_REQUIRED=true` and
+  assertion is still verified while non-MCP routes stay as open as without
+  the gateway, and with no verification configured the header
+  never reaches the app; with `MCP_GATEWAY_REQUIRED=true` an assertion-less
+  `/mcp` call is 401 while `/execute_tool` with core credentials still
+  works; with `MCP_GATEWAY_REQUIRED=false` an assertion-less `/mcp` call with
+  no `Authorization`, or with a bearer that is no core credential, is
+  anonymous, with and without core auth; with `MCP_GATEWAY_REQUIRED=true` and
   `MCP_ATTACHMENT_TOOLS=read` the app boots; `MCP_ATTACHMENT_TOOLS=read` with
   `MCP_AUTH_ENABLED=false` is refused with or without a gateway; in mixed mode
   `MCP_ATTACHMENT_TOOLS=read_write` boots, an anonymous attachment call is
@@ -460,7 +501,9 @@ Gateway tests extend `test_oauth_flow.py`. Core tests go in the existing
   on.
 - **Mixed mode:** an anonymous `tools/list` succeeds; an anonymous write
   returns the auth challenge; an invalid token gives 401; `/public/mcp` ignores
-  a supplied token.
+  a supplied token and forwards no assertion; its PRM document names
+  `/public/mcp` and no authorization server; `/public/mcp` and its document
+  are 404 outside `mixed` mode.
 - **Manual, per release:** connect as a Claude custom connector (CIMD, then
   a client id/secret typed in) and as a ChatGPT connector (static, CIMD,
   mixed), over Streamable HTTP and SSE. Check that a write carries the
