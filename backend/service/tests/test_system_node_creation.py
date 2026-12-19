@@ -524,12 +524,17 @@ def test_real_mcp_and_assistant_advertise_matching_creation_models(empty_service
             f"#/$defs/{SYSTEM_CREATE_MODELS[name].__name__}"
         }
         model_schema = assistant[name]["properties"]["config"]
-        assert (
-            model_schema["properties"]
-            == advertised[name]["$defs"][SYSTEM_CREATE_MODELS[name].__name__][
-                "properties"
-            ]
+        assert _untitled(model_schema["properties"]) == _untitled(
+            advertised[name]["$defs"][SYSTEM_CREATE_MODELS[name].__name__]["properties"]
         )
+
+
+def _untitled(properties):
+    # mcp 2.4 leaves out the titles pydantic derives from field names; 2.3 keeps them.
+    return {
+        key: {field: value for field, value in prop.items() if field != "title"}
+        for key, prop in properties.items()
+    }
 
 
 CATALOG = agent_modes.AgentModesConfig(
