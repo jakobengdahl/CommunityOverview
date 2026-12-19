@@ -464,7 +464,7 @@ function SessionDrawer({
           )}
           <button className="session-drawer-item" onClick={() => onEnterFullscreen?.()}>
             <ArrowsFullscreen size={15} />
-            <span>{t('fullscreen.enter')}</span>
+            <span>{t('presentation.enter')}</span>
           </button>
           <button
             className={`session-drawer-item${canvasLocked ? ' active' : ''}`}

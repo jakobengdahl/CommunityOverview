@@ -432,9 +432,10 @@
     "language_sv": "Svenska",
     "logout": "Logga ut"
   },
-  "fullscreen": {
-    "enter": "Helskärmsläge för visualisering",
-    "exit": "Lämna helskärmsläget"
+  "presentation": {
+    "enter": "Presentationsläge",
+    "exit": "Avsluta presentationsläge",
+    "enter_tooltip": "Presentationsläge: döljer chatten och verktygen (Ctrl/Cmd+Skift+F, Esc avslutar)"
   },
   "sessions": {
     "title": "Sessioner",
@@ -1217,7 +1218,7 @@
     "session_copy_trigger_url_description": "Kopiera URL:en som skickar pulser till den här sessionen",
     "session_delete_description": "Ta bort den aktuella sessionen",
     "toggle_lock_description": "Lås eller lås upp visualiseringen",
-    "fullscreen_description": "Visa visualiseringen i helskärm",
+    "presentation_description": "Visa vyn i helskärm utan chatt och redigeringsverktyg",
     "add_expert": "Lägg till expert-agent: {name}",
     "add_expert_description": "Ta med den här expert-agenten i samtalet"
   },

@@ -552,6 +552,39 @@ describe('GraphCanvas annotation tool modes', () => {
       expect(store.nodes.find((n) => n.id === 'note-1')).toBeTruthy();
     });
 
+    it.each([
+      ['a placement tool', /^vote dot$/i, 'mouse'],
+      ['the eraser', /^eraser$/i, 'mouse'],
+      ['freehand', /^freehand$/i, 'mouse'],
+      ['no tool, with a stylus eraser tip', null, 'eraser'],
+    ])('read-only makes a pane press with %s armed change nothing', (_label, tool, pointerType) => {
+      const onHide = vi.fn();
+      const graphNode = { id: 'graph-1', type: 'custom', position: { x: 0, y: 0 }, data: {} };
+      const props = { nodes: [graphNode], edges: [], onHide, onAnnotationChange: vi.fn() };
+      const { rerender } = render(<GraphCanvas {...props} />);
+      if (tool) {
+        openToolbox();
+        arm(tool);
+      }
+      rerender(<GraphCanvas {...props} readOnly />);
+
+      const pane = document.querySelector('.react-flow__pane');
+      withElementAtPoint(mountNodeElement('graph-1'), () => {
+        act(() => {
+          pane.dispatchEvent(
+            pointerEvent('pointerdown', { pointerType, clientX: 10, clientY: 10 })
+          );
+          pane.dispatchEvent(
+            pointerEvent('pointermove', { pointerType, clientX: 90, clientY: 60 })
+          );
+          pane.dispatchEvent(pointerEvent('pointerup', { pointerType, clientX: 90, clientY: 60 }));
+        });
+      });
+
+      expect(onHide).not.toHaveBeenCalled();
+      expect(store.nodes.map((n) => n.id)).toEqual(['graph-1']);
+    });
+
     it('keeps erasing across a whole sweep, not just the first object', () => {
       // The regression: erasing changes `nodes`, and a `nodes` dependency tore
       // the listeners down and rebuilt them after the first hit — losing the

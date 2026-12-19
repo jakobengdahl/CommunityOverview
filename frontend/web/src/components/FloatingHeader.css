@@ -172,6 +172,7 @@
 
 .floating-header-copy-link,
 .floating-header-summon,
+.floating-header-present,
 .floating-header-clear {
   background: transparent;
   border: none;
@@ -195,6 +196,11 @@
 .floating-header-summon:hover {
   background: color-mix(in srgb, var(--co-accent) 15%, transparent);
   color: #b3b8ff;
+}
+
+.floating-header-present:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ddd;
 }
 
 .floating-header-copy-link:hover {
@@ -240,6 +246,7 @@
   .floating-header-hamburger,
   .floating-header-copy-link,
   .floating-header-summon,
+  .floating-header-present,
   .floating-header-clear {
     position: relative;
   }
@@ -247,6 +254,7 @@
   .floating-header-hamburger::after,
   .floating-header-copy-link::after,
   .floating-header-summon::after,
+  .floating-header-present::after,
   .floating-header-clear::after {
     content: '';
     position: absolute;
