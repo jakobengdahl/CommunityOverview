@@ -1129,7 +1129,9 @@ def register_mcp_tools(
         visualization_session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Find similar nodes based on name (for duplicate detection)
+        Find similar nodes based on name (for duplicate detection). An exact
+        case-insensitive match on a node's name or alias scores 1.0 and ranks
+        first.
 
         Args:
             name: The name to search for similar nodes

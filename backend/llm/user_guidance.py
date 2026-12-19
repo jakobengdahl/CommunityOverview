@@ -64,6 +64,22 @@ def format_user_guidance(default_write_mode: Optional[str] = None) -> str:
     )
 
 
+# A new-user test saw the assistant create "Statistics Sweden" next to an
+# existing "SCB" that carried it as an alias; the name searched for was not
+# the name the entity was stored under.
+def format_existing_node_guidance() -> str:
+    """Rules for reusing an existing node instead of creating a duplicate."""
+    return (
+        "BEFORE CREATING A NODE:\n"
+        "- Search for the intended name and its common variants (acronym, "
+        "English and native name) with find_similar_nodes or "
+        "find_similar_nodes_batch.\n"
+        "- If a node matches by name or alias, reuse it instead of creating a "
+        "new one; you may add the new variant to its aliases.\n"
+        "- Never create a second node for the same real-world entity.\n"
+    )
+
+
 # How an assistant changes what a user sees. Onboarding users found the
 # assistant adding unrelated nodes to a view while answering a question,
 # adding dozens of nodes at once, and replacing whole views; these rules hold

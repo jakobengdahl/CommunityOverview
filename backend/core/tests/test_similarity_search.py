@@ -1,3 +1,4 @@
+# covers: backend/core/storage_search.py
 """Unit tests for storage_search similarity helpers."""
 
 from backend.core import storage_search
@@ -97,3 +98,34 @@ def test_batch_similarity_matches_individual_results_for_lexical_and_semantic_hi
         ("Alpha Council", 2, 0.4),
         ("Beta Project", 2, 0.4),
     ]
+
+
+def test_exact_name_or_alias_match_scores_one_and_ranks_first_single_and_batch():
+    nodes = {
+        "scb": Node(
+            id="scb", type=NodeType.ACTOR, name="SCB", aliases=["Statistics Sweden"]
+        ),
+        "near": Node(id="near", type=NodeType.ACTOR, name="Statistics Swedens"),
+        "sem": Node(id="sem", type=NodeType.ACTOR, name="National Statistics Office"),
+    }
+    # A perfect semantic score must not outrank an exact name/alias hit.
+    vector_store = _FakeVectorStore([("sem", 1.0), ("scb", 0.77)])
+
+    by_alias = storage_search.find_similar_nodes(
+        nodes, vector_store, "statistics SWEDEN"
+    )
+    by_name = storage_search.find_similar_nodes(nodes, vector_store, "scb")
+    batch = storage_search.find_similar_nodes_batch(
+        nodes, vector_store, ["statistics SWEDEN", "scb"]
+    )
+
+    for matches, reason in (
+        (by_alias, storage_search.EXACT_ALIAS),
+        (by_name, storage_search.EXACT_NAME),
+        (batch["statistics SWEDEN"], storage_search.EXACT_ALIAS),
+        (batch["scb"], storage_search.EXACT_NAME),
+    ):
+        assert matches[0].node.id == "scb"
+        assert matches[0].similarity_score == 1.0
+        assert matches[0].match_reason == reason
+        assert [m.node.id for m in matches].count("scb") == 1
