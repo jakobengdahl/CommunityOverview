@@ -1,0 +1,95 @@
+// covers: frontend/web/src/services/chatHistory.js
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+// A reload is a fresh module graph over the same tab's sessionStorage.
+async function reload() {
+  vi.resetModules();
+  const { default: store } = await import('../store/graphStore');
+  const api = await import('./api');
+  const history = await import('./chatHistory');
+  return { store, api, history };
+}
+
+const user = (id, content) => ({ id, role: 'user', content });
+const assistant = (id, content) => ({ id, role: 'assistant', content });
+
+describe('chat history kept per session in sessionStorage', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    window.localStorage.clear();
+    global.fetch.mockReset();
+  });
+
+  it('restores the thread and its signed server state for the session after a reload', async () => {
+    const before = await reload();
+    before.store.getState().bindChatSession('s1');
+    const { chatConversationId } = before.store.getState();
+    before.store.getState().addChatMessage(user('u1', 'Delete the agency?'));
+    // api.sendChatMessage keeps the state before the reply is added.
+    before.history.conversationStates.set(chatConversationId, { state: 'state-1', id: 'srv-1' });
+    before.store.getState().addChatMessage(assistant('a1', 'Should I proceed?'));
+    expect(window.localStorage.length).toBe(0);
+
+    const { store, api } = await reload();
+    store.getState().bindChatSession('s1');
+    expect(store.getState().chatConversationId).toBe(chatConversationId);
+    expect(store.getState().chatMessages.slice(1)).toEqual([
+      user('u1', 'Delete the agency?'),
+      assistant('a1', 'Should I proceed?'),
+    ]);
+
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ content: 'done' }) });
+    await api.sendChatMessage([], null, { conversationId: chatConversationId });
+    const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(body).toMatchObject({ conversation_state: 'state-1', conversation_id: 'srv-1' });
+  });
+
+  it('keeps each session to its own thread', async () => {
+    const before = await reload();
+    before.store.getState().bindChatSession('s1');
+    before.store.getState().addChatMessage(user('u1', 'in s1'));
+    before.store.getState().resetSessionScopedState((k) => k, 'en', 's2');
+    expect(before.store.getState().chatMessages.slice(1)).toEqual([]);
+    before.store.getState().addChatMessage(user('u2', 'in s2'));
+    // Back in s1 within the tab, then a reload of a tab on s2.
+    before.store.getState().resetSessionScopedState((k) => k, 'en', 's1');
+    expect(before.store.getState().chatMessages.slice(1)).toEqual([user('u1', 'in s1')]);
+
+    const { store } = await reload();
+    store.getState().bindChatSession('s2');
+    expect(store.getState().chatMessages.slice(1)).toEqual([user('u2', 'in s2')]);
+  });
+
+  it('stores at most the last messages within the size cap', async () => {
+    const { store, history } = await reload();
+    store.getState().bindChatSession('s1');
+    const many = Array.from({ length: history.MAX_STORED_MESSAGES + 5 }, (_, i) =>
+      user(`m${i}`, `message ${i}`)
+    );
+    store.setState({ chatMessages: [store.getState().chatMessages[0], ...many] });
+    expect(history.loadChatHistory('s1').messages).toEqual(many.slice(5));
+
+    const big = 'x'.repeat(history.MAX_STORED_CHARS / 3);
+    const large = [0, 1, 2, 3].map((i) => user(`b${i}`, big));
+    store.setState({ chatMessages: [store.getState().chatMessages[0], ...large] });
+    expect(history.loadChatHistory('s1').messages).toEqual(large.slice(2));
+    expect(window.sessionStorage.getItem('co.chatHistory.s1').length).toBeLessThanOrEqual(
+      history.MAX_STORED_CHARS
+    );
+  });
+
+  it('a throwing sessionStorage neither breaks the chat nor restores anything', async () => {
+    const { store, history } = await reload();
+    const fail = () => {
+      throw new Error('denied');
+    };
+    const spies = ['getItem', 'setItem', 'removeItem'].map((m) =>
+      vi.spyOn(Storage.prototype, m).mockImplementation(fail)
+    );
+    store.getState().bindChatSession('s1');
+    store.getState().addChatMessage(user('u1', 'hi'));
+    store.getState().clearChatMessages((k) => k, 'en');
+    expect(history.loadChatHistory('s1')).toBeNull();
+    spies.forEach((spy) => spy.mockRestore());
+  });
+});

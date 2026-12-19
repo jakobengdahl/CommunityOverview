@@ -152,7 +152,7 @@ export function useSharedSession({
         applyServerSession(payload);
         // The target session's canvas is now loaded — drop any UI state carried
         // over from the previous session before wiring up its realtime stream.
-        resetSessionScopedState?.();
+        resetSessionScopedState?.(targetId);
         // Connect the realtime stream for this existing session and seed the sync
         // baseline from its state so later edits diff against what the server holds.
         // Best-effort from here on: the canvas above already loaded correctly, so a
@@ -175,7 +175,7 @@ export function useSharedSession({
           clearVisualization();
           // Switching into a brand-new / empty session is still a session switch:
           // reset the carried-over UI state just as the loaded-content path does.
-          resetSessionScopedState?.();
+          resetSessionScopedState?.(targetId);
           if (eagerConnect) {
             // Seq 0: the stream creates the session, so any later seq is
             // another client's write this empty load never saw.

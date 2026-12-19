@@ -4,6 +4,7 @@
  * Calls the backend endpoints exposed by app_host
  */
 
+import { conversationStates } from './chatHistory';
 import {
   SESSION_ID_HEADER,
   directSessionNames,
@@ -735,11 +736,6 @@ export async function executeTool(toolName, args) {
 
 const UI_API_BASE = getPathRoot() + '/ui';
 
-// Latest signed conversation_state and server conversation_id per conversation
-// key. The server treats a continued conversation without a valid clean state
-// as tainted, and serves only ids it minted (ADR 0010 §5).
-const conversationStates = new Map();
-
 /**
  * Send a chat message to the backend
  * @param {Array} messages - Conversation history, exactly as earlier sent and received
@@ -755,6 +751,16 @@ export async function sendChatMessage(messages, documentContext = null, options 
   const body = { messages, conversation_id: known?.id ?? key };
   if (known?.state) body.conversation_state = known.state;
   const response = await postChat(body, documentContext, options);
+  // A card's token lives expires_in seconds on the server; a thread restored
+  // after that shows the card expired instead of offering Confirm.
+  if (Array.isArray(response?.pending_actions)) {
+    const now = Date.now();
+    response.pending_actions = response.pending_actions.map((action) =>
+      Number.isFinite(action?.expires_in)
+        ? { ...action, expiresAt: now + action.expires_in * 1000 }
+        : action
+    );
+  }
   if (response?.conversation_state) {
     conversationStates.set(key, {
       state: response.conversation_state,

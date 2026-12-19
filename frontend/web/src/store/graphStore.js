@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { placeNewCards } from '../utils/cardPlacement';
+import { clearChatHistory, loadChatHistory, saveChatHistory } from '../services/chatHistory';
 
 const FEDERATION_DEPTH_STORAGE_KEY = 'federation_depth';
 const SHOW_MINIMAP_STORAGE_KEY = 'show_minimap';
@@ -259,6 +260,17 @@ function createWelcomeMessage(presentation, t, language = 'en') {
   };
 }
 
+// The session's stored thread behind the welcome message, or a new conversation.
+function chatStateFor(sessionId, welcomeMessage) {
+  const stored = loadChatHistory(sessionId);
+  return stored
+    ? {
+        chatMessages: [welcomeMessage, ...stored.messages],
+        chatConversationId: stored.conversationId,
+      }
+    : { chatMessages: [welcomeMessage], chatConversationId: crypto.randomUUID() };
+}
+
 /**
  * Zustand store for graph state management
  */
@@ -331,8 +343,11 @@ const useGraphStore = create((set, get) => ({
 
   // Chat state. chatConversationId keys the conversation's signed state in
   // api.sendChatMessage; every reset to the welcome message starts a new one.
+  // chatSessionId is the visualization session the thread is stored under
+  // (services/chatHistory), so a reload of the tab restores it.
   chatMessages: [DEFAULT_WELCOME_MESSAGE],
   chatConversationId: crypto.randomUUID(),
+  chatSessionId: null,
 
   // Monotonic counter bumped on every visualization-session switch. Any handler
   // that awaits a network call captures it first and drops its post-await
@@ -839,8 +854,7 @@ const useGraphStore = create((set, get) => ({
     const patch = {
       schema,
       presentation,
-      chatMessages: [welcomeMessage],
-      chatConversationId: crypto.randomUUID(),
+      ...chatStateFor(get().chatSessionId, welcomeMessage),
       configLoaded: true,
       availableExperts: presentation?.expert_agents || [],
     };
@@ -946,9 +960,28 @@ const useGraphStore = create((set, get) => ({
   },
 
   clearChatMessages: (t, language) => {
-    const { presentation } = get();
+    const { presentation, chatSessionId } = get();
+    clearChatHistory(chatSessionId);
     const welcomeMessage = createWelcomeMessage(presentation, t, language);
     set({ chatMessages: [welcomeMessage], chatConversationId: crypto.randomUUID() });
+  },
+
+  // Adopt the session the app is on. A switch has already reset the chat, so a
+  // thread stored for the session is restored; otherwise the thread on screen
+  // (a starting session replaced before anything was drawn) moves with it.
+  bindChatSession: (sessionId) => {
+    const { chatSessionId, chatMessages } = get();
+    if (!sessionId || sessionId === chatSessionId) return;
+    const stored = loadChatHistory(sessionId);
+    set(
+      stored
+        ? {
+            chatSessionId: sessionId,
+            chatMessages: [chatMessages[0], ...stored.messages],
+            chatConversationId: stored.conversationId,
+          }
+        : { chatSessionId: sessionId }
+    );
   },
 
   // Reset all session-scoped UI state when switching visualization sessions so
@@ -962,12 +995,15 @@ const useGraphStore = create((set, get) => ({
   // Bumping sessionEpoch invalidates every request still in flight from the
   // previous session — the assistant's, and App's edge-update and node-delete
   // handlers — so none of their results can land in the new session.
-  resetSessionScopedState: (t, language) => {
+  // targetSessionId, when the caller knows the session being entered, restores
+  // that session's stored thread.
+  resetSessionScopedState: (t, language, targetSessionId) => {
     const { presentation } = get();
     const welcomeMessage = createWelcomeMessage(presentation, t, language);
     set((state) => ({
-      chatMessages: [welcomeMessage],
-      chatConversationId: crypto.randomUUID(),
+      ...(targetSessionId
+        ? { chatSessionId: targetSessionId, ...chatStateFor(targetSessionId, welcomeMessage) }
+        : { chatMessages: [welcomeMessage], chatConversationId: crypto.randomUUID() }),
       activeExperts: [],
       detailNode: null,
       editingNode: null,
@@ -1203,5 +1239,24 @@ const useGraphStore = create((set, get) => ({
  * @returns {boolean}
  */
 export const isStaleSessionEpoch = (epoch) => useGraphStore.getState().sessionEpoch !== epoch;
+
+// Store the thread under its session on every change. A thread showing only
+// the welcome is not stored over the saved one: a session switch resets to it
+// before the new session is bound, and New conversation clears the saved one.
+useGraphStore.subscribe((state, prev) => {
+  if (
+    state.chatMessages === prev.chatMessages &&
+    state.chatConversationId === prev.chatConversationId &&
+    state.chatSessionId === prev.chatSessionId
+  ) {
+    return;
+  }
+  const messages = state.chatMessages.filter((m) => m.id !== 'welcome');
+  if (!state.chatSessionId || !messages.length) return;
+  saveChatHistory(state.chatSessionId, {
+    messages,
+    conversationId: state.chatConversationId,
+  });
+});
 
 export default useGraphStore;

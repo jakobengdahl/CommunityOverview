@@ -5,6 +5,7 @@ import ChatPanel from './ChatPanel';
 import useGraphStore from '../store/graphStore';
 import en from '../i18n/en.json';
 import fixture from '../../../../docs/fixtures/chat_turn2_request.json';
+import { conversationStates, loadChatHistory } from '../services/chatHistory';
 
 // The real api.js and store: the signed conversation_state is kept and sent by
 // api.sendChatMessage per conversation key, so only the wire shows it.
@@ -41,8 +42,17 @@ function resetStore(patch = {}) {
     modelProfiles: [],
     chatPanelOpen: true,
     presentation: {},
+    chatSessionId: null,
     ...patch,
   });
+}
+
+// What a reload of the tab leaves: a fresh store and api state bound to the
+// session in the URL, over the same sessionStorage.
+function reloadInto(sessionId) {
+  conversationStates.clear();
+  resetStore();
+  useGraphStore.getState().bindChatSession(sessionId);
 }
 
 const chatInput = () => document.querySelector('.chat-input');
@@ -55,6 +65,7 @@ async function send(text) {
 describe('ChatPanel conversation state', () => {
   beforeEach(() => {
     global.fetch.mockReset();
+    window.sessionStorage.clear();
   });
 
   it('asks the browser to confirm a capture without writing a graph node', async () => {
@@ -325,5 +336,63 @@ describe('ChatPanel conversation state', () => {
       'chat.pending_action_capture_requested'
     );
     expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('a restored card the server can no longer confirm shows as expired instead of Confirm', async () => {
+    reloadInto('s-exp');
+    const card = (token, expiresIn) => ({
+      token,
+      tool: 'add_nodes',
+      arguments: { nodes: [{ name: token }] },
+      expires_in: expiresIn,
+    });
+    global.fetch
+      .mockResolvedValueOnce(
+        streamed({
+          content: 'Should I proceed?',
+          pending_actions: [card('t-old', 600), card('t-live', 3600)],
+          conversation_state: 'state-1',
+        })
+      )
+      .mockResolvedValueOnce(
+        // The server restarted: the unexpired token is gone too.
+        json({ outcome: 'failed', error_code: 'confirmation_unknown', message: 'gone' })
+      );
+    const { unmount } = render(<ChatPanel />);
+    await send('add them');
+    expect(await screen.findAllByRole('button', { name: 'Confirm and run' })).toHaveLength(2);
+    unmount();
+
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 601_000);
+    reloadInto('s-exp');
+    render(<ChatPanel />);
+    expect(screen.getByText('Should I proceed?')).toBeInTheDocument();
+    expect(screen.getByRole('status').textContent).toBe(en.chat.pending_action_expired);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and run' }));
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('status').map((s) => s.textContent)).toEqual([
+        en.chat.pending_action_expired,
+        en.chat.pending_action_expired,
+      ])
+    );
+    expect(screen.queryByRole('button', { name: 'Confirm and run' })).toBeNull();
+    expect(sentBody(1).token).toBe('t-live');
+    vi.restoreAllMocks();
+  });
+
+  it('New conversation forgets the stored thread so a reload starts empty', async () => {
+    reloadInto('s-new');
+    global.fetch.mockResolvedValueOnce(streamed({ content: 'hello', conversation_state: 's-1' }));
+    render(<ChatPanel />);
+    await send('hi');
+    await screen.findByText('hello');
+    expect(loadChatHistory('s-new').messages).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+    expect(loadChatHistory('s-new')).toBeNull();
+    reloadInto('s-new');
+    expect(useGraphStore.getState().chatMessages).toEqual([welcome]);
   });
 });

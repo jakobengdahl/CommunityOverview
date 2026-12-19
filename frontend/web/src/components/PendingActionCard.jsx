@@ -19,7 +19,9 @@ import './PendingActionCard.css';
  * that outcome instead of offering Confirm again. A confirm in flight is stored
  * as a running outcome, so a card remounted before it answers offers neither
  * Confirm (a second run) nor Dismiss (overwriting the real outcome); the stored
- * outcome, when the owner keeps one, wins over this instance's own.
+ * outcome, when the owner keeps one, wins over this instance's own. A card
+ * restored from a reloaded tab's thread arrives already settled as expired when
+ * its token's lifetime ran out (services/chatHistory).
  */
 function PendingActionCard({ action, conversationId, disabled = false, onConfirmed, onSettled }) {
   const { t } = useI18n();
@@ -40,7 +42,10 @@ function PendingActionCard({ action, conversationId, disabled = false, onConfirm
     onSettled?.({ key: 'chat.pending_action_running' });
     try {
       const response = await api.confirmChatAction(action.token, conversationId);
-      if (response?.error_code === 'confirmation_unknown') settle('chat.pending_action_unknown');
+      // A card restored after a reload whose token the server no longer holds
+      // (expired, or the server restarted) expired; it was not mistyped.
+      if (response?.error_code === 'confirmation_unknown')
+        settle(action.restored ? 'chat.pending_action_expired' : 'chat.pending_action_unknown');
       else if (response?.error_code === 'access_denied') settle('chat.pending_action_denied');
       // Anything but an explicit ok is a failure.
       else if (response?.outcome !== 'ok')
