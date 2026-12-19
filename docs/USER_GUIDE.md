@@ -1529,7 +1529,7 @@ interface.
 | `search_graph` | Search nodes by query string |
 | `get_node_details` | Get full details for a specific node |
 | `get_related_nodes` | Get nodes connected to a given node |
-| `find_similar_nodes` | Find nodes with similar names/descriptions |
+| `find_similar_nodes` | Find nodes with similar names/descriptions; a node whose name or alias matches exactly comes first |
 | `add_nodes` | Add new nodes and edges |
 | `create_agent` | Create an enabled Agent with its internal subscription |
 | `create_event_subscription` | Create a subscription for a public HTTP(S) webhook |

@@ -76,6 +76,9 @@ class CoreSkillProvider:
             f"metadata:\n  version: '{__version__}'\n---\n"
             "# Working with the graph\n\n"
             "Search broadly first and inspect existing nodes before creating new ones. "
+            "Search a new node's name and its common variants (acronym, English and "
+            "native name), and reuse a node that matches by name or alias instead "
+            "of creating a second one for the same entity. "
             "Use the available graph tools to inspect relationships and verify changes.\n"
         )
         if "describe_graph" in self.enabled_tools:
