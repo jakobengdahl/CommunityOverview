@@ -310,8 +310,10 @@ def add_auth_middleware(
     With ``gateway_verifier``, ``/mcp`` and ``/mcp/*`` are decided first by the
     MCP OAuth gateway's user assertion (ADR 0017): a verified one authenticates
     as its subject, a failing one is 401, and a missing one is 401 with
-    ``MCP_GATEWAY_REQUIRED=true`` or otherwise anonymous unless core's own
-    credentials apply. Every other path keeps exactly the handling it has
+    ``MCP_GATEWAY_REQUIRED=true``, otherwise anonymous on a core without its
+    own auth and, where core auth is active, subject to core's credentials
+    (anonymous instead of 401 only with
+    ``MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true``). Every other path keeps exactly the handling it has
     without the gateway.
     """
     core_auth_active = compute_auth_active(config)
@@ -363,9 +365,9 @@ def add_auth_middleware(
                 return _unauthorized(request, "Gateway assertion required")
             if not core_auth_active:
                 return await call_next(request)
-            # Core credentials still authenticate as today; a missing or
-            # non-matching one (such as the Cloud Run ID token the gateway
-            # sends) leaves the call anonymous instead of 401 (decision D1).
+            # Core credentials still authenticate as today; with the D1
+            # opt-in, a missing or non-matching one (such as the Cloud Run ID
+            # token the gateway sends) leaves the call anonymous instead of 401.
             anonymous_fallback = config.mcp_gateway_anonymous_with_core_auth
 
         # Without core auth only the gateway rules above apply.

@@ -190,7 +190,8 @@ def test_required_gateway_refuses_assertionless_mcp_but_core_routes_keep_credent
 def test_mixed_gateway_lets_assertionless_mcp_through_as_anonymous(
     jwks_path, core_auth
 ):
-    client = _client(_config(jwks_path, **(CORE_AUTH if core_auth else {})))
+    overrides = dict(CORE_AUTH, mcp_gateway_anonymous_with_core_auth=True)
+    client = _client(_config(jwks_path, **(overrides if core_auth else {})))
     for headers in ({}, {"Authorization": "Bearer cloud-run-id-token"}):
         resp = client.get("/mcp/echo", headers=headers)
         assert resp.status_code == 200, headers
@@ -201,10 +202,12 @@ def test_mixed_gateway_lets_assertionless_mcp_through_as_anonymous(
         assert client.get("/api/open").status_code == 401
 
 
-def test_mixed_gateway_without_anonymous_fallback_keeps_core_auth_401(jwks_path):
-    config = _config(jwks_path, mcp_gateway_anonymous_with_core_auth=False, **CORE_AUTH)
-    client = _client(config)
-    assert client.get("/mcp/echo").status_code == 401
+def test_mixed_gateway_keeps_core_auth_401_by_default(jwks_path, monkeypatch):
+    monkeypatch.delenv("MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH", raising=False)
+    client = _client(_config(jwks_path, **CORE_AUTH))
+    for headers in ({}, {"Authorization": "Bearer cloud-run-id-token"}):
+        assert client.get("/mcp/echo", headers=headers).status_code == 401
+        assert client.post("/mcp/echo", headers=headers).status_code == 401
     assert client.get("/mcp/echo", headers=_basic()).status_code == 200
 
 
@@ -273,7 +276,7 @@ def test_create_app_strips_the_header_outermost_and_boots_attachments_behind_a_r
         # Mixed gateway: anonymous callers reach /mcp, and core does not yet
         # refuse attachment tools to them per call.
         (True, {}),
-        (True, CORE_AUTH),
+        (True, dict(CORE_AUTH, mcp_gateway_anonymous_with_core_auth=True)),
     ],
 )
 def test_attachment_tools_refused_where_anonymous_callers_reach_mcp(

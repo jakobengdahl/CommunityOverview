@@ -43,8 +43,10 @@ core verifies it.
 
 Decision D1 of the spec (anonymous `/mcp` at core with
 `MCP_GATEWAY_REQUIRED=false` even where core auth is configured) is
-implemented as the spec's default behind
-`MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true`; `false` selects the alternative.
+implemented behind the opt-in `MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true`. The
+default is `false` (the 401 such calls get without a gateway) until core refuses
+anonymous writes per call on `/mcp`, since D1 grants anonymous callers read
+access only.
 D2 (no assertion for the API key) is implemented as written.
 
 ## Alternatives considered

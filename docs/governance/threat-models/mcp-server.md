@@ -260,9 +260,11 @@ Skill nodes created by existing tools are not the planned protocol capability.
   static API key grants gateway access without a user allow-list check.
 - Core keeps no replay cache for gateway assertions: a captured one is usable
   for its remaining lifetime (at most 60 s) against the one core audience. With
-  `MCP_GATEWAY_REQUIRED=false` an assertion-less `/mcp` call is anonymous, even
-  where core auth is configured unless `MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=false`,
-  so invoker IAM in front of core is what keeps direct callers out.
+  `MCP_GATEWAY_REQUIRED=false` an assertion-less `/mcp` call is anonymous on a
+  core without its own auth, and also where core auth is configured if
+  `MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true`; invoker IAM in front of core is
+  then what keeps direct callers out, and core does not refuse anonymous writes
+  per call on `/mcp`.
 - [mount_mcp](../../../backend/api_host/mcp_mount.py) disables the SDK's DNS
   rebinding protection for the mounted transports. Authentication and network
   placement are separate considerations; the mount itself supplies no host or

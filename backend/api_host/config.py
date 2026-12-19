@@ -302,15 +302,16 @@ class AppConfig:
     mcp_gateway_required: bool = field(
         default_factory=lambda: _strict_bool("MCP_GATEWAY_REQUIRED", "false")
     )
-    # Decision D1 in the gateway spec. With MCP_GATEWAY_REQUIRED=false, an
-    # assertion-less /mcp call without a valid core credential continues as
-    # anonymous even where core Basic/bearer auth is configured (true, the
-    # spec's default; only invoker IAM in front of core then keeps direct
-    # callers out). false keeps today's 401 for such calls on deployments
-    # with core auth, so anonymous gateway callers need a gateway-only core.
+    # Decision D1 in the gateway spec. With MCP_GATEWAY_REQUIRED=false, true
+    # lets an assertion-less /mcp call without a valid core credential
+    # continue as anonymous even where core Basic/bearer auth is configured
+    # (only invoker IAM in front of core then keeps direct callers out).
+    # Defaults to false, keeping today's 401 for such calls: D1 grants
+    # anonymous callers read access only, and core does not yet refuse
+    # anonymous writes per call on /mcp.
     mcp_gateway_anonymous_with_core_auth: bool = field(
         default_factory=lambda: _strict_bool(
-            "MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH", "true"
+            "MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH", "false"
         )
     )
 
