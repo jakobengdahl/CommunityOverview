@@ -33,6 +33,7 @@ from backend.config.model_profiles import (
 )
 from backend.llm.language_policy import format_language_policy_for_prompt
 from backend.llm.user_guidance import (
+    format_arrange_guidance,
     format_existing_node_guidance,
     format_user_guidance,
     format_view_change_guidance,
@@ -294,6 +295,7 @@ def _build_system_prompt() -> str:
         language_policy_section=language_policy_section,
         user_guidance_section=format_user_guidance(),
         view_change_section=format_view_change_guidance("chat"),
+        arrange_section=format_arrange_guidance(),
         existing_node_section=format_existing_node_guidance(),
         write_verification_section=_WRITE_VERIFICATION_SECTION,
         prompt_suffix=prompt_suffix,
@@ -704,18 +706,15 @@ TOOL USAGE GUIDELINES:
   labels, arrows, shapes and sticky notes on the current view
 
 WORKFLOW FOR ORGANISING THE VIEW:
-When the user asks to organise, arrange, structure, lay out or make an overview of the view:
-1. Make sure the relevant nodes are in the view: add_nodes_to_session with their ids
-2. get_visualization_layout to read the current positions, node types and the revision
-3. apply_visualization_layout with rearrange_existing=true to place the nodes in clear
-   rows/columns or clusters (e.g. by theme, type or process step). Leave a column pitch of
-   node_width_bounds.max plus a gap, and space between clusters for their group boxes
-4. create_group_annotation around each cluster, with a short title as label and the
-   cluster's nodes as member_node_ids
-5. Optionally create_sticky_note with a short legend or explanation, placed in free canvas
-   space beside the clusters
-6. Use mark_nodes only to highlight nodes, not to express structure
-Coordinates: every x/y you read or write is absolute model space (top-left, pixels at zoom
+When the user asks to tidy, organise, arrange, structure, lay out or make an overview of the view:
+1. If the user named nodes that are not in the view yet: add_nodes_to_session with their ids
+2. get_visualization_layout to read the positions, the edges between the nodes, the revision
+   and suggested_positions (an arrangement that keeps connected nodes together)
+3. apply_visualization_layout with rearrange_existing=true and suggested_positions (adjusted
+   only as the user asked) as positions
+4. Draw a group box, note or other annotation only when the user asked for one; use
+   mark_nodes only to highlight nodes, not to express structure
+{arrange_section}Coordinates: every x/y you read or write is absolute model space (top-left, pixels at zoom
 1), for nodes inside a group too. Grouping never moves a node, so lay the nodes out first and
 size each box to enclose them. Moving a group box (create_group_annotation with its
 annotation_id and a new x/y) moves its members along with it, so it also needs
@@ -1087,7 +1086,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
     },
     {
         "name": "get_visualization_layout",
-        "description": "Read the current view's geometry: each node's model-space position (x/y = top-left, pixels at zoom 1, +y down), type, status and hidden flag, plus node_width_bounds and the session revision. Read this before arranging.",
+        "description": "Read the current view's geometry: each node's model-space position (x/y = top-left, pixels at zoom 1, +y down), type, status and hidden flag, the edges between the nodes, suggested_positions (an arrangement that keeps connected nodes together, the default for a tidy-up), node_width_bounds and the session revision. Read this before arranging.",
         "input_schema": {"type": "object", "properties": {}},
     },
     {
@@ -1125,7 +1124,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
     },
     {
         "name": "create_group_annotation",
-        "description": "Draw a titled group box around a cluster of nodes in the current view. Size it to enclose the member nodes; adopting them never moves them, and their positions stay absolute. Pass annotation_id of an existing group to replace it (move, resize, rename); moving it moves its members along, which is refused (kept_in_place) for nodes that were in the view before this turn unless rearrange_existing is true.",
+        "description": "Draw a titled group box around a cluster of nodes in the current view, only when the user asked for group boxes. Size it to enclose the member nodes; adopting them never moves them, and their positions stay absolute. Pass annotation_id of an existing group to replace it (move, resize, rename); moving it moves its members along, which is refused (kept_in_place) for nodes that were in the view before this turn unless rearrange_existing is true.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -1212,7 +1211,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
     },
     {
         "name": "create_sticky_note",
-        "description": "Place a sticky note in the current view, e.g. a legend or short explanation in free canvas space.",
+        "description": "Place a sticky note in the current view, in free canvas space. Only when the user asked for a note.",
         "input_schema": {
             "type": "object",
             "properties": {

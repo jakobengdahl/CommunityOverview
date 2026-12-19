@@ -12,10 +12,13 @@ from backend.llm.language_policy import (
     get_language_policy,
 )
 from backend.llm.user_guidance import (
+    ARRANGE_RULES,
     CONNECT_SESSION_LABEL,
+    EDGE_HONESTY_RULES,
     COPY_LINK_LABEL,
     RECENT_SESSIONS_LABEL,
     describe_write_mode,
+    format_arrange_guidance,
     format_existing_node_guidance,
     format_user_guidance,
     format_view_change_guidance,
@@ -95,6 +98,26 @@ def test_chat_prompt_and_mcp_instructions_share_policy_and_user_guidance():
     assert format_view_change_guidance("mcp") in instructions
     assert format_existing_node_guidance() in prompt
     assert format_existing_node_guidance() in instructions
+
+
+def test_both_assistants_arrange_by_connection_and_add_nothing_unrequested():
+    from backend.api_host.mcp_mount import build_mcp_instructions
+    from backend.ui.chat_logic import _build_system_prompt
+
+    guidance = format_arrange_guidance()
+    for rule in (*ARRANGE_RULES.values(), *EDGE_HONESTY_RULES.values()):
+        assert rule in guidance
+    assert {
+        "keep_connected_close",
+        "type_grouping_on_request",
+        "no_unrequested_annotations",
+        "few_tool_steps",
+    } <= set(ARRANGE_RULES)
+    assert {"say_when_unconnected", "claim_only_confirmed_edges"} <= set(
+        EDGE_HONESTY_RULES
+    )
+    assert guidance in _build_system_prompt()
+    assert guidance in build_mcp_instructions(skills_fallback=False)
 
 
 def test_mcp_instructions_state_the_configured_default_write_mode():
