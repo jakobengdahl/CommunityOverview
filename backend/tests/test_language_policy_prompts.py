@@ -12,6 +12,7 @@ from backend.llm.language_policy import (
     get_language_policy,
 )
 from backend.llm.user_guidance import (
+    CONNECT_SESSION_LABEL,
     COPY_LINK_LABEL,
     RECENT_SESSIONS_LABEL,
     describe_write_mode,
@@ -127,10 +128,20 @@ def test_chat_turn_reports_the_sessions_actual_write_mode(mode):
     assert describe_write_mode(mode) in context
 
 
-def test_user_guidance_names_session_controls_by_their_web_app_labels():
-    """Copy link and Recent sessions are named as the session menu shows them."""
+@pytest.mark.parametrize(
+    "key, label",
+    [
+        ("copy_link", COPY_LINK_LABEL),
+        ("recent_sessions", RECENT_SESSIONS_LABEL),
+        # Recent sessions is per-browser; a session never opened here (no
+        # session_url) is only reachable by connecting via its ID.
+        ("connect_session", CONNECT_SESSION_LABEL),
+    ],
+)
+def test_user_guidance_names_session_controls_by_their_web_app_labels(key, label):
+    """Every session control the guidance names matches the web app label."""
     en_path = Path(__file__).parents[2] / "frontend/web/src/i18n/en.json"
     sessions = json.loads(en_path.read_text(encoding="utf-8"))["sessions"]
 
-    assert sessions["copy_link"] == COPY_LINK_LABEL
-    assert sessions["recent_sessions"] == RECENT_SESSIONS_LABEL
+    assert sessions[key] == label
+    assert label in format_user_guidance()

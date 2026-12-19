@@ -17,10 +17,13 @@ _WRITE_MODE_LINES = {
 }
 
 # UI labels the guidance names; they must match the web app's
-# sessions.copy_link and sessions.recent_sessions strings. Copy link lives in
-# each session's actions menu, the one place every layout (mobile too) has it.
+# sessions.copy_link, sessions.recent_sessions and sessions.connect_session
+# strings. Copy link lives in each session's actions menu, the one place every
+# layout (mobile too) has it. Recent sessions lists only sessions opened in
+# this browser, so a session the user never opened is reached by its ID.
 COPY_LINK_LABEL = "Copy link"
 RECENT_SESSIONS_LABEL = "Recent sessions"
+CONNECT_SESSION_LABEL = "Connect to session (via ID)"
 
 
 def describe_write_mode(write_mode: Optional[str]) -> str:
@@ -48,13 +51,16 @@ def format_user_guidance(default_write_mode: Optional[str] = None) -> str:
         "tenant or profile config, layers, tool names) unless the user asks.\n"
         "- After creating a session or node, give the user the link the "
         "result provides (such as session_url), unchanged. If there is none, "
-        "tell them to open the web app and find it by name: nodes with "
-        f"search, sessions in '{RECENT_SESSIONS_LABEL}'.\n"
+        "tell them to find a node in the web app with search, and give a "
+        "session's ID with how to open it: "
+        f"'{CONNECT_SESSION_LABEL}' in the web app's sessions menu.\n"
         "- To share work or return to it, point to the current session: its "
-        f"session_url when a result provides one, otherwise '{COPY_LINK_LABEL}' "
-        f"in that session's actions menu in '{RECENT_SESSIONS_LABEL}'. Suggest "
-        "naming the session so it is easy to find there. The session is the "
-        "user's own view of the graph. Do not suggest saved views.\n"
+        "session_url when a result provides one, otherwise its ID as above. "
+        "Once the session is open in their browser it is listed in "
+        f"'{RECENT_SESSIONS_LABEL}', where '{COPY_LINK_LABEL}' in its actions "
+        "menu gives a link to share. Suggest naming the session so it is easy "
+        "to find there. The session is the user's own view of the graph. Do "
+        "not suggest saved views.\n"
     )
 
 

@@ -588,7 +588,7 @@ IMPORTANT: Always respect the user's intent from their message. Don't automatica
 VISUALIZATION DISPLAY BEHAVIOR:
 1. To open a saved session, offer its server-provided session_url verbatim; opening it
    selects the session by ID. Never construct or alter the URL. If session_url is
-   null, tell the user that the session link is unavailable.
+   null, give the session ID and how to open it (see TALKING TO USERS).
 
 2. When adding new nodes to current visualization (via search, get_related_nodes, etc.):
    - New nodes are ADDED to the current visualization (merged, not replaced)
