@@ -1579,7 +1579,9 @@ function GraphCanvasInner({
       const visuals = resolveEdgeVisuals(edge.metadata);
       const opacity = resolveEdgeOpacity(edgeIntensity, dimmedEdgeIds.includes(edge.id));
       const staged = stagedStates?.edges?.[edge.id] ?? null;
-      const edgeText = edge.label || edge.type || '';
+      // A blank label would draw an empty box, so it falls back to the type.
+      const freeText = typeof edge.label === 'string' ? edge.label.trim() : '';
+      const edgeText = freeText || edge.type || '';
       return {
         id: edge.id,
         source: edge.source,
@@ -1610,8 +1612,9 @@ function GraphCanvasInner({
         },
         // A free-text label says more than the schema type, so it wins when set.
         label: staged ? `${edgeText} · ${stagedLabels[staged] || staged}` : edgeText,
-        labelStyle: { fill: staged ? STAGED_EDGE_COLOR : '#888', fontSize: 10, fontWeight: 500 },
-        labelBgStyle: { fill: '#1a1a1a', fillOpacity: 0.8 },
+        // Label colours, staged amber included, follow the canvas theme
+        // (GraphCanvas.css); an inline fill would pin them to one theme.
+        labelStyle: { fontSize: 10, fontWeight: 500 },
       };
     });
   }, [visibleEdges, dimmedEdgeIds, edgeIntensity, stagedStates, stagedLabels]);
