@@ -24,8 +24,10 @@ vi.mock('@community-graph/ui-graph-canvas', async (importOriginal) => {
     shapeOverrides,
     typeShapes,
     nodeMarks,
+    onAnnotationChange,
   }) {
     canvasProps.baselineEpoch = canvasBaselineEpoch;
+    canvasProps.onAnnotationChange = onAnnotationChange;
     canvasProps.nodeMarks = nodeMarks;
     canvasProps.remoteAnnotationOps = remoteAnnotationOps;
     canvasProps.shapeOverrides = shapeOverrides;
@@ -44,6 +46,7 @@ vi.mock('@community-graph/ui-graph-canvas', async (importOriginal) => {
             label: e.label,
           })),
           groups: [],
+          annotations: canvasProps.viewAnnotations,
         });
       }
     }, [saveViewSignal, onSaveView]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -243,6 +246,7 @@ describe('Server-backed session lifecycle', () => {
     // Reset, or a leftover value from the previous test satisfies the "canvas
     // has rendered" barrier below and it stops being a barrier at all.
     canvasProps.baselineEpoch = null;
+    canvasProps.viewAnnotations = undefined;
     vi.clearAllMocks();
     defaultMockImplementations.forEach(([fn, impl]) => {
       fn.mockReset();
@@ -282,6 +286,17 @@ describe('Server-backed session lifecycle', () => {
         ),
       { timeout: 3000 }
     );
+  });
+
+  it('the continue panel leaves once the canvas holds only an annotation', async () => {
+    sessionStore.touchSession('5555-6666');
+    renderApp();
+    const panel = () => screen.queryByRole('region', { name: 'Continue where you left off' });
+    expect(panel()).toBeInTheDocument();
+
+    canvasProps.viewAnnotations = [{ id: 'note-1', type: 'note', text: 'Why' }];
+    act(() => canvasProps.onAnnotationChange('create'));
+    await waitFor(() => expect(panel()).not.toBeInTheDocument());
   });
 
   it('shows a clear read-only offline state when the network is gone', async () => {

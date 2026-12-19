@@ -75,7 +75,7 @@ import { createAnnotationChangeScheduler } from './utils/annotationChangeSchedul
 import { prepareTemplateCapture } from './utils/templateCapture';
 import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
-import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
+import { hasCanvasContent, shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
 import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
 import { applyTheme } from './utils/theme';
@@ -335,6 +335,9 @@ function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Set once the user switches session: the continue panel then has done its job.
   const [userSwitchedSession, setUserSwitchedSession] = useState(false);
+  // Annotations and group boxes live only in the canvas, never in the graph
+  // store, so the last snapshot is where App learns the canvas holds them.
+  const [canvasHasAnnotations, setCanvasHasAnnotations] = useState(false);
   // Independent viewport signals (WAVE 0 mobile-shell enabler) — isMobile is a
   // width breakpoint, isCoarsePointer is an input-type signal; neither implies
   // the other (e.g. a touch-enabled laptop is coarse but not mobile-width).
@@ -2082,6 +2085,12 @@ function App() {
     (viewData) => {
       const state = useGraphStore.getState();
       const targetId = sessionId;
+      setCanvasHasAnnotations(
+        hasCanvasContent({
+          annotationCount: viewData?.annotations?.length ?? 0,
+          groupCount: viewData?.groups?.length ?? 0,
+        })
+      );
       // Suppress only while the session has never materialised server-side: an
       // empty, never-edited session must not register (D13).
       //
@@ -4001,7 +4010,7 @@ function App() {
     enabled: _openedWithoutLink && !interactiveGuideActive && !drawerOpen && !userSwitchedSession,
     sessions,
     currentSessionId: sessionId,
-    canvasEmpty: nodes.length === 0,
+    canvasEmpty: nodes.length === 0 && !canvasHasAnnotations,
   });
   const { dismiss: dismissContinuePanel } = continuePanel;
   const firstRunGuide = useFirstRunGuide({
