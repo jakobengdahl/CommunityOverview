@@ -225,6 +225,12 @@ def snapshot(app_config, mock_llm_provider, enabled):
         headers["Mcp-Session-Id"] = init.headers["mcp-session-id"]
         headers["Mcp-Protocol-Version"] = "2025-03-26"
         tools = rpc(client, "tools/list", {}, headers)["result"]["tools"]
+        # Structured output is published as {"result": ...} on every mcp release.
+        assert {
+            tuple(tool["outputSchema"]["required"])
+            for tool in tools
+            if "outputSchema" in tool
+        } == {("result",)}
         resources = rpc(client, "resources/list", {}, headers)["result"]["resources"]
         # A session-bound client gets the profile as other composing reads do.
         session = client.post("/api/sessions", json={"name": "p"}, headers=headers)
@@ -234,6 +240,7 @@ def snapshot(app_config, mock_llm_provider, enabled):
         )["result"]
         resource = rpc(client, "resources/read", {"uri": "graph://profile"}, bound)
         described = json.loads(profile_result["content"][0]["text"])
+        assert profile_result["structuredContent"] == {"result": described}
         assert "node_count" in described
         assert described == json.loads(resource["result"]["contents"][0]["text"])
         listing = rpc(client, "skills/list", {}, headers)
@@ -242,7 +249,7 @@ def snapshot(app_config, mock_llm_provider, enabled):
                 client, "tools/call", {"name": "list_skills", "arguments": {}}, headers
             )["result"]
             assert (
-                json.loads(fallback["content"][0]["text"])["skills"]
+                fallback["structuredContent"]["result"]["skills"]
                 == listing["result"]["skills"]
             )
             entry = listing["result"]["skills"][0]

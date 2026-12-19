@@ -23,7 +23,7 @@ import json
 import logging
 import math
 import secrets
-from typing import List, Optional, Dict, Any, Callable, Tuple
+from typing import List, Optional, Dict, Any, Callable, Tuple, get_origin
 
 from contextvars import ContextVar
 
@@ -463,6 +463,32 @@ def _undelivered_push_warning(
     return (
         prefix + "; ".join([legacy_reason, hub_reason]) + "." + _UNDELIVERED_PUSH_REMEDY
     )
+
+
+def keep_result_wrapper(mcp) -> None:
+    """Publish every dict-returning tool's structured output as ``{"result": ...}``.
+
+    Clients read ``structuredContent.result``. mcp 2.3 wrapped ``Dict[str, Any]``
+    and bare ``dict`` returns; 2.4 publishes the former unwrapped and the latter
+    with no structured output. Idempotent, so it runs after each registration batch.
+    """
+    if not isinstance(mcp, MCPServer):
+        return
+    from pydantic import create_model
+
+    for tool in mcp._tool_manager.list_tools():
+        meta = tool.fn_metadata
+        if meta.wrap_output:
+            continue
+        annotation = inspect.signature(tool.fn).return_annotation
+        if annotation is not dict and get_origin(annotation) is not dict:
+            continue
+        # type(meta) keeps the argument-handling subclasses set at registration.
+        tool.fn_metadata = type(meta)(
+            arg_model=meta.arg_model,
+            output_model=create_model(f"{tool.name}Output", result=annotation),
+            wrap_output=True,
+        )
 
 
 def register_mcp_tools(
@@ -6657,6 +6683,7 @@ def register_mcp_tools(
             "revision": result["revision"],
         }
 
+    keep_result_wrapper(mcp)
     return tools_map
 
 

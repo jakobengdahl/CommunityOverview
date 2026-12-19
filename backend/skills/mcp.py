@@ -561,6 +561,7 @@ def register_skill_tools(mcp, extension, authorization_hook, fallback):
     """Register tools over the extension's validated, shared catalog."""
     from backend.runtime.authorization import GRAPH_ACTION_ADMIN
     from backend.service.access import authorize_graph_access
+    from backend.service.mcp_tools import keep_result_wrapper
 
     extension.authorization_hook = authorization_hook
     publisher: SkillChangePublisher = InProcessSkillChangePublisher(mcp._subscriptions)
@@ -629,3 +630,5 @@ def register_skill_tools(mcp, extension, authorization_hook, fallback):
                 result["file"] = {"uri": file_uri, "text": extension.files[file_uri]}
                 extension.audit_read(file_uri)
             return result
+
+    keep_result_wrapper(mcp)
