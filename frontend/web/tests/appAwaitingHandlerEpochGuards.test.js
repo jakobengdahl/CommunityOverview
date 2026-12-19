@@ -410,6 +410,7 @@ describe('expandNode past the threshold', () => {
         { type: 'OWNS', count: 3 },
         { type: 'FUNDS', count: 2 },
       ],
+      refresh: expect.any(Function),
     });
     expect(nodeIds()).toEqual(['a', 'b', 'n1', 'n2', 'n3']);
     expect(store().edges.map((e) => e.id)).not.toContain('o4');
@@ -435,18 +436,40 @@ describe('expandNode past the threshold', () => {
     expect(nodeIds()).toHaveLength(6);
   });
 
-  it('offers each of two expands in flight in turn instead of dropping one', async () => {
+  it('offers two expands in flight in turn, closing each once and ignoring a second answer', async () => {
     const show = vi.fn();
     const choose = serialChooser(show);
     const first = expand(choose);
     const second = expand(choose);
     await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
-    show.mock.calls[0][0].resolve(null);
+    const asked = show.mock.calls[0][0];
+    asked.resolve(null);
+    asked.resolve({ mode: 'all' });
     expect(await first).toBe(false);
-    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
-    show.mock.calls[1][0].resolve({ mode: 'all' });
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(3));
+    expect(show.mock.calls[1][0]).toBeNull();
+    const next = show.mock.calls[2][0];
+    expect(next.id).not.toBe(asked.id);
+    next.resolve({ mode: 'all' });
     expect(await second).toBe(true);
+    expect(show).toHaveBeenCalledTimes(4);
     expect(nodeIds()).toHaveLength(6);
+  });
+
+  it('rebuilds a queued question against neighbours an earlier expand already added', async () => {
+    const show = vi.fn();
+    const choose = serialChooser(show);
+    const first = expand(choose, 1);
+    const second = expand(choose, 1);
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+    show.mock.calls[0][0].resolve({ mode: 'first', limit: 1 });
+    expect(await first).toBe(true);
+    await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(3));
+    const next = show.mock.calls[2][0];
+    expect(next.total).toBe(3);
+    next.resolve({ mode: 'first', limit: 1 });
+    expect(await second).toBe(true);
+    expect(nodeIds()).toEqual(['a', 'b', 'n1', 'n2']);
   });
 });
 

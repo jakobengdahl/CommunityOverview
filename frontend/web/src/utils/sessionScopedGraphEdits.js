@@ -299,14 +299,35 @@ export function pickNeighbours(choice, { anchorId, neighbourIds, edges }) {
 
 /**
  * A `chooseNeighbours` that asks one expand at a time: `show` gets the options
- * plus `resolve`, and the next expand's question waits until that one is
- * answered, so two expands in flight are both offered instead of one replacing
- * the other.
+ * plus a numbered `id` and `resolve`, and the next expand's question waits
+ * until that one is answered, so two expands in flight are both offered
+ * instead of one replacing the other. Answering calls `show(null)` before the
+ * next question is shown; a second answer to the same question is ignored.
+ * When its turn comes a queued question is rebuilt with `options.refresh()`,
+ * since an earlier answer may have changed the canvas; null there means it no
+ * longer needs asking and resolves to `{ mode: 'all' }`.
  */
 export function serialChooser(show) {
   let tail = Promise.resolve();
-  return (options) => {
-    const answer = tail.then(() => new Promise((resolve) => show({ ...options, resolve })));
+  let seq = 0;
+  return ({ refresh, ...asked }) => {
+    const answer = tail.then(() => {
+      const options = refresh ? refresh() : asked;
+      if (!options) return { mode: 'all' };
+      return new Promise((resolve) => {
+        let open = true;
+        show({
+          ...options,
+          id: ++seq,
+          resolve: (choice) => {
+            if (!open) return;
+            open = false;
+            show(null);
+            resolve(choice);
+          },
+        });
+      });
+    });
     tail = answer.catch(() => {});
     return answer;
   };
@@ -329,8 +350,10 @@ export function serialChooser(show) {
  * @param {Function} params.showNotification  Surface the outcome to the user.
  * @param {number} [params.threshold]  New neighbours added without asking.
  * @param {Function} [params.chooseNeighbours]  Called with
- *   `{ anchorId, total, limit, byType }`; resolves to a `pickNeighbours` choice,
- *   or null to add nothing. Without it everything is added.
+ *   `{ anchorId, total, limit, byType, refresh }`, where `refresh()` rebuilds
+ *   that question from the current canvas (null once it needs no asking);
+ *   resolves to a `pickNeighbours` choice, or null to add nothing. Without it
+ *   everything is added.
  * @returns {Promise<boolean>} Whether the result was applied (or reported as empty).
  */
 export async function expandNode({
@@ -348,20 +371,27 @@ export async function expandNode({
     const result = await getRelatedNodes(nodeId, { depth: 1 });
     if (anchorGone()) return false;
     if (result.nodes && result.nodes.length > 0) {
-      let existingIds = new Set(useGraphStore.getState().nodes.map((n) => n.id));
-      const neighbourIds = result.nodes.map((n) => n.id).filter((id) => !existingIds.has(id));
+      const onCanvas = () => new Set(useGraphStore.getState().nodes.map((n) => n.id));
+      const newIds = (present) => result.nodes.map((n) => n.id).filter((id) => !present.has(id));
+      let existingIds = onCanvas();
       let nodes = result.nodes;
       let edges = result.edges || [];
-      if (chooseNeighbours && neighbourIds.length > threshold) {
-        const choice = await chooseNeighbours({
-          anchorId: nodeId,
-          total: neighbourIds.length,
-          limit: threshold,
-          byType: neighbourCountsByType(nodeId, neighbourIds, edges),
-        });
+      // Rebuilt against the canvas when asked, as an earlier expand may have
+      // added some of these neighbours meanwhile.
+      const question = () => {
+        if (anchorGone()) return null;
+        const ids = newIds(onCanvas());
+        if (ids.length <= threshold) return null;
+        const byType = neighbourCountsByType(nodeId, ids, edges);
+        return { anchorId: nodeId, total: ids.length, limit: threshold, byType };
+      };
+      const asked = chooseNeighbours && question();
+      if (asked) {
+        const choice = await chooseNeighbours({ ...asked, refresh: question });
         if (!choice || anchorGone()) return false;
+        existingIds = onCanvas();
+        const neighbourIds = newIds(existingIds);
         const picked = pickNeighbours(choice, { anchorId: nodeId, neighbourIds, edges });
-        existingIds = new Set(useGraphStore.getState().nodes.map((n) => n.id));
         const kept = (id) => existingIds.has(id) || picked.has(id);
         nodes = nodes.filter((n) => kept(n.id));
         edges = edges.filter((e) => kept(e.source) && kept(e.target));

@@ -1817,7 +1817,8 @@ function App() {
 
   // Callback: Expand node to show related nodes. Past the configured number
   // of new neighbours the chooser asks which to add; it resolves the pending
-  // promise with the answer (null on cancel); concurrent expands queue.
+  // promise with the answer (null on cancel) and serialChooser closes it;
+  // concurrent expands queue.
   const [expandChoice, setExpandChoice] = useState(null);
   const chooseNeighbours = useMemo(() => serialChooser(setExpandChoice), []);
   const expandThreshold = presentation?.expand_neighbour_threshold;
@@ -1833,13 +1834,7 @@ function App() {
       }),
     [addNodesToVisualization, showNotification, expandThreshold, chooseNeighbours]
   );
-  const closeExpandChoice = useCallback(
-    (choice) => {
-      expandChoice?.resolve(choice);
-      setExpandChoice(null);
-    },
-    [expandChoice]
-  );
+  const closeExpandChoice = useCallback((choice) => expandChoice?.resolve(choice), [expandChoice]);
 
   // Callback: Edit node
   const handleEdit = useCallback(
@@ -4548,6 +4543,7 @@ function App() {
       />
       {expandChoice && (
         <ExpandChooserDialog
+          key={expandChoice.id}
           anchorName={nodes.find((n) => n.id === expandChoice.anchorId)?.name || ''}
           total={expandChoice.total}
           limit={expandChoice.limit}
