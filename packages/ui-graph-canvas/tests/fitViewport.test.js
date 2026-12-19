@@ -17,13 +17,19 @@ describe('viewportForVisibleArea', () => {
     expect(x + bounds.width * zoom).toBeLessThanOrEqual(1500 - 400);
   });
 
-  it('ignores insets that would leave almost nothing visible', () => {
+  it('shrinks insets that would leave almost nothing visible, keeping the cards between them', () => {
+    // 128 + 812 px of chrome on a 900px canvas: 120px stay visible.
     const bounds = { x: 0, y: 0, width: 200, height: 80 };
-    const { x } = viewportForVisibleArea(bounds, {
-      width: 500,
+    const left = 128;
+    const right = 812;
+    const { x, zoom } = viewportForVisibleArea(bounds, {
+      width: 900,
       height: 400,
-      insets: { left: 128, right: 404 },
+      insets: { left, right },
     });
-    expect(x).toBe(250 - 100);
+    const keptLeft = (left * (900 - 120)) / (left + right);
+    expect(x).toBeGreaterThan(keptLeft);
+    expect(x + bounds.width * zoom).toBeLessThan(keptLeft + 120);
+    expect(x + (bounds.width * zoom) / 2).toBeCloseTo(keptLeft + 60);
   });
 });

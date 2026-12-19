@@ -2,9 +2,18 @@
 // instead of being blown up to fill the screen.
 export const FIT_MAX_ZOOM = 1;
 
-// Below this many px of visible width or height the host's chrome covers too
-// much of the canvas to fit into; that axis then fits the whole canvas.
+// The narrowest strip a fit frames into. When the host's chrome would leave
+// less, its insets on that axis shrink in proportion until this much is left,
+// so the cards stay as clear of the chrome as the canvas allows.
 const MIN_VISIBLE_PX = 120;
+
+// [offset, visible length] along one axis of `size` px with `start`/`end` insets.
+function visibleSpan(size, start, end) {
+  if (size - start - end >= MIN_VISIBLE_PX) return [start, size - start - end];
+  const room = Math.max(size - MIN_VISIBLE_PX, 0);
+  const scale = start + end > 0 ? room / (start + end) : 0;
+  return [start * scale, size - room];
+}
 
 /**
  * The flow-space rectangle around the measured nodes, or null when none is
@@ -48,18 +57,8 @@ export function viewportForVisibleArea(
   { width, height, insets, padding = 0.1, minZoom = 0.1, maxZoom = FIT_MAX_ZOOM }
 ) {
   const { top = 0, right = 0, bottom = 0, left = 0 } = insets || {};
-  let offsetX = left;
-  let visibleW = width - left - right;
-  if (visibleW < MIN_VISIBLE_PX) {
-    offsetX = 0;
-    visibleW = width;
-  }
-  let offsetY = top;
-  let visibleH = height - top - bottom;
-  if (visibleH < MIN_VISIBLE_PX) {
-    offsetY = 0;
-    visibleH = height;
-  }
+  const [offsetX, visibleW] = visibleSpan(width, left, right);
+  const [offsetY, visibleH] = visibleSpan(height, top, bottom);
   const xZoom = visibleW / Math.max(bounds.width * (1 + padding), 1);
   const yZoom = visibleH / Math.max(bounds.height * (1 + padding), 1);
   const zoom = Math.min(Math.max(Math.min(xZoom, yZoom), minZoom), maxZoom);
