@@ -18,6 +18,7 @@ import ActivityDrawer from './components/ActivityDrawer';
 import AppDialogs from './components/AppDialogs';
 import NodeAppearanceDialog, { appearanceOperation } from './components/NodeAppearanceDialog';
 import ConfirmDialog from './components/ConfirmDialog';
+import ExpandChooserDialog from './components/ExpandChooserDialog';
 import SaveTemplateDialog from './components/SaveTemplateDialog';
 import AppInstallPrompt from './components/AppInstallPrompt';
 import * as api from './services/api';
@@ -1813,7 +1814,11 @@ function App() {
     [setDetailNode]
   );
 
-  // Callback: Expand node to show related nodes
+  // Callback: Expand node to show related nodes. Past the configured number
+  // of new neighbours the chooser asks which to add; it resolves the pending
+  // promise with the answer (null on cancel).
+  const [expandChoice, setExpandChoice] = useState(null);
+  const expandThreshold = presentation?.expand_neighbour_threshold;
   const handleExpand = useCallback(
     (nodeId) =>
       expandNode({
@@ -1821,8 +1826,18 @@ function App() {
         getRelatedNodes: api.getRelatedNodes,
         addNodesToVisualization,
         showNotification,
+        threshold: expandThreshold,
+        chooseNeighbours: (options) =>
+          new Promise((resolve) => setExpandChoice({ ...options, resolve })),
       }),
-    [addNodesToVisualization, showNotification]
+    [addNodesToVisualization, showNotification, expandThreshold]
+  );
+  const closeExpandChoice = useCallback(
+    (choice) => {
+      expandChoice?.resolve(choice);
+      setExpandChoice(null);
+    },
+    [expandChoice]
   );
 
   // Callback: Edit node
@@ -4530,6 +4545,16 @@ function App() {
         roster={roster}
         onUndo={handleSessionUndo}
       />
+      {expandChoice && (
+        <ExpandChooserDialog
+          anchorName={nodes.find((n) => n.id === expandChoice.anchorId)?.name || ''}
+          total={expandChoice.total}
+          limit={expandChoice.limit}
+          byType={expandChoice.byType}
+          onChoose={closeExpandChoice}
+          onCancel={() => closeExpandChoice(null)}
+        />
+      )}
       {clearConfirm && (
         <ConfirmDialog
           title={

@@ -375,6 +375,66 @@ describe('expandNode (handleExpand)', () => {
   });
 });
 
+describe('expandNode past the threshold', () => {
+  // a's new neighbours n1..n4: n1 and n2 via OWNS, n3 via FUNDS, n4 via both.
+  const related = {
+    nodes: [node('a'), node('b'), node('n1'), node('n2'), node('n3'), node('n4')],
+    edges: [
+      { id: 'o1', source: 'a', target: 'n1', type: 'OWNS' },
+      { id: 'o2', source: 'n2', target: 'a', type: 'OWNS' },
+      { id: 'f3', source: 'a', target: 'n3', type: 'FUNDS' },
+      { id: 'o4', source: 'a', target: 'n4', type: 'OWNS' },
+      { id: 'f4', source: 'a', target: 'n4', type: 'FUNDS' },
+      { id: 'x', source: 'n1', target: 'n3', type: 'RELATES_TO' },
+    ],
+  };
+  const expand = (chooseNeighbours, threshold = 3) =>
+    expandNode({
+      nodeId: 'a',
+      getRelatedNodes: vi.fn().mockResolvedValue(related),
+      addNodesToVisualization: store().addNodesToVisualization,
+      showNotification: vi.fn(),
+      threshold,
+      chooseNeighbours,
+    });
+
+  it('asks with per-type counts and adds only the first `limit` in API order', async () => {
+    const choose = vi.fn(({ limit }) => Promise.resolve({ mode: 'first', limit }));
+    expect(await expand(choose)).toBe(true);
+    expect(choose).toHaveBeenCalledWith({
+      anchorId: 'a',
+      total: 4,
+      limit: 3,
+      byType: [
+        { type: 'OWNS', count: 3 },
+        { type: 'FUNDS', count: 2 },
+      ],
+    });
+    expect(nodeIds()).toEqual(['a', 'b', 'n1', 'n2', 'n3']);
+    expect(store().edges.map((e) => e.id)).not.toContain('o4');
+  });
+
+  it('adds the neighbours linked by a chosen type, and no edge to one left out', async () => {
+    expect(await expand(() => Promise.resolve({ mode: 'types', types: ['FUNDS'] }))).toBe(true);
+    expect(nodeIds()).toEqual(['a', 'b', 'n3', 'n4']);
+    expect(store().edges.map((e) => e.id)).not.toContain('x');
+  });
+
+  it('adds nothing when cancelled, when the session switches while asking, or at the threshold', async () => {
+    expect(await expand(() => Promise.resolve(null))).toBe(false);
+    expect(nodeIds()).toEqual(['a', 'b']);
+
+    expect(await expand(() => (switchSession(), Promise.resolve({ mode: 'all' })))).toBe(false);
+    expect(store().nodes).toEqual([]);
+
+    useGraphStore.setState({ nodes: [node('a'), node('b')] });
+    const choose = vi.fn();
+    expect(await expand(choose, 4)).toBe(true);
+    expect(choose).not.toHaveBeenCalled();
+    expect(nodeIds()).toHaveLength(6);
+  });
+});
+
 describe('connectNodes (handleConnect)', () => {
   function run(interleave, result = { success: true, edge: edge('e9') }) {
     const call = deferred(result);

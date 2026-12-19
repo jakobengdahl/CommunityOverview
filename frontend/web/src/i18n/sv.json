@@ -763,6 +763,14 @@
     "aria_kind_reference_broken": "trasigt mål",
     "open_in_source_graph": "Öppna i källgrafen"
   },
+  "expand_chooser": {
+    "title": "Lägga till {count} kort?",
+    "message": "{name} har {count} relaterade kort som ännu inte finns på ytan.",
+    "by_type": "Eller välj efter relationstyp",
+    "add_types": "Lägg till valda typer ({count})",
+    "add_first": "Lägg till de första {count}",
+    "add_all": "Lägg till alla {count}"
+  },
   "annotation_toolbox": {
     "toggle_expand": "Lägg till kommentar",
     "toggle_collapse": "Fäll ihop kommentarsverktyg",

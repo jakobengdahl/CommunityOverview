@@ -489,6 +489,24 @@ class TestConfigLoader:
 
         assert config_loader.get_presentation()["first_run_guide"] is expected
 
+    @pytest.mark.parametrize(
+        "setting, expected", [("<absent>", 15), (40, 40), (0, 15), ("many", 15)]
+    )
+    def test_expand_threshold_defaults_when_absent_or_not_a_positive_integer(
+        self, tmp_path, setting, expected
+    ):
+        config_loader = self._load_capability_config(tmp_path, [])
+        config_path = tmp_path / "schema_config.json"
+        raw = json.loads(config_path.read_text())
+        if setting != "<absent>":
+            raw["presentation"]["expand_neighbour_threshold"] = setting
+        config_path.write_text(json.dumps(raw))
+        config_loader.reset_loader()
+
+        presentation = config_loader.get_presentation()
+        assert presentation["expand_neighbour_threshold"] == expected
+        assert presentation["title"] == "Capability Test Graph"
+
     @pytest.mark.parametrize("name", ["<absent>", "", None])
     def test_capability_without_name_keeps_schema_and_its_disabled_flag(
         self, tmp_path, name
