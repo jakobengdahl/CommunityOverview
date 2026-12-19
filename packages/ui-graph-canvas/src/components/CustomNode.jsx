@@ -170,6 +170,13 @@ function CustomNode({ data, id, selected }) {
 
   const handleExpand = (e) => {
     e.stopPropagation();
+    // The cards about to be placed around this one may land where the open
+    // tooltip sits; it is placed afresh once they have been revealed.
+    if (showTooltip) {
+      setShowTooltip(false);
+      setTooltipPos(null);
+      openTooltipLater();
+    }
     if (data.onExpand) {
       data.onExpand(id, data);
     }

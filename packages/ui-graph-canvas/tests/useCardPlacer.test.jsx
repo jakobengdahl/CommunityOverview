@@ -120,6 +120,29 @@ describe('useCardPlacer', () => {
     }
   });
 
+  it('ends the reveal window when none of an add is ever drawn', () => {
+    vi.useFakeTimers();
+    try {
+      const { cardPlacerRef, setViewport, hook } = setup([cardNode('a', 0, 0)]);
+      act(() => cardPlacerRef.current.reveal(['gone'], ['a']));
+      expect(hook.result.current.revealing).toBe(true);
+      act(() => vi.advanceTimersByTime(9000));
+      expect(setViewport).not.toHaveBeenCalled();
+      expect(hook.result.current.revealing).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps zoom for an add beside one of several far-apart anchors', () => {
+    const anchors = [cardNode('a', 0, 0), cardNode('b', 6000, 0)];
+    const { cardPlacerRef, setViewport, draw, hook } = setup(anchors);
+    act(() => cardPlacerRef.current.reveal(['n'], ['a', 'b']));
+    act(() => draw([...anchors, cardNode('n', 260, 0)]));
+    expect(setViewport.mock.calls.every(([vp]) => vp.zoom === 1)).toBe(true);
+    expect(hook.result.current.offscreen).toBe(0);
+  });
+
   it('places clear of new cards that keep their own position', () => {
     const anchor = cardNode('a', 0, 0);
     const { cardPlacerRef: probe } = setup([anchor]);

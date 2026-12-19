@@ -29,6 +29,7 @@ const rectOf = (n) => ({
   width: n.width ?? DEFAULT_CARD_SIZE.width,
   height: n.height ?? DEFAULT_CARD_SIZE.height,
 });
+const centreOf = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 
 /**
  * Publish `{ place, reveal }` on the host's `cardPlacerRef`, so every path that
@@ -46,7 +47,7 @@ const rectOf = (n) => ({
  *   position while nothing laid out has moved onto it.
  * - `reveal(ids, anchorIds, onShown)` asks the host to draw those cards
  *   (`ensureDrawn(ids)`) and moves the camera as little as needed to show
- *   them and their anchors outside the chrome, once they are drawn; after
+ *   them and the anchor nearest them outside the chrome, once drawn; after
  *   PENDING_WAIT_MS it shows those that were. `onShown(drawnIds)` runs with
  *   that camera move, so a highlight plays while the cards are in view.
  *   Reveals waiting at the same time are all kept.
@@ -114,17 +115,23 @@ export function useCardPlacer({
     const byId = new Map(flow.map((n) => [n.id, n]));
     const now = Date.now();
     const ready = [];
+    let dropped = false;
     pendingReveals.current = pendingReveals.current.filter((pending) => {
       const all = pending.ids.every((id) => byId.has(id));
       // Past its wait a reveal shows what was drawn rather than nothing: a card
       // can be dropped on the way (membership change, hidden, focus view).
       if (all || now > pending.expires) {
         if (all || pending.ids.some((id) => byId.has(id))) ready.push(pending);
+        else dropped = true;
         return false;
       }
       return true;
     });
-    if (!ready.length) return;
+    if (!ready.length) {
+      // A reveal with nothing left to show still ends the reveal window.
+      if (dropped) settleLater();
+      return;
+    }
     // Reveals that become ready together share one camera move.
     const rectsOf = (ids) =>
       [...new Set(ids)]
@@ -132,7 +139,13 @@ export function useCardPlacer({
         .filter(Boolean)
         .map(rectOf);
     const cards = rectsOf(ready.flatMap((pending) => pending.ids));
-    const anchor = boundingRect(rectsOf(ready.flatMap((pending) => pending.anchorIds)));
+    // Of several anchors, the one nearest the cards: their joint box could
+    // swallow half the canvas and leave no room at a readable zoom.
+    const toCards = centreOf(boundingRect(cards));
+    const anchor =
+      rectsOf(ready.flatMap((pending) => pending.anchorIds))
+        .map((r) => ({ r, d: Math.hypot(centreOf(r).x - toCards.x, centreOf(r).y - toCards.y) }))
+        .sort((p, q) => p.d - q.d)[0]?.r || null;
     const { viewport: next, offscreen: hidden } = revealViewport({
       viewport: camera?.(),
       pane: paneSize(),

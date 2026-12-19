@@ -186,6 +186,45 @@ describe('CustomNode tooltip', () => {
     }
   });
 
+  it('closes an open tooltip on expand and places it afresh after the reveal', () => {
+    vi.useFakeTimers();
+    const rect = (top) => ({
+      top,
+      left: 400,
+      width: 120,
+      height: 40,
+      right: 520,
+      bottom: top + 40,
+    });
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect');
+    spy.mockReturnValue(rect(100));
+    try {
+      render(
+        <CustomNode
+          id="node-1"
+          selected={false}
+          data={{ label: 'Node 1', nodeType: 'Actor', description: 'Tooltip body', onExpand() {} }}
+        />
+      );
+      const card = screen.getByText('Node 1').closest('.graph-custom-node');
+      fireEvent.mouseEnter(card);
+      act(() => vi.advanceTimersByTime(TOOLTIP_DELAY_MS));
+      expect(screen.getByText('Tooltip body')).toBeInTheDocument();
+      document.body.classList.add(REVEALING_BODY_CLASS);
+      fireEvent.click(card.querySelector('.graph-expand-button'));
+      expect(screen.queryByText('Tooltip body')).toBeNull();
+      // The camera moved the card during the reveal.
+      spy.mockReturnValue(rect(300));
+      document.body.classList.remove(REVEALING_BODY_CLASS);
+      act(() => vi.advanceTimersByTime(TOOLTIP_DELAY_MS));
+      const tooltip = screen.getByText('Tooltip body').closest('.graph-node-tooltip');
+      expect(tooltip.style.top).toBe('348px');
+    } finally {
+      document.body.classList.remove(REVEALING_BODY_CLASS);
+      vi.useRealTimers();
+    }
+  });
+
   it('does not render the tooltip when the preview is disabled', () => {
     vi.useFakeTimers();
     render(
