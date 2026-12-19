@@ -68,11 +68,66 @@ export function placeNewCards({ nodes, viewNodes, edges = [], selectedIds = [], 
     : nodes;
   const reveal = (pulseNode, drawnIds = null) => {
     const drawn = drawnIds ? new Set(drawnIds) : null;
-    const shown = drawn ? newIds.filter((id) => drawn.has(id)) : newIds;
-    const pulse = (ids) => ids.forEach((id) => pulseNode?.(id, NEW_CARD_PULSE));
-    const current = placerRef?.current;
-    if (current) current.reveal(shown, anchorIds, pulse);
-    else pulse(shown);
+    revealCards(drawn ? newIds.filter((id) => drawn.has(id)) : newIds, anchorIds, pulseNode);
   };
   return { nodes: placed, reveal };
+}
+
+function revealCards(ids, anchorIds, pulseNode, ...options) {
+  const pulse = (shown) => shown.forEach((id) => pulseNode?.(id, NEW_CARD_PULSE));
+  const current = placerRef?.current;
+  if (current) current.reveal(ids, anchorIds, pulse, ...options);
+  else pulse(ids);
+}
+
+/**
+ * Settle the cards the assistant put in the session with its view tools,
+ * once they are drawn: those it gave a position (`positionedIds`) keep its
+ * arrangement, moved as a group and then one by one until none overlaps
+ * another card; the rest are placed around the assistant's anchor. `at` is
+ * where the session holds each card, which the canvas may still be tweening
+ * towards; the reveal frames those targets for cards settle leaves alone.
+ * Cards that were in the view before are never moved, also after a turn
+ * that rearranged them (`at` holds where they are going).
+ * A card drawn in a group box stays where the box has it (the placer gives
+ * it no position: its `at` is relative to the box).
+ *
+ * @returns {{ positions: Object, reveal: Function|null }} id → {x, y} for
+ *   the new cards, and `reveal(pulseNode)` to call once they are applied
+ *   (null when none of them is drawn).
+ */
+export function settleAssistantCards({
+  addedIds,
+  positionedIds = [],
+  viewNodes,
+  edges = [],
+  selectedIds = [],
+  at = {},
+}) {
+  const added = new Set(addedIds);
+  const fresh = viewNodes.filter((n) => added.has(n.id));
+  if (!fresh.length) return { positions: {}, reveal: null };
+  const newIds = fresh.map((n) => n.id);
+  const inViewIds = new Set(viewNodes.filter((n) => !added.has(n.id)).map((n) => n.id));
+  const anchorIds = assistantAnchorIds({ selectedIds, inViewIds, newIds, edges });
+  const placer = placerRef?.current;
+  const own = new Set(positionedIds);
+  const arranged = fresh.filter((n) => own.has(n.id) && at[n.id]);
+  const resolved =
+    (arranged.length &&
+      placer?.resolve(
+        arranged.map((n) => ({ id: n.id, ...at[n.id] })),
+        { ignoreIds: newIds, at }
+      )) ||
+    {};
+  const rest = fresh.filter((n) => !own.has(n.id) || !at[n.id]);
+  const fixed = arranged.map((n) => ({ ...n, _savedPosition: resolved[n.id] || at[n.id] }));
+  const placed =
+    (rest.length && placer?.place(rest, { anchorIds, fixed, ignoreIds: newIds, at })) || {};
+  const positions = { ...resolved, ...placed };
+  const reveal = (pulseNode) =>
+    revealCards(newIds, anchorIds, pulseNode, {
+      at: { ...at, ...positions },
+    });
+  return { positions, reveal };
 }

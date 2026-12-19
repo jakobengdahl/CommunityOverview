@@ -11,7 +11,7 @@ All graph mutations MUST go through GraphService to ensure
 consistency and proper validation.
 """
 
-from typing import List, Dict, Any, Optional, Callable
+from typing import List, Dict, Any, Optional, Callable, Iterable
 import asyncio
 import copy
 import functools
@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 
 from backend.config.config_loader import build_session_url
 from backend.core import layer_store
+from backend.core.session_annotations import group_member_origins
 from backend.core.session_store import is_valid_session_id
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
 from backend.runtime import session_context
@@ -64,6 +65,40 @@ logger = logging.getLogger(__name__)
 _request_federation_depth: contextvars.ContextVar[Optional[int]] = (
     contextvars.ContextVar("chat_request_federation_depth", default=None)
 )
+
+
+_LAYOUT_FIELDS = ("positions", "deltas")
+_KEPT_MESSAGE = (
+    "Cards that were already in the user's view stay where they are; only "
+    "cards added this turn can be moved. Pass rearrange_existing=true only "
+    "when the user asked to rearrange the view."
+)
+
+
+def _without_moves_of(kwargs: Dict, locked: set) -> tuple:
+    """A layout call's arguments without moves of the ``locked`` cards, and
+    the ids left out."""
+    kept: List[str] = []
+    out = dict(kwargs)
+    for field in _LAYOUT_FIELDS:
+        moves = kwargs.get(field)
+        if isinstance(moves, dict):
+            kept += [node_id for node_id in moves if node_id in locked]
+            out[field] = {k: v for k, v in moves.items() if k not in locked}
+    return out, kept
+
+
+# The view tools that can move cards already in the view.
+_MOVING_TOOLS = ("apply_visualization_layout", "create_group_annotation")
+
+
+def _existing_kept(kept: List[str]) -> Dict:
+    return {
+        "success": False,
+        "error": "existing_cards_kept",
+        "kept_in_place": kept,
+        "message": _KEPT_MESSAGE,
+    }
 
 
 class ChatService:
@@ -191,13 +226,35 @@ class ChatService:
             if name in mcp_tools_map
         }
 
-    def _bind_view_session_tools(self, session_id: str) -> Dict[str, Callable]:
-        """VIEW_SESSION_TOOLS acting in *session_id*, without a session_id parameter."""
+    def _bind_view_session_tools(
+        self, session_id: str, existing_ids: Optional[Iterable[str]] = None
+    ) -> Dict[str, Callable]:
+        """VIEW_SESSION_TOOLS acting in *session_id*, without a session_id parameter.
+
+        ``existing_ids`` are the cards in the user's view when the turn began:
+        apply_visualization_layout and a create_group_annotation that moves a
+        group leave them where they are unless the call passes
+        ``rearrange_existing`` (the user asked to rearrange the view).
+        """
+        locked = set(existing_ids or [])
         bound = {}
         for name, func in self._view_session_tools.items():
             signature = inspect.signature(func)
 
             def call(_func=func, _name=name, **kwargs):
+                kept: List[str] = []
+                rearrange = (
+                    _name in _MOVING_TOOLS
+                    and kwargs.pop("rearrange_existing", False) is True
+                )
+                if _name == "apply_visualization_layout" and not rearrange:
+                    kwargs, kept = _without_moves_of(kwargs, locked)
+                    if kept and not any(kwargs.get(f) for f in _LAYOUT_FIELDS):
+                        return _existing_kept(kept)
+                if _name == "create_group_annotation" and not rearrange:
+                    carried = self._group_move_carries(session_id, kwargs) & locked
+                    if carried:
+                        return _existing_kept(sorted(carried))
                 created = (
                     _name in VIEW_SESSION_WRITE_TOOLS
                     and self._materialize_view_session(session_id, _name)
@@ -214,16 +271,85 @@ class ChatService:
                     and (result.get("error") or result.get("success") is False)
                 ):
                     self._discard_materialized_session(session_id)
+                if kept and isinstance(result, dict) and result.get("success"):
+                    result = {**result, "kept_in_place": kept, "message": _KEPT_MESSAGE}
+                if (
+                    _name == "add_nodes_to_session"
+                    and isinstance(result, dict)
+                    and isinstance(result.get("added"), list)
+                ):
+                    # A card the browser already shows may not be stored yet
+                    # (its own add still in flight): it is not new to the view.
+                    shown = [n for n in result["added"] if n in locked]
+                    if shown:
+                        result = {
+                            **result,
+                            "added": [n for n in result["added"] if n not in locked],
+                            "already_in_view": shown,
+                        }
                 return result
 
+            parameters = [
+                p for p in signature.parameters.values() if p.name != "session_id"
+            ]
+            if name in _MOVING_TOOLS:
+                parameters.append(
+                    inspect.Parameter(
+                        "rearrange_existing",
+                        inspect.Parameter.KEYWORD_ONLY,
+                        default=False,
+                    )
+                )
             call.__name__ = name
-            call.__signature__ = signature.replace(
-                parameters=[
-                    p for p in signature.parameters.values() if p.name != "session_id"
-                ]
-            )
+            call.__signature__ = signature.replace(parameters=parameters)
             bound[name] = call
         return bound
+
+    def _cards_in_view(
+        self, session_id: str, visible_node_ids: Optional[List[str]]
+    ) -> set:
+        """The cards in the view as the turn begins: the stored session's, and
+        those the browser reports (it may hold some it has not saved yet)."""
+        cards = set(visible_node_ids or [])
+        manager = self._graph_service.session_gate.session_manager
+        session = (
+            manager.get_session(session_id)
+            if manager is not None and is_valid_session_id(session_id)
+            else None
+        )
+        if session is not None:
+            cards.update(session.state.get("node_refs", []))
+        return cards
+
+    def _group_move_carries(self, session_id: str, kwargs: Dict) -> set:
+        """The cards a create_group_annotation call would carry along: the
+        members a moved group keeps (session_store rebases only the others)."""
+        group_id = kwargs.get("annotation_id")
+        manager = self._graph_service.session_gate.session_manager
+        if not isinstance(group_id, str) or manager is None:
+            return set()
+        session = manager.get_session(session_id)
+        if session is None:
+            return set()
+        origins = {
+            member: origin
+            for member, origin in group_member_origins(
+                session.state.get("annotations", [])
+            ).items()
+            if origin[0] == group_id
+        }
+        if not origins:
+            return set()
+        _, old_x, old_y = next(iter(origins.values()))
+        try:
+            moved = float(kwargs.get("x")) != old_x or float(kwargs.get("y")) != old_y
+        except (TypeError, ValueError):
+            return set()
+        if not moved:
+            return set()
+        members = kwargs.get("member_node_ids")
+        kept = set(origins) if members is None else set(origins) & set(members)
+        return kept
 
     def _materialize_view_session(self, session_id: str, tool_name: str) -> bool:
         """Store a session the browser holds but has not saved yet.
@@ -1118,7 +1244,10 @@ class ChatService:
                 # A collection kiosk has no canvas of its own to arrange.
                 tools_override = {
                     **(tools_override or {}),
-                    **self._bind_view_session_tools(view_session),
+                    **self._bind_view_session_tools(
+                        view_session,
+                        self._cards_in_view(view_session, visible_node_ids),
+                    ),
                 }
             if _confirmation:
                 # The audit names the tool only if this execution's tool set has it.

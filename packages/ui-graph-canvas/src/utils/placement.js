@@ -225,6 +225,97 @@ export function placeNearAnchor({
   return result;
 }
 
+/**
+ * Positions for new cards that arrive with a layout of their own (an
+ * assistant's arrangement), clear of `existing`: the group first shifts as a
+ * whole, by the smallest step that frees it of every existing card (a shift
+ * that keeps it inside `visibleRect` winning on the same ring), so it keeps
+ * its arrangement; then each card that still overlaps a card, existing or
+ * new, moves alone to the nearest free spot around where it was meant to be.
+ * Existing cards are never moved.
+ *
+ * @param {Object} params
+ * @param {Array<Object>} params.cards  `{id, x, y, width, height}` per new card,
+ *   in order: a card keeps its spot over a later one stacked on it.
+ * @param {Array<Object>} params.existing  Rects of the cards already drawn.
+ * @param {Object} [params.visibleRect]  The model rect the viewer sees.
+ * @param {number} [params.gap]  Clear space around each card.
+ * @returns {Map<string, {x: number, y: number}>} id → top-left, every card.
+ */
+export function resolveGroupPlacement({
+  cards,
+  existing = [],
+  visibleRect = null,
+  gap = PLACEMENT_GAP,
+}) {
+  const result = new Map();
+  if (!cards?.length) return result;
+  const margin = gap - 0.5;
+  const grow = (r) => ({
+    x: r.x - margin,
+    y: r.y - margin,
+    width: r.width + 2 * margin,
+    height: r.height + 2 * margin,
+  });
+  const occupancy = createOccupancy();
+  existing.forEach((r) => occupancy.add(r));
+
+  // Offsets on square rings of half a card step, nearest ring first.
+  const halfX = (Math.max(...cards.map((c) => c.width)) + gap) / 2;
+  const halfY = (Math.max(...cards.map((c) => c.height)) + gap) / 2;
+  const box = boundingRect(cards);
+  const clear = (dx, dy) =>
+    cards.every((c) => !occupancy.hits(grow({ ...c, x: c.x + dx, y: c.y + dy })));
+  let offset = { dx: 0, dy: 0 };
+  search: for (let ring = 0; ring < MAX_RINGS; ring++) {
+    const candidates = [];
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+        const dx = i * halfX;
+        const dy = j * halfY;
+        const shown =
+          !visibleRect || contains(visibleRect, { ...box, x: box.x + dx, y: box.y + dy });
+        candidates.push({ dx, dy, score: (shown ? 0 : 1e9) + Math.hypot(dx, dy) });
+      }
+    }
+    candidates.sort((p, q) => p.score - q.score);
+    for (const c of candidates) {
+      if (clear(c.dx, c.dy)) {
+        offset = c;
+        break search;
+      }
+    }
+  }
+
+  const occupied = [...existing];
+  for (const card of cards) {
+    const rect = {
+      x: card.x + offset.dx,
+      y: card.y + offset.dy,
+      width: card.width,
+      height: card.height,
+    };
+    let pos = { x: rect.x, y: rect.y };
+    if (occupancy.hits(grow(rect))) {
+      pos =
+        placeNearAnchor({
+          newNodes: [{ id: card.id }],
+          existing: occupied,
+          anchor: rect,
+          visibleRect,
+          size: { width: card.width, height: card.height },
+          gap,
+        }).get(card.id) || pos;
+    }
+    const placed = { ...pos, width: card.width, height: card.height };
+    occupancy.add(placed);
+    occupied.push(placed);
+    result.set(card.id, pos);
+  }
+  return result;
+}
+
 /** The smallest rect holding every rect in `rects`, or null for none. */
 export function boundingRect(rects) {
   if (!rects.length) return null;

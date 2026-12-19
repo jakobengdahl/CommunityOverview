@@ -6,6 +6,7 @@ import {
   READABLE_MIN_ZOOM,
   freeModelRect,
   placeNearAnchor,
+  resolveGroupPlacement,
   revealViewport,
 } from '../src/utils/placement';
 
@@ -86,6 +87,40 @@ describe('placeNearAnchor', () => {
     expect(placeNearAnchor(args)).toEqual(first);
     expect(existing).toEqual(crowd);
     expect([...first.keys()]).toEqual(ids(12).map((n) => n.id));
+  });
+});
+
+describe('resolveGroupPlacement', () => {
+  const resolved = (cards, existing) => {
+    const placed = resolveGroupPlacement({ cards, existing });
+    return cards.map((c) => ({ ...c, ...placed.get(c.id) }));
+  };
+  const clearOfAll = (rects, existing) =>
+    rects.forEach((r, i) => {
+      existing.forEach((e) => expect(overlaps(r, e, PLACEMENT_GAP - 1)).toBe(false));
+      rects.slice(i + 1).forEach((o) => expect(overlaps(r, o, PLACEMENT_GAP - 1)).toBe(false));
+    });
+
+  it('separates new cards the assistant stacked on one spot, the first keeping it', () => {
+    const anchor = card(0, 0);
+    const stacked = ['a', 'b', 'c'].map((id) => ({ id, ...card(0, 400) }));
+    const rects = resolved(stacked, [anchor]);
+    expect(rects[0]).toMatchObject({ x: 0, y: 400 });
+    clearOfAll(rects, [anchor]);
+  });
+
+  it('moves an arrangement that covers an existing card as one group, keeping its shape', () => {
+    const existing = [card(0, 0), card(300, 0)];
+    // A row of two assistant cards laid right over the existing pair.
+    const row = [
+      { id: 'a', ...card(10, 20) },
+      { id: 'b', ...card(310, 20) },
+    ];
+    const rects = resolved(row, existing);
+    clearOfAll(rects, existing);
+    expect(rects[1].x - rects[0].x).toBe(300);
+    expect(rects[1].y - rects[0].y).toBe(0);
+    expect(existing).toEqual([card(0, 0), card(300, 0)]);
   });
 });
 

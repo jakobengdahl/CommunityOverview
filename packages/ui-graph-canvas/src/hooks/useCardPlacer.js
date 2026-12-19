@@ -7,6 +7,7 @@ import {
   freeModelRect,
   intersects,
   placeNearAnchor,
+  resolveGroupPlacement,
   revealViewport,
 } from '../utils/placement';
 
@@ -23,12 +24,17 @@ const REVEAL_SETTLE_MS = 2200;
 // Cards and groups are what new cards must not cover; annotations are not.
 const isObstacle = (n) => !n.hidden && (n.type === 'custom' || n.type === 'group');
 
-const rectOf = (n) => ({
-  x: (n.positionAbsolute ?? n.position).x,
-  y: (n.positionAbsolute ?? n.position).y,
-  width: n.width ?? DEFAULT_CARD_SIZE.width,
-  height: n.height ?? DEFAULT_CARD_SIZE.height,
-});
+// `at` holds where the session has a free card when the canvas may still be
+// moving it there (an arrange tweening); a grouped card keeps its drawn spot.
+const rectOf = (n, at = null) => {
+  const pos = (!n.parentId && at?.[n.id]) || n.positionAbsolute || n.position;
+  return {
+    x: pos.x,
+    y: pos.y,
+    width: n.width ?? DEFAULT_CARD_SIZE.width,
+    height: n.height ?? DEFAULT_CARD_SIZE.height,
+  };
+};
 const centreOf = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 
 /**
@@ -44,13 +50,23 @@ const centreOf = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
  *   `fixed` are new cards that already have a `_savedPosition`; they are not
  *   placed but kept clear of. A card placed but not laid out yet keeps its
  *   spot: a later place() avoids it, and gives the same card the same
- *   position while nothing laid out has moved onto it.
+ *   position while nothing laid out has moved onto it. `ignoreIds` are cards
+ *   already drawn that are being placed anew, so they are no obstacle; `at`
+ *   overrides positions as for rectOf. A new card drawn in a group box stays
+ *   there unless it covers another card (then it gets a box-relative
+ *   position off it); a fixed one is not moved.
+ * - `resolve(cards, { ignoreIds, at })` → `{ id: {x, y} }` for new cards that
+ *   come with positions of their own (`{id, x, y}`, an assistant's layout):
+ *   kept as arranged, shifted as a group and then one by one until none
+ *   overlaps another card (resolveGroupPlacement). A card drawn in a group
+ *   box stays there unless it covers another card, as in place().
  * - `reveal(ids, anchorIds, onShown)` asks the host to draw those cards
  *   (`ensureDrawn(ids)`) and moves the camera as little as needed to show
  *   them and the anchor nearest them outside the chrome, once drawn; after
  *   PENDING_WAIT_MS it shows those that were. `onShown(drawnIds)` runs with
  *   that camera move, so a highlight plays while the cards are in view.
- *   Reveals waiting at the same time are all kept.
+ *   Reveals waiting at the same time are all kept. `{ at }` gives positions
+ *   the cards are on their way to, which the camera frames instead.
  *
  * Returns `{ revealing, offscreen, fitOffscreen, dismissOffscreen }`:
  * `revealing` is true from a reveal() until its cards have been shown and
@@ -108,6 +124,59 @@ export function useCardPlacer({
     return rect?.width > 0 ? { width: rect.width, height: rect.height } : null;
   };
 
+  // The cards new ones must avoid, and the model rect the viewer sees; null
+  // while the host has no layout to read.
+  const readLayout = (ignoreIds, at) => {
+    const {
+      getFlowNodes,
+      getLayoutNodes,
+      getViewport: camera,
+      chromeInsets: insets,
+    } = live.current;
+    const read = getLayoutNodes || getFlowNodes;
+    if (!read) return null;
+    const layout = read() || [];
+    const existing = layout.filter((n) => isObstacle(n) && !ignoreIds.includes(n.id));
+    return {
+      layout,
+      existing,
+      existingRects: existing.map((n) => rectOf(n, at)),
+      // The focus view's camera frames its ego ring, not the layout placed into.
+      visibleRect: live.current.focusActive ? null : freeModelRect(camera?.(), paneSize(), insets),
+    };
+  };
+
+  // A new card drawn in a group box keeps its spot unless it covers another
+  // card; then its box's new cards move off together, their own box being no
+  // obstacle, as a position relative to the box (how the box and the session
+  // keep it). The box is not moved or resized, so they can end outside it.
+  const unstackGrouped = (ids, view, others) => {
+    const drawn = new Map(view.layout.map((n) => [n.id, n]));
+    const out = {};
+    for (const boxId of new Set(ids.map((id) => drawn.get(id).parentId))) {
+      const box = drawn.get(boxId);
+      if (!box) continue;
+      const origin = rectOf(box);
+      const mine = ids
+        .filter((id) => drawn.get(id).parentId === boxId)
+        .map((id) => ({ id, ...rectOf(drawn.get(id)) }));
+      const skip = new Set([boxId, ...mine.map((c) => c.id)]);
+      const existing = view.existingRects.filter((_, i) => !skip.has(view.existing[i].id));
+      const moved = resolveGroupPlacement({
+        cards: mine,
+        existing: [...existing, ...others],
+        visibleRect: view.visibleRect,
+      });
+      for (const card of mine) {
+        const pos = moved.get(card.id);
+        if (pos && (pos.x !== card.x || pos.y !== card.y)) {
+          out[card.id] = { x: pos.x - origin.x, y: pos.y - origin.y };
+        }
+      }
+    }
+    return out;
+  };
+
   const tryReveal = () => {
     if (!pendingReveals.current.length) return;
     const { getFlowNodes: read, getViewport: camera, setViewport: move } = live.current;
@@ -133,17 +202,20 @@ export function useCardPlacer({
       return;
     }
     // Reveals that become ready together share one camera move.
-    const rectsOf = (ids) =>
-      [...new Set(ids)]
-        .map((id) => byId.get(id))
-        .filter(Boolean)
-        .map(rectOf);
-    const cards = rectsOf(ready.flatMap((pending) => pending.ids));
+    const rectsOf = (key) => {
+      const seen = new Set();
+      return ready.flatMap((pending) =>
+        pending[key]
+          .filter((id) => !seen.has(id) && seen.add(id) && byId.has(id))
+          .map((id) => rectOf(byId.get(id), pending.at))
+      );
+    };
+    const cards = rectsOf('ids');
     // Of several anchors, the one nearest the cards: their joint box could
     // swallow half the canvas and leave no room at a readable zoom.
     const toCards = centreOf(boundingRect(cards));
     const anchor =
-      rectsOf(ready.flatMap((pending) => pending.anchorIds))
+      rectsOf('anchorIds')
         .map((r) => ({ r, d: Math.hypot(centreOf(r).x - toCards.x, centreOf(r).y - toCards.y) }))
         .sort((p, q) => p.d - q.d)[0]?.r || null;
     const { viewport: next, offscreen: hidden } = revealViewport({
@@ -165,27 +237,25 @@ export function useCardPlacer({
   useEffect(() => {
     if (!cardPlacerRef) return undefined;
     const placer = {
-      place(newNodes, { anchorIds = [], fixed = [] } = {}) {
-        const {
-          getFlowNodes,
-          getLayoutNodes,
-          getViewport: camera,
-          chromeInsets: insets,
-        } = live.current;
-        const read = getLayoutNodes || getFlowNodes;
-        if (!read) return null;
-        const layout = read() || [];
-        const existing = layout.filter(isObstacle);
-        const known = new Set(layout.map((n) => n.id));
+      place(cards, { anchorIds = [], fixed: given = [], ignoreIds = [], at = null } = {}) {
+        const view = readLayout(ignoreIds, at);
+        if (!view) return null;
+        const { existing, visibleRect } = view;
+        // A card drawn in a group box is placed by unstackGrouped (its own
+        // position is relative to the box); meanwhile it is an obstacle.
+        const drawn = new Map(view.layout.map((n) => [n.id, n]));
+        const inBox = (n) => drawn.get(n.id)?.parentId;
+        const existingRects = [
+          ...view.existingRects,
+          ...[...cards, ...given].filter(inBox).map((n) => rectOf(drawn.get(n.id))),
+        ];
+        const newNodes = cards.filter((n) => !inBox(n));
+        const fixed = given.filter((n) => !inBox(n));
         const now = Date.now();
         for (const [id, r] of reserved.current) {
-          if (known.has(id) || now > r.expires) reserved.current.delete(id);
+          if (drawn.has(id) || now > r.expires) reserved.current.delete(id);
         }
-        // The focus view's camera frames its ego ring, not the layout placed into.
-        const visibleRect = live.current.focusActive
-          ? null
-          : freeModelRect(camera?.(), paneSize(), insets);
-        const anchors = existing.filter((n) => anchorIds.includes(n.id)).map(rectOf);
+        const anchors = existing.filter((n) => anchorIds.includes(n.id)).map((n) => rectOf(n, at));
         let anchor;
         if (anchors.length === 1) [anchor] = anchors;
         else if (anchors.length > 1) {
@@ -197,7 +267,7 @@ export function useCardPlacer({
         } else {
           // The middle of the view, else of the layout: any start point gives
           // a free spot, the ring search only decides how close.
-          const around = visibleRect || boundingRect(existing.map(rectOf));
+          const around = visibleRect || boundingRect(existingRects);
           anchor = around
             ? {
                 x: around.x + around.width / 2,
@@ -207,7 +277,6 @@ export function useCardPlacer({
               }
             : { x: 0, y: 0, width: 0, height: 0 };
         }
-        const existingRects = existing.map(rectOf);
         // A spot is kept only while no laid-out card has moved onto it since
         // (removed and re-added, with another card dragged or added there).
         for (const n of newNodes) {
@@ -243,15 +312,62 @@ export function useCardPlacer({
           const { x, y } = reserved.current.get(n.id).rect;
           placed.set(n.id, { x, y });
         });
-        return Object.fromEntries(placed);
+        const boxed = unstackGrouped(
+          cards.filter(inBox).map((n) => n.id),
+          view,
+          [...fixedRects, ...[...reserved.current.values()].map((r) => r.rect)]
+        );
+        return { ...Object.fromEntries(placed), ...boxed };
       },
-      reveal(ids, anchorIds = [], onShown = null) {
+      resolve(cards, { ignoreIds = [], at = null } = {}) {
+        const view = readLayout(ignoreIds, at);
+        if (!view || !cards?.length) return null;
+        const drawn = new Map(view.layout.map((n) => [n.id, n]));
+        // A card in a group box stays where the box has it, as an obstacle,
+        // unless it covers a card (unstackGrouped).
+        const grouped = cards.filter((c) => drawn.get(c.id)?.parentId);
+        const free = cards.filter((c) => !drawn.get(c.id)?.parentId);
+        const sized = free.map((c) => {
+          const n = drawn.get(c.id);
+          const size = n
+            ? {
+                width: n.width ?? DEFAULT_CARD_SIZE.width,
+                height: n.height ?? DEFAULT_CARD_SIZE.height,
+              }
+            : live.current.sizeOf?.(c) || DEFAULT_CARD_SIZE;
+          return { id: c.id, x: c.x, y: c.y, ...size };
+        });
+        const now = Date.now();
+        const held = [...reserved.current]
+          .filter(([id, r]) => !drawn.has(id) && !ignoreIds.includes(id) && now <= r.expires)
+          .map(([, r]) => r.rect);
+        const settled = resolveGroupPlacement({
+          cards: sized,
+          existing: [
+            ...view.existingRects,
+            ...held,
+            ...grouped.map((c) => rectOf(drawn.get(c.id))),
+          ],
+          visibleRect: view.visibleRect,
+        });
+        const freeRects = sized.map((c) => ({ ...c, ...settled.get(c.id) }));
+        return {
+          ...Object.fromEntries(settled),
+          ...unstackGrouped(
+            grouped.map((c) => c.id),
+            view,
+            [...held, ...freeRects]
+          ),
+        };
+      },
+      reveal(ids, anchorIds = [], onShown = null, { at = null } = {}) {
         if (!ids?.length) return;
         clearTimeout(settleTimer.current);
         setRevealing(true);
         pendingReveals.current.push({
           ids,
           anchorIds,
+          at,
           onShown,
           expires: Date.now() + PENDING_WAIT_MS,
         });

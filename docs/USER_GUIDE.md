@@ -217,7 +217,9 @@ top of another node, and nodes already on the canvas stay where they are:
 
 - **Expand (+)** — around the node you expanded, growing toward its open side.
 - **The assistant** — around the selected node, if any; otherwise around the nodes the new
-  ones connect to; otherwise in the middle of the visible canvas.
+  ones connect to; otherwise in the middle of the visible canvas. When the assistant lays the
+  new nodes out itself, they keep its arrangement, shifted together (and then one by one) just
+  far enough that none covers another node.
 - **Search** — in the middle of the visible canvas.
 
 The view then moves as little as it can so the new nodes and the node they were placed
@@ -985,7 +987,9 @@ The assistant can also **organise the view** for you:
 It puts the relevant nodes in the view, moves them into rows, columns or clusters (for
 example by theme or process step), draws a titled group box around each cluster and
 can add a sticky note explaining the structure. Everyone with the session open sees the
-nodes move. Positions, group boxes and notes are part of the session, not the graph,
+nodes move. The assistant moves nodes that were already in the view only when you ask it to
+organise or rearrange the view; when it just adds nodes, the existing ones stay where they
+are. Positions, group boxes and notes are part of the session, not the graph,
 and you can move or remove them afterwards like any you made yourself. Unlike marks,
 they stay when you refresh the page.
 

@@ -80,7 +80,7 @@ import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
 import { hasCanvasContent, shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
 import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
-import { setCardPlacerRef } from './utils/cardPlacement';
+import { setCardPlacerRef, settleAssistantCards } from './utils/cardPlacement';
 import { applyTheme } from './utils/theme';
 import { CommandRegistryContext, createCommandRegistry } from './commands/commandRegistry';
 import { buildAppCommands } from './commands/appCommands';
@@ -2354,6 +2354,51 @@ function App() {
       requestSessionSnapshot(null);
     }, 1500);
   }, [requestSessionSnapshot, isSessionMaterialized]);
+
+  // Cards the built-in assistant put in the session with its view tools reach
+  // the canvas like a collaborator's, where the server or the assistant placed
+  // them. The browser that asked settles them as every add path does: clear
+  // of the other cards, then revealed and pulsed; the save sends the moves.
+  useEffect(() => {
+    const settle = async (event) => {
+      const adds = event.detail;
+      const client = syncRef.current;
+      if (!client || !adds?.node_ids?.length) return;
+      const generation = sessionGenerationRef.current;
+      const current = () =>
+        generation === sessionGenerationRef.current && syncRef.current === client;
+      try {
+        await client.waitForRevision(adds.revision || 0);
+        await remoteOpsChainRef.current;
+      } catch {
+        return;
+      }
+      if (!current()) return;
+      releaseAfterDraw(() => {
+        if (!current()) return;
+        const { nodes, edges, selectedGraphNodes, pulseNode } = useGraphStore.getState();
+        const { positions, reveal } = settleAssistantCards({
+          addedIds: adds.node_ids,
+          positionedIds: adds.positioned_node_ids,
+          viewNodes: nodes,
+          edges,
+          selectedIds: selectedGraphNodes.map((n) => n.id),
+          at: client.captureBaseline().positions,
+        });
+        if (Object.keys(positions).length) {
+          // Queued after the assistant's own arrange, so it supersedes it.
+          setAnimatedLayout((prev) => [
+            ...(prev || []),
+            { positions, animation: { animate: true, duration_ms: 400, easing: 'ease-in-out' } },
+          ]);
+          scheduleAutoSave();
+        }
+        reveal?.(pulseNode);
+      });
+    };
+    window.addEventListener('chat-session-view-changed', settle);
+    return () => window.removeEventListener('chat-session-view-changed', settle);
+  }, [syncRef, releaseAfterDraw, setAnimatedLayout, scheduleAutoSave]);
 
   // This browser's own membership changes go to the session as explicit ops;
   // the first add materialises it, as a first save would. Removing from a

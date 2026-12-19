@@ -55,6 +55,34 @@ describe('useCardPlacer', () => {
     expect(1120 * vp.zoom + vp.x).toBeLessThanOrEqual(600);
   });
 
+  it('resolves drawn assistant cards against the other cards only, and frames where they are headed', () => {
+    const anchor = cardNode('a', 100, 100);
+    // Both new cards are drawn stacked on the anchor, where the assistant put them.
+    const { cardPlacerRef, setViewport, draw } = setup([
+      anchor,
+      cardNode('n1', 100, 100),
+      cardNode('n2', 100, 100),
+    ]);
+    const positions = cardPlacerRef.current.resolve(
+      [
+        { id: 'n1', x: 100, y: 100 },
+        { id: 'n2', x: 100, y: 100 },
+      ],
+      { ignoreIds: ['n1', 'n2'] }
+    );
+    const rects = [anchor.position, positions.n1, positions.n2].map((p) => ({
+      ...p,
+      width: 220,
+      height: 100,
+    }));
+    rects.forEach((r, i) => rects.slice(i + 1).forEach((o) => expect(overlaps(r, o)).toBe(false)));
+
+    // Drawn far right, but on its way into view: the camera stays.
+    draw([anchor, cardNode('n1', 3000, 100)]);
+    cardPlacerRef.current.reveal(['n1'], [], null, { at: { n1: { x: 300, y: 300 } } });
+    expect(setViewport).not.toHaveBeenCalled();
+  });
+
   it('keeps placed-but-undrawn cards clear and reveals every waiting add once drawn', () => {
     const anchor = cardNode('a', 0, 0);
     const { cardPlacerRef, setViewport, draw } = setup([anchor]);
@@ -144,7 +172,7 @@ describe('useCardPlacer', () => {
     expect(hook.result.current.offscreen).toBe(0);
   });
 
-  it('places clear of new cards that keep their own position', () => {
+  it('places clear of new cards that keep their own position or sit in a group box', () => {
     const anchor = cardNode('a', 0, 0);
     const { cardPlacerRef: probe } = setup([anchor]);
     const nearest = probe.current.place([{ id: 'n' }], { anchorIds: ['a'] }).n;
@@ -153,6 +181,34 @@ describe('useCardPlacer', () => {
     const { n } = cardPlacerRef.current.place([{ id: 'n' }], { anchorIds: ['a'], fixed });
     const r = { ...n, width: 250, height: 150 };
     expect(overlaps(r, { ...nearest, width: 250, height: 150 })).toBe(false);
+
+    // A new card drawn in a group box: its position is box-relative, so it
+    // gets none, and the card placed with it keeps clear of where it is drawn.
+    const boxed = { ...cardNode('g', 10, 10), parentId: 'box', positionAbsolute: nearest };
+    const { cardPlacerRef: grouped } = setup([anchor, boxed]);
+    const placed = grouped.current.place([{ id: 'g' }, { id: 'n' }], {
+      anchorIds: ['a'],
+      ignoreIds: ['g', 'n'],
+    });
+    expect(Object.keys(placed)).toEqual(['n']);
+    expect(overlaps({ ...placed.n, width: 250, height: 150 }, { ...nearest, ...boxed })).toBe(
+      false
+    );
+  });
+
+  it('moves a new card drawn in a group box off a card it covers, relative to its box', () => {
+    const anchor = cardNode('a', 0, 0);
+    const box = { id: 'box', type: 'group', position: { x: -40, y: -40 }, width: 400, height: 300 };
+    // Stacked on the anchor and grouped, as an assistant can leave it.
+    const boxed = { ...cardNode('g', 40, 40), parentId: 'box', positionAbsolute: { x: 0, y: 0 } };
+    const { cardPlacerRef } = setup([anchor, box, boxed]);
+    for (const positions of [
+      cardPlacerRef.current.place([{ id: 'g' }], { ignoreIds: ['g'] }),
+      cardPlacerRef.current.resolve([{ id: 'g', x: 40, y: 40 }], { ignoreIds: ['g'] }),
+    ]) {
+      const absolute = { x: positions.g.x - 40, y: positions.g.y - 40, width: 220, height: 100 };
+      expect(overlaps(absolute, { ...anchor.position, width: 220, height: 100 })).toBe(false);
+    }
   });
 
   it('gives a re-added card a new spot when another card was moved onto its reserved one', () => {
