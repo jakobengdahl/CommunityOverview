@@ -11,6 +11,7 @@ import useGraphStore, { isStaleSessionEpoch } from '../store/graphStore';
 import { expectAddedCards } from '../utils/cardPlacement';
 import { useI18n } from '../i18n';
 import * as api from '../services/api';
+import { historyForLLM } from '../services/chatHistory';
 import ExpertAgentSelector from './ExpertAgentSelector';
 import { buildExpertCommands } from '../commands/appCommands';
 import { useRegisterCommands } from '../commands/commandRegistry';
@@ -31,17 +32,6 @@ const formatAnswerValue = (value) => {
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   return String(value ?? '');
 };
-
-/**
- * The history to send: exactly what earlier requests sent and received, so the
- * server can verify the conversation's signed state (ADR 0010 §5). The welcome
- * text, system notes and display-only entries (error notices, "deletion
- * cancelled") were never sent, so they stay out.
- */
-const historyForLLM = (chatMessages) =>
-  chatMessages
-    .filter((m) => m.role !== 'system' && m.id !== 'welcome' && !m.displayOnly)
-    .map((m) => ({ role: m.role, content: m.llmContent ?? m.content }));
 
 /** Max characters of node context to include with a message to the LLM */
 const MAX_SELECTION_CONTEXT_CHARS = 6000;
@@ -875,7 +865,7 @@ function ChatPanel({
 
       <div className="chat-messages">
         {chatMessages
-          .filter((m) => !m.expertJoinNotification)
+          .filter((m) => !m.expertJoinNotification && !m.historyOnly)
           .map((msg, idx) => (
             <div
               key={msg.id || idx}
@@ -908,7 +898,7 @@ function ChatPanel({
                   </div>
                 )}
 
-                {msg.role === 'user' && idx === chatMessages.length - 1 && isProcessing && (
+                {msg.role === 'user' && msg === chatMessages.at(-1) && isProcessing && (
                   <div className="message-loading">
                     <div className="loading-dots">
                       <span></span>
@@ -931,7 +921,7 @@ function ChatPanel({
                 )}
                 {!msg.progressSteps &&
                   isProcessing &&
-                  idx === chatMessages.length - 1 &&
+                  msg === chatMessages.at(-1) &&
                   progressSteps.length > 0 &&
                   renderProgressSteps(progressSteps, true)}
 

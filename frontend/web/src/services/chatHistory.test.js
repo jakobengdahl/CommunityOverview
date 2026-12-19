@@ -60,19 +60,30 @@ describe('chat history kept per session in sessionStorage', () => {
     expect(store.getState().chatMessages.slice(1)).toEqual([user('u2', 'in s2')]);
   });
 
-  it('stores at most the last messages within the size cap', async () => {
+  it('shows at most the last messages within the size cap yet sends the history the state signs', async () => {
     const { store, history } = await reload();
     store.getState().bindChatSession('s1');
+    const restored = () => history.loadChatHistory('s1').messages;
+    const shown = () => restored().filter((m) => !m.historyOnly);
     const many = Array.from({ length: history.MAX_STORED_MESSAGES + 5 }, (_, i) =>
-      user(`m${i}`, `message ${i}`)
+      i % 2 ? assistant(`m${i}`, `reply ${i}`) : user(`m${i}`, `message ${i}`)
     );
+    many.push({ ...user('d', 'display only'), displayOnly: true });
     store.setState({ chatMessages: [store.getState().chatMessages[0], ...many] });
-    expect(history.loadChatHistory('s1').messages).toEqual(many.slice(5));
+    expect(shown()).toEqual(many.slice(-history.MAX_STORED_MESSAGES));
+    expect(history.historyForLLM(restored())).toEqual(history.historyForLLM(many));
 
+    // Display-heavy replies: only the text the server saw is kept for the hidden part.
     const big = 'x'.repeat(history.MAX_STORED_CHARS / 3);
+    const heavy = [0, 1, 2, 3].map((i) => ({ ...assistant(`h${i}`, `r${i}`), toolResult: big }));
+    store.setState({ chatMessages: [store.getState().chatMessages[0], ...heavy] });
+    expect(shown()).toEqual(heavy.slice(2));
+    expect(history.historyForLLM(restored())).toEqual(history.historyForLLM(heavy));
+
+    // Past the cap even as bare history, the oldest is dropped.
     const large = [0, 1, 2, 3].map((i) => user(`b${i}`, big));
     store.setState({ chatMessages: [store.getState().chatMessages[0], ...large] });
-    expect(history.loadChatHistory('s1').messages).toEqual(large.slice(2));
+    expect(restored()).toEqual(large.slice(2));
     expect(window.sessionStorage.getItem('co.chatHistory.s1').length).toBeLessThanOrEqual(
       history.MAX_STORED_CHARS
     );
