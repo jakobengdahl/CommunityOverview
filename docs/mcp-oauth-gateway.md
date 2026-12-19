@@ -83,13 +83,34 @@ The change takes effect within a few seconds (no redeployment needed).
 | `GATEWAY_CORE_ASSERTION` | No | `true` sends the upstream a signed assertion of the user on every proxied request (see [User identity at the core](#user-identity-at-the-core)). Default `false`. |
 | `GATEWAY_CORE_AUDIENCE` | With assertions | The `aud` of the core assertion; must equal the core's `MCP_GATEWAY_AUDIENCE`. |
 | `GW_SIGNING_KEYS` | With assertions | JSON list of private EC P-256 JWKs, each with a distinct `kid` (Secret Manager): the active key first, optionally one retiring key, both published at `/.well-known/jwks.json`. |
-| `TRUSTED_PROXY_HOPS` | No | Trusted reverse-proxy hops in front of `/register` for client-IP extraction from `X-Forwarded-For` (default `1` for direct Cloud Run; set `2` behind an external load balancer) |
+| `GATEWAY_MAX_PENDING_AUTHORIZATIONS` | No | Cap on authorizations waiting for the Google callback (default `5000`; each lives at most 10 minutes). When full, `/authorize` redirects back with `error=temporarily_unavailable`. |
+| `TRUSTED_PROXY_HOPS` | No | Trusted reverse-proxy hops in front of `/register` and `/authorize` for client-IP extraction from `X-Forwarded-For` (default `1` for direct Cloud Run; set `2` behind an external load balancer) |
 | `ARD_DISCOVERY_PASSTHROUGH` | No | `true` serves `GET`/`HEAD /.well-known/ard.json` without a gateway token by forwarding it to the upstream (see [ARD discovery manifest](#ard-discovery-manifest)). Default `false`: the path answers `404` as before. |
 | `PORT` | No | TCP port (default `8080`) |
 
 ¹ One of `GATEWAY_REDIRECT_URIS` or `ALLOWED_REDIRECT_ORIGINS` is required: with
 neither, the gateway refuses to start. It no longer falls back to accepting any
 redirect URI.
+
+---
+
+## Upgrading
+
+Changes an existing gateway deployment meets with this version:
+
+- **Redirect URIs must be configured.** A gateway with neither
+  `GATEWAY_REDIRECT_URIS` nor `ALLOWED_REDIRECT_ORIGINS` now refuses to start.
+  Set `GATEWAY_REDIRECT_URIS` to the Claude callback
+  `https://claude.ai/api/mcp/auth_callback` and the ChatGPT callback(s)
+  (`https://chatgpt.com/connector_platform_oauth_redirect`, plus any
+  per-connector `https://chatgpt.com/connector/oauth/{callback_id}` a connector
+  shows).
+- **DCR is restricted.** `/register` rejects registrations whose redirect URIs
+  are not on that list.
+- **Protect core in production.** Set `MCP_GATEWAY_REQUIRED=true` on core (or
+  restrict core's `/mcp` with invoker IAM). With `MCP_GATEWAY_REQUIRED=false` and
+  no core auth, calls without a gateway assertion keep today's anonymous
+  behaviour.
 
 ---
 
@@ -105,7 +126,7 @@ This section describes the first rollout steps of the
   `/.well-known/oauth-protected-resource/mcp/sse`; the root form names `/mcp`.
   A token for either resource works on every proxied route.
 - **401 challenge.** A request without a valid token gets
-  `WWW-Authenticate: Bearer resource_metadata="…", scope="…"` pointing at the
+  `WWW-Authenticate: Bearer resource_metadata="…"` pointing at the
   document of the route it called: `/mcp` at the `/mcp` document, every legacy
   SSE route at the `/mcp/sse` document.
 - **Client and redirect URI.** `/authorize` requires `client_id` and checks
@@ -116,8 +137,12 @@ This section describes the first rollout steps of the
   the access token's `aud` is that resource, `/mcp` when absent. Any other value
   is `invalid_target`. Tokens issued before this change (with the gateway base URL
   as `aud`) stay valid until they expire.
-- **Scopes.** `mcp:read`, `mcp:write` and `mcp:attachments`. A request naming
-  none of them gets all three, so existing connectors keep full access.
+- **Scopes are not enforced.** Tokens carry a `scope` claim (`mcp:read`,
+  `mcp:write`, `mcp:attachments`; a request naming none of them gets all three),
+  but neither the gateway nor core restricts tools by it yet
+  ([ADR 0017](adr/0017-gateway-user-assertion.md)). Until that exists, the
+  metadata documents and the 401 challenge advertise no scopes, and every
+  allow-listed user has full access.
 - **Issuer identification (RFC 9207).** Every redirect back to the client,
   errors included, carries `iss`. A denied user, or an identity provider error,
   is redirected back with `error=access_denied` instead of an error page.
@@ -221,8 +246,9 @@ gcloud run deploy mcp-gateway-esam-prod \
 - The `TEST_USERS` allowlist is enforced after successful Google login – a valid Google
   account that is not in the list is redirected back to the client with
   `error=access_denied` and no code.
-- The Dynamic Client Registration store (`/register`) is bounded (size cap + TTL) so the
-  open endpoint cannot exhaust memory, and `/register` is rate-limited per client IP
+- The Dynamic Client Registration store (`/register`) and the pending-authorization store
+  (`/authorize`) are bounded (size cap + TTL) so the open endpoints cannot exhaust
+  memory, and both endpoints are rate-limited per client IP
   (token bucket, with the bucket map itself hard-capped) so it cannot be flooded. The
   client IP is read as the `TRUSTED_PROXY_HOPS`-th entry from the right of
   `X-Forwarded-For` (default 1 for a direct Cloud Run ingress; set 2 behind an external

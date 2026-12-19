@@ -80,4 +80,6 @@ D2 (no assertion for the API key) is implemented as written.
 - Access tokens issued before identities were namespaced cannot be asserted;
   with assertions on, their holders re-authorize once.
 - Scope enforcement per tool and the mixed-mode boot case follow in the spec's
-  rollout step R5.
+  rollout step R5. Until then the assertion's `scope` claim is informational:
+  core does not restrict tools by it, and the gateway advertises no scopes in
+  its metadata or 401 challenge.
