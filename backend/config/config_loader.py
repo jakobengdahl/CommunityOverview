@@ -424,6 +424,8 @@ class PresentationConfig(BaseModel):
     # Expanding a card that would add more new neighbours than this asks the
     # user which ones to add instead of adding them all at once.
     expand_neighbour_threshold: int = DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD
+    # Whether the web UI's main menu shows the "Powered by CommunityOverview" link.
+    powered_by_link: bool = True
     language_policy: LanguagePolicyConfig = Field(default_factory=LanguagePolicyConfig)
     widget_url: str = ""  # URL template for the graph widget
     expert_agents: List[ExpertAgentConfig] = Field(default_factory=list)
@@ -1083,6 +1085,7 @@ def get_presentation() -> Dict[str, Any]:
       for a visitor with no stored preference of their own
     - first_run_guide: Whether the web UI offers its first-run guide
     - expand_neighbour_threshold: New neighbours an expand adds without asking
+    - powered_by_link: Whether the web UI's main menu links to the project
     - theme: Design-token overrides for the web UI (keys in THEME_KEYS)
     """
     loader = _get_loader()
@@ -1105,6 +1108,7 @@ def get_presentation() -> Dict[str, Any]:
         "default_chat_collapsed": pres.default_chat_collapsed,
         "first_run_guide": pres.first_run_guide,
         "expand_neighbour_threshold": pres.expand_neighbour_threshold,
+        "powered_by_link": pres.powered_by_link,
         "language_policy": pres.language_policy.model_dump(),
         "widget_url": pres.widget_url,
         "expert_agents": [agent.model_dump() for agent in pres.expert_agents],

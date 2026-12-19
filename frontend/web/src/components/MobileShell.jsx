@@ -102,6 +102,7 @@ function MobileShell({
   onCopyTriggerUrl,
   onOpenSettings,
   onOpenFirstRunGuide,
+  showPoweredByLink,
   onOpenActivity,
   canvasLocked,
   onToggleLock,
@@ -385,6 +386,7 @@ function MobileShell({
             onOpenFirstRunGuide();
           })
         }
+        showPoweredByLink={showPoweredByLink}
         onOpenActivity={() => {
           surface.close();
           onOpenActivity?.();

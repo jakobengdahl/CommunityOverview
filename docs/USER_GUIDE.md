@@ -64,6 +64,11 @@ it; your browser remembers that. Reopen it any time from **Getting started** in 
 session menu (☰). An installation can turn the guide off (see
 [PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
 
+**Powered by CommunityOverview.** The bottom of the session menu (☰) links to the
+open-source project the app is built on, with the app version, so you can run your
+own instance. The link opens in a new tab. An installation can hide it
+(`presentation.powered_by_link`).
+
 ---
 
 ## 2. Working with the graph

@@ -392,6 +392,10 @@
     "group": "Group",
     "webhook": "Webhook"
   },
+  "powered_by": {
+    "title": "Powered by CommunityOverview — open source",
+    "subtitle": "Run your own"
+  },
   "first_run_guide": {
     "title": "Getting started",
     "intro": "This is a knowledge graph: cards are the things in it, and lines show how they relate.",
