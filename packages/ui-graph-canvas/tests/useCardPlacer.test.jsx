@@ -196,6 +196,21 @@ describe('useCardPlacer', () => {
     );
   });
 
+  it('moves a new card drawn in a group box off a card it covers, relative to its box', () => {
+    const anchor = cardNode('a', 0, 0);
+    const box = { id: 'box', type: 'group', position: { x: -40, y: -40 }, width: 400, height: 300 };
+    // Stacked on the anchor and grouped, as an assistant can leave it.
+    const boxed = { ...cardNode('g', 40, 40), parentId: 'box', positionAbsolute: { x: 0, y: 0 } };
+    const { cardPlacerRef } = setup([anchor, box, boxed]);
+    for (const positions of [
+      cardPlacerRef.current.place([{ id: 'g' }], { ignoreIds: ['g'] }),
+      cardPlacerRef.current.resolve([{ id: 'g', x: 40, y: 40 }], { ignoreIds: ['g'] }),
+    ]) {
+      const absolute = { x: positions.g.x - 40, y: positions.g.y - 40, width: 220, height: 100 };
+      expect(overlaps(absolute, { ...anchor.position, width: 220, height: 100 })).toBe(false);
+    }
+  });
+
   it('gives a re-added card a new spot when another card was moved onto its reserved one', () => {
     const anchor = cardNode('a', 0, 0);
     const { cardPlacerRef, draw } = setup([anchor]);

@@ -52,13 +52,14 @@ const centreOf = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
  *   spot: a later place() avoids it, and gives the same card the same
  *   position while nothing laid out has moved onto it. `ignoreIds` are cards
  *   already drawn that are being placed anew, so they are no obstacle; `at`
- *   overrides positions as for rectOf. A card drawn in a group box, new or
- *   fixed, is not moved and gets no position.
+ *   overrides positions as for rectOf. A new card drawn in a group box stays
+ *   there unless it covers another card (then it gets a box-relative
+ *   position off it); a fixed one is not moved.
  * - `resolve(cards, { ignoreIds, at })` → `{ id: {x, y} }` for new cards that
  *   come with positions of their own (`{id, x, y}`, an assistant's layout):
  *   kept as arranged, shifted as a group and then one by one until none
  *   overlaps another card (resolveGroupPlacement). A card drawn in a group
- *   box is not moved and gets no position.
+ *   box stays there unless it covers another card, as in place().
  * - `reveal(ids, anchorIds, onShown)` asks the host to draw those cards
  *   (`ensureDrawn(ids)`) and moves the camera as little as needed to show
  *   them and the anchor nearest them outside the chrome, once drawn; after
@@ -145,6 +146,37 @@ export function useCardPlacer({
     };
   };
 
+  // A new card drawn in a group box keeps its spot unless it covers another
+  // card; then its box's new cards move off together, their own box being no
+  // obstacle, as a position relative to the box (how the box and the session
+  // keep it). The box is not moved or resized, so they can end outside it.
+  const unstackGrouped = (ids, view, others) => {
+    const drawn = new Map(view.layout.map((n) => [n.id, n]));
+    const out = {};
+    for (const boxId of new Set(ids.map((id) => drawn.get(id).parentId))) {
+      const box = drawn.get(boxId);
+      if (!box) continue;
+      const origin = rectOf(box);
+      const mine = ids
+        .filter((id) => drawn.get(id).parentId === boxId)
+        .map((id) => ({ id, ...rectOf(drawn.get(id)) }));
+      const skip = new Set([boxId, ...mine.map((c) => c.id)]);
+      const existing = view.existingRects.filter((_, i) => !skip.has(view.existing[i].id));
+      const moved = resolveGroupPlacement({
+        cards: mine,
+        existing: [...existing, ...others],
+        visibleRect: view.visibleRect,
+      });
+      for (const card of mine) {
+        const pos = moved.get(card.id);
+        if (pos && (pos.x !== card.x || pos.y !== card.y)) {
+          out[card.id] = { x: pos.x - origin.x, y: pos.y - origin.y };
+        }
+      }
+    }
+    return out;
+  };
+
   const tryReveal = () => {
     if (!pendingReveals.current.length) return;
     const { getFlowNodes: read, getViewport: camera, setViewport: move } = live.current;
@@ -209,8 +241,8 @@ export function useCardPlacer({
         const view = readLayout(ignoreIds, at);
         if (!view) return null;
         const { existing, visibleRect } = view;
-        // A card drawn in a group box stays where the box has it (its own
-        // position is relative to the box), as an obstacle, as in resolve().
+        // A card drawn in a group box is placed by unstackGrouped (its own
+        // position is relative to the box); meanwhile it is an obstacle.
         const drawn = new Map(view.layout.map((n) => [n.id, n]));
         const inBox = (n) => drawn.get(n.id)?.parentId;
         const existingRects = [
@@ -280,13 +312,19 @@ export function useCardPlacer({
           const { x, y } = reserved.current.get(n.id).rect;
           placed.set(n.id, { x, y });
         });
-        return Object.fromEntries(placed);
+        const boxed = unstackGrouped(
+          cards.filter(inBox).map((n) => n.id),
+          view,
+          [...fixedRects, ...[...reserved.current.values()].map((r) => r.rect)]
+        );
+        return { ...Object.fromEntries(placed), ...boxed };
       },
       resolve(cards, { ignoreIds = [], at = null } = {}) {
         const view = readLayout(ignoreIds, at);
         if (!view || !cards?.length) return null;
         const drawn = new Map(view.layout.map((n) => [n.id, n]));
-        // A card in a group box stays where the box has it, as an obstacle.
+        // A card in a group box stays where the box has it, as an obstacle,
+        // unless it covers a card (unstackGrouped).
         const grouped = cards.filter((c) => drawn.get(c.id)?.parentId);
         const free = cards.filter((c) => !drawn.get(c.id)?.parentId);
         const sized = free.map((c) => {
@@ -303,17 +341,24 @@ export function useCardPlacer({
         const held = [...reserved.current]
           .filter(([id, r]) => !drawn.has(id) && !ignoreIds.includes(id) && now <= r.expires)
           .map(([, r]) => r.rect);
-        return Object.fromEntries(
-          resolveGroupPlacement({
-            cards: sized,
-            existing: [
-              ...view.existingRects,
-              ...held,
-              ...grouped.map((c) => rectOf(drawn.get(c.id))),
-            ],
-            visibleRect: view.visibleRect,
-          })
-        );
+        const settled = resolveGroupPlacement({
+          cards: sized,
+          existing: [
+            ...view.existingRects,
+            ...held,
+            ...grouped.map((c) => rectOf(drawn.get(c.id))),
+          ],
+          visibleRect: view.visibleRect,
+        });
+        const freeRects = sized.map((c) => ({ ...c, ...settled.get(c.id) }));
+        return {
+          ...Object.fromEntries(settled),
+          ...unstackGrouped(
+            grouped.map((c) => c.id),
+            view,
+            [...held, ...freeRects]
+          ),
+        };
       },
       reveal(ids, anchorIds = [], onShown = null, { at = null } = {}) {
         if (!ids?.length) return;
