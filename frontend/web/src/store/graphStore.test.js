@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import useGraphStore from './graphStore';
+import { setCardPlacerRef } from '../utils/cardPlacement';
 
 const t = (key) => key;
 
@@ -265,5 +266,32 @@ describe('graphStore.setSessionWriteMode', () => {
     expect(useGraphStore.getState().sessionWriteMode).toBe('direct');
     setSessionWriteMode(undefined);
     expect(useGraphStore.getState().sessionWriteMode).toBe('direct');
+  });
+});
+
+describe('graphStore.publishMembership placeNear', () => {
+  afterEach(() => {
+    setCardPlacerRef(null);
+    useGraphStore.getState().setMembershipPublisher(null);
+    useGraphStore.setState({ nodes: [], edges: [], selectedGraphNodes: [] });
+  });
+
+  it('sends the cards placed at their anchor and reveals them once drawn', () => {
+    const placer = { place: vi.fn(() => ({ n: { x: 3, y: 4 } })), reveal: vi.fn() };
+    setCardPlacerRef({ current: placer });
+    const publisher = vi.fn(() => true);
+    useGraphStore.getState().setMembershipPublisher(publisher);
+    useGraphStore.setState({ nodes: [{ id: 'a' }], edges: [], selectedGraphNodes: [] });
+
+    useGraphStore.getState().publishMembership('nodes_added', ['a', 'n'], {
+      nodes: [{ id: 'a' }, { id: 'n' }],
+      placeNear: { ids: ['a'] },
+    });
+    const [, , sent] = publisher.mock.calls[0];
+    expect(sent.nodes).toEqual([{ id: 'a' }, { id: 'n', _savedPosition: { x: 3, y: 4 } }]);
+    expect(placer.reveal).not.toHaveBeenCalled();
+    sent.onDrawn();
+    expect(placer.reveal).toHaveBeenCalledWith(['n'], ['a']);
+    expect(useGraphStore.getState().pulsedNodeIds.n).toBeDefined();
   });
 });

@@ -317,7 +317,9 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         setTimeout(() => setFocusNodeId(node.id), 100);
       } else {
         // Add node and fetch edges connecting it to existing visualization nodes
-        publishMembership('nodes_added', [node.id], { nodes: [node] });
+        // Placed in the middle of the view and revealed there, so no focus
+        // move follows.
+        publishMembership('nodes_added', [node.id], { nodes: [node], placeNear: 'view' });
         try {
           const related = await api.getRelatedNodes(node.id, { depth: 1 });
           if (selectionRef.current !== selectionId) return;
@@ -335,8 +337,6 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
           if (selectionRef.current !== selectionId) return;
           console.error('Error loading edges for node:', err);
         }
-        if (selectionRef.current !== selectionId) return;
-        setTimeout(() => setFocusNodeId(node.id), 100);
       }
 
       setQuery('');

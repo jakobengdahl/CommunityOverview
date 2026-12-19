@@ -285,7 +285,12 @@ export async function expandNode({
       publishMembership(
         'nodes_added',
         result.nodes.map((n) => n.id),
-        { nodes: result.nodes, edges: result.edges || [], draw: addNodesToVisualization }
+        {
+          nodes: result.nodes,
+          edges: result.edges || [],
+          draw: addNodesToVisualization,
+          placeNear: { ids: [nodeId] },
+        }
       );
       if (newCount > 0) {
         showNotification('success', `Added ${newCount} new node${newCount !== 1 ? 's' : ''}`);

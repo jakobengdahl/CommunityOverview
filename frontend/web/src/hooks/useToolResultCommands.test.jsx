@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
 import * as api from '../services/api';
-import { positionNewNodes } from '@community-graph/ui-graph-canvas';
+import { placeNewCards } from '../utils/cardPlacement';
 import useGraphStore from '../store/graphStore';
 import { useToolResultCommands } from './useToolResultCommands';
 
@@ -12,9 +12,13 @@ vi.mock('../services/api', () => ({
   getNodeDetails: vi.fn(),
 }));
 
-vi.mock('@community-graph/ui-graph-canvas', () => ({
-  // Identity-ish: tag nodes so a test can assert positioning ran on them.
-  positionNewNodes: vi.fn((nodes) => nodes.map((n) => ({ ...n, positioned: true }))),
+const reveal = vi.fn();
+vi.mock('../utils/cardPlacement', () => ({
+  // Tag the nodes left to place, so a test can assert placement ran on them.
+  placeNewCards: vi.fn(({ nodes }) => ({
+    nodes: nodes.map((n) => (n._savedPosition ? n : { ...n, positioned: true })),
+    reveal,
+  })),
 }));
 
 vi.mock('../store/graphStore', () => {
@@ -27,6 +31,7 @@ vi.mock('../store/graphStore', () => {
     publishMembership: vi.fn(),
     setHiddenNodeIds: vi.fn(),
     pulseNode: vi.fn(),
+    selectedGraphNodes: [],
   };
   return { default: { getState: vi.fn(() => state) } };
 });
@@ -62,7 +67,6 @@ const render = (opts = {}) =>
     useToolResultCommands({
       sessionId: '1111-2222',
       opStreamReady: false,
-      latestViewport: { current: null },
       ...opts,
     })
   );
@@ -112,9 +116,7 @@ describe('useToolResultCommands.applyToolResultCommand', () => {
         'cmd-1'
       )
     );
-    expect(positionNewNodes).toHaveBeenCalledTimes(1);
-    const [filtered] = positionNewNodes.mock.calls[0];
-    expect(filtered.map((n) => n.id)).toEqual(['n1']);
+    expect(placeNewCards).toHaveBeenCalledTimes(1);
     expect(store().addNodesToVisualization).toHaveBeenCalledWith(
       [
         { id: 'n0', type: 'Goal', _savedPosition: { x: 5, y: 6 } },
@@ -124,20 +126,23 @@ describe('useToolResultCommands.applyToolResultCommand', () => {
     );
   });
 
-  it('add_to_visualization uses the latest viewport centre when available', () => {
-    const latestViewport = { current: { x: 10, y: 20, zoom: 2 } };
-    const { result } = render({ latestViewport });
+  it('add_to_visualization places at the assistant anchor and reveals after drawing', () => {
+    store().selectedGraphNodes = [{ id: 'existing' }];
+    const { result } = render();
     act(() =>
       result.current.applyToolResultCommand(
         { action: 'add_to_visualization', nodes: [{ id: 'n1', type: 'Goal' }] },
         'cmd-1'
       )
     );
-    const opts = positionNewNodes.mock.calls[0][3];
-    expect(opts.viewportCenter).toEqual({
-      x: (window.innerWidth / 2 - 10) / 2,
-      y: (window.innerHeight / 2 - 20) / 2,
-    });
+    store().selectedGraphNodes = [];
+    expect(placeNewCards).toHaveBeenCalledWith(
+      expect.objectContaining({ anchor: 'assistant', selectedIds: ['existing'] })
+    );
+    expect(reveal).toHaveBeenCalledWith(store().pulseNode);
+    expect(store().addNodesToVisualization.mock.invocationCallOrder[0]).toBeLessThan(
+      reveal.mock.invocationCallOrder[0]
+    );
   });
 
   it('load_visualization in a session swaps only the nodes, at the layout it stored', () => {
@@ -223,7 +228,7 @@ describe('useToolResultCommands.applyToolResultCommand', () => {
     );
     // Additive default: nodes are merged in, the existing view is never cleared
     // or replaced. This is the guard against a plain "add X" wiping the canvas.
-    expect(positionNewNodes).toHaveBeenCalledTimes(1);
+    expect(placeNewCards).toHaveBeenCalledTimes(1);
     expect(store().addNodesToVisualization).toHaveBeenCalledWith(
       [{ id: 'n1', type: 'Goal', positioned: true }],
       []

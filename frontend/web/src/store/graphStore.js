@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { placeNewCards } from '../utils/cardPlacement';
 
 const FEDERATION_DEPTH_STORAGE_KEY = 'federation_depth';
 const SHOW_MINIMAP_STORAGE_KEY = 'show_minimap';
@@ -409,13 +410,32 @@ const useGraphStore = create((set, get) => ({
    * has. With no session to send to, the change is applied here at once,
    * drawing with `draw` when given. A replace's `view` layout goes with it to
    * the session; returns whether it was sent, so a caller applies it locally
-   * otherwise.
+   * otherwise. `placeNear` (an add's anchor, see placeNewCards) places the
+   * cards new to the view near it and reveals them once drawn.
    */
   publishMembership: (
     op,
     nodeIds,
-    { nodes = [], edges = [], onDrawn = null, draw = null, view = null } = {}
+    { nodes = [], edges = [], onDrawn = null, draw = null, view = null, placeNear = null } = {}
   ) => {
+    if (op === 'nodes_added' && placeNear && nodes.length) {
+      const before = get();
+      const placed = placeNewCards({
+        nodes,
+        viewNodes: before.nodes,
+        edges: [...before.edges, ...edges],
+        selectedIds: before.selectedGraphNodes.map((n) => n.id),
+        anchor: placeNear,
+      });
+      nodes = placed.nodes;
+      if (placed.reveal) {
+        const drawn = onDrawn;
+        onDrawn = () => {
+          placed.reveal(get().pulseNode);
+          drawn?.();
+        };
+      }
+    }
     if (membershipPublisher?.(op, nodeIds, { nodes, edges, onDrawn, view })) return true;
     const state = get();
     const dropped =

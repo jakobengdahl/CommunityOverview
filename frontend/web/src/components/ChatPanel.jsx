@@ -10,7 +10,6 @@ import {
 import useGraphStore, { isStaleSessionEpoch } from '../store/graphStore';
 import { useI18n } from '../i18n';
 import * as api from '../services/api';
-import { positionNewNodes } from '@community-graph/ui-graph-canvas';
 import ExpertAgentSelector from './ExpertAgentSelector';
 import { buildExpertCommands } from '../commands/appCommands';
 import { useRegisterCommands } from '../commands/commandRegistry';
@@ -71,7 +70,6 @@ function ChatPanel({
     addChatMessage,
     updateChatMessage,
     nodes,
-    edges,
     publishMembership,
     clearVisualization,
     chatPanelOpen,
@@ -221,13 +219,10 @@ function ChatPanel({
     const addNodesToView = (result) => {
       if (!(result.nodes && result.nodes.length > 0)) return;
       const filteredNodes = filterCommunityNodes(result.nodes);
-      const currentNodes = useGraphStore.getState().nodes;
-      const allEdges = [...edges, ...(result.edges || [])];
-      const positionedNodes = positionNewNodes(filteredNodes, currentNodes, allEdges);
       publishMembership(
         'nodes_added',
-        positionedNodes.map((n) => n.id),
-        { nodes: positionedNodes, edges: result.edges || [] }
+        filteredNodes.map((n) => n.id),
+        { nodes: filteredNodes, edges: result.edges || [], placeNear: 'assistant' }
       );
     };
     if (toolResult.action === 'save_view' || toolResult.action === 'save_visualization') {
@@ -501,13 +496,14 @@ function ChatPanel({
 
       if (response.toolResult?.nodes) {
         const filteredNodes = filterCommunityNodes(response.toolResult.nodes);
-        const currentNodes = useGraphStore.getState().nodes;
-        const allEdges = [...edges, ...(response.toolResult.edges || [])];
-        const positionedNodes = positionNewNodes(filteredNodes, currentNodes, allEdges);
         publishMembership(
           'nodes_added',
-          positionedNodes.map((n) => n.id),
-          { nodes: positionedNodes, edges: response.toolResult.edges || [] }
+          filteredNodes.map((n) => n.id),
+          {
+            nodes: filteredNodes,
+            edges: response.toolResult.edges || [],
+            placeNear: 'assistant',
+          }
         );
       }
     } catch (err) {
