@@ -1612,13 +1612,9 @@ function GraphCanvasInner({
         },
         // A free-text label says more than the schema type, so it wins when set.
         label: staged ? `${edgeText} · ${stagedLabels[staged] || staged}` : edgeText,
-        // Resting label colours follow the canvas theme (GraphCanvas.css); an
-        // inline fill would pin them to one theme.
-        labelStyle: {
-          ...(staged ? { fill: STAGED_EDGE_COLOR } : null),
-          fontSize: 10,
-          fontWeight: 500,
-        },
+        // Label colours, staged amber included, follow the canvas theme
+        // (GraphCanvas.css); an inline fill would pin them to one theme.
+        labelStyle: { fontSize: 10, fontWeight: 500 },
       };
     });
   }, [visibleEdges, dimmedEdgeIds, edgeIntensity, stagedStates, stagedLabels]);

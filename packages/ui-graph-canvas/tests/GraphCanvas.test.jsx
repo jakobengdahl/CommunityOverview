@@ -432,16 +432,29 @@ describe('GraphCanvas', () => {
     );
   });
 
-  it("draws an unlabelled edge's type, legible at rest on the canvas in every theme", () => {
-    render(<GraphCanvas nodes={sampleNodes} edges={[{ ...sampleEdges[0], label: '  ' }]} />);
+  it("draws an edge's type, staged or not, legible at rest on the canvas in every theme", () => {
+    const staged = { ...sampleEdges[0], id: 'edge-2', source: 'node-2', target: 'node-1' };
+    render(
+      <GraphCanvas
+        nodes={sampleNodes}
+        edges={[{ ...sampleEdges[0], label: '  ' }, staged]}
+        stagedStates={{ nodes: {}, edges: { 'edge-2': 'created' } }}
+      />
+    );
     const edge = screen.getByTestId('edge-edge-1');
     expect(edge.textContent).toBe('RELATES_TO');
     // An inline fill would pin the colour to one theme over the CSS below.
     expect(edge.dataset.labelFill).toBe('');
+    const stagedEdge = screen.getByTestId('edge-edge-2');
+    expect(stagedEdge.dataset.labelFill).toBe('');
+    expect(stagedEdge.classList.contains('staged-edge')).toBe(true);
 
     const css = readFileSync(
       new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
       'utf8'
+    );
+    expect(css).toMatch(
+      /\.staged-edge \.react-flow__edge-text \{\s*fill: var\(--graph-edge-label-staged\);/
     );
     const themes = [...css.matchAll(/\.graph-canvas-container[\w.-]* \{([^}]*)\}/g)]
       .map(([, body]) => body)
@@ -459,8 +472,10 @@ describe('GraphCanvas', () => {
     for (const body of themes) {
       const canvas = value(body, 'background');
       expect(value(body, '--graph-edge-label-bg')).toBe(canvas);
-      const text = blend(value(body, '--graph-edge-label-text'), canvas, EDGE_LABEL_OPACITY);
-      expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(2.5);
+      for (const prop of ['--graph-edge-label-text', '--graph-edge-label-staged']) {
+        const text = blend(value(body, prop), canvas, EDGE_LABEL_OPACITY);
+        expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(2.5);
+      }
     }
   });
 

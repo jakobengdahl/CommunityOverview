@@ -4,9 +4,11 @@
   position: relative;
   background: #1a1a1a;
   /* An edge label's box is the canvas colour, so it masks the line without
-     reading as a grey chip; the text is muted next to node text. */
+     reading as a grey chip; the text is muted next to node text. Staged
+     labels keep the staged amber, darkened on light canvases to stay legible. */
   --graph-edge-label-text: #999;
   --graph-edge-label-bg: #1a1a1a;
+  --graph-edge-label-staged: #f0b429;
   overflow: hidden;
 }
 
@@ -265,6 +267,10 @@ body.graph-suppress-selection * {
   fill: var(--graph-edge-label-text);
 }
 
+.graph-canvas-container .react-flow__edge.staged-edge .react-flow__edge-text {
+  fill: var(--graph-edge-label-staged);
+}
+
 .graph-canvas-container .react-flow__edge-textbg {
   fill: var(--graph-edge-label-bg);
   fill-opacity: 0.85;
@@ -399,6 +405,7 @@ body.graph-suppress-selection * {
     background: #f5f5f5;
     --graph-edge-label-text: #555;
     --graph-edge-label-bg: #f5f5f5;
+    --graph-edge-label-staged: #805400;
   }
 
   .graph-lazy-load-info {
@@ -434,12 +441,14 @@ body.graph-suppress-selection * {
   background: #1a1a1a;
   --graph-edge-label-text: #999;
   --graph-edge-label-bg: #1a1a1a;
+  --graph-edge-label-staged: #f0b429;
 }
 
 .graph-canvas-container.graph-card-theme-light {
   background: #f5f5f5;
   --graph-edge-label-text: #555;
   --graph-edge-label-bg: #f5f5f5;
+  --graph-edge-label-staged: #805400;
 }
 
 .federation-depth-control {
