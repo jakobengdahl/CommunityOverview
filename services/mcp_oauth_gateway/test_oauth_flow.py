@@ -21,6 +21,7 @@ import urllib.parse
 from unittest.mock import AsyncMock, patch, MagicMock
 
 import jwt
+import pytest
 
 # Set required env vars before importing config (it reads them at import time)
 os.environ.setdefault("GOOGLE_OAUTH_CLIENT_ID", "test-client-id")
@@ -38,6 +39,15 @@ from fastapi.testclient import TestClient
 from main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_authorize_state():
+    """Every test starts with an empty /authorize rate budget and pending store."""
+    import main
+
+    main._authorize_buckets.clear()
+    auth._pending_store.clear()
 
 
 def _issue_code(email, code_challenge, redirect_uri, client_id="", resource=None, scope=None):
@@ -300,6 +310,23 @@ class TestAuthorizeEndpoint(unittest.TestCase):
     def test_rejects_missing_pkce_or_client_id(self):
         assert _authorize(code_challenge="").status_code == 400
         assert _authorize(client_id="").status_code == 400
+
+    def test_burst_from_one_ip_is_throttled_before_creating_pending_state(self):
+        import main
+
+        for _ in range(int(main.RATE_CAPACITY)):
+            assert _authorize().status_code == 302
+        pending = len(auth._pending_store)
+        assert _authorize().status_code == 429
+        assert len(auth._pending_store) == pending
+
+    def test_full_pending_store_refuses_with_temporarily_unavailable(self):
+        with patch.object(config, "GATEWAY_MAX_PENDING_AUTHORIZATIONS", 1):
+            assert _authorize().status_code == 302
+            resp = _authorize()
+        assert resp.headers["location"].startswith(CLAUDE_CALLBACK)
+        assert _redirect_params(resp)["error"] == "temporarily_unavailable"
+        assert len(auth._pending_store) == 1
 
     def test_redirect_uri_must_match_a_listed_uri_exactly(self):
         for uri in ("https://evil.example.com/callback", CLAUDE_CALLBACK + "x",
@@ -1693,7 +1720,7 @@ class TestRegisterRateLimit(unittest.TestCase):
         headers = {"X-Forwarded-For": "203.0.113.7"}
         body = {"redirect_uris": ["https://a/cb"]}
         # The burst capacity worth of requests succeed...
-        for _ in range(int(main.REGISTER_RATE_CAPACITY)):
+        for _ in range(int(main.RATE_CAPACITY)):
             assert client.post("/register", json=body, headers=headers).status_code == 201
         # ...the next one, before the bucket refills, is throttled.
         assert client.post("/register", json=body, headers=headers).status_code == 429
@@ -1765,10 +1792,10 @@ class TestRegisterBucketBounds(unittest.TestCase):
         now = _time.monotonic()
         # Simulate an active many-IP flood: every bucket is fresh (not idle), so
         # idle eviction frees nothing and the hard cap must kick in.
-        for i in range(main._MAX_REGISTER_BUCKETS + 500):
+        for i in range(main._MAX_BUCKETS + 500):
             main._register_buckets[f"ip-{i}"] = (0.0, now)
-        main._prune_register_buckets(now)
-        assert len(main._register_buckets) < main._MAX_REGISTER_BUCKETS
+        main._prune_buckets(main._register_buckets, now)
+        assert len(main._register_buckets) < main._MAX_BUCKETS
         main._register_buckets.clear()
 
     def test_prune_drops_idle_buckets_first(self):
@@ -1777,13 +1804,13 @@ class TestRegisterBucketBounds(unittest.TestCase):
 
         now = _time.monotonic()
         # Fill to the cap with idle entries plus a few fresh ones.
-        for i in range(main._MAX_REGISTER_BUCKETS):
-            main._register_buckets[f"idle-{i}"] = (5.0, now - main._REGISTER_BUCKET_IDLE_TTL - 10)
+        for i in range(main._MAX_BUCKETS):
+            main._register_buckets[f"idle-{i}"] = (5.0, now - main._BUCKET_IDLE_TTL - 10)
         main._register_buckets["fresh"] = (5.0, now)
-        main._prune_register_buckets(now)
+        main._prune_buckets(main._register_buckets, now)
         # The fresh key survives; idle keys are reclaimed.
         assert "fresh" in main._register_buckets
-        assert len(main._register_buckets) < main._MAX_REGISTER_BUCKETS
+        assert len(main._register_buckets) < main._MAX_BUCKETS
         main._register_buckets.clear()
 
 
@@ -1798,10 +1825,12 @@ class TestDiscovery(unittest.TestCase):
             body = client.get(path).json()
             assert body["resource"] == resource, path
             assert body["authorization_servers"] == [config.PUBLIC_BASE_URL], path
-            assert body["scopes_supported"] == list(config.MCP_SCOPES), path
+            # Core does not enforce scopes yet (ADR 0017), so none are advertised.
+            assert "scopes_supported" not in body, path
 
     def test_authorization_server_metadata_advertises_rfc9207(self):
         body = client.get("/.well-known/oauth-authorization-server").json()
+        assert "scopes_supported" not in body
         assert body["authorization_response_iss_parameter_supported"] is True
         assert body["code_challenge_methods_supported"] == ["S256"]
 
@@ -1815,7 +1844,7 @@ class TestDiscovery(unittest.TestCase):
             assert resp.status_code == 401, (method, path)
             expected = main.MCP_PRM_URL if path == "/mcp" else main.MCP_SSE_PRM_URL
             challenge = resp.headers["www-authenticate"]
-            assert challenge.startswith(f'Bearer resource_metadata="{expected}"'), (method, path)
+            assert challenge == f'Bearer resource_metadata="{expected}"', (method, path)
 
 
 class TestResourceBinding(unittest.TestCase):

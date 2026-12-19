@@ -84,13 +84,14 @@ PUBLIC_BASE_URL: str = _required("PUBLIC_BASE_URL").rstrip("/")
 # TCP port the server listens on
 PORT: int = int(_optional("PORT", "8080"))
 
-# Number of trusted reverse-proxy hops in front of /register, used to pick the
-# real client IP from X-Forwarded-For for rate limiting. 1 (default) suits a
-# direct Cloud Run *.run.app ingress, where the real client is the right-most
-# XFF entry. Behind an additional Google external HTTPS load balancer set 2 (the
-# LB appends the client IP, then Cloud Run appends the LB/GFE IP). The key is
-# read as the Nth entry from the right, so client-supplied entries further left
-# are ignored and cannot be spoofed to mint a fresh rate-limit budget.
+# Number of trusted reverse-proxy hops in front of /register and /authorize,
+# used to pick the real client IP from X-Forwarded-For for rate limiting. 1
+# (default) suits a direct Cloud Run *.run.app ingress, where the real client
+# is the right-most XFF entry. Behind an additional Google external HTTPS load
+# balancer set 2 (the LB appends the client IP, then Cloud Run appends the
+# LB/GFE IP). The key is read as the Nth entry from the right, so
+# client-supplied entries further left are ignored and cannot be spoofed to
+# mint a fresh rate-limit budget.
 TRUSTED_PROXY_HOPS: int = int(_optional("TRUSTED_PROXY_HOPS", "1"))
 
 # Comma-separated list of allowed CORS origins (default: wildcard).
@@ -159,12 +160,21 @@ MCP_RESOURCE: str = PUBLIC_BASE_URL + "/mcp"
 MCP_SSE_RESOURCE: str = PUBLIC_BASE_URL + "/mcp/sse"
 MCP_RESOURCES = (MCP_RESOURCE, MCP_SSE_RESOURCE)
 
-# Scopes a token can carry. Until per-user caps exist every allow-listed user
-# may hold all of them.
+# Scopes a token can carry. The core does not enforce them yet (ADR 0017), so
+# the gateway does not advertise them in metadata or 401 challenges; a token's
+# scope claim is informational. Until per-user caps exist every allow-listed
+# user may hold all of them.
 MCP_SCOPES = ("mcp:read", "mcp:write", "mcp:attachments")
 
 # How long a started authorization may wait for the identity provider's callback.
 PENDING_AUTHORIZATION_TTL_SECONDS: int = 600
+
+# Cap on authorizations waiting for that callback, so the unauthenticated
+# /authorize endpoint cannot grow the store without bound. When full, /authorize
+# answers temporarily_unavailable until entries complete or expire.
+GATEWAY_MAX_PENDING_AUTHORIZATIONS: int = int(
+    _optional("GATEWAY_MAX_PENDING_AUTHORIZATIONS", "5000")
+)
 
 # Core assertion (X-CommunityOverview-Gateway-Assertion): a short-lived ES256
 # JWT naming the end user, minted per proxied request so the upstream core can

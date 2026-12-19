@@ -106,19 +106,20 @@ dcr_clients: dict[str, dict] = {}
 MAX_DCR_CLIENTS = 1000
 DCR_CLIENT_TTL_SECONDS = 30 * 24 * 3600  # 30 days
 
-# Per-client-IP token-bucket rate limit on the unauthenticated /register
-# endpoint so it cannot be flooded (the store cap above bounds memory; this
-# bounds request rate). Legitimate MCP clients register once per connection, so
-# a generous budget never affects them.
-REGISTER_RATE_CAPACITY = 20.0  # burst
-REGISTER_RATE_REFILL_PER_SEC = 0.2  # ~12 registrations/min sustained
-_REGISTER_BUCKET_IDLE_TTL = 3600.0  # drop an IP's bucket after 1 h of silence
-# Hard ceiling on the bucket map so the limiter's own state cannot be grown
+# Per-client-IP token-bucket rate limits on the unauthenticated /register and
+# /authorize endpoints so they cannot be flooded (the store caps bound memory;
+# these bound request rate). Legitimate MCP clients register and authorize a
+# handful of times per connection, so a generous budget never affects them.
+RATE_CAPACITY = 20.0  # burst
+RATE_REFILL_PER_SEC = 0.2  # ~12 requests/min sustained
+_BUCKET_IDLE_TTL = 3600.0  # drop an IP's bucket after 1 h of silence
+# Hard ceiling on each bucket map so the limiter's own state cannot be grown
 # without bound by a many-IP (distributed) flood, where idle eviction alone
 # frees nothing because every bucket is fresh. Mirrors the dcr_clients cap.
-_MAX_REGISTER_BUCKETS = 20_000
+_MAX_BUCKETS = 20_000
 
 _register_buckets: dict[str, tuple[float, float]] = {}  # ip -> (tokens, last_ts)
+_authorize_buckets: dict[str, tuple[float, float]] = {}  # ip -> (tokens, last_ts)
 
 
 def _client_ip(request: Request) -> str:
@@ -138,37 +139,34 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _prune_register_buckets(now: float) -> None:
-    """Bound the bucket map: drop idle keys, then hard-evict oldest if still over."""
-    if len(_register_buckets) < _MAX_REGISTER_BUCKETS:
+def _prune_buckets(buckets: dict[str, tuple[float, float]], now: float) -> None:
+    """Bound a bucket map: drop idle keys, then hard-evict oldest if still over."""
+    if len(buckets) < _MAX_BUCKETS:
         return
-    cutoff = now - _REGISTER_BUCKET_IDLE_TTL
-    for stale in [ip for ip, (_, ts) in _register_buckets.items() if ts < cutoff]:
-        del _register_buckets[stale]
-    if len(_register_buckets) >= _MAX_REGISTER_BUCKETS:
+    cutoff = now - _BUCKET_IDLE_TTL
+    for stale in [ip for ip, (_, ts) in buckets.items() if ts < cutoff]:
+        del buckets[stale]
+    if len(buckets) >= _MAX_BUCKETS:
         # Active many-IP flood: nothing is idle, so evict oldest-seen first.
-        overflow = len(_register_buckets) - _MAX_REGISTER_BUCKETS + 1
-        for ip, _entry in sorted(
-            _register_buckets.items(), key=lambda kv: kv[1][1]
-        )[:overflow]:
-            del _register_buckets[ip]
+        overflow = len(buckets) - _MAX_BUCKETS + 1
+        for ip, _entry in sorted(buckets.items(), key=lambda kv: kv[1][1])[:overflow]:
+            del buckets[ip]
 
 
-def _check_register_rate(request: Request) -> None:
+def _check_rate(
+    buckets: dict[str, tuple[float, float]], request: Request, detail: str
+) -> None:
     """Consume one token for the caller's IP, raising 429 when the budget is spent."""
     now = time.monotonic()
-    _prune_register_buckets(now)
+    _prune_buckets(buckets, now)
 
     ip = _client_ip(request)
-    tokens, last = _register_buckets.get(ip, (REGISTER_RATE_CAPACITY, now))
-    tokens = min(
-        REGISTER_RATE_CAPACITY,
-        tokens + (now - last) * REGISTER_RATE_REFILL_PER_SEC,
-    )
+    tokens, last = buckets.get(ip, (RATE_CAPACITY, now))
+    tokens = min(RATE_CAPACITY, tokens + (now - last) * RATE_REFILL_PER_SEC)
     if tokens < 1.0:
-        _register_buckets[ip] = (tokens, now)
-        raise HTTPException(status_code=429, detail="registration rate limit exceeded")
-    _register_buckets[ip] = (tokens - 1.0, now)
+        buckets[ip] = (tokens, now)
+        raise HTTPException(status_code=429, detail=detail)
+    buckets[ip] = (tokens - 1.0, now)
 
 
 def _prune_dcr_clients() -> None:
@@ -278,7 +276,7 @@ async def register_client(
 
     No client_secret is issued – PKCE (S256) is the security mechanism.
     """
-    _check_register_rate(request)
+    _check_rate(_register_buckets, request, "registration rate limit exceeded")
 
     if not body.redirect_uris:
         raise HTTPException(status_code=400, detail="redirect_uris is required and must not be empty")
@@ -333,7 +331,6 @@ def _protected_resource_metadata(resource: str) -> dict:
         "resource": resource,
         "authorization_servers": [config.PUBLIC_BASE_URL],
         "bearer_methods_supported": ["header"],
-        "scopes_supported": list(config.MCP_SCOPES),
     }
 
 
@@ -361,7 +358,6 @@ async def oauth_metadata() -> JSONResponse:
             "registration_endpoint": config.PUBLIC_BASE_URL + "/register",
             "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code"],
-            "scopes_supported": list(config.MCP_SCOPES),
             "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none"],
             # RFC 9207: every authorization response carries iss, which lets
@@ -401,6 +397,8 @@ async def authorize(
     Errors before the client and redirect_uri check out are answered here and
     never redirected; later ones go back to the client with ``iss``.
     """
+    _check_rate(_authorize_buckets, request, "authorization rate limit exceeded")
+
     # PKCE is mandatory
     if not code_challenge:
         raise HTTPException(status_code=400, detail="code_challenge is required")
@@ -427,17 +425,24 @@ async def authorize(
     # (OIDC replay defence). Everything else stays server-side; only the
     # pending request's opaque id travels through Google as state.
     nonce = str(uuid.uuid4())
-    state_id = auth.start_pending_authorization(
-        auth.PendingAuthorization(
-            client_id=client_id,
-            redirect_uri=redirect_uri,
-            client_state=state,
-            code_challenge=code_challenge,
-            resource=granted_resource,
-            scope=auth.grant_scope(scope),
-            nonce=nonce,
+    try:
+        state_id = auth.start_pending_authorization(
+            auth.PendingAuthorization(
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                client_state=state,
+                code_challenge=code_challenge,
+                resource=granted_resource,
+                scope=auth.grant_scope(scope),
+                nonce=nonce,
+            )
         )
-    )
+    except auth.PendingAuthorizationsFull:
+        logger.warning("Pending authorization store full; refusing /authorize")
+        return _authorization_redirect(
+            redirect_uri, error="temporarily_unavailable", state=state,
+            error_description="too many authorizations in progress, try again later",
+        )
 
     google_url = auth.build_google_auth_url(state=state_id, nonce=nonce)
 
@@ -603,10 +608,7 @@ def _matches_static_api_key(token: str | None) -> bool:
 
 def _unauthorized(detail: str, resource_metadata: str) -> HTTPException:
     """401 whose challenge points the client at the metadata of the resource it called."""
-    challenge = (
-        f'Bearer resource_metadata="{resource_metadata}", '
-        f'scope="{" ".join(config.MCP_SCOPES)}"'
-    )
+    challenge = f'Bearer resource_metadata="{resource_metadata}"'
     return HTTPException(
         status_code=401, detail=detail, headers={"WWW-Authenticate": challenge}
     )

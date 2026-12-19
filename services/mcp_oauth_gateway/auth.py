@@ -113,10 +113,20 @@ class PendingAuthorization:
 _pending_store: Dict[str, PendingAuthorization] = {}
 
 
+class PendingAuthorizationsFull(Exception):
+    """The pending-authorization store is at ``GATEWAY_MAX_PENDING_AUTHORIZATIONS``."""
+
+
 def start_pending_authorization(pending: PendingAuthorization) -> str:
-    """Store *pending* and return the opaque id to pass upstream as ``state``."""
+    """Store *pending* and return the opaque id to pass upstream as ``state``.
+
+    Refuses rather than evicts when full, so a flood cannot cancel logins
+    already waiting at the identity provider.
+    """
     for key in [k for k, v in _pending_store.items() if v.is_expired()]:
         del _pending_store[key]
+    if len(_pending_store) >= config.GATEWAY_MAX_PENDING_AUTHORIZATIONS:
+        raise PendingAuthorizationsFull()
     state_id = secrets.token_urlsafe(32)
     _pending_store[state_id] = pending
     return state_id
