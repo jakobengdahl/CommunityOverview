@@ -1,4 +1,5 @@
 # covers: backend/llm/language_policy.py, backend/llm/user_guidance.py
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,8 @@ from backend.llm.language_policy import (
     get_language_policy,
 )
 from backend.llm.user_guidance import (
+    COPY_LINK_LABEL,
+    RECENT_SESSIONS_LABEL,
     describe_write_mode,
     format_user_guidance,
     format_view_change_guidance,
@@ -99,6 +102,8 @@ def test_mcp_instructions_state_the_configured_default_write_mode():
 
     assert format_user_guidance(WRITE_MODE_STAGED) in staged
     assert describe_write_mode(WRITE_MODE_STAGED) in staged
+    # Shared visibility is stated only for writes that land in the shared graph.
+    assert describe_write_mode(WRITE_MODE_DIRECT) not in staged
     assert describe_write_mode(WRITE_MODE_DIRECT) != describe_write_mode(
         WRITE_MODE_STAGED
     )
@@ -120,3 +125,12 @@ def test_chat_turn_reports_the_sessions_actual_write_mode(mode):
     context = ChatService._format_write_mode_context(chat, "sid")
 
     assert describe_write_mode(mode) in context
+
+
+def test_user_guidance_names_session_controls_by_their_web_app_labels():
+    """Copy link and Recent sessions are named as the session menu shows them."""
+    en_path = Path(__file__).parents[2] / "frontend/web/src/i18n/en.json"
+    sessions = json.loads(en_path.read_text(encoding="utf-8"))["sessions"]
+
+    assert sessions["copy_link"] == COPY_LINK_LABEL
+    assert sessions["recent_sessions"] == RECENT_SESSIONS_LABEL

@@ -13,8 +13,14 @@ _WRITE_MODE_LINES = {
         "Writes in this session are staged: they stay in the session and are "
         "not in the shared graph until someone merges them in the web app."
     ),
-    None: "Writes go straight into the shared graph.",
+    None: "Writes go straight into the shared graph, visible to everyone using it.",
 }
+
+# UI labels the guidance names; they must match the web app's
+# sessions.copy_link and sessions.recent_sessions strings. Copy link lives in
+# each session's actions menu, the one place every layout (mobile too) has it.
+COPY_LINK_LABEL = "Copy link"
+RECENT_SESSIONS_LABEL = "Recent sessions"
 
 
 def describe_write_mode(write_mode: Optional[str]) -> str:
@@ -43,13 +49,12 @@ def format_user_guidance(default_write_mode: Optional[str] = None) -> str:
         "- After creating a session or node, give the user the link the "
         "result provides (such as session_url), unchanged. If there is none, "
         "tell them to open the web app and find it by name: nodes with "
-        "search, sessions in 'Recent sessions'.\n"
+        f"search, sessions in '{RECENT_SESSIONS_LABEL}'.\n"
         "- To share work or return to it, point to the current session: its "
-        "session_url when a result provides one, otherwise 'Copy link' next "
-        "to the session name in the header. Suggest naming the session so it "
-        "is easy to find in 'Recent sessions'. Do not suggest saved views.\n"
-        "- Edits to the graph are visible to everyone using this graph; the "
-        "session is the user's own view of it.\n"
+        f"session_url when a result provides one, otherwise '{COPY_LINK_LABEL}' "
+        f"in that session's actions menu in '{RECENT_SESSIONS_LABEL}'. Suggest "
+        "naming the session so it is easy to find there. The session is the "
+        "user's own view of the graph. Do not suggest saved views.\n"
     )
 
 
