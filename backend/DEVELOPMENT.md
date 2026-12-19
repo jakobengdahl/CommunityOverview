@@ -1414,7 +1414,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `show_graph_widget` | Search nodes projected to canvas fields and edges, returned with an MCP Apps UI link (`_meta.ui.resourceUri` → `ui://community-graph/graph-widget.html`) so Claude/ChatGPT render the interactive widget; MCP only, not in the chat/REST tool map |
 | `get_node_details` | Get full details for a node |
 | `get_related_nodes` | Get nodes connected through visible nodes only |
-| `find_similar_nodes` | Find nodes with similar names |
+| `find_similar_nodes` | Find nodes with similar names; an exact case-insensitive name or alias match scores 1.0 (`match_reason` says which) and ranks first |
 | `add_nodes` | Add new nodes and edges. A node `id` that is neither a UUID nor an existing node's is a placeholder: the server assigns the id, edges in the same call (and a SavedView's `metadata.node_ids`) follow it, and `id_mapping` maps placeholder to id. The in-app assistant does the same; REST `POST /api/nodes` keeps supplied ids |
 | `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship; `agent_mode` `manual` (default, `task_prompt`), `built_in` (`built_in_id`) or `external` (`external.connector_id`, `external.secret_ref`) |
 | `get_agent_modes` | Agent modes and their configured choices; with `agent_id`, that Agent's availability (MCP only) |

@@ -33,6 +33,7 @@ from backend.config.model_profiles import (
 )
 from backend.llm.language_policy import format_language_policy_for_prompt
 from backend.llm.user_guidance import (
+    format_existing_node_guidance,
     format_user_guidance,
     format_view_change_guidance,
 )
@@ -243,6 +244,7 @@ def _build_system_prompt() -> str:
         language_policy_section=language_policy_section,
         user_guidance_section=format_user_guidance(),
         view_change_section=format_view_change_guidance("chat"),
+        existing_node_section=format_existing_node_guidance(),
         write_verification_section=_WRITE_VERIFICATION_SECTION,
         prompt_suffix=prompt_suffix,
     )
@@ -516,8 +518,9 @@ Examples (Swedish) — questions answer only; a request to add or show adds:
 - "lagg till SCB" -> search_graph(query="SCB", action="add_to_visualization") OR
   search_graph(query="Statistiska centralbyran", action="add_to_visualization")
 
+{existing_node_section}
 WORKFLOW FOR ADDING NODES:
-1. FIRST: Run find_similar_nodes_batch() for ALL new nodes to check for duplicates (ONE call)
+1. FIRST: Run find_similar_nodes_batch() for ALL new nodes and their name variants to check for duplicates (ONE call)
 2. Present the batch results with similarity information
 3. SUGGEST 3-5 relevant tags for each new node based on:
    - Existing tags in the graph (from similar nodes)
@@ -1371,7 +1374,7 @@ class ChatProcessor:
             },
             {
                 "name": "find_similar_nodes",
-                "description": "Find similar nodes based on name for duplicate detection. Use this BEFORE proposing to add a new node.",
+                "description": "Find similar nodes based on name for duplicate detection. Use this BEFORE proposing to add a new node. An exact name or alias match scores 1.0 and comes first.",
                 "input_schema": {
                     "type": "object",
                     "properties": {

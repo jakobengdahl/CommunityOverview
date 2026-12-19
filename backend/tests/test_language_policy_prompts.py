@@ -16,6 +16,7 @@ from backend.llm.user_guidance import (
     COPY_LINK_LABEL,
     RECENT_SESSIONS_LABEL,
     describe_write_mode,
+    format_existing_node_guidance,
     format_user_guidance,
     format_view_change_guidance,
 )
@@ -92,6 +93,8 @@ def test_chat_prompt_and_mcp_instructions_share_policy_and_user_guidance():
     assert format_user_guidance() in instructions
     assert format_view_change_guidance("chat") in prompt
     assert format_view_change_guidance("mcp") in instructions
+    assert format_existing_node_guidance() in prompt
+    assert format_existing_node_guidance() in instructions
 
 
 def test_mcp_instructions_state_the_configured_default_write_mode():
