@@ -13,6 +13,14 @@ from typing import Optional
 from pathlib import Path
 
 
+def _strict_bool(name: str, default: str) -> bool:
+    """Read a ``true``/``false`` setting (any case); anything else is a startup error."""
+    value = os.getenv(name, default).strip().lower()
+    if value not in ("true", "false"):
+        raise ValueError(f"{name} must be true or false")
+    return value == "true"
+
+
 @dataclass
 class AppConfig:
     """Configuration for the app host server."""
@@ -276,6 +284,36 @@ class AppConfig:
         )
     )
 
+    # MCP OAuth gateway user assertions (ADR 0017). Verification is configured
+    # when issuer, audience and JWKS (a file path or an https:// URL) are all
+    # set; setting only some of them is a startup error.
+    mcp_gateway_issuer: Optional[str] = field(
+        default_factory=lambda: os.getenv("MCP_GATEWAY_ISSUER") or None
+    )
+    mcp_gateway_audience: Optional[str] = field(
+        default_factory=lambda: os.getenv("MCP_GATEWAY_AUDIENCE") or None
+    )
+    mcp_gateway_jwks: Optional[str] = field(
+        default_factory=lambda: os.getenv("MCP_GATEWAY_JWKS") or None
+    )
+    # Must match the gateway's mode: true when every /mcp call comes through a
+    # gateway in oauth mode (an assertion-less call is then 401), false when
+    # the gateway forwards anonymous callers. Core cannot observe the mode.
+    mcp_gateway_required: bool = field(
+        default_factory=lambda: _strict_bool("MCP_GATEWAY_REQUIRED", "false")
+    )
+    # Decision D1 in the gateway spec. With MCP_GATEWAY_REQUIRED=false, an
+    # assertion-less /mcp call without a valid core credential continues as
+    # anonymous even where core Basic/bearer auth is configured (true, the
+    # spec's default; only invoker IAM in front of core then keeps direct
+    # callers out). false keeps today's 401 for such calls on deployments
+    # with core auth, so anonymous gateway callers need a gateway-only core.
+    mcp_gateway_anonymous_with_core_auth: bool = field(
+        default_factory=lambda: _strict_bool(
+            "MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH", "true"
+        )
+    )
+
     # Profile configuration
     config_profile: str = field(
         default_factory=lambda: os.getenv("CONFIG_PROFILE", "default")
@@ -292,6 +330,25 @@ class AppConfig:
             self.assistant_attachment_access, "ASSISTANT_ATTACHMENT_ACCESS"
         )
         validate_attachment_setting(self.mcp_attachment_tools, "MCP_ATTACHMENT_TOOLS")
+        gateway_settings = (
+            self.mcp_gateway_issuer,
+            self.mcp_gateway_audience,
+            self.mcp_gateway_jwks,
+        )
+        if any(gateway_settings) and not all(gateway_settings):
+            raise ValueError(
+                "MCP_GATEWAY_ISSUER, MCP_GATEWAY_AUDIENCE and MCP_GATEWAY_JWKS "
+                "must be set together"
+            )
+        if self.mcp_gateway_required and not self.gateway_verification_configured:
+            raise ValueError(
+                "MCP_GATEWAY_REQUIRED=true needs MCP_GATEWAY_ISSUER, "
+                "MCP_GATEWAY_AUDIENCE and MCP_GATEWAY_JWKS"
+            )
+        if self.mcp_gateway_required and self.mcp_auth_enabled is False:
+            raise ValueError(
+                "MCP_GATEWAY_REQUIRED=true cannot be combined with MCP_AUTH_ENABLED=false"
+            )
         if self.web_static_path is None:
             # Default to frontend/web/dist relative to project root
             project_root = Path(__file__).parent.parent.parent
@@ -301,6 +358,15 @@ class AppConfig:
             # Default to frontend/widget/dist relative to project root
             project_root = Path(__file__).parent.parent.parent
             self.widget_static_path = str(project_root / "frontend" / "widget" / "dist")
+
+    @property
+    def gateway_verification_configured(self) -> bool:
+        """True when core verifies MCP OAuth gateway user assertions."""
+        return bool(
+            self.mcp_gateway_issuer
+            and self.mcp_gateway_audience
+            and self.mcp_gateway_jwks
+        )
 
     @classmethod
     def from_env(cls) -> "AppConfig":

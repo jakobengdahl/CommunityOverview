@@ -9,6 +9,7 @@ import secrets
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -23,6 +24,12 @@ from backend.runtime.request_context import (
 from .config import AppConfig
 from .diagnostics import PUBLIC_READINESS_PATH, PUBLIC_STARTUP_DIAGNOSTICS_PATH
 from .discovery_routes import ARD_MANIFEST_PATH
+from .gateway_assertion import (
+    GATEWAY_ASSERTION_SCOPE_KEY,
+    GATEWAY_IDENTITY_SCOPE_KEY,
+    GatewayAssertionVerifier,
+    UnknownKeyId,
+)
 from .session_auth import request_has_valid_session
 
 
@@ -259,10 +266,35 @@ def compute_auth_active(config: AppConfig) -> bool:
     )
 
 
+def _is_mcp_path(path: str) -> bool:
+    return path == "/mcp" or path.startswith("/mcp/")
+
+
+async def _verify_gateway_assertion(
+    verifier: GatewayAssertionVerifier, token: str
+) -> dict | None:
+    try:
+        return verifier.verify(token)
+    except UnknownKeyId:
+        pass
+    # A key rotation shows up as an unknown kid; refetch (rate-limited, off
+    # the event loop) and try once more.
+    if await run_in_threadpool(verifier.refresh):
+        try:
+            return verifier.verify(token)
+        except UnknownKeyId:
+            return None
+    return None
+
+
 def add_auth_middleware(
-    app: FastAPI, config: AppConfig, *, discovery_mode: str = "off"
+    app: FastAPI,
+    config: AppConfig,
+    *,
+    discovery_mode: str = "off",
+    gateway_verifier: GatewayAssertionVerifier | None = None,
 ) -> None:
-    """Install the HTTP auth middleware when auth is active.
+    """Install the HTTP auth middleware when auth is active or gateway assertions are verified.
 
     Supports two schemes on all guarded endpoints:
       - Basic <base64(user:pass)>  — for browsers and MCP clients that support Basic
@@ -274,8 +306,16 @@ def add_auth_middleware(
 
     ``discovery_mode`` is the validated ``discovery.mode``, fixed at app
     construction; anything but ``off`` lets exactly the ARD manifest through.
+
+    With ``gateway_verifier``, ``/mcp`` and ``/mcp/*`` are decided first by the
+    MCP OAuth gateway's user assertion (ADR 0017): a verified one authenticates
+    as its subject, a failing one is 401, and a missing one is 401 with
+    ``MCP_GATEWAY_REQUIRED=true`` or otherwise anonymous unless core's own
+    credentials apply. Every other path keeps exactly the handling it has
+    without the gateway.
     """
-    if not compute_auth_active(config):
+    core_auth_active = compute_auth_active(config)
+    if not core_auth_active and gateway_verifier is None:
         return
     discovery_bypass = discovery_mode != "off"
     ard_manifest_raw_path = ARD_MANIFEST_PATH.encode("ascii")
@@ -299,6 +339,37 @@ def add_auth_middleware(
             return await call_next(request)
 
         if request.method == "OPTIONS":
+            return await call_next(request)
+
+        anonymous_fallback = False
+        if gateway_verifier is not None and _is_mcp_path(request.url.path):
+            assertion = request.scope.get(GATEWAY_ASSERTION_SCOPE_KEY)
+            if assertion is not None:
+                identity = await _verify_gateway_assertion(gateway_verifier, assertion)
+                if identity is None:
+                    # Never a fall-through to anonymous or core credentials.
+                    return _unauthorized(request, "Invalid gateway assertion")
+                request.scope[GATEWAY_IDENTITY_SCOPE_KEY] = identity
+                request.scope[AUTHENTICATED_PRINCIPAL_SCOPE_KEY] = {
+                    "kind": "user",
+                    "id": identity["sub"],
+                }
+                request.scope[AUTHENTICATED_ACTOR_SCOPE_KEY] = {
+                    "actor_id": identity["sub"],
+                    "auth_source": "gateway",
+                }
+                return await call_next(request)
+            if config.mcp_gateway_required:
+                return _unauthorized(request, "Gateway assertion required")
+            if not core_auth_active:
+                return await call_next(request)
+            # Core credentials still authenticate as today; a missing or
+            # non-matching one (such as the Cloud Run ID token the gateway
+            # sends) leaves the call anonymous instead of 401 (decision D1).
+            anonymous_fallback = config.mcp_gateway_anonymous_with_core_auth
+
+        # Without core auth only the gateway rules above apply.
+        if not core_auth_active:
             return await call_next(request)
 
         # Public routes — always bypass auth
@@ -440,6 +511,8 @@ def add_auth_middleware(
             return await call_next(request)
 
         if not auth_header:
+            if anonymous_fallback:
+                return await call_next(request)
             return _unauthorized(request, "Authentication required")
 
         try:
@@ -491,6 +564,8 @@ def add_auth_middleware(
                 raise ValueError(f"unsupported scheme: {scheme}")
 
         except Exception:
+            if anonymous_fallback:
+                return await call_next(request)
             return _unauthorized(request, "Invalid credentials")
 
         return await call_next(request)

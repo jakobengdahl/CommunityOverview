@@ -32,3 +32,4 @@ ADRs carry only the technical decision.
 | [0013](0013-graph-import-merge-mode.md) | Graph import: MERGE mode beside REPLACE | Accepted |
 | [0014](0014-webhook-token-storage.md) | Webhook token storage | Accepted |
 | [0016](0016-mcp-2026-07-28-and-skills.md) | MCP 2026-07-28 and skills in three layers | Accepted |
+| [0017](0017-gateway-user-assertion.md) | Core learns the user from a signed gateway assertion | Accepted |
