@@ -28,7 +28,7 @@ describe('assistantAnchorIds', () => {
 });
 
 describe('placeNewCards', () => {
-  it('places, reveals and pulses only the cards new to the view', () => {
+  it('places clear of the new cards that keep a position, and pulses only the new cards once revealed', () => {
     const placer = placerRef();
     const pulse = vi.fn();
     const { nodes, reveal } = placeNewCards({
@@ -40,19 +40,24 @@ describe('placeNewCards', () => {
       viewNodes: [{ id: 'kept' }, { id: 'anchor' }],
       anchor: { ids: ['anchor'] },
     });
-    expect(placer.place).toHaveBeenCalledWith([{ id: 'new' }], { anchorIds: ['anchor'] });
+    expect(placer.place).toHaveBeenCalledWith([{ id: 'new' }], {
+      anchorIds: ['anchor'],
+      fixed: [{ id: 'saved', _savedPosition: { x: 7, y: 7 } }],
+    });
     expect(nodes).toEqual([
       { id: 'kept', position: { x: 50, y: 50 } },
       { id: 'new', _savedPosition: { x: 0, y: 9 } },
       { id: 'saved', _savedPosition: { x: 7, y: 7 } },
     ]);
     reveal(pulse);
-    expect(placer.reveal).toHaveBeenCalledWith(['new', 'saved'], ['anchor']);
-    expect(pulse.mock.calls.map(([id]) => id)).toEqual(['new', 'saved']);
-    // A caller that drew only some of them reveals and pulses just those.
+    expect(placer.reveal).toHaveBeenCalledWith(['new', 'saved'], ['anchor'], expect.any(Function));
+    // The pulse waits for the camera: it plays on the cards the reveal showed.
+    expect(pulse).not.toHaveBeenCalled();
+    placer.reveal.mock.calls[0][2](['new']);
+    expect(pulse.mock.calls.map(([id]) => id)).toEqual(['new']);
+    // A caller that drew only some of them reveals just those.
     reveal(pulse, ['saved', 'kept']);
-    expect(placer.reveal).toHaveBeenLastCalledWith(['saved'], ['anchor']);
-    expect(pulse.mock.calls.map(([id]) => id)).toEqual(['new', 'saved', 'saved']);
+    expect(placer.reveal).toHaveBeenLastCalledWith(['saved'], ['anchor'], expect.any(Function));
   });
 
   it('changes nothing when every card is already in the view', () => {

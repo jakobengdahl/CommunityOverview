@@ -279,7 +279,8 @@ describe('graphStore.publishMembership placeNear', () => {
   it('sends the cards placed at their anchor and reveals only those the session drew', () => {
     const placer = {
       place: vi.fn(() => ({ n: { x: 3, y: 4 }, m: { x: 5, y: 6 } })),
-      reveal: vi.fn(),
+      // The canvas shows the drawn cards at once.
+      reveal: vi.fn((ids, anchorIds, onShown) => onShown(ids)),
     };
     setCardPlacerRef({ current: placer });
     const publisher = vi.fn(() => true);
@@ -300,7 +301,7 @@ describe('graphStore.publishMembership placeNear', () => {
     // The broadcast drew `n` only: `m` left the session meanwhile.
     useGraphStore.setState({ nodes: [{ id: 'a' }, { id: 'n' }] });
     sent.onDrawn();
-    expect(placer.reveal).toHaveBeenCalledWith(['n'], ['a']);
+    expect(placer.reveal).toHaveBeenCalledWith(['n'], ['a'], expect.any(Function));
     expect(useGraphStore.getState().pulsedNodeIds.m).toBeUndefined();
     expect(useGraphStore.getState().pulsedNodeIds.n).toBeDefined();
   });

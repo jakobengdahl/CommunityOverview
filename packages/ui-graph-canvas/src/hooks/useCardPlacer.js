@@ -5,6 +5,7 @@ import {
   DEFAULT_CARD_SIZE,
   boundingRect,
   freeModelRect,
+  intersects,
   placeNearAnchor,
   revealViewport,
 } from '../utils/placement';
@@ -36,13 +37,16 @@ const rectOf = (n) => ({
  *   area is unknown). They avoid every card of `getLayoutNodes()` (falling
  *   back to the drawn ones): cards a large canvas has not drawn yet and hidden
  *   ones included, and under the focus view the layout it was entered from.
- *   A card placed but not laid out yet keeps its spot: a later place() avoids
- *   it, and gives the same card the same position.
- * - `reveal(ids, anchorIds)` asks the host to draw those cards
+ *   `fixed` are new cards that already have a `_savedPosition`; they are not
+ *   placed but kept clear of. A card placed but not laid out yet keeps its
+ *   spot: a later place() avoids it, and gives the same card the same
+ *   position while nothing laid out has moved onto it.
+ * - `reveal(ids, anchorIds, onShown)` asks the host to draw those cards
  *   (`ensureDrawn(ids)`) and moves the camera as little as needed to show
  *   them and their anchors outside the chrome, once they are drawn; after
- *   PENDING_WAIT_MS it shows those that were. Reveals waiting at the same
- *   time are all kept.
+ *   PENDING_WAIT_MS it shows those that were. `onShown(drawnIds)` runs with
+ *   that camera move, so a highlight plays while the cards are in view.
+ *   Reveals waiting at the same time are all kept.
  *
  * `chromeInsets` are the screen px per side the host's floating chrome covers;
  * `sizeOf(node)` is a card's size when known before it is drawn, else null.
@@ -114,6 +118,7 @@ export function useCardPlacer({
       target: boundingRect(rects),
     });
     if (next) move?.(next, { duration: prefersReducedMotion() ? 0 : VIEWPORT_REQUEST_DURATION_MS });
+    ready.forEach((pending) => pending.onShown?.(pending.ids.filter((id) => byId.has(id))));
   };
   // Each reveal's wait ends on a timer, not on the next render that may not come.
   const timers = useRef(new Set());
@@ -122,7 +127,7 @@ export function useCardPlacer({
   useEffect(() => {
     if (!cardPlacerRef) return undefined;
     const placer = {
-      place(newNodes, { anchorIds = [] } = {}) {
+      place(newNodes, { anchorIds = [], fixed = [] } = {}) {
         const {
           getFlowNodes,
           getLayoutNodes,
@@ -164,10 +169,27 @@ export function useCardPlacer({
               }
             : { x: 0, y: 0, width: 0, height: 0 };
         }
+        const existingRects = existing.map(rectOf);
+        // A spot is kept only while no laid-out card has moved onto it since
+        // (removed and re-added, with another card dragged or added there).
+        for (const n of newNodes) {
+          const r = reserved.current.get(n.id);
+          if (r && existingRects.some((o) => intersects(o, r.rect))) reserved.current.delete(n.id);
+        }
         const kept = newNodes.filter((n) => reserved.current.has(n.id));
+        const fixedRects = fixed
+          .filter((n) => n._savedPosition)
+          .map((n) => ({
+            ...n._savedPosition,
+            ...(live.current.sizeOf?.(n) || DEFAULT_CARD_SIZE),
+          }));
         const placed = placeNearAnchor({
           newNodes: newNodes.filter((n) => !reserved.current.has(n.id)),
-          existing: [...existing.map(rectOf), ...[...reserved.current.values()].map((r) => r.rect)],
+          existing: [
+            ...existingRects,
+            ...fixedRects,
+            ...[...reserved.current.values()].map((r) => r.rect),
+          ],
           anchor,
           visibleRect,
           sizeOf: live.current.sizeOf,
@@ -185,9 +207,14 @@ export function useCardPlacer({
         });
         return Object.fromEntries(placed);
       },
-      reveal(ids, anchorIds = []) {
+      reveal(ids, anchorIds = [], onShown = null) {
         if (!ids?.length) return;
-        pendingReveals.current.push({ ids, anchorIds, expires: Date.now() + PENDING_WAIT_MS });
+        pendingReveals.current.push({
+          ids,
+          anchorIds,
+          onShown,
+          expires: Date.now() + PENDING_WAIT_MS,
+        });
         // A large canvas draws only a slice of its cards; new ones must be in it.
         live.current.ensureDrawn?.(ids);
         tryReveal();

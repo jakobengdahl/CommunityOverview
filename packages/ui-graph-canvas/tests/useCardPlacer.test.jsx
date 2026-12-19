@@ -82,17 +82,43 @@ describe('useCardPlacer', () => {
     try {
       const anchor = cardNode('a', 0, 0);
       const { cardPlacerRef, setViewport, ensureDrawn, draw } = setup([anchor]);
-      cardPlacerRef.current.reveal(['n', 'gone'], ['a']);
+      const onShown = vi.fn();
+      cardPlacerRef.current.reveal(['n', 'gone'], ['a'], onShown);
       expect(ensureDrawn).toHaveBeenCalledWith(['n', 'gone']);
       draw([anchor, cardNode('n', 2000, 0)]);
       expect(setViewport).not.toHaveBeenCalled();
+      expect(onShown).not.toHaveBeenCalled();
       vi.advanceTimersByTime(6000);
       expect(setViewport).toHaveBeenCalledTimes(1);
+      // The highlight runs with the camera move, on the cards it shows.
+      expect(onShown).toHaveBeenCalledWith(['n']);
       const [vp] = setViewport.mock.calls[0];
       expect(2220 * vp.zoom + vp.x).toBeLessThanOrEqual(600);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('places clear of new cards that keep their own position', () => {
+    const anchor = cardNode('a', 0, 0);
+    const { cardPlacerRef: probe } = setup([anchor]);
+    const nearest = probe.current.place([{ id: 'n' }], { anchorIds: ['a'] }).n;
+    const { cardPlacerRef } = setup([anchor]);
+    const fixed = [{ id: 's', _savedPosition: nearest }];
+    const { n } = cardPlacerRef.current.place([{ id: 'n' }], { anchorIds: ['a'], fixed });
+    const r = { ...n, width: 250, height: 150 };
+    expect(overlaps(r, { ...nearest, width: 250, height: 150 })).toBe(false);
+  });
+
+  it('gives a re-added card a new spot when another card was moved onto its reserved one', () => {
+    const anchor = cardNode('a', 0, 0);
+    const { cardPlacerRef, draw } = setup([anchor]);
+    const first = cardPlacerRef.current.place([{ id: 'x' }], { anchorIds: ['a'] }).x;
+    // x is removed before any later place(), and another card is dragged there.
+    const other = cardNode('o', first.x, first.y);
+    draw([anchor, other]);
+    const again = cardPlacerRef.current.place([{ id: 'x' }], { anchorIds: ['a'] }).x;
+    expect(overlaps({ ...again, width: 250, height: 150 }, other)).toBe(false);
   });
 
   // Undrawn cards (past a large canvas's slice, hidden, or the layout under the

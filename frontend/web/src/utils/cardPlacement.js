@@ -36,13 +36,15 @@ export function assistantAnchorIds({ selectedIds = [], inViewIds, newIds, edges 
  * Place the cards of `nodes` that are new to `viewNodes` around `anchor`:
  * `{ ids }` for given anchor cards, `'assistant'` to resolve it with
  * assistantAnchorIds, anything else for the middle of the view. A card with a
- * `_savedPosition` keeps it (the session already placed it).
+ * `_savedPosition` keeps it (the session already placed it), and the others
+ * are placed clear of it.
  *
  * @returns {{ nodes: Array, reveal: Function|null }} `nodes` with positions
  *   set as `_savedPosition`, and `reveal(pulseNode, drawnIds?)` to call once
  *   they are drawn (null when nothing is new). `drawnIds` limits it to the
  *   new cards actually drawn, when the caller drops some: a reveal waits for
- *   every card it names.
+ *   every card it names. The cards pulse when the camera reveals them, so the
+ *   pulse is not over before they are in view.
  */
 export function placeNewCards({ nodes, viewNodes, edges = [], selectedIds = [], anchor = null }) {
   const inViewIds = new Set(viewNodes.map((n) => n.id));
@@ -55,8 +57,10 @@ export function placeNewCards({ nodes, viewNodes, edges = [], selectedIds = [], 
     anchorIds = anchor.ids.filter((id) => inViewIds.has(id));
   }
   const placer = placerRef?.current;
-  const unplaced = nodes.filter((n) => !inViewIds.has(n.id) && !n._savedPosition);
-  const positions = unplaced.length ? placer?.place(unplaced, { anchorIds }) : null;
+  const fresh = nodes.filter((n) => !inViewIds.has(n.id));
+  const unplaced = fresh.filter((n) => !n._savedPosition);
+  const fixed = fresh.filter((n) => n._savedPosition);
+  const positions = unplaced.length ? placer?.place(unplaced, { anchorIds, fixed }) : null;
   const placed = positions
     ? nodes.map((n) =>
         positions[n.id] && !inViewIds.has(n.id) ? { ...n, _savedPosition: positions[n.id] } : n
@@ -65,8 +69,10 @@ export function placeNewCards({ nodes, viewNodes, edges = [], selectedIds = [], 
   const reveal = (pulseNode, drawnIds = null) => {
     const drawn = drawnIds ? new Set(drawnIds) : null;
     const shown = drawn ? newIds.filter((id) => drawn.has(id)) : newIds;
-    placerRef?.current?.reveal(shown, anchorIds);
-    shown.forEach((id) => pulseNode?.(id, NEW_CARD_PULSE));
+    const pulse = (ids) => ids.forEach((id) => pulseNode?.(id, NEW_CARD_PULSE));
+    const current = placerRef?.current;
+    if (current) current.reveal(shown, anchorIds, pulse);
+    else pulse(shown);
   };
   return { nodes: placed, reveal };
 }

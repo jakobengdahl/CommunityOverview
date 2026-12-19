@@ -21,7 +21,7 @@ const HASH_CELL = 256;
 
 const centreOf = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 
-function intersects(a, b) {
+export function intersects(a, b) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
