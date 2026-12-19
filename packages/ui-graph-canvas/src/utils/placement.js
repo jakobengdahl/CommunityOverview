@@ -311,7 +311,7 @@ export function revealViewport({
     room.width / Math.max(whole.width, 1),
     room.height / Math.max(whole.height, 1)
   );
-  const zoom = Math.min(viewport.zoom, Math.max(fit, minZoom));
+  let zoom = Math.min(viewport.zoom, Math.max(fit, minZoom));
   const roomModel = { width: room.width / zoom, height: room.height / zoom };
 
   // What is kept in view: everything when it fits, else the anchor and the
@@ -329,6 +329,14 @@ export function revealViewport({
     }
   }
   const target = boundingRect(kept);
+  if (kept !== all) {
+    // The kept cards were chosen at the floor; zoom out only as far as they need.
+    const keptFit = Math.min(
+      room.width / Math.max(target.width, 1),
+      room.height / Math.max(target.height, 1)
+    );
+    zoom = Math.min(viewport.zoom, Math.max(keptFit, minZoom));
+  }
 
   // Zoom about the anchor so it stays put on screen, then pan as little as
   // needed; a target larger than the room (one huge anchor) is centred.

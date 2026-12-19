@@ -143,18 +143,23 @@ describe('revealViewport', () => {
     [anchor, ...cards].forEach((r) => expect(inside(toScreen(r, next), freeScreen)).toBe(true));
   });
 
-  it('never zooms below the readable minimum: shows the anchor and nearest cards, counts the rest', () => {
+  it.each([
+    ['keeps zoom when the anchor and nearest cards fit at it', 300, (z) => z === 1],
+    ['zooms out only as far as the kept cards need', 650, (z) => z < 1 && z > READABLE_MIN_ZOOM],
+  ])('never zooms below the readable minimum, %s, and counts the rest', (_, nearX, zoomOk) => {
+    const viewport = { x: 0, y: 0, zoom: 1 };
     const anchor = card(0, 0);
-    const near = card(300, 0);
+    const near = card(nearX, 0);
     const far = [card(3000, 0), card(-3000, 2000), card(0, 4000)];
-    const { viewport: next, offscreen } = revealViewport({
-      viewport: { x: 0, y: 0, zoom: 1 },
+    const { viewport: moved, offscreen } = revealViewport({
+      viewport,
       pane,
       insets,
       anchor,
       cards: [...far, near],
     });
-    expect(next.zoom).toBe(READABLE_MIN_ZOOM);
+    const next = moved || viewport;
+    expect(zoomOk(next.zoom)).toBe(true);
     expect(offscreen).toBe(far.length);
     [anchor, near].forEach((r) => expect(inside(toScreen(r, next), freeScreen)).toBe(true));
     // A camera already further out than readable is not zoomed in.

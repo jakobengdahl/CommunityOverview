@@ -107,8 +107,9 @@ describe('useCardPlacer', () => {
       const { cardPlacerRef, setViewport, draw, hook } = setup([anchor]);
       act(() => cardPlacerRef.current.reveal(['n', 'far'], ['a']));
       expect(hook.result.current.revealing).toBe(true);
-      act(() => draw([anchor, cardNode('n', 300, 0), cardNode('far', 5000, 3000)]));
-      expect(setViewport.mock.calls[0][0].zoom).toBe(READABLE_MIN_ZOOM);
+      act(() => draw([anchor, cardNode('n', 300, 0), cardNode('far', 4000, 3000)]));
+      // The anchor and its neighbour fit at the current zoom, so it is kept.
+      expect(setViewport.mock.calls[0][0].zoom).toBe(1);
       expect(hook.result.current.offscreen).toBe(1);
       act(() => hook.result.current.fitOffscreen());
       expect(setViewport.mock.calls[1][0].zoom).toBeLessThan(READABLE_MIN_ZOOM);
