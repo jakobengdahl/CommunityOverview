@@ -567,8 +567,7 @@
     "clear_canvas_aria": "Rensa canvas",
     "copy_link": "Kopiera länk till den här sessionen",
     "link_copied": "Länken kopierad",
-    "share": "Dela",
-    "rename_tooltip": "{name} — klicka för att byta namn"
+    "share": "Dela"
   },
   "clear_confirm": {
     "named_title": "Rensa den här visualiseringen?",

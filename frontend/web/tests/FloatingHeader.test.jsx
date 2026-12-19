@@ -143,10 +143,6 @@ describe('FloatingHeader', () => {
     const title = screen.getByRole('button', { name: 'My view' });
     // The tooltip carries the full name, which the ellipsis may hide.
     expect(title).toHaveAttribute('title', 'My view');
-    expect(title).toHaveAttribute(
-      'aria-label',
-      en.header.rename_tooltip.replace('{name}', 'My view')
-    );
     expect(title).toHaveClass('floating-header-title', 'is-session-name');
     fireEvent.click(title);
     expect(onRename).toHaveBeenCalledWith('1626-9849');

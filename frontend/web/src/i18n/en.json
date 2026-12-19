@@ -567,8 +567,7 @@
     "clear_canvas_aria": "Clear canvas",
     "copy_link": "Copy link to this session",
     "link_copied": "Link copied",
-    "share": "Share",
-    "rename_tooltip": "{name} — click to rename"
+    "share": "Share"
   },
   "clear_confirm": {
     "named_title": "Clear this visualization?",
