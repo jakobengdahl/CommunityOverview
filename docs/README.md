@@ -59,6 +59,7 @@ is a historical archive.
 | [design/NODE_VISUAL_RULES.md](design/NODE_VISUAL_RULES.md) | Proposed node shape and sticker rules, precedence and compatibility |
 | [design/ard-discovery.md](design/ard-discovery.md) | Publishing the MCP server and its skills in an ARD manifest at `/.well-known/ard.json`, per discovery mode |
 | [design/mcp-attachment-public-read.md](design/mcp-attachment-public-read.md) | Security spec for opt-in anonymous read of attachment text over MCP: settings, limits, fail-closed boot rules, threat model, test plan |
+| [specs/mcp-oauth-gateway-connector-auth.md](specs/mcp-oauth-gateway-connector-auth.md) | Spec for Claude and ChatGPT connector auth in the OAuth gateway: metadata, client registration, tokens, pluggable identity providers, mixed mode, verified identity in core, threat model, rollout |
 
 ## Historical
 
