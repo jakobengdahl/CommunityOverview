@@ -127,27 +127,28 @@ def test_valid_assertion_sets_the_actor_and_ignores_client_actor_headers(jwks_pa
 
 
 @pytest.mark.parametrize(
-    "assertion",
+    "make_assertion",
     [
-        _assertion(lifetime=-60),
-        _assertion(aud="https://other-core.example.com"),
-        _assertion(iss="https://other-gateway.example.com"),
-        _assertion(alg="HS256"),
-        _assertion(kid="unknown"),
-        _assertion(key=OTHER_KEY),
-        _assertion(typ="at+jwt"),
-        _assertion(lifetime=61),
-        _assertion(iat=int(time.time()) + 90),
-        "not-a-jwt",
+        lambda: _assertion(lifetime=-60),
+        lambda: _assertion(aud="https://other-core.example.com"),
+        lambda: _assertion(iss="https://other-gateway.example.com"),
+        lambda: _assertion(alg="HS256"),
+        lambda: _assertion(kid="unknown"),
+        lambda: _assertion(key=OTHER_KEY),
+        lambda: _assertion(typ="at+jwt"),
+        lambda: _assertion(lifetime=61),
+        lambda: _assertion(iat=int(time.time()) + 90),
+        lambda: "not-a-jwt",
     ],
 )
 @pytest.mark.parametrize("required", [False, True])
 def test_failing_assertion_is_401_never_anonymous_or_core_credentials(
-    jwks_path, assertion, required
+    jwks_path, make_assertion, required
 ):
+    # Built at run time: time-relative claims must not age between collection and run.
     config = _config(jwks_path, mcp_gateway_required=required, **CORE_AUTH)
     resp = _client(config).get(
-        "/mcp/echo", headers={GATEWAY_ASSERTION_HEADER: assertion, **_basic()}
+        "/mcp/echo", headers={GATEWAY_ASSERTION_HEADER: make_assertion(), **_basic()}
     )
     assert resp.status_code == 401
 
