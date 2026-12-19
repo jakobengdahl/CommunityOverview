@@ -2,6 +2,7 @@
 
 import base64
 import html
+import json
 import logging
 import re
 import secrets
@@ -31,6 +32,7 @@ from .gateway_assertion import (
     UnknownKeyId,
 )
 from .session_auth import request_has_valid_session
+from .tool_routes import SAFE_TOOLS
 
 
 class RuntimeExtensionsMiddleware:
@@ -270,6 +272,35 @@ def _is_mcp_path(path: str) -> bool:
     return path == "/mcp" or path.startswith("/mcp/")
 
 
+def _reject_duplicate_keys(pairs: list) -> dict:
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate JSON key")
+    return dict(pairs)
+
+
+def _calls_only_read_tools(body: bytes) -> bool:
+    """Whether a JSON-RPC body calls no tool outside ``SAFE_TOOLS``.
+
+    Anything this cannot parse unambiguously (invalid JSON, duplicate keys a
+    different parser might resolve otherwise, a non-object message) is False.
+    """
+    try:
+        payload = json.loads(body, object_pairs_hook=_reject_duplicate_keys)
+    except ValueError:
+        return False
+    messages = payload if isinstance(payload, list) else [payload]
+    for message in messages:
+        if not isinstance(message, dict):
+            return False
+        if message.get("method") == "tools/call":
+            params = message.get("params")
+            name = params.get("name") if isinstance(params, dict) else None
+            if name not in SAFE_TOOLS:
+                return False
+    return True
+
+
 async def _verify_gateway_assertion(
     verifier: GatewayAssertionVerifier, token: str
 ) -> dict | None:
@@ -311,10 +342,12 @@ def add_auth_middleware(
     MCP OAuth gateway's user assertion (ADR 0017): a verified one authenticates
     as its subject, a failing one is 401, and a missing one is 401 with
     ``MCP_GATEWAY_REQUIRED=true``, otherwise anonymous on a core without its
-    own auth and, where core auth is active, subject to core's credentials
-    (anonymous instead of 401 only with
-    ``MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true``). Every other path keeps exactly the handling it has
-    without the gateway.
+    own auth and, where core auth is active, subject to core's credentials.
+    There, only with ``MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true`` does a call
+    with no credential at all continue as anonymous, and then read-only: a
+    ``tools/call`` outside ``SAFE_TOOLS`` (every write and attachment tool) is
+    401. A wrong credential is 401 either way. Every other path keeps exactly
+    the handling it has without the gateway.
     """
     core_auth_active = compute_auth_active(config)
     if not core_auth_active and gateway_verifier is None:
@@ -366,8 +399,8 @@ def add_auth_middleware(
             if not core_auth_active:
                 return await call_next(request)
             # Core credentials still authenticate as today; with the D1
-            # opt-in, a missing or non-matching one (such as the Cloud Run ID
-            # token the gateway sends) leaves the call anonymous instead of 401.
+            # opt-in, a call with none at all continues as read-only anonymous
+            # instead of 401. A non-matching credential stays a 401.
             anonymous_fallback = config.mcp_gateway_anonymous_with_core_auth
 
         # Without core auth only the gateway rules above apply.
@@ -514,6 +547,11 @@ def add_auth_middleware(
 
         if not auth_header:
             if anonymous_fallback:
+                # Decision D1: anonymous callers get read access only.
+                if request.method == "POST" and not _calls_only_read_tools(
+                    await request.body()
+                ):
+                    return _unauthorized(request, "Authentication required")
                 return await call_next(request)
             return _unauthorized(request, "Authentication required")
 
@@ -566,8 +604,6 @@ def add_auth_middleware(
                 raise ValueError(f"unsupported scheme: {scheme}")
 
         except Exception:
-            if anonymous_fallback:
-                return await call_next(request)
             return _unauthorized(request, "Invalid credentials")
 
         return await call_next(request)

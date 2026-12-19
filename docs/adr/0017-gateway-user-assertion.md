@@ -34,19 +34,28 @@ core verifies it.
   assertion that verifies authenticates as its `sub` with auth source
   `gateway`; one that fails is 401. A missing one is 401 with
   `MCP_GATEWAY_REQUIRED=true`, and otherwise anonymous unless core's own
-  credentials apply. Other paths are unchanged.
-- `MCP_ATTACHMENT_TOOLS` boots behind a gateway only with
-  `MCP_GATEWAY_REQUIRED=true` until core refuses attachment tools to anonymous
-  callers per call.
+  credentials apply (see D1 below where core auth is active). Other paths are
+  unchanged.
+- With gateway verification configured, `MCP_ATTACHMENT_TOOLS` other than
+  `off` boots in exactly two cases: `MCP_GATEWAY_REQUIRED=true`; or core auth
+  active, `MCP_AUTH_ENABLED` not `false` and
+  `MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=false`. Both leave no anonymous caller
+  on `/mcp`. Every other gateway configuration (no core auth, or the D1 opt-in)
+  is refused at boot, even though D1 anonymous callers are refused attachment
+  tools per call.
+- Core accepts at most a 60 s lifetime (`exp - iat`) and 30 s clock skew.
 - Core keeps no `jti` replay cache; replay is bounded by the lifetime, the
   single core audience and the IAM-protected transport.
 
 Decision D1 of the spec (anonymous `/mcp` at core with
 `MCP_GATEWAY_REQUIRED=false` even where core auth is configured) is
-implemented behind the opt-in `MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true`. The
-default is `false` (the 401 such calls get without a gateway) until core refuses
-anonymous writes per call on `/mcp`, since D1 grants anonymous callers read
-access only.
+implemented behind the opt-in `MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true`; the
+default `false` keeps the 401 such calls get without a gateway. With the
+opt-in, only a call with no `Authorization` header is anonymous, and it is
+read-only as D1 defines: a `tools/call` outside `SAFE_TOOLS` (every write and
+attachment tool) is 401. Unlike §6.3 of the spec, a value that is no valid core
+credential, the Cloud Run ID token included, is 401 rather than anonymous, so
+the opt-in needs a gateway that does not put an ID token in `Authorization`.
 D2 (no assertion for the API key) is implemented as written.
 
 ## Alternatives considered

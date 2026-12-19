@@ -30,7 +30,9 @@ GATEWAY_ASSERTION_SCOPE_KEY = "communityoverview.gateway_assertion"
 # Scope key holding the verified identity: sub, email, idp and scope.
 GATEWAY_IDENTITY_SCOPE_KEY = "communityoverview.gateway_identity"
 
-MAX_LIFETIME_SECONDS = 120
+# The gateway mints 60 s assertions; with the skew, a captured one is usable
+# until at most 90 s past its iat (threat model, mcp-server.md).
+MAX_LIFETIME_SECONDS = 60
 CLOCK_SKEW_SECONDS = 30
 # A kid the cache does not know triggers at most one JWKS refetch per interval,
 # so a stream of forged kids cannot turn into a stream of fetches.

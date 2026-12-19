@@ -389,8 +389,9 @@ def _mcp_paths_authenticated(config: AppConfig) -> bool:
     Core auth counts unless MCP_AUTH_ENABLED=false bypasses it, or unless
     gateway verification with MCP_GATEWAY_REQUIRED=false admits assertion-less
     calls as anonymous (decision D1). A gateway with MCP_GATEWAY_REQUIRED=true
-    counts on its own. Anonymous gateway callers beside attachment tools need
-    per-call refusal, which core does not enforce yet, so that case is refused.
+    counts on its own. D1 anonymous callers are refused attachment tools per
+    call, but attachment tools still stay off wherever anonymous callers reach
+    /mcp at all.
     """
     gateway_admits_anonymous = (
         config.gateway_verification_configured

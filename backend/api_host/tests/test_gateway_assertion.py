@@ -1,4 +1,4 @@
-# covers: backend/api_host/gateway_assertion.py
+# covers: backend/api_host/gateway_assertion.py, backend/api_host/middleware.py
 """Core trust of the MCP OAuth gateway's user assertion (ADR 0017)."""
 
 import base64
@@ -89,6 +89,7 @@ def _client(config):
             "source": request.headers.get(AUTH_SOURCE_HEADER),
             "assertion_header": request.headers.get(GATEWAY_ASSERTION_HEADER),
             "identity": request.scope.get(GATEWAY_IDENTITY_SCOPE_KEY),
+            "body": (await request.body()).decode() or None,
         }
 
     verifier = build_gateway_verifier(config)
@@ -135,7 +136,8 @@ def test_valid_assertion_sets_the_actor_and_ignores_client_actor_headers(jwks_pa
         _assertion(kid="unknown"),
         _assertion(key=OTHER_KEY),
         _assertion(typ="at+jwt"),
-        _assertion(lifetime=600),
+        _assertion(lifetime=61),
+        _assertion(iat=int(time.time()) + 90),
         "not-a-jwt",
     ],
 )
@@ -186,20 +188,80 @@ def test_required_gateway_refuses_assertionless_mcp_but_core_routes_keep_credent
     assert client.post("/execute_tool").status_code == 401
 
 
+def _tool_call(name, **message):
+    return {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": name, "arguments": {}},
+        **message,
+    }
+
+
+ANONYMOUS_D1 = dict(
+    CORE_AUTH, auth_bearer_token="core-token", mcp_gateway_anonymous_with_core_auth=True
+)
+
+
 @pytest.mark.parametrize("core_auth", [False, True])
 def test_mixed_gateway_lets_assertionless_mcp_through_as_anonymous(
     jwks_path, core_auth
 ):
-    overrides = dict(CORE_AUTH, mcp_gateway_anonymous_with_core_auth=True)
-    client = _client(_config(jwks_path, **(overrides if core_auth else {})))
-    for headers in ({}, {"Authorization": "Bearer cloud-run-id-token"}):
-        resp = client.get("/mcp/echo", headers=headers)
-        assert resp.status_code == 200, headers
-        assert resp.json()["actor"] is None
+    client = _client(_config(jwks_path, **(ANONYMOUS_D1 if core_auth else {})))
+    resp = client.get("/mcp/echo")
+    assert resp.status_code == 200
+    assert resp.json()["actor"] is None
+    read = json.dumps(_tool_call("search_graph"))
+    resp = client.post("/mcp/echo", content=read)
+    assert resp.status_code == 200
+    assert resp.json()["body"] == read
     if core_auth:
         resp = client.get("/mcp/echo", headers=_basic())
         assert (resp.json()["actor"], resp.json()["source"]) == ("admin", "basic")
         assert client.get("/api/open").status_code == 401
+    else:
+        # Without core auth no Authorization value is checked on /mcp.
+        bearer = {"Authorization": "Bearer cloud-run-id-token"}
+        assert client.get("/mcp/echo", headers=bearer).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _tool_call("add_nodes"),
+        _tool_call("read_node_attachment"),
+        [_tool_call("search_graph"), _tool_call("delete_nodes")],
+        '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", '
+        '"params": {"name": "search_graph", "name": "add_nodes"}}',
+        ["not a message"],
+        "not json",
+        "",
+    ],
+)
+def test_anonymous_mcp_beside_core_auth_is_read_only(jwks_path, body):
+    client = _client(_config(jwks_path, **ANONYMOUS_D1))
+    content = body if isinstance(body, str) else json.dumps(body)
+    resp = client.post("/mcp/echo", content=content)
+    assert resp.status_code == 401
+    # A core credential still reaches every tool.
+    headers = {"Authorization": "Bearer core-token"}
+    assert client.post("/mcp/echo", content=content, headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "authorization",
+    [
+        "Bearer cloud-run-id-token",
+        "Basic " + base64.b64encode(b"admin:wrong").decode(),
+        "Digest abc",
+    ],
+)
+def test_wrong_core_credential_is_401_never_anonymous(jwks_path, authorization):
+    client = _client(_config(jwks_path, **ANONYMOUS_D1))
+    headers = {"Authorization": authorization}
+    assert client.get("/mcp/echo", headers=headers).status_code == 401
+    read = json.dumps(_tool_call("search_graph"))
+    assert client.post("/mcp/echo", content=read, headers=headers).status_code == 401
 
 
 def test_mixed_gateway_keeps_core_auth_401_by_default(jwks_path, monkeypatch):
@@ -273,8 +335,7 @@ def test_create_app_strips_the_header_outermost_and_boots_attachments_behind_a_r
         # MCP_AUTH_ENABLED=false never counts, with or without a gateway.
         (False, dict(CORE_AUTH, mcp_auth_enabled=False)),
         (True, dict(CORE_AUTH, mcp_auth_enabled=False)),
-        # Mixed gateway: anonymous callers reach /mcp, and core does not yet
-        # refuse attachment tools to them per call.
+        # Mixed gateway where anonymous callers reach /mcp.
         (True, {}),
         (True, dict(CORE_AUTH, mcp_gateway_anonymous_with_core_auth=True)),
     ],
