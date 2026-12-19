@@ -58,6 +58,37 @@ describe('SimpleFloatingEdge', () => {
     expect(renderEdge({}).label).toBeUndefined();
   });
 
+  it.each([
+    ['funds', false],
+    ['BELONGS_TO_PROGRAMME', true],
+  ])('hides %s at rest only when it is longer than the gap between cards', (label, unfit) => {
+    hoisted.zoom = 1;
+    const { container } = render(<SimpleFloatingEdge id="e" source="a" target="b" label={label} />);
+    expect(Boolean(container.querySelector('.edge-label-unfit'))).toBe(unfit);
+  });
+
+  it.each([
+    ['react-flow__edge', '0'],
+    ['react-flow__edge selected', '1'],
+  ])('an unfit label in a "%s" has opacity %s', (edgeClass, opacity) => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(
+      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
+      'utf8'
+    );
+    document.head.appendChild(style);
+    const edge = document.body.appendChild(document.createElement('div'));
+    edge.className = edgeClass;
+    edge.innerHTML =
+      '<div class="edge-label-unfit"><div class="react-flow__edge-text"></div></div>';
+    try {
+      expect(getComputedStyle(edge.querySelector('.react-flow__edge-text')).opacity).toBe(opacity);
+    } finally {
+      style.remove();
+      edge.remove();
+    }
+  });
+
   it.each(['react-flow__edge-text', 'react-flow__edge-textbg'])(
     'a more-contrast preference lifts the muted %s to full opacity',
     (labelClass) => {
