@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n';
 import * as api from '../services/api';
 import MarkdownMessage from './MarkdownMessage';
@@ -19,13 +19,18 @@ import './PendingActionCard.css';
  * that outcome instead of offering Confirm again. A confirm in flight is stored
  * as a running outcome, so a card remounted before it answers offers neither
  * Confirm (a second run) nor Dismiss (overwriting the real outcome); the stored
- * outcome, when the owner keeps one, wins over this instance's own.
+ * outcome, when the owner keeps one, wins over this instance's own. A card
+ * restored from a reloaded tab's thread arrives already settled as expired when
+ * its token's lifetime ran out (services/chatHistory); otherwise it offers
+ * Confirm only once the server says it still holds the token, and shows as
+ * expired when it does not (a restart or an early drop).
  */
 function PendingActionCard({ action, conversationId, disabled = false, onConfirmed, onSettled }) {
   const { t } = useI18n();
   const [localSettled, setSettled] = useState(null);
   const [busy, setBusy] = useState(false);
   const settled = action.settled ?? localSettled;
+  const [held, setHeld] = useState(!action.restored);
   // The server also holds a clear or replace of a view with content.
   const isViewReplace = action.reason === 'view_replace';
 
@@ -35,12 +40,34 @@ function PendingActionCard({ action, conversationId, disabled = false, onConfirm
     onSettled?.(outcome);
   };
 
+  const checkHeld = action.restored && !settled && !held;
+  useEffect(() => {
+    if (!checkHeld) return undefined;
+    let current = true;
+    api
+      .pendingActionHeld(action.token, conversationId)
+      .catch(() => false)
+      .then((isHeld) => {
+        if (!current) return;
+        if (isHeld) setHeld(true);
+        else settle('chat.pending_action_expired');
+      });
+    return () => {
+      current = false;
+    };
+    // settle only reports the outcome; the check runs once per token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkHeld, action.token, conversationId]);
+
   const confirm = async () => {
     setBusy(true);
     onSettled?.({ key: 'chat.pending_action_running' });
     try {
       const response = await api.confirmChatAction(action.token, conversationId);
-      if (response?.error_code === 'confirmation_unknown') settle('chat.pending_action_unknown');
+      // A card restored after a reload whose token the server no longer holds
+      // (expired, or the server restarted) expired; it was not mistyped.
+      if (response?.error_code === 'confirmation_unknown')
+        settle(action.restored ? 'chat.pending_action_expired' : 'chat.pending_action_unknown');
       else if (response?.error_code === 'access_denied') settle('chat.pending_action_denied');
       // Anything but an explicit ok is a failure.
       else if (response?.outcome !== 'ok')
@@ -89,7 +116,7 @@ function PendingActionCard({ action, conversationId, disabled = false, onConfirm
         </div>
       ) : (
         <div className="pending-action-buttons">
-          <button type="button" onClick={confirm} disabled={disabled || busy}>
+          <button type="button" onClick={confirm} disabled={disabled || busy || !held}>
             {t('chat.pending_action_confirm')}
           </button>
           <button

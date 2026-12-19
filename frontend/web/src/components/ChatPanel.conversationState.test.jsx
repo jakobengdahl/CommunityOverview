@@ -5,6 +5,7 @@ import ChatPanel from './ChatPanel';
 import useGraphStore from '../store/graphStore';
 import en from '../i18n/en.json';
 import fixture from '../../../../docs/fixtures/chat_turn2_request.json';
+import { conversationStates, loadChatHistory } from '../services/chatHistory';
 
 // The real api.js and store: the signed conversation_state is kept and sent by
 // api.sendChatMessage per conversation key, so only the wire shows it.
@@ -41,8 +42,17 @@ function resetStore(patch = {}) {
     modelProfiles: [],
     chatPanelOpen: true,
     presentation: {},
+    chatSessionId: null,
     ...patch,
   });
+}
+
+// What a reload of the tab leaves: a fresh store and api state bound to the
+// session in the URL, over the same sessionStorage.
+function reloadInto(sessionId) {
+  conversationStates.clear();
+  resetStore();
+  useGraphStore.getState().bindChatSession(sessionId);
 }
 
 const chatInput = () => document.querySelector('.chat-input');
@@ -55,6 +65,7 @@ async function send(text) {
 describe('ChatPanel conversation state', () => {
   beforeEach(() => {
     global.fetch.mockReset();
+    window.sessionStorage.clear();
   });
 
   it('asks the browser to confirm a capture without writing a graph node', async () => {
@@ -325,5 +336,103 @@ describe('ChatPanel conversation state', () => {
       'chat.pending_action_capture_requested'
     );
     expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('a restored card offers Confirm only while its lifetime runs and the server holds it', async () => {
+    reloadInto('s-exp');
+    let clock = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const card = (token, expiresIn) => ({
+      token,
+      tool: 'add_nodes',
+      arguments: { nodes: [{ name: token }] },
+      expires_in: expiresIn,
+    });
+    global.fetch.mockImplementation(async (url, init) => {
+      if (url.endsWith('/chat/confirm/status')) {
+        // The server restarted between turns: only t-held survived.
+        return json({ held: JSON.parse(init.body).token === 't-held' });
+      }
+      // The tokens are issued at the start of a turn that runs 100 s.
+      clock += 100_000;
+      return streamed({
+        content: 'Should I proceed?',
+        pending_actions: [card('t-old', 600), card('t-gone', 3600), card('t-held', 3600)],
+        conversation_state: 'state-1',
+      });
+    });
+    const { unmount } = render(<ChatPanel />);
+    await send('add them');
+    expect(await screen.findAllByRole('button', { name: 'Confirm and run' })).toHaveLength(3);
+    unmount();
+
+    clock += 501_000;
+    reloadInto('s-exp');
+    render(<ChatPanel />);
+    expect(screen.getByText('Should I proceed?')).toBeInTheDocument();
+    // Until the server answers, no restored card can be confirmed.
+    expect(screen.getAllByRole('button', { name: 'Confirm and run' })).toHaveLength(2);
+    screen
+      .getAllByRole('button', { name: 'Confirm and run' })
+      .forEach((button) => expect(button).toBeDisabled());
+
+    await waitFor(() =>
+      expect(screen.getAllByRole('status').map((s) => s.textContent)).toEqual([
+        en.chat.pending_action_expired,
+        en.chat.pending_action_expired,
+      ])
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Confirm and run' })).toBeEnabled()
+    );
+    expect(sentBody(1).token).toBe('t-gone');
+    expect(sentBody(2).token).toBe('t-held');
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    vi.restoreAllMocks();
+  });
+
+  it('a turn after a capped restore sends the full history its signed state covers', async () => {
+    reloadInto('s-cap');
+    const earlier = Array.from({ length: 60 }, (_, i) => ({
+      id: `m${i}`,
+      role: i % 2 ? 'assistant' : 'user',
+      content: `message ${i}`,
+    }));
+    useGraphStore.setState({ chatMessages: [welcome, ...earlier] });
+    conversationStates.set(useGraphStore.getState().chatConversationId, {
+      state: 'state-60',
+      id: 'srv-cap',
+    });
+    useGraphStore.getState().addChatMessage({ id: 'm60', role: 'user', content: 'message 60' });
+    useGraphStore
+      .getState()
+      .addChatMessage({ id: 'm61', role: 'assistant', content: 'message 61' });
+
+    reloadInto('s-cap');
+    global.fetch.mockResolvedValueOnce(streamed({ content: 'ok' }));
+    render(<ChatPanel />);
+    expect(screen.queryByText('message 0')).toBeNull();
+    await send('next');
+    await screen.findByText('ok');
+    const body = sentBody(0);
+    expect(body.conversation_state).toBe('state-60');
+    expect(body.messages.map((m) => m.content)).toEqual([
+      ...Array.from({ length: 62 }, (_, i) => `message ${i}`),
+      'next',
+    ]);
+  });
+
+  it('New conversation forgets the stored thread so a reload starts empty', async () => {
+    reloadInto('s-new');
+    global.fetch.mockResolvedValueOnce(streamed({ content: 'hello', conversation_state: 's-1' }));
+    render(<ChatPanel />);
+    await send('hi');
+    await screen.findByText('hello');
+    expect(loadChatHistory('s-new').messages).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+    expect(loadChatHistory('s-new')).toBeNull();
+    reloadInto('s-new');
+    expect(useGraphStore.getState().chatMessages).toEqual([welcome]);
   });
 });

@@ -97,6 +97,8 @@ class PendingActions:
             "arguments": deepcopy(arguments),
             "reason": reason,
             "notice": _NOTICES[reason],
+            # Lets a client restoring the card later show it expired.
+            "expires_in": ttl,
         }
 
     def peek(self, token):

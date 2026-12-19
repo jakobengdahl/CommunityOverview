@@ -123,6 +123,8 @@
     "pending_action_capture_requested": "Sparande begärt. Bekräfta i webbläsaren för att spara vyn.",
     "pending_action_running": "Körs…",
     "pending_action_unknown": "Bekräftelsen gäller inte längre. Skicka begäran igen.",
+    "pending_action_expired": "Bekräftelsen har gått ut och kan inte längre köras. Fråga assistenten igen om du fortfarande vill det.",
+    "pending_action_outcome_unknown": "Sidan laddades om medan åtgärden kördes. Kontrollera grafen för att se om den genomfördes.",
     "pending_action_denied": "Du får inte bekräfta den här åtgärden.",
     "pending_action_failed": "Åtgärden misslyckades: {message}",
     "pending_action_failed_no_reason": "Åtgärden misslyckades.",

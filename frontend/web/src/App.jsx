@@ -334,7 +334,12 @@ function App() {
     // Before any request is made from the new session: graph requests carry a
     // session's header only while it is the active one and known staged.
     api.setActiveSessionForRequests(id);
+    useGraphStore.getState().bindChatSession(id);
     setSessionIdState(id);
+  }, []);
+  // The starting session's stored thread comes back on a reload of the tab.
+  useEffect(() => {
+    useGraphStore.getState().bindChatSession(sessionIdRef.current);
   }, []);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Set once the user switches session: the continue panel then has done its job.
@@ -2960,7 +2965,7 @@ function App() {
   // node overlays and selection carried over from the previous session and bumps
   // the assistant epoch so an in-flight reply can't land in the new session.
   const resetSessionScopedUi = useCallback(
-    () => resetSessionScopedState(t, language),
+    (targetSessionId) => resetSessionScopedState(t, language, targetSessionId),
     [resetSessionScopedState, t, language]
   );
 
