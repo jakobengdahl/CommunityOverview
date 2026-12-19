@@ -80,7 +80,7 @@
     "progress_error": "Chatten misslyckades",
     "progress_interrupted": "Anslutningen till chatten avbröts",
     "placeholder": "Ställ en fråga eller begär en åtgärd...",
-    "command_box_hint": "Skriv @ för att hitta noder och nodtyper, eller / för kommandon som att skapa noder eller öppna inställningar.",
+    "command_box_hint": "Skriv @ för att hitta noder och nodtyper, / för kommandon som att skapa noder eller öppna inställningar, eller /hitta och ett namn för att lägga en nod på ytan. Det första förslaget är markerat: Enter väljer det (en nod läggs på ytan), Skift+Enter infogar i stället en nodreferens, Tab fyller i det i texten, Esc stänger listan.",
     "command_box_hint_dismiss": "Stäng tipset",
     "placeholder_with_file": "Beskriv vad du vill göra med dokumentet...",
     "send": "Skicka",
@@ -521,7 +521,7 @@
     "hide_classic_surfaces": "Endast kommandorutan",
     "hide_classic_surfaces_hint": "Döljer sökfältet och knapparna för att lägga till noder och vyer; använd assistentens kommandoruta i stället. Menyerna finns kvar.",
     "hide_classic_surfaces_signed_out": "Logga in för att använda den här inställningen.",
-    "hide_classic_surfaces_no_sign_in": "Inställningen kräver en inloggad användare, och den här instansen har ingen inloggning.",
+    "hide_classic_surfaces_no_sign_in": "Inte tillgänglig här: inställningen sparas per inloggad användare, och den här instansen har ingen inloggning. En administratör kan aktivera inloggning.",
     "hide_classic_surfaces_managed_sign_in": "Inställningen kräver en inloggad användare; inloggningen hanteras av din driftmiljö.",
     "sign_in": "Logga in",
     "hide_classic_surfaces_error": "Inställningen kunde inte sparas. Ditt tidigare val gäller fortfarande."
@@ -1242,7 +1242,7 @@
   },
   "command_box": {
     "label": "Meddelande eller kommando",
-    "help": "Skriv @ och minst två tecken för att infoga en nod- eller mallreferens, eller börja med / för kommandon. Piltangenterna väljer ett förslag, Tab tar det första, Enter tar det valda eller skickar meddelandet, Escape stänger listan.",
+    "help": "Skriv @ och minst två tecken för att hitta en nod, nodtyp eller mall, börja med / för kommandon, eller skriv /hitta och ett namn för att hitta en nod. Det första förslaget är valt och piltangenterna flyttar valet. Enter kör ett kommando, lägger en nod på ytan eller infogar övriga förslag; Skift+Enter infogar en nodreferens i meddelandet; Tab fyller i valet i texten utan att köra det; Escape stänger listan, och ett andra Escape stänger en dialog som rutan öppnade. Utan lista skickar Enter meddelandet.",
     "suggestions": "Förslag",
     "kind_node": "Nod",
     "kind_template": "Mall",
@@ -1252,7 +1252,10 @@
     "no_results": "Inga förslag",
     "results": "{count} förslag",
     "search_failed": "Vissa förslag kunde inte hämtas",
-    "command_failed": "Kunde inte köra {label}. Din text finns kvar."
+    "command_failed": "Kunde inte köra {label}. Din text finns kvar.",
+    "find_command": "Hitta en nod och lägg den på ytan",
+    "find_keyword": "hitta",
+    "node_keys": "Enter: lägg på ytan · Skift+Enter: infoga referens"
   },
   "template": {
     "insert_command": "Infoga mall: {name}",

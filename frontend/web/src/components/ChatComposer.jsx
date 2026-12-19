@@ -12,6 +12,7 @@ import useGraphStore from '../store/graphStore';
 import { getSuggestedNodeTypes } from '../commands/appCommands';
 import { useCommandRegistry } from '../commands/commandRegistry';
 import { parseCommandInput, useCommandSuggestions } from '../commands/commandSuggestions';
+import { showNodeOnCanvas } from '../utils/showNodeOnCanvas';
 
 const KIND_LABEL_KEYS = {
   node: 'command_box.kind_node',
@@ -93,6 +94,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   const boxRef = useRef(null);
   const inputRef = useRef(null);
   const pendingCaret = useRef(null);
+  const canvasPick = useRef(0);
 
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -102,6 +104,8 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   const [frozenInput, setFrozenInput] = useState(null);
   const [failure, setFailure] = useState(null);
   const [popupSpace, setPopupSpace] = useState(null);
+  // The scope a `/find` Enter was pressed in before its results arrived.
+  const [pendingFind, setPendingFind] = useState(null);
   const latestValue = useRef(value);
   useLayoutEffect(() => {
     latestValue.current = value;
@@ -120,23 +124,26 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     suggestionInput = query.trimStart().startsWith('/') ? '' : query;
   }
   const suggestionsActive = focused && !disabled;
-  const { mode, items, status } = useCommandSuggestions(
+  const findKeyword = t('command_box.find_keyword');
+  const { mode, items, status, preselect } = useCommandSuggestions(
     suggestionInput,
     context,
     nodeTypes,
     suggestionsActive,
-    !dismissed
+    !dismissed,
+    findKeyword
   );
 
-  // A new query (a caret move included), language or graph scope drops the
-  // selection before the recomputed results render, so Enter cannot accept an
-  // item chosen for another query.
+  // A new query (a caret move included), language or graph scope drops an
+  // arrow-key choice before the recomputed results render, so Enter accepts
+  // the new list's first item, never one chosen for another query.
   const scope = `${language}|${federationDepth}|${suggestionInput}`;
   const [selectionScope, setSelectionScope] = useState(scope);
   if (selectionScope !== scope) {
     setSelectionScope(scope);
     setActiveKey(null);
   }
+  if (pendingFind !== null && pendingFind !== scope) setPendingFind(null);
 
   const keyOf = (item) => `${item.kind}:${item.id}`;
   // Per item, so a reordered list keeps each option's id: an injective escape
@@ -148,9 +155,18 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
 
   const active = mode !== 'idle' && focused && !disabled;
   const open = active && !dismissed && items.length > 0;
-  // A closed list holds no selection to reappear when it reopens.
+  // Escape closes the list, or keeps pending results from opening one.
+  const ownsEscape = open || (active && !dismissed && status === 'loading');
+  // A closed list holds no selection to reappear when it reopens. An open one
+  // starts at its first item, as the search bar's does.
   if (!open && activeKey !== null) setActiveKey(null);
-  const activeIndex = open ? items.findIndex((item) => keyOf(item) === activeKey) : -1;
+  let activeIndex = open ? items.findIndex((item) => keyOf(item) === activeKey) : -1;
+  // A choice the same query's list no longer holds (late results re-ranked it
+  // out, its command went away) falls back to the first item, as a new list.
+  if (open && activeIndex < 0) {
+    if (activeKey !== null) setActiveKey(null);
+    activeIndex = preselect ? 0 : -1;
+  }
   const activeItem = activeIndex >= 0 ? items[activeIndex] : null;
 
   useLayoutEffect(() => {
@@ -202,6 +218,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   const close = () => {
     setDismissed(true);
     setActiveKey(null);
+    setPendingFind(null);
   };
 
   const edit = (target) => {
@@ -225,6 +242,42 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     close();
     onChange(next);
     inputRef.current?.focus();
+  };
+
+  // Replaces the whole draft and keeps the list open for it.
+  const setDraft = (next) => {
+    pendingCaret.current = next.length;
+    setSelection({ value: next, caret: next.length });
+    setActiveKey(null);
+    setDismissed(false);
+    setFailure(null);
+    onChange(next);
+    inputRef.current?.focus();
+  };
+
+  const insertNode = (node) => {
+    if (mode === 'find') setDraft(`${formatNodeReference(node)} `);
+    else insert(formatNodeReference(node));
+  };
+
+  // The search bar's add path. The `@` reference or `/find` draft it was
+  // found with is consumed; the rest of the draft stays.
+  const addToCanvas = (node) => {
+    const pick = canvasPick.current + 1;
+    canvasPick.current = pick;
+    showNodeOnCanvas(node, useGraphStore.getState(), () => canvasPick.current === pick);
+    close();
+    const mention = mode === 'find' ? null : mentionAtCaret(value, caret);
+    if (!mention) {
+      onChange('');
+      return;
+    }
+    const before = value.slice(0, mention.start);
+    let rest = value.slice(caret);
+    if (!before || /\s$/.test(before)) rest = rest.replace(/^\s+/, '');
+    pendingCaret.current = before.length;
+    setSelection({ value: before + rest, caret: before.length });
+    onChange(before + rest);
   };
 
   const runCommand = async (item) => {
@@ -251,20 +304,49 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     if (latestValue.current === accepted) onChange('');
   };
 
-  const accept = (item) => {
-    if (item.kind === 'command') runCommand(item);
-    else if (item.kind === 'node') insert(formatNodeReference(item.node));
+  const insertItem = (item) => {
+    if (item.kind === 'node') insertNode(item.node);
     else if (item.kind === 'template') insert(formatReference('template', item.id, item.label));
     else insert(item.label);
   };
 
+  // Enter: run a command, put a node on the canvas, insert anything else.
+  const accept = (item) => {
+    if (item.completion) setDraft(item.completion);
+    else if (item.kind === 'command') runCommand(item);
+    else if (item.kind === 'node') addToCanvas(item.node);
+    else insertItem(item);
+  };
+
+  // Tab: write the item into the draft without running or adding anything.
+  const complete = (item) => {
+    if (item.completion) setDraft(item.completion);
+    else if (item.kind === 'command') setDraft(`/${item.label}`);
+    else if (mode === 'find') setDraft(`${/^\s*\/\S+\s+/.exec(value)[0]}${item.label}`);
+    else insertItem(item);
+  };
+
   const submit = () => {
     if (activeItem) accept(activeItem);
-    else {
+    // `/find` text is a search, never a chat message. Before its results
+    // arrive, Enter adds the first one once they do, as in the search bar.
+    else if (mode === 'find') {
+      if (status === 'loading') {
+        setDismissed(false);
+        setPendingFind(scope);
+      }
+    } else {
       close();
       onSend();
     }
   };
+
+  useEffect(() => {
+    if (pendingFind === null || status === 'loading') return;
+    setPendingFind(null);
+    // Weak hits stay listed for the user to choose from.
+    if (mode === 'find' && preselect && items.length > 0) addToCanvas(items[0].node);
+  }, [pendingFind, status]); // eslint-disable-line react-hooks/exhaustive-deps
   useImperativeHandle(ref, () => ({ submit }));
 
   const handleKeyDown = (e) => {
@@ -277,20 +359,23 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
       setActiveKey(keyOf(items[Math.max(0, Math.min(items.length - 1, index))]));
     };
     if (e.key === 'Tab') {
-      if (!e.shiftKey && open) {
+      if (!e.shiftKey && activeItem) {
         e.preventDefault();
-        accept(items[0]);
+        complete(activeItem);
       }
     } else if (e.key === 'ArrowDown' && eligible) {
-      step(activeIndex < 0 ? 0 : activeIndex + 1);
+      step(activeIndex + 1);
     } else if (e.key === 'ArrowUp' && open) {
-      step(activeIndex < 0 ? items.length - 1 : activeIndex - 1);
+      step(activeIndex - 1);
+    } else if (e.key === 'Enter' && e.shiftKey && activeItem?.kind === 'node') {
+      e.preventDefault();
+      insertNode(activeItem.node);
     } else if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit();
-    } else if (e.key === 'Escape' && (open || (active && !dismissed && status === 'loading'))) {
-      // Also while results are loading, so none open after it. Only the list's
-      // Escape: the hosting panel or sheet keeps the rest, an empty list's too.
+    } else if (e.key === 'Escape' && ownsEscape) {
+      // Only the list's Escape: the hosting panel or sheet keeps the rest, an
+      // empty list's too.
       e.preventDefault();
       e.stopPropagation();
       close();
@@ -331,9 +416,20 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
                 aria-selected={selected}
                 className={`command-box-option${selected ? ' active' : ''}`}
                 // Accepting mid-composition would rewrite text the IME still owns.
-                onClick={() => frozenInput === null && accept(item)}
+                // Touch has no Shift: a tapped `@` node is inserted as before.
+                onClick={() => {
+                  if (frozenInput !== null) return;
+                  if (item.kind === 'node' && mode !== 'find') insertNode(item.node);
+                  else accept(item);
+                }}
               >
                 <span className="command-box-option-label">{item.label}</span>
+                {selected && item.kind === 'node' && (
+                  // The help text describes the keys to assistive technology.
+                  <span className="command-box-option-keys" aria-hidden="true">
+                    {t('command_box.node_keys')}
+                  </span>
+                )}
                 <span className="command-box-option-kind">{t(KIND_LABEL_KEYS[item.kind])}</span>
               </li>
             );
@@ -349,6 +445,8 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
         aria-autocomplete="list"
         aria-haspopup="listbox"
         aria-expanded={open}
+        // Read by dialogs' capture-phase Escape handlers, which defer to it.
+        data-owns-escape={ownsEscape || undefined}
         aria-controls={open ? listboxId : undefined}
         aria-activedescendant={activeItem ? optionId(activeItem) : undefined}
         value={value}

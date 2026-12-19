@@ -2,8 +2,8 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react
 import { Search, BoxArrowUpRight } from 'react-bootstrap-icons';
 import useGraphStore from '../store/graphStore';
 import { resolveIcon, resolveColor } from './FloatingToolbar';
-import * as api from '../services/api';
 import { searchVisibleNodeMatches } from '../commands/commandSuggestions';
+import { showNodeOnCanvas } from '../utils/showNodeOnCanvas';
 import './FloatingSearch.css';
 import { useI18n } from '../i18n';
 import { isFederatedNode, originGraphName } from '@community-graph/ui-graph-canvas';
@@ -306,38 +306,18 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
     async (node) => {
       const selectionId = selectionRef.current + 1;
       selectionRef.current = selectionId;
-      const existsInViz = vizNodes.some((n) => n.id === node.id);
-      const isHidden = hiddenNodeIds.includes(node.id);
-
-      if (existsInViz && !isHidden) {
-        setFocusNodeId(node.id);
-      } else if (existsInViz && isHidden) {
-        const { toggleNodeVisibility } = useGraphStore.getState();
-        toggleNodeVisibility(node.id);
-        setTimeout(() => setFocusNodeId(node.id), 100);
-      } else {
-        // Add node and fetch edges connecting it to existing visualization nodes
-        publishMembership('nodes_added', [node.id], { nodes: [node] });
-        try {
-          const related = await api.getRelatedNodes(node.id, { depth: 1 });
-          if (selectionRef.current !== selectionId) return;
-          if (related.edges && related.edges.length > 0) {
-            const vizNodeIds = new Set(vizNodes.map((n) => n.id));
-            vizNodeIds.add(node.id);
-            const relevantEdges = related.edges.filter(
-              (e) => vizNodeIds.has(e.source) && vizNodeIds.has(e.target)
-            );
-            if (relevantEdges.length > 0) {
-              addNodesToVisualization([], relevantEdges);
-            }
-          }
-        } catch (err) {
-          if (selectionRef.current !== selectionId) return;
-          console.error('Error loading edges for node:', err);
-        }
-        if (selectionRef.current !== selectionId) return;
-        setTimeout(() => setFocusNodeId(node.id), 100);
-      }
+      await showNodeOnCanvas(
+        node,
+        {
+          nodes: vizNodes,
+          hiddenNodeIds,
+          addNodesToVisualization,
+          publishMembership,
+          setFocusNodeId,
+        },
+        () => selectionRef.current === selectionId
+      );
+      if (selectionRef.current !== selectionId) return;
 
       setQuery('');
       setResults([]);
