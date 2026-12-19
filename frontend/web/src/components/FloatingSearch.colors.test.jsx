@@ -41,6 +41,7 @@ const SCHEMA = {
   node_types: {
     Questionnaire: { color: '#7C3AED' },
     Capability: { color: '#F59E0B' },
+    Actor: { labels: { en: 'Organisation' } },
   },
 };
 
@@ -225,6 +226,11 @@ describe('FloatingSearch Enter and weak-match hint', () => {
       },
     ],
     ['a hit of the queried type', { nodes: [{ id: 'd1', name: 'Steward', type: 'Role' }] }, 'role'],
+    [
+      "a hit of the type's shown label",
+      { nodes: [{ id: 'd1', name: 'Statistics Office', type: 'Actor' }] },
+      'organisation',
+    ],
     [
       'a name with every query word',
       { nodes: [{ id: 'd1', name: 'Census frame' }] },

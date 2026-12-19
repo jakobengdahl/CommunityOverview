@@ -5,18 +5,25 @@ import { EDGE_LABEL_MIN_ZOOM, resolveEdgeLabelOpacity } from '../utils/constants
 
 const zoomedInEnough = (store) => store.transform[2] >= EDGE_LABEL_MIN_ZOOM;
 
-// Average glyph width as a share of the font size, and the label's padding,
-// for estimating its drawn width without measuring the DOM.
+// Average glyph width and line height as shares of the font size, and the
+// label's padding (labelBgPadding below), for estimating its drawn box without
+// measuring the DOM.
 const LABEL_CHAR_WIDTH = 0.62;
+const LABEL_LINE_HEIGHT = 1.2;
 const LABEL_PADDING_X = 4;
+const LABEL_PADDING_Y = 2;
 
 /**
- * Whether `label` fits on the stretch of edge between the two card borders.
- * Edges draw beneath cards, so a longer label is covered at both ends and
- * shows only a fragment of its middle.
+ * Whether `label` fits on the stretch of edge between the two card borders,
+ * `dx` by `dy` apart. Edges draw beneath cards, so a label reaching past a
+ * border shows only a fragment of its middle. Labels are drawn unrotated and
+ * centred between the borders, so the borders stay clear of the label box when
+ * either its width fits in `dx` or its height fits in `dy`.
  */
-export function edgeLabelFits(label, fontSize, gap) {
-  return String(label).length * fontSize * LABEL_CHAR_WIDTH + 2 * LABEL_PADDING_X <= gap;
+export function edgeLabelFits(label, fontSize, dx, dy) {
+  const width = String(label).length * fontSize * LABEL_CHAR_WIDTH + 2 * LABEL_PADDING_X;
+  const height = fontSize * LABEL_LINE_HEIGHT + 2 * LABEL_PADDING_Y;
+  return width <= Math.abs(dx) || height <= Math.abs(dy);
 }
 
 /**
@@ -64,7 +71,7 @@ function SimpleFloatingEdge({
   // A label that does not fit rests hidden and comes back on hover or
   // selection (GraphCanvas.css), rather than showing a clipped fragment.
   const labelFits =
-    !showLabel || edgeLabelFits(label, labelStyle?.fontSize ?? 10, Math.hypot(tx - sx, ty - sy));
+    !showLabel || edgeLabelFits(label, labelStyle?.fontSize ?? 10, tx - sx, ty - sy);
 
   // interactionWidth renders an invisible wider hit-path so edges are easy to
   // click/right-click without thickening the visible stroke.
@@ -83,7 +90,7 @@ function SimpleFloatingEdge({
         labelStyle={{ ...labelStyle, opacity: labelOpacity }}
         labelShowBg
         labelBgStyle={{ ...labelBgStyle, opacity: labelOpacity }}
-        labelBgPadding={[4, 2]}
+        labelBgPadding={[LABEL_PADDING_X, LABEL_PADDING_Y]}
         labelBgBorderRadius={3}
       />
     </g>

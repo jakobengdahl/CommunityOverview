@@ -220,6 +220,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         const { nodes, weak } = await searchVisibleNodeMatches(query, {
           limit: 10,
           federationDepth,
+          typeLabel: getTypeLabel,
         });
         if (cancelled || activeSearchRef.current !== searchId) return;
         setResults(nodes);
@@ -252,7 +253,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       runSearchRef.current = null;
       clearTimeout(debounceRef.current);
     };
-  }, [query, federationDepth]);
+  }, [query, federationDepth, getTypeLabel]);
 
   // Click outside to close
   useEffect(() => {
