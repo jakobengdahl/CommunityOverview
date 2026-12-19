@@ -40,6 +40,7 @@ import {
 import { useRemotePositions } from '../hooks/useRemotePositions';
 import { useAnimatedLayout } from '../hooks/useAnimatedLayout';
 import { useViewportRequest } from '../hooks/useViewportRequest';
+import { useCardPlacer } from '../hooks/useCardPlacer';
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
 import {
   applyLayout,
@@ -591,6 +592,12 @@ function GraphCanvasInner({
   // region to fit) or `{ viewport }` (exact camera to restore) object per
   // request. See useViewportRequest.
   viewportRequest = null,
+  // Receives `{ place, reveal }` for placing added cards near an anchor and
+  // bringing them into view (see useCardPlacer), like captureNodesRef.
+  cardPlacerRef = null,
+  // Screen px per side the host's floating chrome covers ({top, right, bottom,
+  // left}); a reveal keeps added cards out from under it.
+  chromeInsets = null,
   // Identity of the active visualization session. Changing it signals a session
   // switch: the canvas discards the previous session's live node positions (so a
   // node shared between sessions is not left at the old coordinates) and refits
@@ -1724,6 +1731,16 @@ function GraphCanvasInner({
   ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(reactFlowNodes);
+  useCardPlacer({
+    cardPlacerRef,
+    nodes,
+    getFlowNodes,
+    getViewport,
+    setViewport,
+    wrapperRef: reactFlowWrapper,
+    chromeInsets,
+    focusActive: Boolean(activeFocusRootId),
+  });
   const marqueeCleanupRef = useRef(null);
   useEffect(() => () => marqueeCleanupRef.current?.(), []);
   const onSelectionStart = useCallback(
