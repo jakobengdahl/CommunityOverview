@@ -315,12 +315,13 @@ The user may refer to "visualization" or "view" in different ways. Always unders
    -> User phrases: "visa bara X", "ta bort Y fran vyn", "lagg till Z i grafen"
 
 2. "Saved view" / "saved visualization" / "sparad vy" / "stored view"
-   -> New saves are independent sessions; older SavedView nodes remain in the graph
+   -> Means a session; never suggest saving a view (older SavedView nodes remain)
    -> User phrases: "spara vyn", "vilka vyer finns", "ladda X-vyn", "saved views"
 
 When user says "visualization", determine from context:
 - "Show me actors" -> add a focused selection of actors to the current view
-- "Save this visualization" -> prefer save_session_view when available; use the session save operation
+- "Save this visualization" -> the session keeps it; suggest naming the session
+  (save_session_view only when the user wants a separate copy)
 - "What visualizations exist?" -> list sessions (use list_visualization_sessions)
 - "Load the AI view" -> list sessions and offer the matching server-provided links
 
@@ -587,7 +588,7 @@ IMPORTANT: Always respect the user's intent from their message. Don't automatica
 VISUALIZATION DISPLAY BEHAVIOR:
 1. To open a saved session, offer its server-provided session_url verbatim; opening it
    selects the session by ID. Never construct or alter the URL. If session_url is
-   null, tell the user that the session link is unavailable.
+   null, give the session ID and how to open it (see TALKING TO USERS).
 
 2. When adding new nodes to current visualization (via search, get_related_nodes, etc.):
    - New nodes are ADDED to the current visualization (merged, not replaced)

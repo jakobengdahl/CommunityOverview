@@ -15,6 +15,7 @@ from backend.llm.llm_providers import (
     TOOL_CALLS_NOT_RUN_MESSAGE,
     DEFAULT_CHAT_MAX_ROUNDS,
 )
+from backend.llm.user_guidance import format_user_guidance
 from backend.ui.chat_logic import _EMPTY_REPLY_RETRY_INSTRUCTION, _NO_ANSWER_MESSAGE
 from backend.ui.chat_logic import _NO_TEXT_WITH_TOOL_CALLS_MESSAGE
 
@@ -89,10 +90,8 @@ def test_session_listing_offers_server_links_for_duplicate_names(
         "offer its server-provided session_url verbatim"
         in service._processor.system_prompt
     )
-    assert (
-        "If session_url is\n   null, tell the user that the session link is unavailable"
-        in service._processor.system_prompt
-    )
+    # The null-link fallback comes from the shared user guidance.
+    assert format_user_guidance() in service._processor.system_prompt
     assert {item["session_id"]: item["session_url"] for item in result["sessions"]} == {
         a.id: build_session_url(a.id),
         b.id: build_session_url(b.id),
