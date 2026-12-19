@@ -40,12 +40,15 @@ export function saveChatHistory(sessionId, { messages, conversationId }) {
     }
     window.sessionStorage.setItem(keyFor(sessionId), raw);
   } catch {
-    // Storage unavailable or full: the thread is just not restorable.
+    // Storage unavailable or full: the thread is just not restorable. An older
+    // saved copy must not come back on a reload as if it were current.
+    clearChatHistory(sessionId);
   }
 }
 
 // A restored card cannot be confirmed once its token expired, and one whose
-// confirm was in flight at the reload has an outcome this tab never saw.
+// confirm was in flight at the reload has an outcome this tab never saw. Any
+// other is marked restored: PendingActionCard asks the server before Confirm.
 function restorePendingAction(action, now) {
   if (action.settled?.key === 'chat.pending_action_running') {
     return { ...action, settled: { key: 'chat.pending_action_outcome_unknown' } };

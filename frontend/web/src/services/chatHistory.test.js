@@ -78,6 +78,18 @@ describe('chat history kept per session in sessionStorage', () => {
     );
   });
 
+  it('a save the full store refuses leaves no older copy to restore', async () => {
+    const { store, history } = await reload();
+    store.getState().bindChatSession('s1');
+    store.getState().addChatMessage(user('u1', 'saved'));
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    store.getState().addChatMessage(user('u2', 'not saved'));
+    spy.mockRestore();
+    expect(history.loadChatHistory('s1')).toBeNull();
+  });
+
   it('a throwing sessionStorage neither breaks the chat nor restores anything', async () => {
     const { store, history } = await reload();
     const fail = () => {

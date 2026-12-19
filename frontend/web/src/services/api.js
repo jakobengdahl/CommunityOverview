@@ -750,14 +750,15 @@ export async function sendChatMessage(messages, documentContext = null, options 
   const known = conversationStates.get(key);
   const body = { messages, conversation_id: known?.id ?? key };
   if (known?.state) body.conversation_state = known.state;
+  // A card's token lives expires_in seconds from its issue during the turn; a
+  // thread restored after that shows the card expired instead of offering
+  // Confirm. The clock is read before the turn so expiresAt never runs late.
+  const sentAt = Date.now();
   const response = await postChat(body, documentContext, options);
-  // A card's token lives expires_in seconds on the server; a thread restored
-  // after that shows the card expired instead of offering Confirm.
   if (Array.isArray(response?.pending_actions)) {
-    const now = Date.now();
     response.pending_actions = response.pending_actions.map((action) =>
       Number.isFinite(action?.expires_in)
-        ? { ...action, expiresAt: now + action.expires_in * 1000 }
+        ? { ...action, expiresAt: sentAt + action.expires_in * 1000 }
         : action
     );
   }
@@ -785,6 +786,22 @@ export async function confirmChatAction(token, conversationId) {
       conversation_id: conversationStates.get(conversationId)?.id ?? conversationId,
     }),
   });
+}
+
+/**
+ * Whether the server still holds a pending action for this conversation, so a
+ * card restored after a reload may offer Confirm.
+ * @returns {Promise<boolean>}
+ */
+export async function pendingActionHeld(token, conversationId) {
+  const response = await apiFetch(`${UI_API_BASE}/chat/confirm/status`, {
+    method: 'POST',
+    body: JSON.stringify({
+      token,
+      conversation_id: conversationStates.get(conversationId)?.id ?? conversationId,
+    }),
+  });
+  return response?.held === true;
 }
 
 async function postChat(body, documentContext, options) {

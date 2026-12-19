@@ -1429,6 +1429,16 @@ class ChatService:
         finally:
             _request_federation_depth.reset(federation_depth_token)
 
+    def pending_action_held(self, token: str, conversation_id: str) -> bool:
+        """Whether a confirm of this token in this conversation can still run.
+
+        A browser restoring a card after a reload asks before offering Confirm:
+        the token may have been dropped early (store bound, restart).
+        """
+        entry = pending_actions.peek(token)
+        context = entry[3] if entry else None
+        return bool(context) and context.get("conversation_id") == conversation_id
+
     def confirm_action(self, token: str, conversation_id: str) -> Dict[str, Any]:
         entry = pending_actions.peek(token)
         if entry is None:

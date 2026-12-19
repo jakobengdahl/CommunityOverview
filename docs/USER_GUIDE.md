@@ -847,8 +847,9 @@ The conversation survives reloading the page in the same browser tab: the last
 50 messages (fewer if they are very long) come back for the session you are in,
 and you can carry on where you left off. It is kept only for that tab and is
 gone when the tab is closed, so other people using the same browser never see
-it. A confirmation card whose time ran out while the page reloaded shows as
-expired instead of offering **Confirm and run**; ask the assistant again.
+it. A confirmation card whose time ran out while the page reloaded, or that
+the server no longer holds (for example after a restart), shows as expired
+instead of offering **Confirm and run**; ask the assistant again.
 **New conversation** also forgets the kept conversation.
 
 ![Pending action card in the chat](images/chat-pending-action.png)

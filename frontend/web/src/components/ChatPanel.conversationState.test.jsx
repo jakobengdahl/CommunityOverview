@@ -338,38 +338,43 @@ describe('ChatPanel conversation state', () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('a restored card the server can no longer confirm shows as expired instead of Confirm', async () => {
+  it('a restored card offers Confirm only while its lifetime runs and the server holds it', async () => {
     reloadInto('s-exp');
+    let clock = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
     const card = (token, expiresIn) => ({
       token,
       tool: 'add_nodes',
       arguments: { nodes: [{ name: token }] },
       expires_in: expiresIn,
     });
-    global.fetch
-      .mockResolvedValueOnce(
-        streamed({
-          content: 'Should I proceed?',
-          pending_actions: [card('t-old', 600), card('t-live', 3600)],
-          conversation_state: 'state-1',
-        })
-      )
-      .mockResolvedValueOnce(
-        // The server restarted: the unexpired token is gone too.
-        json({ outcome: 'failed', error_code: 'confirmation_unknown', message: 'gone' })
-      );
+    global.fetch.mockImplementation(async (url, init) => {
+      if (url.endsWith('/chat/confirm/status')) {
+        // The server restarted between turns: only t-held survived.
+        return json({ held: JSON.parse(init.body).token === 't-held' });
+      }
+      // The tokens are issued at the start of a turn that runs 100 s.
+      clock += 100_000;
+      return streamed({
+        content: 'Should I proceed?',
+        pending_actions: [card('t-old', 600), card('t-gone', 3600), card('t-held', 3600)],
+        conversation_state: 'state-1',
+      });
+    });
     const { unmount } = render(<ChatPanel />);
     await send('add them');
-    expect(await screen.findAllByRole('button', { name: 'Confirm and run' })).toHaveLength(2);
+    expect(await screen.findAllByRole('button', { name: 'Confirm and run' })).toHaveLength(3);
     unmount();
 
-    const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now + 601_000);
+    clock += 501_000;
     reloadInto('s-exp');
     render(<ChatPanel />);
     expect(screen.getByText('Should I proceed?')).toBeInTheDocument();
-    expect(screen.getByRole('status').textContent).toBe(en.chat.pending_action_expired);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm and run' }));
+    // Until the server answers, no restored card can be confirmed.
+    expect(screen.getAllByRole('button', { name: 'Confirm and run' })).toHaveLength(2);
+    screen
+      .getAllByRole('button', { name: 'Confirm and run' })
+      .forEach((button) => expect(button).toBeDisabled());
 
     await waitFor(() =>
       expect(screen.getAllByRole('status').map((s) => s.textContent)).toEqual([
@@ -377,8 +382,12 @@ describe('ChatPanel conversation state', () => {
         en.chat.pending_action_expired,
       ])
     );
-    expect(screen.queryByRole('button', { name: 'Confirm and run' })).toBeNull();
-    expect(sentBody(1).token).toBe('t-live');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Confirm and run' })).toBeEnabled()
+    );
+    expect(sentBody(1).token).toBe('t-gone');
+    expect(sentBody(2).token).toBe('t-held');
+    expect(global.fetch).toHaveBeenCalledTimes(3);
     vi.restoreAllMocks();
   });
 
