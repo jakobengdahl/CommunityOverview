@@ -31,6 +31,7 @@ const APP_HANDLERS = [
   ...TOOLBAR_HANDLERS,
   'onSaveTemplate',
   'onOpenSettings',
+  'onToggleCommandBoxOnly',
   'onNewSession',
   'onConnectSession',
   'onRenameSession',
@@ -53,6 +54,7 @@ const state = {
   sessionId: 's-1',
   sessionListed: true,
   canvasLocked: false,
+  commandBoxOnlyAvailable: true,
 };
 const resolve = (dict, key) => key.split('.').reduce((node, part) => node?.[part], dict);
 const context = { view: 'interactive', locale: 'sv' };
@@ -101,13 +103,14 @@ describe('buildAppCommands', () => {
     expect(APP_HANDLERS.filter((name) => handlers[name].mock.calls.length === 0)).toEqual([]);
   });
 
-  it('offers row actions only for a session the drawer lists', () => {
+  it('offers row actions only for a session the drawer lists, and the command-box-only toggle only where Settings enables it', () => {
     const commands = buildAppCommands(
-      { ...state, sessionListed: false },
+      { ...state, sessionListed: false, commandBoxOnlyAvailable: false },
       mockHandlers(APP_HANDLERS)
     );
     const unavailable = commands.filter((c) => !c.isAvailable(context)).map((c) => c.id);
     expect(unavailable).toEqual([
+      'settings:command-box-only',
       'session:rename',
       'session:copy',
       'session:copy-link',

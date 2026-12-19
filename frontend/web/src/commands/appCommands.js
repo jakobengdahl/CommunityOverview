@@ -121,7 +121,7 @@ const interactive = (context) => context.view === 'interactive';
  * given. `state` carries what decides labels and availability.
  */
 export function buildAppCommands(
-  { schema, language, sessionId, sessionListed, canvasLocked },
+  { schema, language, sessionId, sessionListed, canvasLocked, commandBoxOnlyAvailable },
   handlers
 ) {
   const command = (id, labelKey, descriptionKey, execute, extra = {}) => ({
@@ -164,6 +164,15 @@ export function buildAppCommands(
     ),
     command('settings', 'sessions.settings', 'commands.settings_description', () =>
       handlers.onOpenSettings()
+    ),
+    // Settings' "Command box only" switch, by keyboard: offered where the
+    // switch is enabled (a signed-in user with the assistant).
+    command(
+      'settings:command-box-only',
+      'commands.toggle_command_box_only',
+      'commands.toggle_command_box_only_description',
+      () => handlers.onToggleCommandBoxOnly(),
+      { isAvailable: (context) => interactive(context) && !!commandBoxOnlyAvailable }
     ),
     command('new-session', 'sessions.new_session', 'commands.new_session_description', () =>
       handlers.onNewSession()
