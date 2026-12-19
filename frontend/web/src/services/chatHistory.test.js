@@ -101,6 +101,25 @@ describe('chat history kept per session in sessionStorage', () => {
     expect(history.loadChatHistory('s1')).toBeNull();
   });
 
+  it("a full store drops other sessions' threads before the active one", async () => {
+    const { store, history } = await reload();
+    window.sessionStorage.setItem('co.chatHistory.old', '{}');
+    window.sessionStorage.setItem('unrelated', 'kept');
+    store.getState().bindChatSession('s1');
+    const setItem = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
+      if (this.getItem('co.chatHistory.old') !== null) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      return setItem.call(this, key, value);
+    });
+    store.getState().addChatMessage(user('u1', 'current'));
+    spy.mockRestore();
+    expect(history.loadChatHistory('s1').messages).toEqual([user('u1', 'current')]);
+    expect(window.sessionStorage.getItem('co.chatHistory.old')).toBeNull();
+    expect(window.sessionStorage.getItem('unrelated')).toBe('kept');
+  });
+
   it('a throwing sessionStorage neither breaks the chat nor restores anything', async () => {
     const { store, history } = await reload();
     const fail = () => {

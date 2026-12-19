@@ -30,6 +30,21 @@ export const historyForLLM = (chatMessages) =>
     .filter((m) => m.role !== 'system' && m.id !== 'welcome' && !m.displayOnly)
     .map((m) => ({ role: m.role, content: m.llmContent ?? m.content }));
 
+// Each thread is capped but their total is not, so a full store gives way to
+// the active thread: other sessions' threads are dropped and the write retried.
+function storeEvictingOthers(key, raw) {
+  const store = window.sessionStorage;
+  try {
+    store.setItem(key, raw);
+  } catch {
+    for (let i = store.length - 1; i >= 0; i -= 1) {
+      const other = store.key(i);
+      if (other?.startsWith(KEY_PREFIX) && other !== key) store.removeItem(other);
+    }
+    store.setItem(key, raw);
+  }
+}
+
 /**
  * Store the thread's last messages (welcome excluded) with the conversation
  * key and its signed server state. Messages past the caps are kept only as
@@ -55,7 +70,7 @@ export function saveChatHistory(sessionId, { messages, conversationId }) {
         ...messages.slice(split),
       ]) ?? fitting((split) => messages.slice(split));
     if (raw) {
-      window.sessionStorage.setItem(keyFor(sessionId), raw);
+      storeEvictingOthers(keyFor(sessionId), raw);
     } else {
       window.sessionStorage.removeItem(keyFor(sessionId));
     }
