@@ -211,6 +211,8 @@ The view then pans (zooming out only if it must) so the new nodes and the node t
 placed around are visible beside the toolbar and chat panel, and the new nodes pulse
 briefly so even a single one is easy to spot.
 
+A card's name shows at most three lines; hover the card for its full name.
+
 ![Context menu](images/context-menu.png)
 *Context menu on a ProductionSolution node. "Open in SSPCloud" is a custom action defined in the schema's `context_menu` configuration.*
 

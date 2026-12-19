@@ -126,12 +126,20 @@ describe('useToolResultCommands.applyToolResultCommand', () => {
     );
   });
 
-  it('add_to_visualization places at the assistant anchor and reveals after drawing', () => {
+  it('add_to_visualization places at the assistant anchor and reveals only the drawn cards after drawing', () => {
     store().selectedGraphNodes = [{ id: 'existing' }];
-    const { result } = render();
+    // The session does not hold n2, so it is not drawn and must not be waited for.
+    const sync = { isMember: (id) => id === 'n1', baselinePosition: () => null };
+    const { result } = render({ syncRef: { current: sync } });
     act(() =>
       result.current.applyToolResultCommand(
-        { action: 'add_to_visualization', nodes: [{ id: 'n1', type: 'Goal' }] },
+        {
+          action: 'add_to_visualization',
+          nodes: [
+            { id: 'n1', type: 'Goal' },
+            { id: 'n2', type: 'Goal' },
+          ],
+        },
         'cmd-1'
       )
     );
@@ -139,7 +147,7 @@ describe('useToolResultCommands.applyToolResultCommand', () => {
     expect(placeNewCards).toHaveBeenCalledWith(
       expect.objectContaining({ anchor: 'assistant', selectedIds: ['existing'] })
     );
-    expect(reveal).toHaveBeenCalledWith(store().pulseNode);
+    expect(reveal).toHaveBeenCalledWith(store().pulseNode, ['n1']);
     expect(store().addNodesToVisualization.mock.invocationCallOrder[0]).toBeLessThan(
       reveal.mock.invocationCallOrder[0]
     );

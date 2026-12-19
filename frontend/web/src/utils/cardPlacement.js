@@ -39,8 +39,10 @@ export function assistantAnchorIds({ selectedIds = [], inViewIds, newIds, edges 
  * `_savedPosition` keeps it (the session already placed it).
  *
  * @returns {{ nodes: Array, reveal: Function|null }} `nodes` with positions
- *   set as `_savedPosition`, and `reveal` to call once they are drawn (null
- *   when nothing is new).
+ *   set as `_savedPosition`, and `reveal(pulseNode, drawnIds?)` to call once
+ *   they are drawn (null when nothing is new). `drawnIds` limits it to the
+ *   new cards actually drawn, when the caller drops some: a reveal waits for
+ *   every card it names.
  */
 export function placeNewCards({ nodes, viewNodes, edges = [], selectedIds = [], anchor = null }) {
   const inViewIds = new Set(viewNodes.map((n) => n.id));
@@ -60,9 +62,11 @@ export function placeNewCards({ nodes, viewNodes, edges = [], selectedIds = [], 
         positions[n.id] && !inViewIds.has(n.id) ? { ...n, _savedPosition: positions[n.id] } : n
       )
     : nodes;
-  const reveal = (pulseNode) => {
-    placerRef?.current?.reveal(newIds, anchorIds);
-    newIds.forEach((id) => pulseNode?.(id, NEW_CARD_PULSE));
+  const reveal = (pulseNode, drawnIds = null) => {
+    const drawn = drawnIds ? new Set(drawnIds) : null;
+    const shown = drawn ? newIds.filter((id) => drawn.has(id)) : newIds;
+    placerRef?.current?.reveal(shown, anchorIds);
+    shown.forEach((id) => pulseNode?.(id, NEW_CARD_PULSE));
   };
   return { nodes: placed, reveal };
 }

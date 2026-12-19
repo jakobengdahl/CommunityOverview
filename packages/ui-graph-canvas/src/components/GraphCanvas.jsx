@@ -1731,6 +1731,13 @@ function GraphCanvasInner({
   ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(reactFlowNodes);
+  const shapedCardSize = useCallback(
+    (node) => {
+      const geometry = nodeShapeLook(node)?.shapeRender.geometry;
+      return geometry ? { width: geometry.width, height: geometry.height } : null;
+    },
+    [nodeShapeLook]
+  );
   useCardPlacer({
     cardPlacerRef,
     nodes,
@@ -1740,6 +1747,7 @@ function GraphCanvasInner({
     wrapperRef: reactFlowWrapper,
     chromeInsets,
     focusActive: Boolean(activeFocusRootId),
+    sizeOf: shapedCardSize,
   });
   const marqueeCleanupRef = useRef(null);
   useEffect(() => () => marqueeCleanupRef.current?.(), []);

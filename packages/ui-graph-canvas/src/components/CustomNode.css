@@ -183,6 +183,16 @@
   line-height: 1.2;
 }
 
+/* Three lines at most (the tooltip has the full name), so a card stays inside
+   the size new cards are placed at (DEFAULT_CARD_SIZE in utils/placement.js). */
+.graph-custom-node .graph-node-label {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .graph-node-summary {
   font-size: 0.75rem;
   color: var(--graph-card-text-secondary);

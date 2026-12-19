@@ -28,9 +28,25 @@ for (let i = 0; i < 14; i++) for (let j = 0; j < 14; j++) crowd.push(card(i * 30
 const crowdAnchor = crowd[7 * 14 + 7];
 
 describe('placeNearAnchor', () => {
-  it('overlaps no existing card and no other new card, gap included', () => {
-    const placed = placeNearAnchor({ newNodes: ids(30), existing: crowd, anchor: crowdAnchor });
-    const rects = [...placed.values()].map((p) => card(p.x, p.y));
+  it("sizes a new card at a CustomNode card's largest outer size", () => {
+    // CustomNode.css: max-width 250px; a three-line label, two-line summary and
+    // the type band stay under 150px.
+    expect(DEFAULT_CARD_SIZE.width).toBeGreaterThanOrEqual(250);
+    expect(DEFAULT_CARD_SIZE.height).toBeGreaterThanOrEqual(145);
+  });
+
+  // A tall shaped card (sizeOf) among default cards.
+  const tall = { width: 240, height: 420 };
+  it.each([
+    ['default-size cards', null],
+    ['cards of their own size', (n) => (n.id.endsWith('3') ? tall : null)],
+  ])('overlaps no existing card and no other new card, gap included, for %s', (_, sizeOf) => {
+    const newNodes = ids(30);
+    const placed = placeNearAnchor({ newNodes, existing: crowd, anchor: crowdAnchor, sizeOf });
+    const rects = newNodes.map(({ id }) => ({
+      ...placed.get(id),
+      ...(sizeOf?.({ id }) || DEFAULT_CARD_SIZE),
+    }));
     expect(rects).toHaveLength(30);
     rects.forEach((r, i) => {
       expect(crowd.some((c) => overlaps(r, c, PLACEMENT_GAP - 1))).toBe(false);
@@ -96,6 +112,20 @@ describe('revealViewport', () => {
     const next = revealViewport({ viewport, pane, insets, target });
     expect(next.zoom).toBe(1);
     expect(inside(toScreen(target, next), freeScreen)).toBe(true);
+  });
+
+  it('keeps the cards in the free strip of a narrow window with the drawer and chat open', () => {
+    const narrow = { width: 900, height: 800 };
+    const wide = { top: 80, right: 404, bottom: 0, left: 408 };
+    const strip = { x: 408, y: 80, width: 900 - 408 - 404, height: 720 };
+    const target = boundingRect([card(0, 300), card(0, 500)]);
+    const next = revealViewport({
+      viewport: { x: 0, y: 0, zoom: 1 },
+      pane: narrow,
+      insets: wide,
+      target,
+    });
+    expect(inside(toScreen(target, next), strip)).toBe(true);
   });
 
   it('zooms out, never in, when the cards do not fit at the current zoom', () => {

@@ -8,9 +8,11 @@
  * agrees once the positions are sent along with the add.
  */
 
-// A card's outer size before ReactFlow has measured it (CustomNode is
-// 150–250px wide and roughly a hundred tall).
-export const DEFAULT_CARD_SIZE = { width: 220, height: 100 };
+// The largest outer size of a CustomNode card, used before ReactFlow has
+// measured one: CustomNode.css caps it at 250px wide and clamps the label to
+// three lines and the summary to two, which with the type band comes to under
+// 150px tall. Placing at the cap keeps a card clear however long its text.
+export const DEFAULT_CARD_SIZE = { width: 250, height: 150 };
 // Clear space kept between a placed card and any other card.
 export const PLACEMENT_GAP = 40;
 // Hard stop for the ring search; far beyond what ~200 cards ever need.
@@ -98,24 +100,35 @@ const angularDistance = (a, b) => {
 };
 
 /**
- * The point `distance` along the perimeter of a rectangle of half-sizes `a`,
- * `b` centred on the origin, starting at its right middle and going clockwise
- * on screen (y down).
+ * Candidate card centres on the rectangle of half-sizes `a`, `b` centred on
+ * the origin, each with its distance along the perimeter from the right
+ * middle, clockwise on screen (y down). Each side is sampled every quarter
+ * card step from both of its corners, so whole cards fit edge to edge from
+ * either corner; neighbouring candidates overlap and the collision test thins
+ * them out, which packs a ring tighter than a fixed slot count would.
  */
-function alongRectangle(distance, a, b) {
+function ringPoints(a, b, stepX, stepY) {
+  const perimeter = 4 * (a + b);
   const sides = [
-    [b, (d) => ({ x: a, y: d })],
-    [2 * a, (d) => ({ x: a - d, y: b })],
-    [2 * b, (d) => ({ x: -a, y: b - d })],
-    [2 * a, (d) => ({ x: -a + d, y: -b })],
-    [b, (d) => ({ x: a, y: -b + d })],
+    // [start offset from the right middle, length, sample step, point at d]
+    [-b, 2 * b, stepY, (d) => ({ x: a, y: -b + d })],
+    [b, 2 * a, stepX, (d) => ({ x: a - d, y: b })],
+    [b + 2 * a, 2 * b, stepY, (d) => ({ x: -a, y: b - d })],
+    [3 * b + 2 * a, 2 * a, stepX, (d) => ({ x: -a + d, y: -b })],
   ];
-  let d = distance;
-  for (const [length, at] of sides) {
-    if (d <= length) return at(d);
-    d -= length;
+  const points = new Map();
+  for (const [start, length, step, at] of sides) {
+    const ds = [length / 2];
+    for (let d = 0; d <= length + 1e-9; d += step / 4) ds.push(d, length - d);
+    for (const d of ds) {
+      const p = at(d);
+      const key = `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`;
+      if (!points.has(key)) {
+        points.set(key, { ...p, along: (((start + d) % perimeter) + perimeter) % perimeter });
+      }
+    }
   }
-  return { x: a, y: 0 };
+  return [...points.values()];
 }
 
 /**
@@ -132,6 +145,8 @@ function alongRectangle(distance, a, b) {
  * @param {Object} [params.visibleRect]  The model rect the viewer sees; slots
  *   inside it win over slots on the same ring outside it.
  * @param {Object} [params.size]  Size of a new card.
+ * @param {Function} [params.sizeOf]  `(node) => size | null`, a card's own size
+ *   when it is known before it is drawn (a node shape); null for `size`.
  * @param {number} [params.gap]  Clear space around each new card.
  * @returns {Map<string, {x: number, y: number}>} id → top-left position.
  */
@@ -141,6 +156,7 @@ export function placeNearAnchor({
   anchor,
   visibleRect = null,
   size = DEFAULT_CARD_SIZE,
+  sizeOf = null,
   gap = PLACEMENT_GAP,
 }) {
   const result = new Map();
@@ -160,38 +176,46 @@ export function placeNearAnchor({
   // anchor's spot clear as well.
   if (anchor.width > 0 && anchor.height > 0) occupancy.add(anchor);
 
+  const pending = [...new Map(newNodes.map((n) => [n.id, n])).values()];
+  const sizes = pending.map((n) => sizeOf?.(n) || size);
+  // Rings are spaced for the largest card, so no ring is too tight for any.
+  const ringSize = {
+    width: Math.max(...sizes.map((s) => s.width)),
+    height: Math.max(...sizes.map((s) => s.height)),
+  };
   const centre = centreOf(anchor);
-  const stepX = size.width + gap;
-  const stepY = size.height + gap;
+  const stepX = ringSize.width + gap;
+  const stepY = ringSize.height + gap;
   const preferred = openDirection(centre, existing, visibleRect, 3 * stepX);
 
-  const pending = [...new Map(newNodes.map((n) => [n.id, n])).values()];
   let next = 0;
   for (let ring = 0; ring < MAX_RINGS && next < pending.length; ring++) {
     // The ring is where a card's centre sits `gap` (plus whole card steps)
     // clear of the anchor's box on every side, corners included.
-    const a = anchor.width / 2 + size.width / 2 + gap + ring * stepX;
-    const b = anchor.height / 2 + size.height / 2 + gap + ring * stepY;
-    const perimeter = 4 * (a + b);
-    // Oversampled: neighbouring slots overlap and the collision test thins
-    // them out, which packs a ring tighter than a fixed slot count would.
-    const count = Math.ceil(perimeter / (stepY / 4));
+    const a = anchor.width / 2 + ringSize.width / 2 + gap + ring * stepX;
+    const b = anchor.height / 2 + ringSize.height / 2 + gap + ring * stepY;
     const slots = [];
-    for (let i = 0; i < count; i++) {
-      const p = alongRectangle((perimeter * i) / count, a, b);
-      const rect = {
-        x: centre.x + p.x - size.width / 2,
-        y: centre.y + p.y - size.height / 2,
-        width: size.width,
-        height: size.height,
+    for (const p of ringPoints(a, b, stepX, stepY)) {
+      const point = { x: centre.x + p.x, y: centre.y + p.y };
+      const ringRect = {
+        x: point.x - ringSize.width / 2,
+        y: point.y - ringSize.height / 2,
+        ...ringSize,
       };
-      const hidden = visibleRect && !contains(visibleRect, rect) ? Math.PI : 0;
+      const hidden = visibleRect && !contains(visibleRect, ringRect) ? Math.PI : 0;
       const score = angularDistance(Math.atan2(p.y, p.x), preferred) + hidden;
-      slots.push({ rect, score, i });
+      slots.push({ point, score, along: p.along });
     }
-    slots.sort((p, q) => p.score - q.score || p.i - q.i);
-    for (const { rect } of slots) {
+    slots.sort((p, q) => p.score - q.score || p.along - q.along);
+    for (const { point } of slots) {
       if (next >= pending.length) break;
+      const own = sizes[next];
+      const rect = {
+        x: point.x - own.width / 2,
+        y: point.y - own.height / 2,
+        width: own.width,
+        height: own.height,
+      };
       if (occupancy.hits(grow(rect))) continue;
       occupancy.add(rect);
       result.set(pending[next].id, { x: rect.x, y: rect.y });
@@ -213,14 +237,16 @@ export function boundingRect(rects) {
 
 /**
  * The screen rect of a `pane` not covered by floating chrome (`insets`, in
- * screen px per side). The whole pane when the insets would leave too little.
+ * screen px per side), however narrow: in a small window with the drawer and
+ * chat open it is a thin strip, and cards shown anywhere else sit under the
+ * chrome. The whole pane only when the chrome covers an axis entirely.
  */
 function freeScreenRect(pane, insets) {
   const left = insets?.left || 0;
   const top = insets?.top || 0;
   const right = pane.width - (insets?.right || 0);
   const bottom = pane.height - (insets?.bottom || 0);
-  if (right - left < 120 || bottom - top < 120) {
+  if (right - left < 1 || bottom - top < 1) {
     return { x: 0, y: 0, width: pane.width, height: pane.height };
   }
   return { x: left, y: top, width: right - left, height: bottom - top };
@@ -249,6 +275,9 @@ export function revealViewport({ viewport, pane, insets, target, padding = 40, m
     return null;
   }
   const free = freeScreenRect(pane, insets);
+  // A thin free strip keeps at most a quarter of itself as padding, so the
+  // cards still get most of it.
+  padding = Math.min(padding, free.width / 4, free.height / 4);
   const { zoom } = viewport;
   const left = target.x * zoom + viewport.x - padding;
   const top = target.y * zoom + viewport.y - padding;

@@ -49,6 +49,10 @@ describe('placeNewCards', () => {
     reveal(pulse);
     expect(placer.reveal).toHaveBeenCalledWith(['new', 'saved'], ['anchor']);
     expect(pulse.mock.calls.map(([id]) => id)).toEqual(['new', 'saved']);
+    // A caller that drew only some of them reveals and pulses just those.
+    reveal(pulse, ['saved', 'kept']);
+    expect(placer.reveal).toHaveBeenLastCalledWith(['saved'], ['anchor']);
+    expect(pulse.mock.calls.map(([id]) => id)).toEqual(['new', 'saved', 'saved']);
   });
 
   it('changes nothing when every card is already in the view', () => {

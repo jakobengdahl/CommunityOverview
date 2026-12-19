@@ -81,8 +81,12 @@ export function useToolResultCommands({ sessionId, opStreamReady, syncRef, onSer
           selectedIds: selectedGraphNodes.map((n) => n.id),
           anchor: 'assistant',
         });
-        addNodes(placed.filter(held), toolResult.edges || []);
-        reveal?.(pulseNode);
+        const drawn = placed.filter(held);
+        addNodes(drawn, toolResult.edges || []);
+        reveal?.(
+          pulseNode,
+          drawn.map((n) => n.id)
+        );
       };
 
       if (toolResult.action === 'add_to_visualization') {
