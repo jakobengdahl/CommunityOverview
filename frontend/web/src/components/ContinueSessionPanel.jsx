@@ -13,9 +13,9 @@ const hasContent = (payload) =>
 /**
  * Whether the "Continue where you left off" panel is on screen. It offers
  * this browser's recent sessions when the app opened without a link, until
- * the user picks one, starts new, or fills the canvas. Each entry is listed
- * once (by id, and by name when named) and only after the server shows it
- * holds content, so sessions emptied or gone since are not offered.
+ * the user picks one, starts new, or fills the canvas. Only entries the server
+ * shows hold content are offered, so sessions emptied or gone since are not,
+ * and each is listed once (by id, and by name when named).
  * `returning` is fixed at page load: a browser with recent sessions then is a
  * returning visitor, who gets this panel instead of the first-run guide.
  */
@@ -29,30 +29,27 @@ export function useContinueSessionPanel({ enabled, sessions, currentSessionId, c
     if (!canvasEmpty) setDismissed(true);
   }, [canvasEmpty]);
 
-  const candidates = useMemo(() => {
-    const seen = new Set();
-    return sessions.filter((s) => {
-      if (s.id === currentSessionId) return false;
-      const keys = [`id:${s.id}`];
-      if (s.name?.trim()) keys.push(`name:${s.name.trim().toLocaleLowerCase()}`);
-      if (keys.some((k) => seen.has(k))) return false;
-      keys.forEach((k) => seen.add(k));
-      return true;
-    });
-  }, [sessions, currentSessionId]);
-
   // Newest first: the confirmed entries, and the unchecked ones that could
-  // still be among the first CONTINUE_PANEL_MAX_SESSIONS.
+  // still be among the first CONTINUE_PANEL_MAX_SESSIONS. A name is taken by
+  // the newest entry with content, or one still being checked; an empty one
+  // leaves it to an older entry of the same name.
   const { recent, unchecked } = useMemo(() => {
     const found = [];
     const pending = [];
-    for (const s of candidates) {
+    const seen = new Set();
+    for (const s of sessions) {
       if (found.length + pending.length >= CONTINUE_PANEL_MAX_SESSIONS) break;
+      if (s.id === currentSessionId || seen.has(`id:${s.id}`)) continue;
+      seen.add(`id:${s.id}`);
+      const nameKey = s.name?.trim() ? `name:${s.name.trim().toLocaleLowerCase()}` : null;
+      if (nameKey && seen.has(nameKey)) continue;
+      if (contentById[s.id] === false) continue;
       if (contentById[s.id] === undefined) pending.push(s.id);
-      else if (contentById[s.id]) found.push(s);
+      else found.push(s);
+      if (nameKey) seen.add(nameKey);
     }
     return { recent: found, unchecked: pending };
-  }, [candidates, contentById]);
+  }, [sessions, currentSessionId, contentById]);
 
   const checking = Boolean(enabled) && !dismissed && canvasEmpty;
   const uncheckedKey = unchecked.join(',');

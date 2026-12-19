@@ -45,7 +45,7 @@ function Harness({ sessions = RECENT, enabled = true, currentSessionId = '9999-9
 const panelRegion = () => screen.queryByRole('region', { name: 'Continue where you left off' });
 const guideRegion = () => screen.queryByRole('region', { name: 'Getting started' });
 
-const EMPTY_IDS = new Set(['3333-3333-3333-3333']);
+const EMPTY_IDS = new Set(['3333-3333-3333-3333', '6666-6666-6666-6666']);
 const panelShown = () => screen.findByRole('region', { name: 'Continue where you left off' });
 
 describe('ContinueSessionPanel', () => {
@@ -89,18 +89,22 @@ describe('ContinueSessionPanel', () => {
   });
 
   it('lists each session once and only those the server shows with content', async () => {
+    // A newer empty session leaves its name to an older one with content.
     const sessions = [
+      { id: '6666-6666-6666-6666', name: 'Plan', updatedAt: 3 },
       ...RECENT,
       { ...RECENT[0] },
       { id: '5555-5555-5555-5555', name: 'roadmap', updatedAt: 1 },
       { id: '3333-3333-3333-3333', name: 'Emptied', updatedAt: 1 },
       { id: '4444-4444-4444-4444', name: 'Gone', updatedAt: 1 },
+      { id: '7777-7777-7777-7777', name: 'plan', updatedAt: 1 },
     ];
     render(<Harness sessions={sessions} />);
     const items = within(await panelShown()).getAllByRole('listitem');
     expect(items.map((item) => item.querySelector('button').title)).toEqual([
       `Roadmap (${RECENT[0].id})`,
       RECENT[1].id,
+      'plan (7777-7777-7777-7777)',
     ]);
   });
 

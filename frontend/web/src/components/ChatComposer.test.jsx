@@ -335,15 +335,23 @@ describe('ChatComposer', () => {
       expect(input.selectionStart).toBe('tell me about @Goals 2030 '.length);
     }
     expect(showNodeOnCanvas).toHaveBeenCalledTimes(2);
-    // The mention shows as a chip, typing on after it opens no list, and the
-    // assistant gets the node reference.
+    // The mention shows as a chip and typing on after it opens no list; its
+    // label typed again is a new query, and a same-named node inserted there
+    // keeps its own reference.
     expect(document.querySelector('.command-box-mention')).toHaveTextContent('@Goals 2030');
     type(input, `${input.value} now`);
     await settle();
     expect(options()).toHaveLength(0);
+    const twin = { id: 'n3', name: 'Goals 2030', type: 'Goal' };
+    api.searchGraph.mockResolvedValueOnce({ nodes: [twin] });
+    type(input, `${input.value} and @Goals 2030 `);
+    await settle();
+    expect(api.searchGraph).toHaveBeenLastCalledWith('Goals 2030', expect.anything());
+    key(input, 'Enter');
+    expect(document.querySelectorAll('.command-box-mention')).toHaveLength(2);
     key(input, 'Enter');
     expect(onSend).toHaveBeenCalledWith(
-      `tell me about ${formatNodeReference(goalNode)} please now`
+      `tell me about ${formatNodeReference(goalNode)} please now and ${formatNodeReference(twin)} `
     );
 
     // An @ inside an inserted reference never becomes a trigger of its own.
@@ -513,7 +521,17 @@ describe('ChatComposer', () => {
     );
   });
 
-  it('Ctrl/Cmd+K anywhere and / outside a text field focus the box, which the command-box-only layout focuses on load', () => {
+  it('Ctrl/Cmd+K anywhere focuses the box; / outside a text field does only in the command-box-only layout, which focuses it on load', () => {
+    const classic = render(
+      <CommandRegistryContext.Provider value={registry}>
+        <Harness />
+      </CommandRegistryContext.Provider>
+    );
+    // The classic layout's search bar owns `/`.
+    expect(fireEvent.keyDown(document.body, { key: '/' })).toBe(true);
+    expect(screen.getByRole('combobox')).not.toHaveFocus();
+    classic.unmount();
+
     useUserPreferencesStore.setState({ preferences: { hideClassicSurfaces: true } });
     render(
       <CommandRegistryContext.Provider value={registry}>

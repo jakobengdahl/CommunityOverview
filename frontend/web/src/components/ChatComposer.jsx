@@ -54,24 +54,51 @@ export function formatMentionLabel(name) {
 }
 
 /**
- * Where `mentions` (`{ label, reference }`) stand in `text`: each label
- * occurrence that starts after whitespace (or the start) and is not followed
- * by a letter or digit, longest labels first, never overlapping.
+ * Where `mentions` (`{ label, reference, start }`) stand in `text`: each whose
+ * label is still at its `start`, after whitespace (or the start) and not
+ * followed by a letter or digit, never overlapping. Text typed to look like
+ * a mention is not one.
  */
 export function mentionRanges(text, mentions) {
   const ranges = [];
-  const byLength = [...mentions].sort((a, b) => b.label.length - a.label.length);
-  for (const mention of byLength) {
-    const { label } = mention;
-    for (let start = text.indexOf(label); start >= 0; start = text.indexOf(label, start + 1)) {
-      const end = start + label.length;
-      if (start > 0 && !/\s/.test(text.charAt(start - 1))) continue;
-      if (/[\p{L}\p{N}_]/u.test(text.charAt(end))) continue;
-      if (ranges.some((r) => start < r.end && end > r.start)) continue;
-      ranges.push({ start, end, mention });
-    }
+  for (const mention of mentions) {
+    const { label, start } = mention;
+    const end = start + label.length;
+    if (!text.startsWith(label, start)) continue;
+    if (start > 0 && !/\s/.test(text.charAt(start - 1))) continue;
+    if (/[\p{L}\p{N}_]/u.test(text.charAt(end))) continue;
+    if (ranges.some((r) => start < r.end && end > r.start)) continue;
+    ranges.push({ start, end, mention });
   }
   return ranges.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * `mentions` after `[from, to)` is replaced by `length` characters: those
+ * before it stay, those after it move, those it touches are gone.
+ */
+function spliceMentions(mentions, from, to, length) {
+  const shift = length - (to - from);
+  return mentions.flatMap((m) => {
+    if (m.start + m.label.length <= from) return [m];
+    if (m.start >= to) return [{ ...m, start: m.start + shift }];
+    return [];
+  });
+}
+
+/** `mentions` placed in `prev`, moved to where they stand in `next`. */
+export function rebaseMentions(prev, next, mentions) {
+  if (prev === next || !mentions.length) return mentions;
+  let head = 0;
+  while (head < prev.length && head < next.length && prev[head] === next[head]) head += 1;
+  let tail = 0;
+  while (
+    tail < prev.length - head &&
+    tail < next.length - head &&
+    prev[prev.length - 1 - tail] === next[next.length - 1 - tail]
+  )
+    tail += 1;
+  return spliceMentions(mentions, head, prev.length - tail, next.length - head - tail);
 }
 
 /** The draft as the assistant reads it: every mention as its reference. */
@@ -167,9 +194,16 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   const [popupSpace, setPopupSpace] = useState(null);
   // The scope a `/find` Enter was pressed in before its results arrived.
   const [pendingFind, setPendingFind] = useState(null);
-  // Inserted mentions: the draft shows `label`, the assistant gets `reference`.
-  const [mentions, setMentions] = useState([]);
-  if (value === '' && mentions.length) setMentions([]);
+  // Inserted mentions: the draft shows `label` at `start`, the assistant gets
+  // `reference`. Placed in `text`; any other value moves them along.
+  const [mentionState, setMentionState] = useState({ text: value, list: [] });
+  if (mentionState.text !== value) {
+    setMentionState({
+      text: value,
+      list: rebaseMentions(mentionState.text, value, mentionState.list),
+    });
+  }
+  const mentions = mentionState.list;
   const latestValue = useRef(value);
   useLayoutEffect(() => {
     latestValue.current = value;
@@ -186,8 +220,11 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   let suggestionInput = queried.value;
   if (parseCommandInput(queried.value).mode !== 'command') {
     const query =
-      mentionAtCaret(queried.value, queried.caret, mentionRanges(queried.value, mentions))?.query ??
-      '';
+      mentionAtCaret(
+        queried.value,
+        queried.caret,
+        mentionRanges(queried.value, rebaseMentions(value, queried.value, mentions))
+      )?.query ?? '';
     suggestionInput = query.trimStart().startsWith('/') ? '' : query;
   }
   const suggestionsActive = focused && !disabled;
@@ -285,8 +322,9 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
       document.getElementById(optionId(activeItem))?.scrollIntoView?.({ block: 'nearest' });
   }, [activeItem]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Ctrl/Cmd+K anywhere, or `/` outside a text field, focuses the box; keys
-  // inside another dialog stay that dialog's.
+  // Ctrl/Cmd+K anywhere focuses the box, and so does `/` outside a text field
+  // in the command-box-only layout (the classic one keeps it for the search
+  // bar); keys inside another dialog stay that dialog's.
   useEffect(() => {
     const handleGlobalKeyDown = (e) => {
       if (e.defaultPrevented || e.isComposing) return;
@@ -298,7 +336,8 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
       const editable = target?.closest(
         'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
       );
-      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !editable;
+      const slash =
+        commandBoxOnly && e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !editable;
       if (!modK && !slash) return;
       const dialog = target?.closest(DIALOG_SELECTOR);
       if (dialog && !dialog.contains(input)) return;
@@ -307,7 +346,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     };
     document.addEventListener('keydown', handleGlobalKeyDown);
     return () => document.removeEventListener('keydown', handleGlobalKeyDown);
-  }, []);
+  }, [commandBoxOnly]);
 
   // In the command-box-only layout the box is where work starts: focus it
   // once on load, unless something else already has focus or the device
@@ -377,9 +416,6 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     onChange(target.value);
   };
 
-  const addMention = (mention) =>
-    setMentions((prev) => [...prev.filter((m) => m.label !== mention.label), mention]);
-
   // Suggestions replace the `@` reference they were queried with. A text
   // kept open (a type scope) ends at the caret and keeps its list.
   const insert = (text, { mention = null, keepOpen = false } = {}) => {
@@ -392,7 +428,8 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     const nextCaret = start + text.length + (keepOpen ? 0 : 1);
     pendingCaret.current = nextCaret;
     setSelection({ value: next, caret: nextCaret });
-    if (mention) addMention(mention);
+    const kept = spliceMentions(mentions, start, caret, next.length - value.length + caret - start);
+    setMentionState({ text: next, list: mention ? [...kept, { ...mention, start }] : kept });
     if (keepOpen) {
       setActiveKey(null);
       setDismissed(false);
@@ -420,8 +457,9 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   const insertNode = (node) => {
     const mention = nodeMention(node);
     if (mode === 'find') {
-      addMention(mention);
-      setDraft(`${mention.label} `);
+      const next = `${mention.label} `;
+      setMentionState({ text: next, list: [{ ...mention, start: 0 }] });
+      setDraft(next);
     } else insert(mention.label, { mention });
   };
 

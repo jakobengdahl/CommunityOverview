@@ -875,9 +875,10 @@ text never runs one. Type **/find** and a name (in Swedish also **/hitta**) to
 find a node and put it on the canvas without the search bar; **/find type:Actor**
 and optional text lists nodes of that type only.
 
-**Ctrl+K** (**⌘K** on a Mac), or **/** when you are not typing in a field,
-moves the cursor to the chat input from anywhere. With **Command box only** on,
-the input has the cursor when the app opens.
+**Ctrl+K** (**⌘K** on a Mac) moves the cursor to the chat input from
+anywhere. With **Command box only** on, **/** when you are not typing in a
+field does the same (otherwise it opens the search bar), and the input has the
+cursor when the app opens.
 
 The list highlights its first suggestion, as the search bar does (and, like it,
 highlights nothing when **/find** has only weak matches), and the keys work the
