@@ -1,3 +1,4 @@
+# covers: backend/core/storage_search.py
 """Unit tests for storage_search similarity helpers."""
 
 from backend.core import storage_search
