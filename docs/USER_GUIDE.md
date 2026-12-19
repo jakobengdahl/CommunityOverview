@@ -843,6 +843,15 @@ card says the confirmation is no longer valid, send the request again. The
 without this restriction; earlier messages and file text are no longer sent. The same applies in
 collection kiosks, where a new conversation starts each time the kiosk is opened.
 
+The conversation survives reloading the page in the same browser tab: the last
+50 messages (fewer if they are very long) come back for the session you are in,
+and you can carry on where you left off. It is kept only for that tab and is
+gone when the tab is closed, so other people using the same browser never see
+it. A confirmation card whose time ran out while the page reloaded, or that
+the server no longer holds (for example after a restart), shows as expired
+instead of offering **Confirm and run**; ask the assistant again.
+**New conversation** also forgets the kept conversation.
+
 ![Pending action card in the chat](images/chat-pending-action.png)
 
 #### How the assistant changes your view
@@ -1144,10 +1153,11 @@ of recently visited sessions stays local to your browser; only the session
 *content* lives on the server. The canvas is saved automatically while you work
 and restored when you return to a session.
 
-Switching sessions starts a fresh graph-assistant conversation: the chat history
-and any active skills or experts from the previous session are cleared, and any
-selected or opened node is reset, so nothing from one session carries over into
-another.
+Switching sessions leaves the previous session's graph-assistant conversation
+behind: the chat shows the new session's own conversation from earlier in this
+tab, or a fresh one, any active skills or experts from the previous session are
+cleared, and any selected or opened node is reset, so nothing from one session
+carries over into another.
 
 Deleting a session removes its content for everyone. If you delete the session
 you are currently in, a fresh empty session is created and you are switched into

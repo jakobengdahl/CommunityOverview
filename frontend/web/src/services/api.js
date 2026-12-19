@@ -4,6 +4,7 @@
  * Calls the backend endpoints exposed by app_host
  */
 
+import { conversationStates } from './chatHistory';
 import {
   SESSION_ID_HEADER,
   directSessionNames,
@@ -735,11 +736,6 @@ export async function executeTool(toolName, args) {
 
 const UI_API_BASE = getPathRoot() + '/ui';
 
-// Latest signed conversation_state and server conversation_id per conversation
-// key. The server treats a continued conversation without a valid clean state
-// as tainted, and serves only ids it minted (ADR 0010 §5).
-const conversationStates = new Map();
-
 /**
  * Send a chat message to the backend
  * @param {Array} messages - Conversation history, exactly as earlier sent and received
@@ -754,7 +750,18 @@ export async function sendChatMessage(messages, documentContext = null, options 
   const known = conversationStates.get(key);
   const body = { messages, conversation_id: known?.id ?? key };
   if (known?.state) body.conversation_state = known.state;
+  // A card's token lives expires_in seconds from its issue during the turn; a
+  // thread restored after that shows the card expired instead of offering
+  // Confirm. The clock is read before the turn so expiresAt never runs late.
+  const sentAt = Date.now();
   const response = await postChat(body, documentContext, options);
+  if (Array.isArray(response?.pending_actions)) {
+    response.pending_actions = response.pending_actions.map((action) =>
+      Number.isFinite(action?.expires_in)
+        ? { ...action, expiresAt: sentAt + action.expires_in * 1000 }
+        : action
+    );
+  }
   if (response?.conversation_state) {
     conversationStates.set(key, {
       state: response.conversation_state,
@@ -779,6 +786,22 @@ export async function confirmChatAction(token, conversationId) {
       conversation_id: conversationStates.get(conversationId)?.id ?? conversationId,
     }),
   });
+}
+
+/**
+ * Whether the server still holds a pending action for this conversation, so a
+ * card restored after a reload may offer Confirm.
+ * @returns {Promise<boolean>}
+ */
+export async function pendingActionHeld(token, conversationId) {
+  const response = await apiFetch(`${UI_API_BASE}/chat/confirm/status`, {
+    method: 'POST',
+    body: JSON.stringify({
+      token,
+      conversation_id: conversationStates.get(conversationId)?.id ?? conversationId,
+    }),
+  });
+  return response?.held === true;
 }
 
 async function postChat(body, documentContext, options) {

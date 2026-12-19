@@ -123,6 +123,8 @@
     "pending_action_capture_requested": "Save requested. Confirm in the browser to save the view.",
     "pending_action_running": "Running…",
     "pending_action_unknown": "This confirmation is no longer valid. Send the request again.",
+    "pending_action_expired": "This confirmation expired and can no longer be run. Ask the assistant again if you still want it.",
+    "pending_action_outcome_unknown": "The page was reloaded while this action was running. Check the graph to see whether it was applied.",
     "pending_action_denied": "You are not allowed to confirm this action.",
     "pending_action_failed": "The action failed: {message}",
     "pending_action_failed_no_reason": "The action failed.",

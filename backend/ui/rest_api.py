@@ -316,6 +316,14 @@ def create_ui_router(
             _log_chat_exception("Error in /chat/confirm endpoint", exc)
             raise HTTPException(status_code=500, detail="Internal server error")
 
+    @router.post("/chat/confirm/status")
+    async def confirm_status(request: ConfirmActionRequest):
+        return {
+            "held": chat_service.pending_action_held(
+                token=request.token, conversation_id=request.conversation_id
+            )
+        }
+
     # Retain disconnected workers until completion, matching non-streaming chats.
     running_chats = set()
 
