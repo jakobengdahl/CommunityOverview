@@ -109,23 +109,28 @@ export function commandSuggestion(command, t) {
 /**
  * The graph search FloatingSearch runs, minus the types it never lists, shared
  * so the search bar and the command box offer the same nodes for a query; plus
- * whether every hit is a weak match: no hit has the query in its name or
- * aliases. When the backend fell back to meaning-based ranking, its local hits
- * are weak whatever their names, but federated hits appended after them were
- * still matched on text. Weak hits are hinted and not preselected; the order is
- * the backend's.
+ * whether every hit is a weak match. A hit is strong when its name, aliases and
+ * type together contain each word of the query, ignoring case and accents. When
+ * the backend fell back to meaning-based ranking, its local hits are weak
+ * whatever their names, but federated hits appended after them were still
+ * matched on text. Weak hits are hinted and not preselected; the order is the
+ * backend's.
  */
 export async function searchVisibleNodeMatches(query, { limit = 10, federationDepth } = {}) {
   const result = await api.searchGraph(query, { limit, federationDepth });
   const nodes = (result.nodes || []).filter((n) => n.type !== 'Community');
-  const needle = query.trim().toLowerCase();
-  const namesQuery = (node) =>
-    (!result.semantic || isFederatedNode(node)) &&
-    [node.name, ...(node.aliases || [])].some(
-      (text) => typeof text === 'string' && text.toLowerCase().includes(needle)
-    );
+  const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const needle = fold(query.trim());
+  const words = needle.split(/\s+/);
+  const isStrong = (node) => {
+    if (result.semantic && !isFederatedNode(node)) return false;
+    const texts = [node.name, ...(node.aliases || []), node.type]
+      .filter((text) => typeof text === 'string')
+      .map(fold);
+    return words.every((word) => texts.some((text) => text.includes(word)));
+  };
   // An empty needle is a match-all query: every name "contains" it.
-  return { nodes, weak: !needle || !nodes.some(namesQuery) };
+  return { nodes, weak: !needle || !nodes.some(isStrong) };
 }
 
 /**

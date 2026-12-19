@@ -450,7 +450,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
                   <span className="floating-search-result-dot" style={{ backgroundColor: color }} />
                   {Icon && <Icon size={14} style={{ color, flexShrink: 0 }} />}
                   <span className="floating-search-result-name">{getResultLabel(node)}</span>
-                  <span className="floating-search-result-type" style={{ color }}>
+                  <span className="floating-search-result-type">
                     {getTypeLabel(node.type)}
                   </span>
                   {isInViz && (

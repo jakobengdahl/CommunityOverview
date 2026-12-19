@@ -114,6 +114,9 @@ describe('FloatingSearch result colors', () => {
 
     const dot = container.querySelector('.floating-search-result-dot');
     expect(dot.style.backgroundColor).toBe('rgb(124, 58, 237)'); // #7C3AED
+    // The type label keeps the shared readable text color; a dark type color
+    // stays on the dot and icon only.
+    expect(container.querySelector('.floating-search-result-type').style.color).toBe('');
   });
 
   it('uses the schema color for a legacy type the profile recolors, matching the toolbar', async () => {
@@ -221,12 +224,30 @@ describe('FloatingSearch Enter and weak-match hint', () => {
         ],
       },
     ],
-  ])('%s is a close match: no hint, Enter adds the first result', async (_label, response) => {
-    const { container, store } = await typeAndEnter(response);
+    ['a hit of the queried type', { nodes: [{ id: 'd1', name: 'Steward', type: 'Role' }] }, 'role'],
+    [
+      'a name with every query word',
+      { nodes: [{ id: 'd1', name: 'Census frame' }] },
+      'frame census',
+    ],
+    [
+      'a name that differs only in accents',
+      { nodes: [{ id: 'd1', name: 'Region Skåne' }] },
+      'skane',
+    ],
+  ])(
+    '%s is a close match: no hint, Enter adds the first result',
+    async (_label, response, query) => {
+      const { container, store } = await typeAndEnter(response, query);
 
-    expect(store.publishMembership).toHaveBeenCalledWith('nodes_added', ['d1'], expect.anything());
-    expect(container.querySelector('.floating-search-hint')).toBeFalsy();
-  });
+      expect(store.publishMembership).toHaveBeenCalledWith(
+        'nodes_added',
+        ['d1'],
+        expect.anything()
+      );
+      expect(container.querySelector('.floating-search-hint')).toBeFalsy();
+    }
+  );
 
   it('weak hits show the hint and Enter adds none until the user highlights one', async () => {
     const { container, input, store } = await typeAndEnter({
