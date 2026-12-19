@@ -34,7 +34,7 @@ const typeInto = (label, value) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe('CreateSubscriptionDialog', () => {
-  it('closes on Escape while focus stays outside it, as in the command box', () => {
+  it('closes on Escape while focus stays outside it, as in the command box, but not on one that cancels IME composition', () => {
     const onClose = vi.fn();
     render(
       <>
@@ -42,6 +42,9 @@ describe('CreateSubscriptionDialog', () => {
         <CreateSubscriptionDialog onClose={onClose} onSave={vi.fn()} />
       </>
     );
+    fireEvent.keyDown(screen.getByLabelText('box'), { key: 'Escape', isComposing: true });
+    fireEvent.keyDown(screen.getByLabelText('box'), { key: 'Escape', keyCode: 229 });
+    expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByLabelText('box'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
