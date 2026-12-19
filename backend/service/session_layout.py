@@ -30,9 +30,16 @@ def _components(node_ids: List[str], adjacency: Mapping[str, set]) -> List[List[
     return components
 
 
-def _layers(members: List[str], adjacency: Mapping[str, set]) -> List[List[str]]:
+def _layers(
+    members: List[str], adjacency: Mapping[str, set]
+) -> List[List[Tuple[int, str]]]:
     """Breadth-first layers from the best-connected card, so each card sits one
-    column from the cards it links to."""
+    column from the cards it links to, as ``(row, node_id)`` per column.
+
+    A card takes the row nearest the mean row of its neighbours in the previous
+    column, so a card stays level with the card it hangs off rather than with
+    whichever card came first in the session.
+    """
     order = {node_id: i for i, node_id in enumerate(members)}
     root = max(members, key=lambda n: (len(adjacency[n]), -order[n]))
     depth = {root: 0}
@@ -46,7 +53,23 @@ def _layers(members: List[str], adjacency: Mapping[str, set]) -> List[List[str]]
     layers: List[List[str]] = [[] for _ in range(max(depth.values()) + 1)]
     for node_id in members:
         layers[depth[node_id]].append(node_id)
-    return layers
+
+    row = {root: 0}
+    columns: List[List[Tuple[int, str]]] = [[(0, root)]]
+    for layer in layers[1:]:
+        # Computed before this layer gets rows, so only the previous layer's
+        # cards count; every card past the root has one there (its BFS parent).
+        wanted = {}
+        for node_id in layer:
+            parent_rows = [row[m] for m in adjacency[node_id] if m in row]
+            wanted[node_id] = sum(parent_rows) / len(parent_rows)
+        column, next_free = [], 0
+        for node_id in sorted(layer, key=lambda n: (wanted[n], order[n])):
+            row[node_id] = max(round(wanted[node_id]), next_free)
+            next_free = row[node_id] + 1
+            column.append((row[node_id], node_id))
+        columns.append(column)
+    return columns
 
 
 def suggest_layout(
@@ -80,7 +103,9 @@ def suggest_layout(
     blocks = [_layers(c, adjacency) for c in clusters]
     if loose:
         side = max(1, round(len(loose) ** 0.5))
-        blocks.append([loose[i : i + side] for i in range(0, len(loose), side)])
+        blocks.append(
+            [list(enumerate(loose[i : i + side])) for i in range(0, len(loose), side)]
+        )
 
     start_x = (origin or {}).get("x", 0.0)
     start_y = (origin or {}).get("y", 0.0)
@@ -89,11 +114,11 @@ def suggest_layout(
     x, y, band_height = start_x, start_y, 0.0
     for columns in blocks:
         width = len(columns) * column_pitch
-        height = max(len(col) for col in columns) * row_pitch
+        height = (max(r for col in columns for r, _ in col) + 1) * row_pitch
         if x > start_x and x - start_x + width > limit:
             x, y, band_height = start_x, y + band_height + row_pitch, 0.0
         for c, column in enumerate(columns):
-            for r, node_id in enumerate(column):
+            for r, node_id in column:
                 positions[node_id] = {
                     "x": float(x + c * column_pitch),
                     "y": float(y + r * row_pitch),
