@@ -2384,7 +2384,6 @@ function App() {
           edges,
           selectedIds: selectedGraphNodes.map((n) => n.id),
           at: client.captureBaseline().positions,
-          rearranged: adds.rearranged === true,
         });
         if (Object.keys(positions).length) {
           // Queued after the assistant's own arrange, so it supersedes it.

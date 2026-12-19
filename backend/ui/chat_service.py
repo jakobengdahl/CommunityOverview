@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 
 from backend.config.config_loader import build_session_url
 from backend.core import layer_store
+from backend.core.session_annotations import group_member_origins
 from backend.core.session_store import is_valid_session_id
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
 from backend.runtime import session_context
@@ -85,6 +86,10 @@ def _without_moves_of(kwargs: Dict, locked: set) -> tuple:
             kept += [node_id for node_id in moves if node_id in locked]
             out[field] = {k: v for k, v in moves.items() if k not in locked}
     return out, kept
+
+
+# The view tools that can move cards already in the view.
+_MOVING_TOOLS = ("apply_visualization_layout", "create_group_annotation")
 
 
 def _existing_kept(kept: List[str]) -> Dict:
@@ -227,8 +232,9 @@ class ChatService:
         """VIEW_SESSION_TOOLS acting in *session_id*, without a session_id parameter.
 
         ``existing_ids`` are the cards in the user's view when the turn began:
-        apply_visualization_layout leaves them where they are unless the call
-        passes ``rearrange_existing`` (the user asked to rearrange the view).
+        apply_visualization_layout and a create_group_annotation that moves a
+        group leave them where they are unless the call passes
+        ``rearrange_existing`` (the user asked to rearrange the view).
         """
         locked = set(existing_ids or [])
         bound = {}
@@ -237,12 +243,18 @@ class ChatService:
 
             def call(_func=func, _name=name, **kwargs):
                 kept: List[str] = []
-                if _name == "apply_visualization_layout":
-                    rearrange = kwargs.pop("rearrange_existing", False) is True
-                    if not rearrange:
-                        kwargs, kept = _without_moves_of(kwargs, locked)
-                        if kept and not any(kwargs.get(f) for f in _LAYOUT_FIELDS):
-                            return _existing_kept(kept)
+                rearrange = (
+                    _name in _MOVING_TOOLS
+                    and kwargs.pop("rearrange_existing", False) is True
+                )
+                if _name == "apply_visualization_layout" and not rearrange:
+                    kwargs, kept = _without_moves_of(kwargs, locked)
+                    if kept and not any(kwargs.get(f) for f in _LAYOUT_FIELDS):
+                        return _existing_kept(kept)
+                if _name == "create_group_annotation" and not rearrange:
+                    carried = self._group_move_carries(session_id, kwargs) & locked
+                    if carried:
+                        return _existing_kept(sorted(carried))
                 created = (
                     _name in VIEW_SESSION_WRITE_TOOLS
                     and self._materialize_view_session(session_id, _name)
@@ -266,7 +278,7 @@ class ChatService:
             parameters = [
                 p for p in signature.parameters.values() if p.name != "session_id"
             ]
-            if name == "apply_visualization_layout":
+            if name in _MOVING_TOOLS:
                 parameters.append(
                     inspect.Parameter(
                         "rearrange_existing",
@@ -278,6 +290,36 @@ class ChatService:
             call.__signature__ = signature.replace(parameters=parameters)
             bound[name] = call
         return bound
+
+    def _group_move_carries(self, session_id: str, kwargs: Dict) -> set:
+        """The cards a create_group_annotation call would carry along: the
+        members a moved group keeps (session_store rebases only the others)."""
+        group_id = kwargs.get("annotation_id")
+        manager = self._graph_service.session_gate.session_manager
+        if not isinstance(group_id, str) or manager is None:
+            return set()
+        session = manager.get_session(session_id)
+        if session is None:
+            return set()
+        origins = {
+            member: origin
+            for member, origin in group_member_origins(
+                session.state.get("annotations", [])
+            ).items()
+            if origin[0] == group_id
+        }
+        if not origins:
+            return set()
+        _, old_x, old_y = next(iter(origins.values()))
+        try:
+            moved = float(kwargs.get("x")) != old_x or float(kwargs.get("y")) != old_y
+        except (TypeError, ValueError):
+            return set()
+        if not moved:
+            return set()
+        members = kwargs.get("member_node_ids")
+        kept = set(origins) if members is None else set(origins) & set(members)
+        return kept
 
     def _materialize_view_session(self, session_id: str, tool_name: str) -> bool:
         """Store a session the browser holds but has not saved yet.

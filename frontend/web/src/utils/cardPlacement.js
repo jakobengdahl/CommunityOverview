@@ -86,8 +86,9 @@ function revealCards(ids, anchorIds, pulseNode, ...options) {
  * arrangement, moved as a group and then one by one until none overlaps
  * another card; the rest are placed around the assistant's anchor. `at` is
  * where the session holds each card, which the canvas may still be tweening
- * towards. Cards that were in the view before are never moved. After a turn
- * that `rearranged` the whole view, the assistant's positions stand as given.
+ * towards; the reveal frames those targets for cards settle leaves alone.
+ * Cards that were in the view before are never moved, also after a turn
+ * that rearranged them (`at` holds where they are going).
  *
  * @returns {{ positions: Object, reveal: Function|null }} id → {x, y} for
  *   the new cards, and `reveal(pulseNode)` to call once they are applied
@@ -100,7 +101,6 @@ export function settleAssistantCards({
   edges = [],
   selectedIds = [],
   at = {},
-  rearranged = false,
 }) {
   const added = new Set(addedIds);
   const fresh = viewNodes.filter((n) => added.has(n.id));
@@ -113,7 +113,6 @@ export function settleAssistantCards({
   const arranged = fresh.filter((n) => own.has(n.id) && at[n.id]);
   const resolved =
     (arranged.length &&
-      !rearranged &&
       placer?.resolve(
         arranged.map((n) => ({ id: n.id, ...at[n.id] })),
         { ignoreIds: newIds, at }
@@ -124,6 +123,9 @@ export function settleAssistantCards({
   const placed =
     (rest.length && placer?.place(rest, { anchorIds, fixed, ignoreIds: newIds, at })) || {};
   const positions = { ...resolved, ...placed };
-  const reveal = (pulseNode) => revealCards(newIds, anchorIds, pulseNode, { at: positions });
+  const reveal = (pulseNode) =>
+    revealCards(newIds, anchorIds, pulseNode, {
+      at: { ...at, ...positions },
+    });
   return { positions, reveal };
 }

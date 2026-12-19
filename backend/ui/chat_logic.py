@@ -172,8 +172,7 @@ def _note_session_adds(
     turn_session: Dict, tool_name: str, tool_input: Any, tool_result: Any
 ) -> None:
     """Record the cards a completed view tool added to the session this turn,
-    which of them the assistant gave positions, whether it rearranged the
-    view, and the revision reached."""
+    which of them the assistant gave positions, and the revision reached."""
     if not isinstance(tool_result, dict):
         return
     adds = turn_session.setdefault(
@@ -186,8 +185,6 @@ def _note_session_adds(
         named = tool_result.get("added") or []
         key = "node_ids"
     elif tool_name == "apply_visualization_layout" and isinstance(tool_input, dict):
-        if tool_input.get("rearrange_existing") is True:
-            adds["rearranged"] = True
         kept = set(tool_result.get("kept_in_place") or [])
         named = [
             node_id
@@ -216,7 +213,6 @@ def _session_adds(turn_session: Dict) -> Dict:
                 n for n in adds["positioned_node_ids"] if n in added
             ],
             "revision": adds["revision"],
-            "rearranged": adds.get("rearranged", False),
         }
     }
 
@@ -722,7 +718,8 @@ When the user asks to organise, arrange, structure, lay out or make an overview 
 Coordinates: every x/y you read or write is absolute model space (top-left, pixels at zoom
 1), for nodes inside a group too. Grouping never moves a node, so lay the nodes out first and
 size each box to enclose them. Moving a group box (create_group_annotation with its
-annotation_id and a new x/y) moves its members along with it.
+annotation_id and a new x/y) moves its members along with it, so it also needs
+rearrange_existing=true when the group holds nodes that were already in the view.
 When you only add nodes, leave rearrange_existing unset: nodes already in the view keep their
 place, and the app places the new ones next to them without overlap and brings them into view.
 Describe only what the tool results confirm: if a layout call failed or reports kept_in_place,
@@ -1070,6 +1067,10 @@ _EXPECTED_REVISION = {
     }
 }
 _NODE_IDS = {"type": "array", "items": {"type": "string"}}
+_REARRANGE_EXISTING = {
+    "type": "boolean",
+    "description": "True only when the user asked to rearrange, organise or lay out the view: lets nodes already in it move too",
+}
 
 # Chat-facing schemas of VIEW_SESSION_TOOLS. The implementations are the MCP
 # tools (backend/service/mcp_tools.py); their session_id is bound by the chat,
@@ -1103,10 +1104,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
                     "type": "object",
                     "description": "{node_id: {dx, dy}} relative moves",
                 },
-                "rearrange_existing": {
-                    "type": "boolean",
-                    "description": "True only when the user asked to rearrange, organise or lay out the view: lets nodes already in it move too",
-                },
+                "rearrange_existing": _REARRANGE_EXISTING,
                 **_EXPECTED_REVISION,
             },
         },
@@ -1127,7 +1125,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
     },
     {
         "name": "create_group_annotation",
-        "description": "Draw a titled group box around a cluster of nodes in the current view. Size it to enclose the member nodes; adopting them never moves them, and their positions stay absolute. Pass annotation_id of an existing group to replace it (move, resize, rename); moving it moves its members along.",
+        "description": "Draw a titled group box around a cluster of nodes in the current view. Size it to enclose the member nodes; adopting them never moves them, and their positions stay absolute. Pass annotation_id of an existing group to replace it (move, resize, rename); moving it moves its members along, which is refused (kept_in_place) for nodes that were in the view before this turn unless rearrange_existing is true.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -1138,6 +1136,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
                 "color": {"type": "string", "description": "CSS colour of the box"},
                 "member_node_ids": _NODE_IDS,
                 **_ANNOTATION_ID,
+                "rearrange_existing": _REARRANGE_EXISTING,
                 **_EXPECTED_REVISION,
             },
             "required": ["x", "y"],

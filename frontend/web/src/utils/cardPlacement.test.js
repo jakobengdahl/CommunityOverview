@@ -75,7 +75,7 @@ describe('placeNewCards', () => {
 });
 
 describe('settleAssistantCards', () => {
-  it("keeps the assistant's arrangement through resolve, places the rest, moves no existing card and reveals the new ones", () => {
+  it("keeps the assistant's arrangement through resolve, places the rest, moves no existing card and reveals the new ones at their targets", () => {
     const placer = placerRef();
     const pulse = vi.fn();
     const at = { old: { x: 0, y: 0 }, laid: { x: 10, y: 10 }, grid: { x: 900, y: 0 } };
@@ -100,22 +100,22 @@ describe('settleAssistantCards', () => {
 
     reveal(pulse);
     expect(placer.reveal).toHaveBeenCalledWith(['laid', 'grid'], ['old'], expect.any(Function), {
-      at: positions,
+      at: { ...at, ...positions },
     });
     placer.reveal.mock.calls[0][2](['laid', 'grid']);
     expect(pulse.mock.calls.map(([id]) => id)).toEqual(['laid', 'grid']);
 
-    // After the user asked to rearrange, the assistant's layout stands as given.
-    placer.resolve.mockClear();
-    const rearranged = settleAssistantCards({
+    // A turn that rearranged the view still resolves the new cards; one
+    // resolve leaves alone (in a group box) is revealed at its session target.
+    placer.resolve.mockReturnValueOnce({});
+    placer.reveal.mockClear();
+    settleAssistantCards({
       addedIds: ['laid'],
       positionedIds: ['laid'],
       viewNodes: [{ id: 'old' }, { id: 'laid' }],
       at,
-      rearranged: true,
-    });
-    expect(placer.resolve).not.toHaveBeenCalled();
-    expect(rearranged.positions).toEqual({});
-    expect(rearranged.reveal).toEqual(expect.any(Function));
+    }).reveal(pulse);
+    expect(placer.resolve).toHaveBeenCalledTimes(2);
+    expect(placer.reveal.mock.calls[0][3].at.laid).toEqual({ x: 10, y: 10 });
   });
 });

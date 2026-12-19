@@ -3251,17 +3251,21 @@ class TestViewSessionTools:
     def test_layout_moves_cards_in_view_only_when_asked_to_rearrange(
         self, view_session_chat
     ):
-        """Cards in the view stay put unless rearrange_existing is passed; the
-        result names the cards the turn added and those it positioned."""
+        """Cards in the view stay put, also when a moved group would carry
+        them, unless rearrange_existing is passed; the result names the cards
+        the turn added and those it positioned."""
         service, mock_llm, manager = view_session_chat
         session = _stored_session(manager, ["a"])
         new_id = service.graph_service.add_nodes(
             nodes=[{"type": "Actor", "name": "New Agency"}], edges=[]
         )["added_node_ids"][0]
         moves = {"a": {"x": 900, "y": 900}, new_id: {"x": 40, "y": 80}}
+        group = {"annotation_id": "g", "member_node_ids": ["a", new_id]}
         mock_llm.mock_tool_call_sequence = [
             [{"name": "add_nodes_to_session", "input": {"node_ids": [new_id]}}],
             [{"name": "apply_visualization_layout", "input": {"positions": moves}}],
+            [{"name": "create_group_annotation", "input": {**group, "x": 0, "y": 0}}],
+            [{"name": "create_group_annotation", "input": {**group, "x": 500, "y": 0}}],
         ]
 
         result = service.process_message(
@@ -3273,13 +3277,20 @@ class TestViewSessionTools:
         positions = manager.get_session(session.id).state["positions"]
         assert "a" not in positions
         assert positions[new_id] == {"x": 40, "y": 80}
-        layout_result = mock_llm.received_messages[-1][-1]["content"][0]["content"]
-        assert json.loads(layout_result)["kept_in_place"] == ["a"]
+        layout, created, moved = (
+            json.loads(m["content"][0]["content"])
+            for m in mock_llm.received_messages[-1][-5::2]
+        )
+        assert layout["kept_in_place"] == ["a"]
+        assert created["success"] is True
+        assert moved["error"] == "existing_cards_kept"
+        assert moved["kept_in_place"] == ["a"]
+        (box,) = manager.get_session(session.id).state["annotations"]
+        assert box["geometry"]["x"] == 0
         adds = result["toolResult"]["session_nodes_added"]
         assert adds["node_ids"] == [new_id]
         assert adds["positioned_node_ids"] == [new_id]
         assert adds["revision"] == manager.get_session(session.id).seq
-        assert adds["rearranged"] is False
 
         later_id = service.graph_service.add_nodes(
             nodes=[{"type": "Actor", "name": "Later Agency"}], edges=[]
@@ -3293,6 +3304,12 @@ class TestViewSessionTools:
                     "input": {"positions": moves, "rearrange_existing": True},
                 }
             ],
+            [
+                {
+                    "name": "create_group_annotation",
+                    "input": {**group, "x": 500, "y": 0, "rearrange_existing": True},
+                }
+            ],
         ]
         result = service.process_message(
             [{"role": "user", "content": "add one more and rearrange the view"}],
@@ -3302,7 +3319,8 @@ class TestViewSessionTools:
 
         positions = manager.get_session(session.id).state["positions"]
         assert positions["a"] == {"x": 900, "y": 900}
-        assert result["toolResult"]["session_nodes_added"]["rearranged"] is True
+        (box,) = manager.get_session(session.id).state["annotations"]
+        assert box["geometry"]["x"] == 500
 
     def test_writes_refused_in_read_only_mode(self, view_session_chat, monkeypatch):
         from backend.runtime.authorization import AUTHORIZATION_MODE_ENV
