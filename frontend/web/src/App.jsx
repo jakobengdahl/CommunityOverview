@@ -1512,6 +1512,11 @@ function App() {
       if (e.key !== 'Escape') return;
       if (e.repeat) return;
       if (dialogOpenRef.current) return;
+      // The command box's list or draft takes that Escape (data-owns-escape).
+      if (e.target instanceof Element && e.target.closest('[data-owns-escape]')) {
+        lastEscapeRef.current = 0;
+        return;
+      }
       // Escape leaves presentation mode; a quick second press must not then
       // read as the double-Escape clear.
       if (presentationActiveRef.current) {

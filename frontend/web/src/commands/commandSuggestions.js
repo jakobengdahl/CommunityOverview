@@ -96,15 +96,60 @@ export function rankSuggestions(items, query, locale, limit = MAX_SUGGESTIONS) {
     .map(({ item }) => item);
 }
 
-/** A command's translated label and aliases, as ranking reads them. */
+/** A command's translated label, one-line description and aliases, as ranking reads them. */
 export function commandSuggestion(command, t) {
   return {
     kind: 'command',
     id: command.id,
     label: t(command.labelKey, command.labelParams),
+    description: command.descriptionKey ? t(command.descriptionKey) : undefined,
     aliases: [...(command.aliasKeys || []).map((key) => t(key)), ...(command.aliases || [])],
     command,
   };
+}
+
+// The bare `/` list's sections, in display order.
+export const COMMAND_GROUPS = [
+  'find',
+  'create',
+  'session',
+  'view',
+  'annotate',
+  'experts',
+  'templates',
+  'other',
+];
+
+/** The bare `/` list's section for a command id. */
+export function commandGroup(id) {
+  if (id === 'command-box:find') return 'find';
+  if (id.startsWith('create:') || id === 'save-view' || id === 'save-template') return 'create';
+  if (id.startsWith('session:') || id === 'new-session') return 'session';
+  if (id.startsWith('canvas:') || id === 'settings' || id.startsWith('settings:')) return 'view';
+  if (id.startsWith('annotation:')) return 'annotate';
+  if (id.startsWith('expert:')) return 'experts';
+  if (id.startsWith('template:')) return 'templates';
+  return 'other';
+}
+
+/**
+ * Splits a node-type scope off a node query: `type:<Type> <text>` in `/find`,
+ * `<Type>:<text>` after `@`. The type matches a `nodeTypes` id or label, any
+ * case; `/find` keeps an unmatched one (it then finds nothing), `@` treats
+ * text whose prefix names no type as an ordinary query.
+ */
+export function parseTypeScope(query, nodeTypes, mode) {
+  const match =
+    mode === 'find'
+      ? /^type:(\S+)\s*([\s\S]*)$/i.exec(query)
+      : /^([^:]+):\s*([\s\S]*)$/.exec(query);
+  if (!match) return { type: null, text: query };
+  const token = match[1].trim().toLowerCase();
+  const known = (nodeTypes || []).find(
+    (type) => type.id.toLowerCase() === token || String(type.label).toLowerCase() === token
+  );
+  if (!known && mode !== 'find') return { type: null, text: query };
+  return { type: known ? known.id : match[1], text: match[2].trim() };
 }
 
 /**
@@ -120,9 +165,9 @@ export function commandSuggestion(command, t) {
  */
 export async function searchVisibleNodeMatches(
   query,
-  { limit = 10, federationDepth, typeLabel = (type) => type } = {}
+  { limit = 10, federationDepth, typeLabel = (type) => type, nodeTypes } = {}
 ) {
-  const result = await api.searchGraph(query, { limit, federationDepth });
+  const result = await api.searchGraph(query, { limit, federationDepth, nodeTypes });
   const nodes = (result.nodes || []).filter((n) => n.type !== 'Community');
   const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const needle = fold(query.trim());
@@ -134,8 +179,9 @@ export async function searchVisibleNodeMatches(
       .map(fold);
     return words.every((word) => texts.some((text) => text.includes(word)));
   };
-  // An empty needle is a match-all query: every name "contains" it.
-  return { nodes, weak: !needle || !nodes.some(isStrong) };
+  // An empty needle is a match-all query: every name "contains" it. Within a
+  // type scope it lists that type, which is no weak match.
+  return { nodes, weak: needle ? !nodes.some(isStrong) : !nodeTypes?.length };
 }
 
 /**
@@ -145,8 +191,10 @@ export async function searchVisibleNodeMatches(
  * the debounced searches settle, never commands. A superseded search's result is discarded.
  * With a `findKeyword`, slash mode also offers a find item completing to
  * `/<findKeyword> `, and `/find` or `/<findKeyword>` plus text searches nodes as
- * the search bar does, in its order. `preselect` says whether the first item
- * starts selected: not when every find hit is a weak match, as in the search bar.
+ * the search bar does, in its order. A type scope (parseTypeScope) lists
+ * nodes of that type only. A bare `/` lists every command by COMMAND_GROUPS
+ * section. `preselect` says whether the first item starts selected: not when
+ * every find hit is a weak match, as in the search bar.
  */
 export function useCommandSuggestions(
   input,
@@ -163,8 +211,14 @@ export function useCommandSuggestions(
   const schema = useGraphStore((s) => s.schema);
   const findKeywords = findKeyword ? [FIND_KEYWORD, findKeyword.toLowerCase()] : [];
   const { mode, query } = parseCommandInput(input, findKeywords);
+  const typeScope =
+    mode === 'find' || mode === 'plain'
+      ? parseTypeScope(query, nodeTypes, mode)
+      : { type: null, text: query };
   const searchable =
-    mode === 'find' ? query.replace(/\s/g, '').length >= MIN_PLAIN_QUERY_CHARS : mode !== 'idle';
+    mode === 'find'
+      ? Boolean(typeScope.type) || query.replace(/\s/g, '').length >= MIN_PLAIN_QUERY_CHARS
+      : mode !== 'idle';
   const enabled = registry && context.view === 'interactive' && searchable && active;
   // A fresh identity also prevents a previous visit to the same query from resurfacing.
   const request = useMemo(
@@ -226,9 +280,10 @@ export function useCommandSuggestions(
     if (!request || mode === 'command') return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
-      searchVisibleNodeMatches(query, {
+      searchVisibleNodeMatches(typeScope.text, {
         federationDepth,
         typeLabel: (type) => getTypeLabel(schema, type, language),
+        nodeTypes: typeScope.type ? [typeScope.type] : undefined,
       }).then(
         ({ nodes, weak }) => {
           if (!cancelled) setSearch({ request, nodes, weak, failed: false });
@@ -242,7 +297,7 @@ export function useCommandSuggestions(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [request, mode, query, federationDepth, schema, language]);
+  }, [request, mode, typeScope.text, typeScope.type, federationDepth, schema, language]);
 
   const templates =
     templateSearch.request === templateRequest ? templateSearch.templates : NO_TEMPLATES;
@@ -285,6 +340,18 @@ export function useCommandSuggestions(
         completion: `/${findKeyword} `,
       });
     }
+    if (!query) {
+      // Bare `/`: every command, by section.
+      const collator = new Intl.Collator(locale);
+      return items
+        .map((item) => ({ ...item, group: commandGroup(item.id) }))
+        .sort(
+          (a, b) =>
+            COMMAND_GROUPS.indexOf(a.group) - COMMAND_GROUPS.indexOf(b.group) ||
+            collator.compare(a.label, b.label) ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+        );
+    }
     const listAllTemplates = templates.length && ['mall', 'template'].includes(query.toLowerCase());
     const limit = listAllTemplates ? Infinity : MAX_SUGGESTIONS;
     return rankSuggestions(items, query, locale, limit);
@@ -312,6 +379,7 @@ export function useCommandSuggestions(
     kind: 'node',
     id: node.id,
     label: node.name,
+    typeLabel: node.type ? getTypeLabel(schema, node.type, language) : null,
     node,
   }));
   const templateItems = templates.map((template) => ({
@@ -321,7 +389,7 @@ export function useCommandSuggestions(
     template,
   }));
   const status = search.failed ? 'error' : 'ready';
-  if (mode === 'find') {
+  if (mode === 'find' || typeScope.type) {
     return { mode, items: nodeItems.slice(0, MAX_SUGGESTIONS), status, preselect: !search.weak };
   }
   const items = rankSuggestions([...nodeItems, ...typeItems, ...templateItems], query, locale);

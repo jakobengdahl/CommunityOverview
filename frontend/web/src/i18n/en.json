@@ -80,7 +80,8 @@
     "progress_error": "Chat failed",
     "progress_interrupted": "Chat connection interrupted",
     "placeholder": "Ask a question or request an action...",
-    "command_box_hint": "Type @ to find nodes and node types, / for commands such as creating nodes or opening settings, or /find and a name to put a node on the canvas. The first suggestion is highlighted: Enter accepts it (a node goes on the canvas), Shift+Enter inserts a node reference instead, Tab completes it into the text, Esc closes the list.",
+    "command_box_hint": "Type @ to mention a node, node type or template, / for commands (a bare / lists them all), or /find and a name to put a node on the canvas; Ctrl+K or / focuses the box. Enter accepts the highlighted suggestion: it inserts a mention, runs a command, or lists the nodes of a type; Ctrl+Enter (⌘+Enter on Mac) puts an @ node on the canvas instead. Tab completes, Esc closes the list and then clears the text.",
+    "command_box_hint_show": "Command box tips",
     "command_box_hint_dismiss": "Dismiss hint",
     "placeholder_with_file": "Describe what you want to do with the document...",
     "send": "Send",
@@ -1243,11 +1244,13 @@
     "toggle_lock_description": "Lock or unlock the visualization",
     "presentation_description": "Present the view full screen without chat or editing tools",
     "add_expert": "Add expert agent: {name}",
-    "add_expert_description": "Bring this expert agent into the conversation"
+    "add_expert_description": "Bring this expert agent into the conversation",
+    "toggle_command_box_only": "Toggle command box only",
+    "toggle_command_box_only_description": "Switch the command-box-only layout on or off"
   },
   "command_box": {
     "label": "Message or command",
-    "help": "Type @ and at least two characters to find a node, node type or template, start with / for commands, or type /find and a name to find a node. The first suggestion is selected and arrow keys move the selection. Enter runs a command, adds a node to the canvas or inserts the other suggestions; Shift+Enter inserts a node reference into the message; Tab completes the selection into the text without running it; Escape closes the list, and a second Escape closes a dialog the box opened. With no list, Enter sends the message.",
+    "help": "Type @ and at least two characters to mention a node, node type or template, start with / for commands, or type /find and a name to find a node; /find type: and a type, or Enter on a node type, lists nodes of that type. The first suggestion is selected and arrow keys move the selection. Enter inserts a node as a mention, runs a command, or adds a /find node to the canvas; {mod}+Enter adds a mentioned node to the canvas instead; Shift+Enter inserts a /find node as a mention; Tab completes the selection into the text without running it. Escape closes the list, then clears the text, then leaves the box. With no list, Enter sends the message. Ctrl+K, or / outside a text field, returns to the box.",
     "suggestions": "Suggestions",
     "kind_node": "Node",
     "kind_template": "Template",
@@ -1260,7 +1263,20 @@
     "command_failed": "Could not run {label}. Your text is kept.",
     "find_command": "Find a node and add it to the canvas",
     "find_keyword": "find",
-    "node_keys": "Enter: add to canvas · Shift+Enter: insert reference"
+    "no_command": "No matching command",
+    "find_node_keys": "Enter: add to canvas · Shift+Enter: insert mention · Tab: complete",
+    "mention_node_keys": "Enter: insert mention · {mod}+Enter: add to canvas · Tab: insert",
+    "node_type_keys": "Enter: list nodes of this type · Tab: insert the type name",
+    "command_keys": "Enter: run · Tab: complete",
+    "insert_keys": "Enter or Tab: insert",
+    "group_find": "Find",
+    "group_create": "Create",
+    "group_session": "Session",
+    "group_view": "View and settings",
+    "group_annotate": "Annotate",
+    "group_experts": "Expert agents",
+    "group_templates": "Templates",
+    "group_other": "Other"
   },
   "template": {
     "insert_command": "Insert template: {name}",
