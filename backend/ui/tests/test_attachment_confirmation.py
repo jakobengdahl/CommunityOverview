@@ -104,6 +104,7 @@ def test_store_bounds_expiry_copies_and_atomic_consumption(monkeypatch):
     args = {"nested": [1]}
     first, second, third = [store.add("tool", args, {}) for _ in range(3)]
     args["nested"].append(2)
+    assert third["expires_in"] == 10
     assert store.take(first["token"]) is None
     with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(store.take, [second["token"]] * 4))

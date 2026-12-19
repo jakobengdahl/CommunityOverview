@@ -2109,7 +2109,9 @@ own.
 Chat replies include ordered `pending_actions` cards when a tool result marks the
 turn as containing untrusted file content. Only the fixed read/view tool set runs
 subsequently; other calls return `confirmation_required` to the model. Tokens and
-bound arguments appear only in the API cards. Each card also carries its
+bound arguments appear only in the API cards. Each card also carries `expires_in`, the token's lifetime in seconds at
+issue (`ATTACHMENT_CONFIRMATION_TTL_SECONDS`), so a client restoring the card
+later can show it expired, and its
 `conversation_id`: pass the current conversation ID on `/ui/chat` or
 `/ui/chat/stream`, or use the server-minted ID returned on the card. Confirm with
 both the token and that conversation ID. The route rejects extra fields,
