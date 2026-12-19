@@ -8,6 +8,10 @@
   z-index: 1500;
 }
 
+.settings-dialog:focus {
+  outline: none;
+}
+
 .settings-dialog {
   background: rgba(26, 26, 26, 0.98);
   border: 1px solid #333;

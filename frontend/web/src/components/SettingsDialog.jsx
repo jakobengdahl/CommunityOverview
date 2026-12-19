@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Download,
@@ -53,6 +53,13 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
   const [statsDialogOpen, setStatsDialogOpen] = useState(false);
   const [metamodelExplorerOpen, setMetamodelExplorerOpen] = useState(false);
   const [displayName, setDisplayNameState] = useState(() => getDisplayName() || '');
+  const dialogRef = useRef(null);
+
+  // Keyboard users start inside the dialog: Tab reaches its controls and
+  // Space toggles a switch, rather than typing into the box that opened it.
+  useEffect(() => {
+    dialogRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -77,6 +84,8 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
     <div className="settings-dialog-overlay" onClick={onClose}>
       <div
         className="settings-dialog"
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-dialog-title"
@@ -212,8 +221,10 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
           {llmAvailable && (
             <>
               <button
+                type="button"
+                role="switch"
                 className="settings-dialog-menu-item"
-                aria-pressed={preferences.hideClassicSurfaces}
+                aria-checked={!!preferences.hideClassicSurfaces}
                 disabled={!signedIn || saving}
                 onClick={() => setHideClassicSurfaces(!preferences.hideClassicSurfaces)}
               >

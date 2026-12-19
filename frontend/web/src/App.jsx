@@ -11,6 +11,7 @@ import useUserPreferencesStore from './store/userPreferencesStore';
 import { useI18n } from './i18n';
 import DesktopShell from './components/DesktopShell';
 import MobileShell from './components/MobileShell';
+import { useCommandBoxShortcut } from './components/ChatComposer';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
 import FirstRunGuide, { useFirstRunGuide } from './components/FirstRunGuide';
@@ -458,6 +459,14 @@ function App() {
   // Without the assistant there is no command box to take over their work.
   const hideClassicSurfaces =
     useUserPreferencesStore((state) => state.preferences.hideClassicSurfaces) && llmAvailable;
+  useCommandBoxShortcut(llmAvailable);
+  const preferencesSignedIn = useUserPreferencesStore((state) => state.signedIn);
+  const handleToggleCommandBoxOnly = useCallback(async () => {
+    const { preferences, setHideClassicSurfaces } = useUserPreferencesStore.getState();
+    await setHideClassicSurfaces(!preferences.hideClassicSurfaces);
+    // The box announces a failed save, as for any command.
+    if (useUserPreferencesStore.getState().saveFailed) throw new Error('preference not saved');
+  }, []);
   const sessionWriteModeRef = useRef(sessionWriteMode);
   sessionWriteModeRef.current = sessionWriteMode;
   const setStoreWriteMode = useGraphStore((state) => state.setSessionWriteMode);
@@ -1512,6 +1521,11 @@ function App() {
       if (e.key !== 'Escape') return;
       if (e.repeat) return;
       if (dialogOpenRef.current) return;
+      // The command box's list or draft takes that Escape (data-owns-escape).
+      if (e.target instanceof Element && e.target.closest('[data-owns-escape]')) {
+        lastEscapeRef.current = 0;
+        return;
+      }
       // Escape leaves presentation mode; a quick second press must not then
       // read as the double-Escape clear.
       if (presentationActiveRef.current) {
@@ -4174,6 +4188,7 @@ function App() {
           sessionId,
           sessionListed: sessions.some((entry) => entry.id === sessionId),
           canvasLocked,
+          commandBoxOnlyAvailable: preferencesSignedIn && llmAvailable,
         },
         {
           onCreateNode: handleCreateNodeForType,
@@ -4184,6 +4199,7 @@ function App() {
           onCreateGroup: handleToolbarCreateGroup,
           onCreateActiveKnowledgeCollection: handleCreateAKC,
           onOpenSettings: handleOpenSettings,
+          onToggleCommandBoxOnly: handleToggleCommandBoxOnly,
           onNewSession: handleNewSession,
           onConnectSession: handleOpenConnectSession,
           onRenameSession: handleRequestRenameSession,
@@ -4202,6 +4218,8 @@ function App() {
       sessionId,
       sessions,
       canvasLocked,
+      preferencesSignedIn,
+      llmAvailable,
       handleCreateNodeForType,
       handleCreateAgent,
       handleCreateSubscription,
@@ -4210,6 +4228,7 @@ function App() {
       handleToolbarCreateGroup,
       handleCreateAKC,
       handleOpenSettings,
+      handleToggleCommandBoxOnly,
       handleNewSession,
       handleOpenConnectSession,
       handleRequestRenameSession,

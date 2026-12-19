@@ -80,7 +80,8 @@
     "progress_error": "Chatten misslyckades",
     "progress_interrupted": "Anslutningen till chatten avbröts",
     "placeholder": "Ställ en fråga eller begär en åtgärd...",
-    "command_box_hint": "Skriv @ för att hitta noder och nodtyper, / för kommandon som att skapa noder eller öppna inställningar, eller /hitta och ett namn för att lägga en nod på ytan. Det första förslaget är markerat: Enter väljer det (en nod läggs på ytan), Skift+Enter infogar i stället en nodreferens, Tab fyller i det i texten, Esc stänger listan.",
+    "command_box_hint": "Skriv @ för att nämna en nod, nodtyp eller mall, / för kommandon (bara / listar alla), eller /hitta och ett namn för att lägga en nod på ytan; Ctrl+K eller / flyttar fokus till rutan. Enter väljer det markerade förslaget: det infogar en omnämning, kör ett kommando eller listar noderna av en typ; Ctrl+Enter (⌘+Enter på Mac) lägger i stället en @-nod på ytan. Tab fyller i, Esc stänger listan och tömmer sedan texten.",
+    "command_box_hint_show": "Tips om kommandorutan",
     "command_box_hint_dismiss": "Stäng tipset",
     "placeholder_with_file": "Beskriv vad du vill göra med dokumentet...",
     "send": "Skicka",
@@ -1243,11 +1244,14 @@
     "toggle_lock_description": "Lås eller lås upp visualiseringen",
     "presentation_description": "Visa vyn i helskärm utan chatt och redigeringsverktyg",
     "add_expert": "Lägg till expert-agent: {name}",
-    "add_expert_description": "Ta med den här expert-agenten i samtalet"
+    "add_expert_description": "Ta med den här expert-agenten i samtalet",
+    "toggle_command_box_only": "Växla till/från endast kommandoruta",
+    "toggle_command_box_only_description": "Slå på eller av layouten med endast kommandorutan"
   },
   "command_box": {
     "label": "Meddelande eller kommando",
-    "help": "Skriv @ och minst två tecken för att hitta en nod, nodtyp eller mall, börja med / för kommandon, eller skriv /hitta och ett namn för att hitta en nod. Det första förslaget är valt och piltangenterna flyttar valet. Enter kör ett kommando, lägger en nod på ytan eller infogar övriga förslag; Skift+Enter infogar en nodreferens i meddelandet; Tab fyller i valet i texten utan att köra det; Escape stänger listan, och ett andra Escape stänger en dialog som rutan öppnade. Utan lista skickar Enter meddelandet.",
+    "help": "Skriv @ och minst två tecken för att nämna en nod, nodtyp eller mall, börja med / för kommandon, eller skriv /hitta och ett namn för att hitta en nod; /hitta type: och en typ, eller Enter på en nodtyp, listar noder av den typen. Det första förslaget är valt och piltangenterna flyttar valet. Enter infogar en nod som omnämning, kör ett kommando eller lägger en /hitta-nod på ytan; {mod}+Enter lägger i stället en nämnd nod på ytan; Skift+Enter infogar en /hitta-nod som omnämning; Tab fyller i valet i texten utan att köra det. Escape stänger listan, tömmer sedan texten och lämnar sedan rutan. Utan lista skickar Enter meddelandet. {mod}+K går tillbaka till rutan.",
+    "help_slash": "Det gör även / utanför ett textfält.",
     "suggestions": "Förslag",
     "kind_node": "Nod",
     "kind_template": "Mall",
@@ -1260,7 +1264,20 @@
     "command_failed": "Kunde inte köra {label}. Din text finns kvar.",
     "find_command": "Hitta en nod och lägg den på ytan",
     "find_keyword": "hitta",
-    "node_keys": "Enter: lägg på ytan · Skift+Enter: infoga referens"
+    "no_command": "Inget kommando matchar",
+    "find_node_keys": "Enter: lägg på ytan · Skift+Enter: infoga omnämning · Tab: fyll i",
+    "mention_node_keys": "Enter: infoga omnämning · {mod}+Enter: lägg på ytan · Tab: infoga",
+    "node_type_keys": "Enter: lista noder av typen · Tab: infoga typnamnet",
+    "command_keys": "Enter: kör · Tab: fyll i",
+    "insert_keys": "Enter eller Tab: infoga",
+    "group_find": "Hitta",
+    "group_create": "Skapa",
+    "group_session": "Session",
+    "group_view": "Vy och inställningar",
+    "group_annotate": "Anteckna",
+    "group_experts": "Expertagenter",
+    "group_templates": "Mallar",
+    "group_other": "Övrigt"
   },
   "template": {
     "insert_command": "Infoga mall: {name}",

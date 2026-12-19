@@ -2,11 +2,14 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
+import * as api from '../services/api';
 import ContinueSessionPanel, { useContinueSessionPanel } from './ContinueSessionPanel';
 import FirstRunGuide, { useFirstRunGuide } from './FirstRunGuide';
+
+vi.mock('../services/api', () => ({ getSession: vi.fn() }));
 
 const RECENT = [
   { id: '1111-1111-1111-1111', name: 'Roadmap', updatedAt: Date.UTC(2026, 11, 18, 9, 30) },
@@ -42,11 +45,21 @@ function Harness({ sessions = RECENT, enabled = true, currentSessionId = '9999-9
 const panelRegion = () => screen.queryByRole('region', { name: 'Continue where you left off' });
 const guideRegion = () => screen.queryByRole('region', { name: 'Getting started' });
 
-describe('ContinueSessionPanel', () => {
-  beforeEach(() => window.localStorage.clear());
+const EMPTY_IDS = new Set(['3333-3333-3333-3333', '6666-6666-6666-6666']);
+const panelShown = () => screen.findByRole('region', { name: 'Continue where you left off' });
 
-  it('lists recent sessions, newest first by name or id with time, and opens the one picked', () => {
+describe('ContinueSessionPanel', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    api.getSession.mockReset().mockImplementation(async (id) => {
+      if (id === '4444-4444-4444-4444') throw Object.assign(new Error('gone'), { status: 404 });
+      return { id, state: { node_refs: EMPTY_IDS.has(id) ? [] : ['n1'] } };
+    });
+  });
+
+  it('lists recent sessions, newest first by name or id with time, and opens the one picked', async () => {
     render(<Harness />);
+    await panelShown();
     expect(guideRegion()).not.toBeInTheDocument();
     const items = within(panelRegion()).getAllByRole('listitem');
     expect(items).toHaveLength(2);
@@ -61,16 +74,53 @@ describe('ContinueSessionPanel', () => {
     expect(panelRegion()).not.toBeInTheDocument();
   });
 
-  it('opens nothing on Start new and stays gone once dismissed or the canvas fills', () => {
+  it('opens nothing on Start new and stays gone once dismissed or the canvas fills', async () => {
     const first = render(<Harness />);
+    await panelShown();
     fireEvent.click(screen.getByRole('button', { name: 'Start new' }));
     expect(panelRegion()).not.toBeInTheDocument();
     expect(screen.getByTestId('opened')).toBeEmptyDOMElement();
     first.unmount();
 
     render(<Harness />);
+    await panelShown();
     fireEvent.click(screen.getByRole('button', { name: 'fill' }));
     expect(panelRegion()).not.toBeInTheDocument();
+  });
+
+  it('lists each session once and only those the server shows with content', async () => {
+    // A newer empty session leaves its name to an older one with content.
+    const sessions = [
+      { id: '6666-6666-6666-6666', name: 'Plan', updatedAt: 3 },
+      ...RECENT,
+      { ...RECENT[0] },
+      { id: '5555-5555-5555-5555', name: 'roadmap', updatedAt: 1 },
+      { id: '3333-3333-3333-3333', name: 'Emptied', updatedAt: 1 },
+      { id: '4444-4444-4444-4444', name: 'Gone', updatedAt: 1 },
+      { id: '7777-7777-7777-7777', name: 'plan', updatedAt: 1 },
+    ];
+    render(<Harness sessions={sessions} />);
+    const items = within(await panelShown()).getAllByRole('listitem');
+    expect(items.map((item) => item.querySelector('button').title)).toEqual([
+      `Roadmap (${RECENT[0].id})`,
+      RECENT[1].id,
+      'plan (7777-7777-7777-7777)',
+    ]);
+  });
+
+  it('takes focus, moves with arrow keys, and closes on Escape', async () => {
+    render(<Harness />);
+    const region = await panelShown();
+    const buttons = within(region).getAllByRole('button');
+    expect(buttons[0]).toHaveFocus();
+    fireEvent.keyDown(buttons[0], { key: 'ArrowDown' });
+    fireEvent.keyDown(buttons[1], { key: 'ArrowDown' });
+    expect(within(region).getByRole('button', { name: 'Start new' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowUp' });
+    expect(buttons[1]).toHaveFocus();
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(panelRegion()).not.toBeInTheDocument();
+    expect(screen.getByTestId('opened')).toBeEmptyDOMElement();
   });
 
   it('a first-time visitor (no recent sessions) gets the first-run guide instead', () => {

@@ -15,8 +15,9 @@ function readDismissed() {
 
 /**
  * Explains the command box once the classic search and create surfaces are
- * hidden, until dismissed. It sits beside the composer, never over it, so it
- * never stands between the user and typing or sending.
+ * hidden. It sits beside the composer, never over it, so it never stands
+ * between the user and typing or sending. Once dismissed it shrinks to a
+ * one-line toggle that shows it again on demand.
  */
 function CommandBoxHint() {
   const { t } = useI18n();
@@ -24,9 +25,12 @@ function CommandBoxHint() {
     (state) => state.preferences.hideClassicSurfaces
   );
   const [dismissed, setDismissed] = useState(readDismissed);
-  if (!hideClassicSurfaces || dismissed) return null;
+  const [expanded, setExpanded] = useState(false);
+  if (!hideClassicSurfaces) return null;
 
   const dismiss = () => {
+    setExpanded(false);
+    if (dismissed) return;
     setDismissed(true);
     try {
       window.localStorage.setItem(COMMAND_BOX_HINT_DISMISSED_KEY, 'true');
@@ -34,6 +38,19 @@ function CommandBoxHint() {
       // Not remembered then; it stays dismissed for this page.
     }
   };
+
+  if (dismissed && !expanded) {
+    return (
+      <button
+        type="button"
+        className="command-box-hint-toggle"
+        aria-expanded="false"
+        onClick={() => setExpanded(true)}
+      >
+        {t('chat.command_box_hint_show')}
+      </button>
+    );
+  }
 
   return (
     <div className="command-box-hint" role="note">

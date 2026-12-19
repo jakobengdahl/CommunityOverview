@@ -67,8 +67,11 @@ session menu (☰). An installation can turn the guide off (see
 **Continue where you left off.** When you open the app without a session link and
 this browser has used sessions before, it still starts a new, empty session, but a
 small card lists your most recent sessions (by name, or by ID if unnamed) with when
-each was last opened. Click one to open it, or choose **Start new** to close the
-card and keep the new session. Nothing opens by itself. The card disappears once
+each was last opened. Each session is listed once, and only sessions that still
+hold content are offered. Click one to open it, or choose **Start new** (or press
+**Esc**) to close the card and keep the new session. With the keyboard, the card
+takes focus when it appears: **↓** / **↑** (or **Tab**) move between its entries
+and **Start new**, and **Enter** picks one. Nothing opens by itself. The card disappears once
 you open a session or put something on the canvas, and it replaces the Getting
 started guide for returning visitors (the guide can still be opened from the menu).
 
@@ -861,13 +864,21 @@ rendered properly.
 
 #### Suggestions and commands in the chat input
 
-The chat input also suggests things as you type. Type **@** to insert a reference: after **@** and two more characters it lists
+The chat input also suggests things as you type. Type **@** to mention something: after **@** and two more characters it lists
 matching nodes, node types and templates above the input, and the name may contain spaces (`@labour force`). An
 **@** inside a word, as in an e-mail address, does not trigger suggestions.
-Start with **/** to list commands instead, such as creating a node, saving a view or the session actions
-(**/** alone lists them all). Commands are only offered after **/**, so ordinary
+Start with **/** to list commands instead, such as creating a node, saving a view or the session actions.
+**/** alone lists them all, grouped (Find, Create, Session, View and settings,
+Annotate, …) with a one-line description each; a command name that matches
+nothing shows **No matching command**. Commands are only offered after **/**, so ordinary
 text never runs one. Type **/find** and a name (in Swedish also **/hitta**) to
-find a node and put it on the canvas without the search bar.
+find a node and put it on the canvas without the search bar; **/find type:Actor**
+and optional text lists nodes of that type only.
+
+**Ctrl+K** (**⌘K** on a Mac) moves the cursor to the chat input from
+anywhere. With **Command box only** on, **/** when you are not typing in a
+field does the same (otherwise it opens the search bar), and the input has the
+cursor when the app opens.
 
 The list highlights its first suggestion, as the search bar does (and, like it,
 highlights nothing when **/find** has only weak matches), and the keys work the
@@ -875,19 +886,26 @@ same way:
 
 - **↓** / **↑** move the highlight, stopping at the ends. **Enter** (or **Send**)
   takes the highlighted suggestion; **Tab** writes it into the input without
-  running it, so you can check or edit it and then press **Enter**; **Esc**
-  closes the list and keeps your text, and a second **Esc** closes a dialog the
-  input opened.
+  running it, so you can check or edit it and then press **Enter**. **Esc**
+  closes the list and keeps your text; with no list open, **Esc** clears the
+  text, and pressing it again leaves the input. The keys for the highlighted
+  suggestion are shown at the bottom of the list, and each node row shows the
+  node's type (Actor, Initiative, …).
 - A command opens the same dialog or action as its button elsewhere, including
-  any confirmation. If it cannot run, your text is kept.
-- A node found with **@** or **/find** is added to the canvas with **Enter**, as
-  from the search bar; what you typed to find it is removed from the input.
-  **Shift+Enter** instead inserts a reference such as
-  `[Labour Force Survey](node:…)`, which the assistant can look up, in place of
-  the **@** and what you typed after it. The highlighted node shows these two
-  keys. On a touch screen, tapping a node found with **@** inserts the reference.
-- A node type is inserted as its name, and a template as a reference containing
-  its ID. These selections do not send the message or create anything.
+  any confirmation. If it cannot run, your text is kept. When a dialog opened
+  this way closes (Settings, Create node and the other create dialogs), the
+  cursor returns to the input.
+- A node found with **@** is inserted with **Enter** (or a tap) as a mention: the
+  input shows it as a highlighted **@Labour Force Survey** in place of the **@**
+  and what you typed after it, and the assistant receives a reference it can
+  look up. **Ctrl+Enter** (**⌘+Enter** on a Mac) instead adds the node to the
+  canvas and removes what you typed to find it.
+- A node found with **/find** is added to the canvas with **Enter**, as from the
+  search bar; **Shift+Enter** inserts it as a mention instead.
+- **Enter** on a node type (for example **@act** → **Actor**) lists the nodes of
+  that type in place (`@Actor:`); type more to narrow the list, then pick one.
+  **Tab** on a node type inserts its name, and a template is inserted as a
+  mention. These selections do not send the message or create anything.
 - With no suggestion list open, **Enter** and **Send** send your text as a chat
   message exactly as typed, even when it starts with **/**; press **Esc** first
   to send text that has suggestions open. **/find** text is never sent as a
@@ -897,7 +915,10 @@ Collection kiosks have no suggestions or commands.
 
 With **Settings → Command box only** switched on (see [Settings dialog](#settings-dialog)),
 the chat input is the one place to search and create: a short hint above it
-explains **@** and **/** the first time, until you close it.
+explains **@** and **/** the first time. Once you close it, it shrinks to a
+**Command box tips** link that shows it again. To switch the mode off by
+keyboard, run **/Toggle command box only**; in Settings the switch also toggles
+with **Space**.
 
 ![Command suggestions above the chat input](images/chat-command-box.png)
 

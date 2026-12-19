@@ -1,6 +1,7 @@
 // covers: frontend/web/src/components/SettingsDialog.jsx
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import SettingsDialog from '../src/components/SettingsDialog';
 import useGraphStore from '../src/store/graphStore';
@@ -173,7 +174,7 @@ describe('SettingsDialog', () => {
     vi.restoreAllMocks();
   });
 
-  it('applies the command-box-only setting only once saved, and reports a failed save', async () => {
+  it('applies the command-box-only switch only once saved, reports a failed save, and toggles it with Space', async () => {
     useGraphStore.setState({ llmAvailable: true });
     useUserPreferencesStore.setState({
       signedIn: true,
@@ -185,17 +186,20 @@ describe('SettingsDialog', () => {
         <SettingsDialog stats={null} onClose={() => {}} />
       </I18nProvider>
     );
-    const toggle = screen.getByRole('button', { name: /Command box only/i });
+    // Keyboard users start inside the dialog, not in the box that opened it.
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    const toggle = screen.getByRole('switch', { name: /Command box only/i });
 
     saveUserPreferences.mockRejectedValueOnce(new Error('503'));
     fireEvent.click(toggle);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(useUserPreferencesStore.getState().preferences.hideClassicSurfaces).toBe(false);
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
 
     saveUserPreferences.mockResolvedValueOnce({ preferences: { hideClassicSurfaces: true } });
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
+    toggle.focus();
+    await userEvent.keyboard(' ');
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
     expect(saveUserPreferences).toHaveBeenLastCalledWith({ hideClassicSurfaces: true });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
