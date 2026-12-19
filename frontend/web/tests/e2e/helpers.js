@@ -66,8 +66,8 @@ export async function toggleCommandBoxOnly(page, openMenu, pressed) {
   if (!(await drawer.evaluate((el) => el.classList.contains('open')))) await openMenu();
   await expect(drawer).toHaveClass(/\bopen\b/);
   await page.locator('.session-drawer-item', { hasText: 'Settings' }).click();
-  const toggle = page.getByRole('button', { name: 'Command box only' });
+  const toggle = page.getByRole('switch', { name: 'Command box only' });
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', String(pressed));
+  await expect(toggle).toHaveAttribute('aria-checked', String(pressed));
   await page.locator('.settings-dialog-close').click();
 }
