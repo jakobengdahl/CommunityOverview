@@ -19,6 +19,7 @@ os.environ.setdefault("GW_JWT_SIGNING_KEY", "test-jwt-key-at-least-32-chars!!")
 os.environ.setdefault("TEST_USERS", "alice@example.com")
 os.environ.setdefault("UPSTREAM_MCP_BASE_URL", "http://localhost:9000")
 os.environ.setdefault("PUBLIC_BASE_URL", "https://gateway.example.com")
+os.environ.setdefault("GATEWAY_REDIRECT_URIS", "https://chatgpt.com/connector_platform_oauth_redirect,https://claude.ai/api/mcp/auth_callback,https://a/cb")
 
 import config
 import proxy

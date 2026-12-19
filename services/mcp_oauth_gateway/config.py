@@ -4,8 +4,11 @@ Configuration module for the MCP OAuth Gateway.
 All configuration is read from environment variables at startup.
 """
 
+import json
 import os
 from typing import List, Optional
+
+import jwt
 
 
 def _required(name: str) -> str:
@@ -102,17 +105,123 @@ GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 
-# Redirect-URI origins the gateway is allowed to send authorization codes to.
-# Comma-separated list of scheme://host[:port] prefixes (e.g.
-# "https://chatgpt.com,https://claude.ai"). When EMPTY the gateway keeps its
-# permissive legacy behaviour (any redirect_uri accepted) but logs a warning —
-# set this in production to close the authorization-code interception vector.
-# Loopback redirect URIs (127.0.0.1 / localhost, RFC 8252) are always allowed
-# for local development regardless of this setting.
-_raw_allowed_redirect_origins: str = _optional("ALLOWED_REDIRECT_ORIGINS", "")
-ALLOWED_REDIRECT_ORIGINS: List[str] = [
-    o.strip().rstrip("/") for o in _raw_allowed_redirect_origins.split(",") if o.strip()
-]
+def _flag(name: str, default: str = "false") -> bool:
+    return _optional(name, default).strip().lower() in ("1", "true", "yes")
+
+
+def _csv(name: str) -> List[str]:
+    return [v.strip() for v in _optional(name, "").split(",") if v.strip()]
+
+
+# Exact redirect URIs the gateway may send authorization codes to, for example
+# "https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect".
+# Compared character for character; a DCR client's own redirect_uris must be a
+# subset of this list.
+GATEWAY_REDIRECT_URIS: List[str] = _csv("GATEWAY_REDIRECT_URIS")
+
+# Deprecated fallback, read only while GATEWAY_REDIRECT_URIS is unset: a list of
+# scheme://host[:port] prefixes matched on origin rather than on the exact URI.
+ALLOWED_REDIRECT_ORIGINS: List[str] = (
+    []
+    if GATEWAY_REDIRECT_URIS
+    else [o.rstrip("/") for o in _csv("ALLOWED_REDIRECT_ORIGINS")]
+)
+
+# The gateway used to accept any redirect URI when no list was set. That
+# fallback is gone: with no list at all it refuses to start rather than hand
+# authorization codes to any URL a link names.
+if not GATEWAY_REDIRECT_URIS and not ALLOWED_REDIRECT_ORIGINS:
+    raise RuntimeError(
+        "Set GATEWAY_REDIRECT_URIS (exact redirect URIs) or the deprecated "
+        "ALLOWED_REDIRECT_ORIGINS; the gateway no longer accepts any redirect URI"
+    )
+
+# RFC 8252 loopback redirect URIs (localhost / 127.0.0.1 / ::1, any port), used
+# by Claude Code and local tooling. Explicit setting wins; otherwise they stay
+# allowed on the deprecated origin list, as they always were, and are off once
+# the operator moves to the exact GATEWAY_REDIRECT_URIS list.
+GATEWAY_ALLOW_LOOPBACK: bool = _flag(
+    "GATEWAY_ALLOW_LOOPBACK", "false" if GATEWAY_REDIRECT_URIS else "true"
+)
+
+# Whether /authorize accepts a client_id the gateway has no registration for,
+# checking redirect_uri against the operator list alone. On by default because
+# DCR registrations live in process memory until the shared store lands, so a
+# restart forgets every registered client and connectors would otherwise fail
+# to re-authorize. A registered client is always held to its own redirect_uris.
+GATEWAY_ACCEPT_UNKNOWN_CLIENTS: bool = _flag("GATEWAY_ACCEPT_UNKNOWN_CLIENTS", "true")
+
+# The MCP resources this gateway protects (RFC 8707 / RFC 9728). Claude requires
+# the protected-resource metadata to name the exact URL a connector was
+# configured with, so both the Streamable HTTP and the legacy SSE URL are
+# resources, and a token for either is accepted on every proxied route.
+MCP_RESOURCE: str = PUBLIC_BASE_URL + "/mcp"
+MCP_SSE_RESOURCE: str = PUBLIC_BASE_URL + "/mcp/sse"
+MCP_RESOURCES = (MCP_RESOURCE, MCP_SSE_RESOURCE)
+
+# Scopes a token can carry. Until per-user caps exist every allow-listed user
+# may hold all of them.
+MCP_SCOPES = ("mcp:read", "mcp:write", "mcp:attachments")
+
+# How long a started authorization may wait for the identity provider's callback.
+PENDING_AUTHORIZATION_TTL_SECONDS: int = 600
+
+# Core assertion (X-CommunityOverview-Gateway-Assertion): a short-lived ES256
+# JWT naming the end user, minted per proxied request so the upstream core can
+# verify who is calling. Off by default; existing deployments are unchanged.
+GATEWAY_CORE_ASSERTION: bool = _flag("GATEWAY_CORE_ASSERTION")
+GATEWAY_CORE_AUDIENCE: str = _optional("GATEWAY_CORE_AUDIENCE", "").strip()
+CORE_ASSERTION_TTL_SECONDS: int = 60
+
+
+def _load_signing_keys(raw: str) -> list:
+    """Parse GW_SIGNING_KEYS: a JSON list of private EC P-256 JWKs, each with a kid.
+
+    The first key signs; a second, retiring key is only published in the JWKS
+    so verifiers holding tokens it signed keep working through a rotation.
+    """
+    try:
+        entries = json.loads(raw)
+    except ValueError:
+        raise RuntimeError("GW_SIGNING_KEYS must be a JSON list of JWKs") from None
+    if not isinstance(entries, list) or not 1 <= len(entries) <= 2:
+        raise RuntimeError("GW_SIGNING_KEYS must list an active key and at most one retiring key")
+    keys = []
+    for entry in entries:
+        if not (
+            isinstance(entry, dict)
+            and entry.get("kty") == "EC"
+            and entry.get("crv") == "P-256"
+            and entry.get("d")
+            and isinstance(entry.get("kid"), str)
+            and entry["kid"]
+        ):
+            raise RuntimeError("Each GW_SIGNING_KEYS entry must be a private EC P-256 JWK with a kid")
+        try:
+            keys.append(jwt.PyJWK(entry, algorithm="ES256"))
+        except jwt.PyJWTError:
+            raise RuntimeError("GW_SIGNING_KEYS holds a JWK that cannot be loaded") from None
+    if len({k.key_id for k in keys}) != len(keys):
+        raise RuntimeError("GW_SIGNING_KEYS kids must be distinct")
+    return keys
+
+
+# Loaded only when assertions are on, so existing deployments need no new secret.
+GW_SIGNING_KEYS: list = (
+    _load_signing_keys(_required("GW_SIGNING_KEYS")) if GATEWAY_CORE_ASSERTION else []
+)
+
+if GATEWAY_CORE_ASSERTION and not GATEWAY_CORE_AUDIENCE:
+    raise RuntimeError("GATEWAY_CORE_ASSERTION=true requires GATEWAY_CORE_AUDIENCE")
+
+# A GATEWAY_API_KEY request names no user, so it never gets an assertion, and a
+# core that requires one would answer every such request 401. Refuse the
+# combination at startup instead of shipping a key that silently stops working.
+if GATEWAY_CORE_ASSERTION and GATEWAY_API_KEY:
+    raise RuntimeError(
+        "GATEWAY_API_KEY cannot be combined with GATEWAY_CORE_ASSERTION=true: "
+        "API-key requests carry no user identity for the core"
+    )
 
 # Authorization code TTL in seconds
 AUTH_CODE_TTL_SECONDS: int = 300  # 5 minutes

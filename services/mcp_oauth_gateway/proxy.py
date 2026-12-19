@@ -16,6 +16,7 @@ from fastapi import Request
 from fastapi.responses import StreamingResponse, Response
 from starlette.datastructures import Headers
 
+import auth
 import config
 import upstream_auth
 
@@ -253,6 +254,8 @@ async def proxy_ard_manifest(request: Request) -> Response:
 # Helpers
 # ---------------------------------------------------------------------------
 
+CORE_ASSERTION_HEADER = "x-communityoverview-gateway-assertion"
+
 _HOP_BY_HOP = frozenset({
     "host",
     "authorization",      # gateway JWT – must not leak to upstream
@@ -268,6 +271,9 @@ _HOP_BY_HOP = frozenset({
     # Left out so httpx advertises only the codings it can decode: the response
     # filter drops content-encoding on the assumption the body arrived decoded.
     "accept-encoding",
+    # Only the gateway may assert a user to the core; a client-sent copy is
+    # dropped whether or not the gateway adds its own.
+    CORE_ASSERTION_HEADER,
 })
 
 
@@ -292,9 +298,19 @@ async def _upstream_headers(request: Request) -> dict:
     it means nothing to Cloud Run's invoker check, and it is deliberately not
     forwarded. So the slot is free, and the ID token cannot collide with a
     client-supplied value in either casing.
+
+    With ``GATEWAY_CORE_ASSERTION`` the user's identity, read from the claims
+    ``main._require_valid_token`` left on ``request.state``, goes along as a
+    signed core assertion.
     """
     headers = _forward_headers(request)
     headers.update(await upstream_auth.id_token_header())
+    # The assertion rides in its own header because ``authorization`` may carry
+    # the Cloud Run ID token. API-key requests and tokens without a provider
+    # identity get none, so the core sees them as anonymous.
+    claims = getattr(request.state, "gateway_claims", None) or {}
+    if config.GATEWAY_CORE_ASSERTION and auth.can_assert_identity(claims):
+        headers[CORE_ASSERTION_HEADER] = auth.mint_core_assertion(claims)
     return headers
 
 
