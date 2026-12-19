@@ -212,8 +212,19 @@ Right-clicking a node opens the context menu:
   substitutes a field value into a URL and opens it in a new tab
 - **Delete** — remove the node permanently (shown in red, requires confirmation)
 
-Newly added nodes (for example from **Expand**) are placed next to the node you expanded
-from, rather than stacking at the top-left corner.
+Newly added nodes are placed in rings around where they belong, in free space and never on
+top of another node, and nodes already on the canvas stay where they are:
+
+- **Expand (+)** — around the node you expanded, growing toward its open side.
+- **The assistant** — around the selected node, if any; otherwise around the nodes the new
+  ones connect to; otherwise in the middle of the visible canvas.
+- **Search** — in the middle of the visible canvas.
+
+The view then pans (zooming out only if it must) so the new nodes and the node they were
+placed around are visible beside the toolbar and chat panel, and the new nodes pulse
+briefly so even a single one is easy to spot.
+
+A card's name shows at most three lines; hover the card for its full name.
 
 When **Expand** (or a card's **+** button) would add more than 15 new cards, a small
 dialog asks first: **Add all**, **Add the first 15** (in the order the graph returns

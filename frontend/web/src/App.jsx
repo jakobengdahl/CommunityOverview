@@ -80,6 +80,7 @@ import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
 import { hasCanvasContent, shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
 import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
+import { setCardPlacerRef } from './utils/cardPlacement';
 import { applyTheme } from './utils/theme';
 import { CommandRegistryContext, createCommandRegistry } from './commands/commandRegistry';
 import { buildAppCommands } from './commands/appCommands';
@@ -552,7 +553,6 @@ function App() {
   const { applyToolResultCommand, applyPulseCommand } = useToolResultCommands({
     sessionId,
     opStreamReady,
-    latestViewport,
     syncRef,
     onServerMembership: joinPushedSession,
   });
@@ -2287,6 +2287,12 @@ function App() {
   }, []);
 
   const captureNodesRef = useRef(null);
+  // The canvas's card placer, read by every add path (utils/cardPlacement).
+  const cardPlacerRef = useRef(null);
+  useEffect(() => {
+    setCardPlacerRef(cardPlacerRef);
+    return () => setCardPlacerRef(null);
+  }, []);
   const getCaptureState = useCallback(
     () => ({
       baseline: readyBaseline(syncForSession(syncRef.current, sessionIdRef.current)),
@@ -4294,6 +4300,8 @@ function App() {
           onNodePositionChange={handleNodePositionChange}
           onSaveView={handleSaveView}
           captureNodesRef={captureNodesRef}
+          cardPlacerRef={cardPlacerRef}
+          chromeInsets={marksLegendInsets}
           onDropCreateNode={handleDropCreateNode}
           onImageIngest={handleImageIngest}
           onReferenceOpen={handleReferenceOpen}

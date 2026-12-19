@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import * as api from '../services/api';
-import { positionNewNodes } from '@community-graph/ui-graph-canvas';
 import useGraphStore from '../store/graphStore';
+import { placeNewCards } from '../utils/cardPlacement';
 
 // MCP tool-result "command" application (STRUCTURE_REVIEW B1 slice 4), extracted
 // from App.jsx as a behaviour-preserving hook. Owns the bounded recent-command-id
@@ -35,13 +35,7 @@ const carriesMembership = (result) =>
   [...REPLACING_ACTIONS, ...ADDITIVE_ACTIONS].includes(result.action) &&
   (result.nodes || []).length > 0;
 
-export function useToolResultCommands({
-  sessionId,
-  opStreamReady,
-  latestViewport,
-  syncRef,
-  onServerMembership,
-}) {
+export function useToolResultCommands({ sessionId, opStreamReady, syncRef, onServerMembership }) {
   // Bounded recent-command-id history for MCP push dedup (R5) — a small LRU
   // rather than a single last-applied slot, and keyed by the server-assigned
   // command_id rather than payload content, so a later *legitimately* repeated
@@ -79,21 +73,20 @@ export function useToolResultCommands({
       // default so a plain additive request never clears the canvas.
       const addNodesToView = () => {
         if (filtered.length === 0) return;
-        const allEdges = [...currentEdges, ...(toolResult.edges || [])];
-        const vp = latestViewport.current;
-        const viewportCenter = vp
-          ? {
-              x: (window.innerWidth / 2 - vp.x) / vp.zoom,
-              y: (window.innerHeight / 2 - vp.y) / vp.zoom,
-            }
-          : null;
-        const placed = filtered.map(atServerPosition);
-        const unplaced = placed.filter((n) => !n._savedPosition);
-        const positioned = unplaced.length
-          ? positionNewNodes(unplaced, currentNodes, allEdges, { viewportCenter })
-          : [];
-        const byId = new Map(positioned.map((n) => [n.id, n]));
-        addNodes(placed.map((n) => byId.get(n.id) || n).filter(held), toolResult.edges || []);
+        const { selectedGraphNodes, pulseNode } = useGraphStore.getState();
+        const { nodes: placed, reveal } = placeNewCards({
+          nodes: filtered.map(atServerPosition),
+          viewNodes: currentNodes,
+          edges: [...currentEdges, ...(toolResult.edges || [])],
+          selectedIds: selectedGraphNodes.map((n) => n.id),
+          anchor: 'assistant',
+        });
+        const drawn = placed.filter(held);
+        addNodes(drawn, toolResult.edges || []);
+        reveal?.(
+          pulseNode,
+          drawn.map((n) => n.id)
+        );
       };
 
       if (toolResult.action === 'add_to_visualization') {
@@ -144,7 +137,7 @@ export function useToolResultCommands({
         addNodesToView();
       }
     },
-    [latestViewport, syncRef]
+    [syncRef]
   );
 
   const sessionIdRef = useRef(sessionId);

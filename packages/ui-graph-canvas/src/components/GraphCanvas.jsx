@@ -40,6 +40,7 @@ import {
 import { useRemotePositions } from '../hooks/useRemotePositions';
 import { useAnimatedLayout } from '../hooks/useAnimatedLayout';
 import { useViewportRequest } from '../hooks/useViewportRequest';
+import { useCardPlacer } from '../hooks/useCardPlacer';
 import {
   FIT_MAX_ZOOM,
   awaitingMeasure,
@@ -600,6 +601,12 @@ function GraphCanvasInner({
   // region to fit) or `{ viewport }` (exact camera to restore) object per
   // request. See useViewportRequest.
   viewportRequest = null,
+  // Receives `{ place, reveal }` for placing added cards near an anchor and
+  // bringing them into view (see useCardPlacer), like captureNodesRef.
+  cardPlacerRef = null,
+  // Screen px per side the host's floating chrome covers ({top, right, bottom,
+  // left}); a reveal keeps added cards out from under it.
+  chromeInsets = null,
   // Identity of the active visualization session. Changing it signals a session
   // switch: the canvas discards the previous session's live node positions (so a
   // node shared between sessions is not left at the old coordinates) and refits
@@ -1542,13 +1549,26 @@ function GraphCanvasInner({
     [inputNodes, hiddenNodeIds]
   );
 
+  // Cards an add revealed are drawn even past the lazy-load slice, or the
+  // camera would have nothing to show (see useCardPlacer).
+  const [revealedNodeIds, setRevealedNodeIds] = useState(() => new Set());
+  const ensureDrawn = useCallback(
+    (ids) =>
+      setRevealedNodeIds((prev) =>
+        ids.every((id) => prev.has(id)) ? prev : new Set([...prev, ...ids])
+      ),
+    []
+  );
+
   // Lazy loading for large graphs
   const nodesToRender = useMemo(() => {
     if (visibleNodes.length <= LAZY_LOAD_THRESHOLD) {
       return visibleNodes;
     }
-    return visibleNodes.slice(0, loadedNodeCount);
-  }, [visibleNodes, loadedNodeCount]);
+    const slice = visibleNodes.slice(0, loadedNodeCount);
+    const revealed = visibleNodes.slice(loadedNodeCount).filter((n) => revealedNodeIds.has(n.id));
+    return revealed.length ? [...slice, ...revealed] : slice;
+  }, [visibleNodes, loadedNodeCount, revealedNodeIds]);
 
   // Filter edges to visible nodes and not hidden edges
   const visibleEdges = useMemo(() => {
@@ -1756,6 +1776,42 @@ function GraphCanvasInner({
   ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(reactFlowNodes);
+  const shapedCardSize = useCallback(
+    (node) => {
+      const geometry = nodeShapeLook(node)?.shapeRender.geometry;
+      return geometry ? { width: geometry.width, height: geometry.height } : null;
+    },
+    [nodeShapeLook]
+  );
+  // The layout new cards are placed into: what is drawn (under the focus view,
+  // the layout it was entered from) plus the cards not drawn but positioned —
+  // past the lazy-load slice or hidden — which reappear where they are saved.
+  const getLayoutNodes = useCallback(() => {
+    const base = (activeFocusRootId && preFocusRef.current?.nodes) || getFlowNodes() || [];
+    const known = new Set(base.map((n) => n.id));
+    const undrawn = inputNodes
+      .filter((n) => n._savedPosition && !known.has(n.id))
+      .map((n) => ({
+        id: n.id,
+        type: 'custom',
+        position: n._savedPosition,
+        ...shapedCardSize(n),
+      }));
+    return undrawn.length ? [...base, ...undrawn] : base;
+  }, [activeFocusRootId, getFlowNodes, inputNodes, shapedCardSize]);
+  useCardPlacer({
+    cardPlacerRef,
+    nodes,
+    getFlowNodes,
+    getLayoutNodes,
+    ensureDrawn,
+    getViewport,
+    setViewport,
+    wrapperRef: reactFlowWrapper,
+    chromeInsets,
+    focusActive: Boolean(activeFocusRootId),
+    sizeOf: shapedCardSize,
+  });
   const marqueeCleanupRef = useRef(null);
   useEffect(() => () => marqueeCleanupRef.current?.(), []);
   const onSelectionStart = useCallback(

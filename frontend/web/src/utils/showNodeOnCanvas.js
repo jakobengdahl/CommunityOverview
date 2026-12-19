@@ -25,8 +25,10 @@ export async function showNodeOnCanvas(node, state, isCurrent = () => true) {
     setTimeout(() => setFocusNodeId(node.id), 100);
     return;
   }
-  // Add node and fetch edges connecting it to existing visualization nodes
-  publishMembership('nodes_added', [node.id], { nodes: [node] });
+  // Add node and fetch edges connecting it to existing visualization nodes.
+  // Placed in the middle of the view and revealed there, so no focus move
+  // follows.
+  publishMembership('nodes_added', [node.id], { nodes: [node], placeNear: 'view' });
   try {
     const related = await api.getRelatedNodes(node.id, { depth: 1 });
     if (!isCurrent()) return;
@@ -44,6 +46,4 @@ export async function showNodeOnCanvas(node, state, isCurrent = () => true) {
     if (!isCurrent()) return;
     console.error('Error loading edges for node:', err);
   }
-  if (!isCurrent()) return;
-  setTimeout(() => setFocusNodeId(node.id), 100);
 }

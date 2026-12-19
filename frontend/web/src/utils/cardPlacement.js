@@ -1,0 +1,78 @@
+/**
+ * The one placement step every add path goes through (expand, assistant,
+ * search): cards new to the view get a position near their anchor before they
+ * are drawn or sent to the session, and once drawn the camera reveals them and
+ * they pulse briefly. Cards already in the view are neither moved nor pulsed.
+ *
+ * The placer is the canvas's `{ place, reveal }` (ui-graph-canvas
+ * useCardPlacer), held in the ref App hands the canvas.
+ */
+
+let placerRef = null;
+
+export function setCardPlacerRef(ref) {
+  placerRef = ref;
+}
+
+const NEW_CARD_PULSE = { style: 'glow', durationMs: 1600 };
+
+/**
+ * The anchor of an assistant addition: the selected cards if any, else the
+ * cards in view the new ones connect to (empty: the middle of the view).
+ */
+export function assistantAnchorIds({ selectedIds = [], inViewIds, newIds, edges = [] }) {
+  const selected = selectedIds.filter((id) => inViewIds.has(id));
+  if (selected.length) return selected;
+  const fresh = new Set(newIds);
+  const connected = new Set();
+  for (const e of edges) {
+    if (fresh.has(e.source) && inViewIds.has(e.target)) connected.add(e.target);
+    if (fresh.has(e.target) && inViewIds.has(e.source)) connected.add(e.source);
+  }
+  return [...connected];
+}
+
+/**
+ * Place the cards of `nodes` that are new to `viewNodes` around `anchor`:
+ * `{ ids }` for given anchor cards, `'assistant'` to resolve it with
+ * assistantAnchorIds, anything else for the middle of the view. A card with a
+ * `_savedPosition` keeps it (the session already placed it), and the others
+ * are placed clear of it.
+ *
+ * @returns {{ nodes: Array, reveal: Function|null }} `nodes` with positions
+ *   set as `_savedPosition`, and `reveal(pulseNode, drawnIds?)` to call once
+ *   they are drawn (null when nothing is new). `drawnIds` limits it to the
+ *   new cards actually drawn, when the caller drops some: a reveal waits for
+ *   every card it names. The cards pulse when the camera reveals them, so the
+ *   pulse is not over before they are in view.
+ */
+export function placeNewCards({ nodes, viewNodes, edges = [], selectedIds = [], anchor = null }) {
+  const inViewIds = new Set(viewNodes.map((n) => n.id));
+  const newIds = [...new Set(nodes.filter((n) => !inViewIds.has(n.id)).map((n) => n.id))];
+  if (!newIds.length) return { nodes, reveal: null };
+  let anchorIds = [];
+  if (anchor === 'assistant') {
+    anchorIds = assistantAnchorIds({ selectedIds, inViewIds, newIds, edges });
+  } else if (anchor?.ids) {
+    anchorIds = anchor.ids.filter((id) => inViewIds.has(id));
+  }
+  const placer = placerRef?.current;
+  const fresh = nodes.filter((n) => !inViewIds.has(n.id));
+  const unplaced = fresh.filter((n) => !n._savedPosition);
+  const fixed = fresh.filter((n) => n._savedPosition);
+  const positions = unplaced.length ? placer?.place(unplaced, { anchorIds, fixed }) : null;
+  const placed = positions
+    ? nodes.map((n) =>
+        positions[n.id] && !inViewIds.has(n.id) ? { ...n, _savedPosition: positions[n.id] } : n
+      )
+    : nodes;
+  const reveal = (pulseNode, drawnIds = null) => {
+    const drawn = drawnIds ? new Set(drawnIds) : null;
+    const shown = drawn ? newIds.filter((id) => drawn.has(id)) : newIds;
+    const pulse = (ids) => ids.forEach((id) => pulseNode?.(id, NEW_CARD_PULSE));
+    const current = placerRef?.current;
+    if (current) current.reveal(shown, anchorIds, pulse);
+    else pulse(shown);
+  };
+  return { nodes: placed, reveal };
+}

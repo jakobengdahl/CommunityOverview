@@ -400,7 +400,7 @@ export async function expandNode({
       publishMembership(
         'nodes_added',
         nodes.map((n) => n.id),
-        { nodes, edges, draw: addNodesToVisualization }
+        { nodes, edges, draw: addNodesToVisualization, placeNear: { ids: [nodeId] } }
       );
       if (newCount > 0) {
         showNotification('success', `Added ${newCount} new node${newCount !== 1 ? 's' : ''}`);

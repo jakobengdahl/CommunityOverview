@@ -416,10 +416,16 @@ describe('expandNode past the threshold', () => {
     expect(store().edges.map((e) => e.id)).not.toContain('o4');
   });
 
-  it('adds the neighbours linked by a chosen type, and no edge to one left out', async () => {
+  it('adds the neighbours linked by a chosen type, placed near the anchor, and no edge to one left out', async () => {
+    const publish = vi.spyOn(store(), 'publishMembership');
     expect(await expand(() => Promise.resolve({ mode: 'types', types: ['FUNDS'] }))).toBe(true);
     expect(nodeIds()).toEqual(['a', 'b', 'n3', 'n4']);
     expect(store().edges.map((e) => e.id)).not.toContain('x');
+    expect(publish).toHaveBeenCalledWith(
+      'nodes_added',
+      ['a', 'b', 'n3', 'n4'],
+      expect.objectContaining({ placeNear: { ids: ['a'] } })
+    );
   });
 
   it('adds nothing when cancelled, when the session switches while asking, or at the threshold', async () => {
