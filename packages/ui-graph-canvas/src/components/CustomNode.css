@@ -255,17 +255,22 @@
 }
 
 /* Hide the hover info popup while a context menu is open so the two never
-   overlap (the tooltip is portaled to the body, so this reaches it there). */
-body.graph-menu-open .graph-node-tooltip {
+   overlap, and while added cards are revealed so it covers none of them (the
+   tooltip is portaled to the body, so this reaches it there). */
+body.graph-menu-open .graph-node-tooltip,
+body.graph-cards-revealing .graph-node-tooltip {
   display: none;
 }
 
+/* Positioned at the middle of its edge facing the card; the side class moves
+   the box off that point and puts the arrow on that edge. */
 .graph-node-tooltip {
   position: fixed;
   top: 0;
   left: 0;
   transform: translateX(-50%);
-  background-color: #2a2a2a;
+  --graph-tooltip-bg: #2a2a2a;
+  background-color: var(--graph-tooltip-bg);
   border: 1px solid #444;
   border-radius: 8px;
   padding: 0.75rem;
@@ -277,14 +282,24 @@ body.graph-menu-open .graph-node-tooltip {
   animation: graphTooltipFadeIn 0.2s ease-in;
 }
 
+.graph-node-tooltip-above {
+  transform: translate(-50%, -100%);
+}
+
+.graph-node-tooltip-right {
+  transform: translateY(-50%);
+}
+
+.graph-node-tooltip-left {
+  transform: translate(-100%, -50%);
+}
+
 @keyframes graphTooltipFadeIn {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(-4px);
   }
   to {
     opacity: 1;
-    transform: translateX(-50%) translateY(0);
   }
 }
 
@@ -295,7 +310,33 @@ body.graph-menu-open .graph-node-tooltip {
   left: 50%;
   transform: translateX(-50%);
   border: 6px solid transparent;
-  border-bottom-color: #2a2a2a;
+  border-bottom-color: var(--graph-tooltip-bg);
+}
+
+.graph-node-tooltip-above::after {
+  top: 100%;
+  bottom: auto;
+  border-bottom-color: transparent;
+  border-top-color: var(--graph-tooltip-bg);
+}
+
+.graph-node-tooltip-right::after,
+.graph-node-tooltip-left::after {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  border-bottom-color: transparent;
+}
+
+.graph-node-tooltip-right::after {
+  left: auto;
+  right: 100%;
+  border-right-color: var(--graph-tooltip-bg);
+}
+
+.graph-node-tooltip-left::after {
+  left: 100%;
+  border-left-color: var(--graph-tooltip-bg);
 }
 
 .graph-node-tooltip .tooltip-header {
@@ -339,13 +380,9 @@ body.graph-menu-open .graph-node-tooltip {
   }
 
   .graph-node-tooltip {
-    background-color: #fff;
+    --graph-tooltip-bg: #fff;
     border-color: #ddd;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  }
-
-  .graph-node-tooltip::after {
-    border-bottom-color: #fff;
   }
 
   .graph-node-tooltip .tooltip-header {

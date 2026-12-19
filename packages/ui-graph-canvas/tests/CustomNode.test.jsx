@@ -1,6 +1,6 @@
 // covers: packages/ui-graph-canvas/src/components/CustomNode.jsx, packages/ui-graph-canvas/src/utils/nodeShapes.js
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import ReactFlow, { ReactFlowProvider } from 'reactflow';
@@ -18,6 +18,7 @@ vi.mock('reactflow', async (importOriginal) => ({
 }));
 
 import CustomNode from '../src/components/CustomNode';
+import { REVEALING_BODY_CLASS, TOOLTIP_DELAY_MS } from '../src/utils/tooltipPlacement';
 import {
   BAND_TEXT_DARK,
   BAND_TEXT_LIGHT,
@@ -121,13 +122,14 @@ describe('CustomNode tooltip', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders tooltip below the node in a top-level layer on hover', () => {
+  it('renders tooltip below the node in a top-level layer after a hover rest', () => {
+    vi.useFakeTimers();
     const rect = {
       top: 100,
-      left: 50,
+      left: 400,
       width: 120,
       height: 40,
-      right: 170,
+      right: 520,
       bottom: 140,
     };
 
@@ -148,16 +150,44 @@ describe('CustomNode tooltip', () => {
     );
 
     fireEvent.mouseEnter(screen.getByText('Node 1').closest('.graph-custom-node'));
+    expect(screen.queryByText('Tooltip body')).toBeNull();
+    act(() => vi.advanceTimersByTime(TOOLTIP_DELAY_MS));
 
     const tooltip = screen.getByText('Tooltip body').closest('.graph-node-tooltip');
     expect(tooltip).toBeInTheDocument();
     expect(tooltip.parentElement).toBe(document.body);
+    expect(tooltip.classList.contains('graph-node-tooltip-below')).toBe(true);
     expect(tooltip.style.top).toBe('148px');
-    expect(tooltip.style.left).toBe('110px');
+    expect(tooltip.style.left).toBe('460px');
     expect(tooltip.style.zIndex).toBe('99999');
+    vi.useRealTimers();
+  });
+
+  it('shows no tooltip while added cards are being revealed, and shows it after', () => {
+    vi.useFakeTimers();
+    document.body.classList.add(REVEALING_BODY_CLASS);
+    try {
+      render(
+        <CustomNode
+          id="node-1"
+          selected={false}
+          data={{ label: 'Node 1', nodeType: 'Actor', description: 'Tooltip body' }}
+        />
+      );
+      fireEvent.mouseEnter(screen.getByText('Node 1').closest('.graph-custom-node'));
+      act(() => vi.advanceTimersByTime(3 * TOOLTIP_DELAY_MS));
+      expect(screen.queryByText('Tooltip body')).toBeNull();
+      document.body.classList.remove(REVEALING_BODY_CLASS);
+      act(() => vi.advanceTimersByTime(TOOLTIP_DELAY_MS));
+      expect(screen.getByText('Tooltip body')).toBeInTheDocument();
+    } finally {
+      document.body.classList.remove(REVEALING_BODY_CLASS);
+      vi.useRealTimers();
+    }
   });
 
   it('does not render the tooltip when the preview is disabled', () => {
+    vi.useFakeTimers();
     render(
       <CustomNode
         id="node-1"
@@ -172,7 +202,9 @@ describe('CustomNode tooltip', () => {
       />
     );
     fireEvent.mouseEnter(screen.getByText('Node 1').closest('.graph-custom-node'));
+    act(() => vi.advanceTimersByTime(TOOLTIP_DELAY_MS));
     expect(screen.queryByText('Tooltip body')).toBeNull();
+    vi.useRealTimers();
   });
 
   it('renders a remote-selection outline and name badge in the collaborator colour', () => {

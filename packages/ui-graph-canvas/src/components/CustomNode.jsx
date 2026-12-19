@@ -1,4 +1,4 @@
-import { useState, memo, useRef } from 'react';
+import { useState, memo, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position } from 'reactflow';
 import {
@@ -7,6 +7,11 @@ import {
   nodeShapeBandPath,
   nodeShapeTextBox,
 } from '../utils/nodeShapes';
+import {
+  REVEALING_BODY_CLASS,
+  TOOLTIP_DELAY_MS,
+  tooltipPlacement,
+} from '../utils/tooltipPlacement';
 import './CustomNode.css';
 
 const BAND_TEXT_OUTSIDE = Object.freeze({
@@ -150,6 +155,8 @@ function CustomNode({ data, id, selected }) {
   const [showTooltip, setShowTooltip] = useState(false);
   const [tooltipPos, setTooltipPos] = useState(null);
   const nodeRef = useRef(null);
+  const tooltipTimer = useRef(null);
+  useEffect(() => () => clearTimeout(tooltipTimer.current), []);
 
   const isSkill = data.nodeType === 'Skill' || data.type === 'Skill';
   const remote = data.remoteSelection || null;
@@ -175,19 +182,42 @@ function CustomNode({ data, id, selected }) {
     }
   };
 
+  // Opened after a rest, never while added cards are being revealed (it waits
+  // that out), and on the side of the card the other cards leave free.
+  const openTooltipLater = () => {
+    clearTimeout(tooltipTimer.current);
+    tooltipTimer.current = setTimeout(() => {
+      const el = nodeRef.current;
+      if (!el) return;
+      if (document.body.classList.contains(REVEALING_BODY_CLASS)) {
+        openTooltipLater();
+        return;
+      }
+      const own = el.closest('.react-flow__node') || el;
+      const card = el.getBoundingClientRect();
+      // A group box around the card is not a neighbour to keep clear of.
+      const encloses = (r) =>
+        r.left <= card.left &&
+        r.top <= card.top &&
+        r.right >= card.right &&
+        r.bottom >= card.bottom;
+      const others = [...(el.closest('.react-flow')?.querySelectorAll('.react-flow__node') || [])]
+        .filter((n) => n !== own)
+        .map((n) => n.getBoundingClientRect())
+        .filter((r) => !encloses(r));
+      const screen = { width: window.innerWidth, height: window.innerHeight };
+      setTooltipPos(tooltipPlacement(card, others, screen));
+      setShowTooltip(true);
+    }, TOOLTIP_DELAY_MS);
+  };
+
   const mouseHandlers = {
     onMouseEnter: () => {
       setShowButtons(true);
-      if (nodeRef.current) {
-        const rect = nodeRef.current.getBoundingClientRect();
-        setTooltipPos({
-          top: rect.bottom + 8,
-          left: rect.left + rect.width / 2,
-        });
-      }
-      setShowTooltip(true);
+      openTooltipLater();
     },
     onMouseLeave: () => {
+      clearTimeout(tooltipTimer.current);
       setShowButtons(false);
       setShowTooltip(false);
       setTooltipPos(null);
@@ -285,7 +315,7 @@ function CustomNode({ data, id, selected }) {
     (data.description || data.communities?.length > 0 || data.markLabel) &&
     createPortal(
       <div
-        className="graph-node-tooltip"
+        className={`graph-node-tooltip graph-node-tooltip-${tooltipPos.side}`}
         style={{ top: `${tooltipPos.top}px`, left: `${tooltipPos.left}px`, zIndex: 99999 }}
       >
         <div className="tooltip-header">
