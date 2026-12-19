@@ -84,6 +84,7 @@ from backend.federation import (
 from backend.federation.publish import build_key_provider
 
 from .config import AppConfig
+from .gateway_assertion import GatewayAssertionStripMiddleware, build_gateway_verifier
 from .diagnostics import build_startup_diagnostics, emit_startup_diagnostics_log
 from .logging_config import configure_root_logging
 from .middleware import (
@@ -382,6 +383,32 @@ def _build_session_backends(
     return backends
 
 
+def _mcp_paths_authenticated(config: AppConfig) -> bool:
+    """Whether every /mcp call carries an authenticated identity.
+
+    Core auth counts unless MCP_AUTH_ENABLED=false bypasses it, or unless
+    gateway verification with MCP_GATEWAY_REQUIRED=false admits assertion-less
+    calls as anonymous (decision D1). A gateway with MCP_GATEWAY_REQUIRED=true
+    counts on its own. D1 anonymous callers are refused attachment tools per
+    call, but attachment tools still stay off wherever anonymous callers reach
+    /mcp at all.
+    """
+    gateway_admits_anonymous = (
+        config.gateway_verification_configured
+        and not config.mcp_gateway_required
+        and config.mcp_gateway_anonymous_with_core_auth
+    )
+    core_auth = (
+        compute_auth_active(config)
+        and config.mcp_auth_enabled is not False
+        and not gateway_admits_anonymous
+    )
+    gateway_required = (
+        config.gateway_verification_configured and config.mcp_gateway_required
+    )
+    return core_auth or gateway_required
+
+
 def create_app(
     config: Optional[AppConfig] = None,
     graph_storage: Optional[GraphStorage] = None,
@@ -404,9 +431,9 @@ def create_app(
         Configured FastAPI application with REST API, MCP tools, and static file serving.
     """
     config = config if config is not None else AppConfig.from_env()
-    if config.mcp_attachment_tools != "off" and (
-        not compute_auth_active(config) or config.mcp_auth_enabled is False
-    ):
+    # Loads the gateway JWKS now, so a missing or malformed one fails the boot.
+    gateway_verifier = build_gateway_verifier(config)
+    if config.mcp_attachment_tools != "off" and not _mcp_paths_authenticated(config):
         raise ValueError("MCP_ATTACHMENT_TOOLS requires authenticated MCP paths")
     discovery_path = resolve_discovery_config_path()
     discovery = load_discovery_config(discovery_path)
@@ -443,6 +470,7 @@ def create_app(
             discovery.mode,
             discovery_manifest,
             discovery_manifest_with_skills,
+            gateway_verifier,
         )
 
 
@@ -454,6 +482,7 @@ def _create_app(
     discovery_mode,
     discovery_manifest,
     discovery_manifest_with_skills,
+    gateway_verifier,
 ):
     # The hooks it runs are bound further down, once their services exist.
     # Startup failing before the try skips shutdown, as with on_startup hooks.
@@ -507,7 +536,9 @@ def _create_app(
         trust_front_layer_actor=config.trust_front_layer_actor,
     )
     _auth_active = compute_auth_active(config)
-    add_auth_middleware(app, config, discovery_mode=discovery_mode)
+    add_auth_middleware(
+        app, config, discovery_mode=discovery_mode, gateway_verifier=gateway_verifier
+    )
     add_cors_middleware(
         app,
         config,
@@ -998,6 +1029,12 @@ def _create_app(
         if skill_catalog_refresher is not None:
             skill_catalog_refresher.stop()
         runtime.stop()
+
+    # Added last, so outermost, on every deployment: nothing inside ever sees
+    # a client-sent gateway assertion header, verified or not.
+    app.add_middleware(
+        GatewayAssertionStripMiddleware, capture=gateway_verifier is not None
+    )
 
     return app
 

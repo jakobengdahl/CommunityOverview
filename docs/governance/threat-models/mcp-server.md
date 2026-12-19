@@ -134,7 +134,20 @@ Skill nodes created by existing tools are not the planned protocol capability.
   subjects must also pass the user allow-list; a matching static API key is
   accepted before that check. The gateway forwards requests via
   [proxy](../../../services/mcp_oauth_gateway/proxy.py).
-  Its registration endpoint has a per-client rate limit in `_check_register_rate`.
+  Its registration endpoint has a per-client rate limit in `_check_register_rate`,
+  and refuses redirect URIs outside the operator's exact list; `/authorize`
+  checks the client's own redirect URIs and keeps the request server-side
+  ([_client_redirect_uri_allowed](../../../services/mcp_oauth_gateway/main.py)),
+  and access tokens are bound to the MCP resource (`aud`).
+- With `GATEWAY_CORE_ASSERTION`, the gateway sends a 60-second ES256 assertion
+  of the user ([mint_core_assertion](../../../services/mcp_oauth_gateway/auth.py))
+  and drops any client-sent copy. The core removes that header from every
+  request in the outermost middleware and, when gateway verification is
+  configured, verifies it on `/mcp` and `/mcp/*` before any other credential
+  ([gateway_assertion](../../../backend/api_host/gateway_assertion.py),
+  [add_auth_middleware](../../../backend/api_host/middleware.py)): alg, `typ`,
+  `iss`, `aud`, lifetime and `kid` are pinned, and a failure is 401, never
+  anonymous ([ADR 0017](../../adr/0017-gateway-user-assertion.md)).
 - [bind_request_authorization_to_asgi_app](../../../backend/api_host/mcp_mount.py)
   carries request authorization into the mounted transports.
   [authorize_graph_access](../../../backend/service/access.py) evaluates the
@@ -245,6 +258,17 @@ Skill nodes created by existing tools are not the planned protocol capability.
   A trusted front layer must actually replace actor headers when that trust is
   enabled. The optional gateway does not protect a separately reachable mount. A
   static API key grants gateway access without a user allow-list check.
+- Core keeps no replay cache for gateway assertions: a captured one is usable
+  against the one core audience until 90 s past its `iat` by core's clock (a
+  lifetime capped at 60 s plus 30 s allowed clock skew); since an `iat` up to
+  30 s ahead of core's clock is accepted, that is at most 120 s of core time
+  after minting. With `MCP_GATEWAY_REQUIRED=false` an assertion-less `/mcp`
+  call is anonymous with full tool access on a core without its own auth.
+  Where core auth is configured it is 401 unless
+  `MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true`, and then only a call with no
+  `Authorization` header is anonymous, limited to read tools (`SAFE_TOOLS`); a
+  wrong credential is 401. Invoker IAM in front of core is what keeps direct
+  anonymous callers out.
 - [mount_mcp](../../../backend/api_host/mcp_mount.py) disables the SDK's DNS
   rebinding protection for the mounted transports. Authentication and network
   placement are separate considerations; the mount itself supplies no host or

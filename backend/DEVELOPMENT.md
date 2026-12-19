@@ -235,7 +235,12 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 | `ATTACHMENT_CONVERSATION_STATE_KEY` | random per process | HMAC-SHA-256 key signing chat `conversation_state`. A process serves only `conversation_id`s it minted, so whatever this key, a conversation moving process or outliving a restart gets a new id and, while `ATTACHMENT_CONTENT_ACCESS` is not `off`, counts as tainted (use one worker or sticky routing) |
 | `ATTACHMENT_CONVERSATION_STATE_TTL_SECONDS` | `86400` | Age after which a `conversation_state` no longer vouches for a clean conversation |
 | `ASSISTANT_ATTACHMENT_ACCESS` | `off` | Attachment tool grant for interactive chat: `off`, `read`, `read_write`. Unknown values fail at boot; an API key override grants no attachment tools |
-| `MCP_ATTACHMENT_TOOLS` | `off` | Attachment tools registered in both MCP and `/execute_tool`: `off`, `read`, `read_write`. Unknown values fail at boot. Enabling requires active authentication with no `MCP_AUTH_ENABLED` bypass |
+| `MCP_ATTACHMENT_TOOLS` | `off` | Attachment tools registered in both MCP and `/execute_tool`: `off`, `read`, `read_write`. Unknown values fail at boot. Enabling requires active authentication with no `MCP_AUTH_ENABLED` bypass, or gateway verification with `MCP_GATEWAY_REQUIRED=true`; it is refused while gateway verification lets assertion-less `/mcp` calls through as anonymous |
+| `MCP_GATEWAY_ISSUER` | *(unset)* | MCP OAuth gateway issuer (its `PUBLIC_BASE_URL`). Gateway verification is configured when this, `MCP_GATEWAY_AUDIENCE` and `MCP_GATEWAY_JWKS` are all set; setting only some fails at boot |
+| `MCP_GATEWAY_AUDIENCE` | *(unset)* | The `aud` this core expects in gateway assertions (the gateway's `GATEWAY_CORE_AUDIENCE`) |
+| `MCP_GATEWAY_JWKS` | *(unset)* | Gateway public keys: a file path or an `https://` URL (the gateway's `/.well-known/jwks.json`), loaded at boot (missing or malformed fails the boot) and refetched at most once a minute on an unknown `kid` |
+| `MCP_GATEWAY_REQUIRED` | `false` | `true` or `false` (anything else fails at boot); must match the gateway mode. `true` answers an assertion-less `/mcp` call 401 whatever other credential it carries; it needs gateway verification configured and fails at boot with `MCP_AUTH_ENABLED=false` |
+| `MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH` | `false` | Decision D1 of the [gateway spec](../docs/specs/mcp-oauth-gateway-connector-auth.md). With `MCP_GATEWAY_REQUIRED=false`, `true` lets an assertion-less `/mcp` call with no `Authorization` header through as anonymous even where core Basic or bearer auth is configured (only invoker IAM then keeps direct callers out). Such a caller is read-only: a `tools/call` outside the read tools `/execute_tool` serves without auth (`SAFE_TOOLS`), so every write and attachment tool, is 401. A wrong credential, the Cloud Run ID token included, is 401 either way. `false` keeps the 401 such calls get without a gateway |
 | `HISTORY_MAX_EVENTS` | `100000` | Mutation-history records retained (file backend only — a non-file `GRAPH_BACKEND` keeps no history); `0` removes the count cap (age trimming, if configured, still applies) |
 | `HISTORY_MAX_AGE_DAYS` | *(unset)* | Drop history records older than this many days (file backend only); unset keeps them regardless of age |
 | `API_PREFIX` | `/api` | REST API URL prefix |
@@ -1352,6 +1357,18 @@ middleware that wraps this app in-process (`app.add_middleware` after
 `create_app`), so no request reaches the app without it. Behind anything else, such
 as a reverse proxy that can be bypassed or that forwards client headers, any
 client could choose its actor.
+
+Behind the MCP OAuth gateway with gateway verification configured
+(`MCP_GATEWAY_*` above, [ADR 0017](../docs/adr/0017-gateway-user-assertion.md)),
+`/mcp` and `/mcp/*` are decided first by the gateway's signed user assertion in
+`X-CommunityOverview-Gateway-Assertion`: a verified one authenticates the
+request as its `sub` with auth source `gateway`, and its `sub`, `email`, `idp`
+and `scope` are left in the request scope under
+`communityoverview.gateway_identity`; one that fails is 401, never a fall-through
+to anonymous or to core credentials. Every other path keeps the handling it has
+without the gateway. The header is removed from every request by the outermost
+middleware whether or not verification is configured, so nothing in the app
+ever reads a client-sent copy.
 
 When auth is **not** active (the default standalone posture), the instance is an
 open read/write surface by design:
