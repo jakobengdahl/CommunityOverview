@@ -64,6 +64,14 @@ it; your browser remembers that. Reopen it any time from **Getting started** in 
 session menu (☰). An installation can turn the guide off (see
 [PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
 
+**Continue where you left off.** When you open the app without a session link and
+this browser has used sessions before, it still starts a new, empty session, but a
+small card lists your most recent sessions (by name, or by ID if unnamed) with when
+each was last opened. Click one to open it, or choose **Start new** to close the
+card and keep the new session. Nothing opens by itself. The card disappears once
+you open a session or put something on the canvas, and it replaces the Getting
+started guide for returning visitors (the guide can still be opened from the menu).
+
 ---
 
 ## 2. Working with the graph

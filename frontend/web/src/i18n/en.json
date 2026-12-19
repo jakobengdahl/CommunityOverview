@@ -392,6 +392,11 @@
     "group": "Group",
     "webhook": "Webhook"
   },
+  "continue_panel": {
+    "title": "Continue where you left off",
+    "last_opened": "Last opened {time}",
+    "start_new": "Start new"
+  },
   "first_run_guide": {
     "title": "Getting started",
     "intro": "This is a knowledge graph: cards are the things in it, and lines show how they relate.",

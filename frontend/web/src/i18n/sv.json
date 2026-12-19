@@ -392,6 +392,11 @@
     "group": "Grupp",
     "webhook": "Webhook"
   },
+  "continue_panel": {
+    "title": "Fortsätt där du slutade",
+    "last_opened": "Senast öppnad {time}",
+    "start_new": "Börja nytt"
+  },
   "first_run_guide": {
     "title": "Kom igång",
     "intro": "Det här är en kunskapsgraf: korten är sakerna i den, och linjerna visar hur de hänger ihop.",

@@ -1,0 +1,90 @@
+// covers: frontend/web/src/components/ContinueSessionPanel.jsx
+/**
+ * @vitest-environment jsdom
+ */
+import { describe, it, expect, beforeEach } from 'vitest';
+import { useState } from 'react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import ContinueSessionPanel, { useContinueSessionPanel } from './ContinueSessionPanel';
+import FirstRunGuide, { useFirstRunGuide } from './FirstRunGuide';
+
+const RECENT = [
+  { id: '1111-1111-1111-1111', name: 'Roadmap', updatedAt: Date.UTC(2026, 11, 18, 9, 30) },
+  { id: '2222-2222-2222-2222', name: null, updatedAt: Date.UTC(2026, 11, 17, 8, 0) },
+];
+
+function Harness({ sessions = RECENT, enabled = true, currentSessionId = '9999-9999-9999-9999' }) {
+  const [canvasEmpty, setCanvasEmpty] = useState(true);
+  const [opened, setOpened] = useState(null);
+  const panel = useContinueSessionPanel({ enabled, sessions, currentSessionId, canvasEmpty });
+  const guide = useFirstRunGuide({ enabled: true, canvasEmpty, returning: panel.returning });
+  return (
+    <>
+      <button type="button" onClick={() => setCanvasEmpty(false)}>
+        fill
+      </button>
+      <output data-testid="opened">{opened}</output>
+      {panel.visible && !guide.visible && (
+        <ContinueSessionPanel
+          sessions={panel.sessions}
+          onOpenSession={(id) => {
+            panel.dismiss();
+            setOpened(id);
+          }}
+          onStartNew={panel.dismiss}
+        />
+      )}
+      {guide.visible && <FirstRunGuide onDismiss={guide.dismiss} />}
+    </>
+  );
+}
+
+const panelRegion = () => screen.queryByRole('region', { name: 'Continue where you left off' });
+const guideRegion = () => screen.queryByRole('region', { name: 'Getting started' });
+
+describe('ContinueSessionPanel', () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it('lists recent sessions, newest first by name or id with time, and opens the one picked', () => {
+    render(<Harness />);
+    expect(guideRegion()).not.toBeInTheDocument();
+    const items = within(panelRegion()).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(within(items[0]).getByText('Roadmap')).toBeInTheDocument();
+    expect(within(items[1]).getByText('2222-2222-2222-2222')).toBeInTheDocument();
+    expect(items[0].querySelector('time').getAttribute('datetime')).toBe(
+      new Date(RECENT[0].updatedAt).toISOString()
+    );
+
+    fireEvent.click(within(items[1]).getByRole('button'));
+    expect(screen.getByTestId('opened')).toHaveTextContent('2222-2222-2222-2222');
+    expect(panelRegion()).not.toBeInTheDocument();
+  });
+
+  it('opens nothing on Start new and stays gone once dismissed or the canvas fills', () => {
+    const first = render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start new' }));
+    expect(panelRegion()).not.toBeInTheDocument();
+    expect(screen.getByTestId('opened')).toBeEmptyDOMElement();
+    first.unmount();
+
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'fill' }));
+    expect(panelRegion()).not.toBeInTheDocument();
+  });
+
+  it('a first-time visitor (no recent sessions) gets the first-run guide instead', () => {
+    render(<Harness sessions={[]} />);
+    expect(panelRegion()).not.toBeInTheDocument();
+    expect(guideRegion()).toBeInTheDocument();
+  });
+
+  it('is not shown when disabled (opened from a link) or when only the current session is recent', () => {
+    const first = render(<Harness enabled={false} />);
+    expect(panelRegion()).not.toBeInTheDocument();
+    first.unmount();
+
+    render(<Harness sessions={[RECENT[0]]} currentSessionId={RECENT[0].id} />);
+    expect(panelRegion()).not.toBeInTheDocument();
+  });
+});
