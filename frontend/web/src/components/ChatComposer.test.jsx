@@ -558,6 +558,8 @@ describe('ChatComposer', () => {
     });
     expect(scope.setChatPanelOpen).toHaveBeenCalledWith(true);
     expect(screen.getByRole('combobox')).toHaveFocus();
+    // The help names `/` only in the layout where it is claimed.
+    expect(screen.getByRole('combobox')).toHaveAccessibleDescription('command_box.help');
     classic.unmount();
 
     useUserPreferencesStore.setState({ preferences: { hideClassicSurfaces: true } });
@@ -569,6 +571,7 @@ describe('ChatComposer', () => {
     act(() => openPanel(true));
     const input = screen.getByRole('combobox');
     expect(input).toHaveFocus();
+    expect(input).toHaveAccessibleDescription('command_box.help command_box.help_slash');
 
     const other = screen.getByLabelText('other');
     act(() => other.focus());

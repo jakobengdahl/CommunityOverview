@@ -782,6 +782,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
       </div>
       <span id={helpId} className="command-box-visually-hidden">
         {t('command_box.help', { mod: MOD_KEY })}
+        {commandBoxOnly && ` ${t('command_box.help_slash')}`}
       </span>
       <span className="command-box-visually-hidden" role="status" aria-live="polite">
         {announcement}

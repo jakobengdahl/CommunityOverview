@@ -1250,7 +1250,8 @@
   },
   "command_box": {
     "label": "Message or command",
-    "help": "Type @ and at least two characters to mention a node, node type or template, start with / for commands, or type /find and a name to find a node; /find type: and a type, or Enter on a node type, lists nodes of that type. The first suggestion is selected and arrow keys move the selection. Enter inserts a node as a mention, runs a command, or adds a /find node to the canvas; {mod}+Enter adds a mentioned node to the canvas instead; Shift+Enter inserts a /find node as a mention; Tab completes the selection into the text without running it. Escape closes the list, then clears the text, then leaves the box. With no list, Enter sends the message. Ctrl+K, or / outside a text field, returns to the box.",
+    "help": "Type @ and at least two characters to mention a node, node type or template, start with / for commands, or type /find and a name to find a node; /find type: and a type, or Enter on a node type, lists nodes of that type. The first suggestion is selected and arrow keys move the selection. Enter inserts a node as a mention, runs a command, or adds a /find node to the canvas; {mod}+Enter adds a mentioned node to the canvas instead; Shift+Enter inserts a /find node as a mention; Tab completes the selection into the text without running it. Escape closes the list, then clears the text, then leaves the box. With no list, Enter sends the message. {mod}+K returns to the box.",
+    "help_slash": "So does / outside a text field.",
     "suggestions": "Suggestions",
     "kind_node": "Node",
     "kind_template": "Template",

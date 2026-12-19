@@ -1250,7 +1250,8 @@
   },
   "command_box": {
     "label": "Meddelande eller kommando",
-    "help": "Skriv @ och minst två tecken för att nämna en nod, nodtyp eller mall, börja med / för kommandon, eller skriv /hitta och ett namn för att hitta en nod; /hitta type: och en typ, eller Enter på en nodtyp, listar noder av den typen. Det första förslaget är valt och piltangenterna flyttar valet. Enter infogar en nod som omnämning, kör ett kommando eller lägger en /hitta-nod på ytan; {mod}+Enter lägger i stället en nämnd nod på ytan; Skift+Enter infogar en /hitta-nod som omnämning; Tab fyller i valet i texten utan att köra det. Escape stänger listan, tömmer sedan texten och lämnar sedan rutan. Utan lista skickar Enter meddelandet. Ctrl+K, eller / utanför ett textfält, går tillbaka till rutan.",
+    "help": "Skriv @ och minst två tecken för att nämna en nod, nodtyp eller mall, börja med / för kommandon, eller skriv /hitta och ett namn för att hitta en nod; /hitta type: och en typ, eller Enter på en nodtyp, listar noder av den typen. Det första förslaget är valt och piltangenterna flyttar valet. Enter infogar en nod som omnämning, kör ett kommando eller lägger en /hitta-nod på ytan; {mod}+Enter lägger i stället en nämnd nod på ytan; Skift+Enter infogar en /hitta-nod som omnämning; Tab fyller i valet i texten utan att köra det. Escape stänger listan, tömmer sedan texten och lämnar sedan rutan. Utan lista skickar Enter meddelandet. {mod}+K går tillbaka till rutan.",
+    "help_slash": "Det gör även / utanför ett textfält.",
     "suggestions": "Förslag",
     "kind_node": "Nod",
     "kind_template": "Mall",
