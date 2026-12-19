@@ -9,6 +9,8 @@ import { useCommandRegistry, useCommandRegistryVersion } from './commandRegistry
 export const MAX_SUGGESTIONS = 8;
 export const NODE_QUERY_DEBOUNCE_MS = 150;
 const MIN_PLAIN_QUERY_CHARS = 2;
+// `/find <text>` works in every language, beside the translated keyword.
+export const FIND_KEYWORD = 'find';
 const NO_TEMPLATES = [];
 
 const TIER_EXACT = 0;
@@ -22,13 +24,18 @@ const KIND_ORDER = { node: 0, nodeType: 1, template: 2, command: 0 };
 
 /**
  * Splits input into the command box's modes: `command` when the first
- * non-whitespace character is `/` (bare `/` lists every command), `plain` from
- * two non-whitespace characters, otherwise `idle`.
+ * non-whitespace character is `/` (bare `/` lists every command), `find` when
+ * that `/` starts one of `findKeywords` followed by whitespace (the node search
+ * `/find <text>`), `plain` from two non-whitespace characters, otherwise `idle`.
  */
-export function parseCommandInput(text) {
+export function parseCommandInput(text, findKeywords = []) {
   const value = text || '';
   const leading = value.trimStart();
   if (leading.startsWith('/')) {
+    const find = /^(\S+)\s+([\s\S]*)$/.exec(leading.slice(1));
+    if (find && findKeywords.includes(find[1].toLowerCase())) {
+      return { mode: 'find', query: find[2].trim() };
+    }
     return { mode: 'command', query: leading.slice(1).trim() };
   }
   if (value.replace(/\s/g, '').length >= MIN_PLAIN_QUERY_CHARS) {
@@ -100,19 +107,13 @@ export function commandSuggestion(command, t) {
 }
 
 /**
- * The graph search FloatingSearch runs, minus the types it never lists. Shared
- * so the search bar and the command box offer the same nodes for a query.
- */
-export async function searchVisibleNodes(query, options) {
-  return (await searchVisibleNodeMatches(query, options)).nodes;
-}
-
-/**
- * `searchVisibleNodes` plus whether every hit is a weak match: no hit has the
- * query in its name or aliases. When the backend fell back to meaning-based
- * ranking, its local hits are weak whatever their names, but federated hits
- * appended after them were still matched on text. Only for telling the user;
- * the order is the backend's.
+ * The graph search FloatingSearch runs, minus the types it never lists, shared
+ * so the search bar and the command box offer the same nodes for a query; plus
+ * whether every hit is a weak match: no hit has the query in its name or
+ * aliases. When the backend fell back to meaning-based ranking, its local hits
+ * are weak whatever their names, but federated hits appended after them were
+ * still matched on text. Weak hits are hinted and not preselected; the order is
+ * the backend's.
  */
 export async function searchVisibleNodeMatches(query, { limit = 10, federationDepth } = {}) {
   const result = await api.searchGraph(query, { limit, federationDepth });
@@ -132,14 +133,28 @@ export async function searchVisibleNodeMatches(query, { limit = 10, federationDe
  * registry's available commands only, filtered immediately; plain mode offers
  * node types (`nodeTypes`: `{ id, label }`), nodes and readable templates once
  * the debounced searches settle, never commands. A superseded search's result is discarded.
+ * With a `findKeyword`, slash mode also offers a find item completing to
+ * `/<findKeyword> `, and `/find` or `/<findKeyword>` plus text searches nodes as
+ * the search bar does, in its order. `preselect` says whether the first item
+ * starts selected: not when every find hit is a weak match, as in the search bar.
  */
-export function useCommandSuggestions(input, context, nodeTypes, active = true, visible = true) {
+export function useCommandSuggestions(
+  input,
+  context,
+  nodeTypes,
+  active = true,
+  visible = true,
+  findKeyword = null
+) {
   const { t } = useI18n();
   const registry = useCommandRegistry();
   const registryVersion = useCommandRegistryVersion(registry);
   const federationDepth = useGraphStore((s) => s.federationDepth);
-  const { mode, query } = parseCommandInput(input);
-  const enabled = registry && context.view === 'interactive' && mode !== 'idle' && active;
+  const findKeywords = findKeyword ? [FIND_KEYWORD, findKeyword.toLowerCase()] : [];
+  const { mode, query } = parseCommandInput(input, findKeywords);
+  const searchable =
+    mode === 'find' ? query.replace(/\s/g, '').length >= MIN_PLAIN_QUERY_CHARS : mode !== 'idle';
+  const enabled = registry && context.view === 'interactive' && searchable && active;
   // A fresh identity also prevents a previous visit to the same query from resurfacing.
   const request = useMemo(
     () => (enabled ? {} : null),
@@ -159,12 +174,13 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
   const [search, setSearch] = useState({
     request: null,
     nodes: [],
+    weak: false,
     failed: false,
   });
   const [templateSearch, setTemplateSearch] = useState({ request: null, templates: [] });
 
   useEffect(() => {
-    if (!templateRequest) return undefined;
+    if (!templateRequest || mode === 'find') return undefined;
     let cancelled = false;
     const timer = setTimeout(
       () => {
@@ -196,15 +212,15 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
   }, [templateRequest, mode, query]);
 
   useEffect(() => {
-    if (!request || mode !== 'plain') return undefined;
+    if (!request || mode === 'command') return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
-      searchVisibleNodes(query, { federationDepth }).then(
-        (nodes) => {
-          if (!cancelled) setSearch({ request, nodes, failed: false });
+      searchVisibleNodeMatches(query, { federationDepth }).then(
+        ({ nodes, weak }) => {
+          if (!cancelled) setSearch({ request, nodes, weak, failed: false });
         },
         () => {
-          if (!cancelled) setSearch({ request, nodes: [], failed: true });
+          if (!cancelled) setSearch({ request, nodes: [], weak: false, failed: true });
         }
       );
     }, NODE_QUERY_DEBOUNCE_MS);
@@ -246,13 +262,22 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
           templates.some((template) => command.id === `template:insert:${template.template_id}`)
       )
       .map((command) => commandSuggestion(command, t));
+    if (findKeyword) {
+      items.push({
+        kind: 'command',
+        id: 'command-box:find',
+        label: t('command_box.find_command'),
+        aliases: [...new Set([FIND_KEYWORD, findKeyword])],
+        completion: `/${findKeyword} `,
+      });
+    }
     const listAllTemplates = templates.length && ['mall', 'template'].includes(query.toLowerCase());
     const limit = listAllTemplates ? Infinity : MAX_SUGGESTIONS;
     return rankSuggestions(items, query, locale, limit);
     // registryVersion: a newly registered command must show without an edit.
-  }, [registry, registryVersion, mode, query, context, locale, t, templates]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [registry, registryVersion, mode, query, context, locale, t, templates, findKeyword]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!request) return { mode, items: [], status: 'idle' };
+  if (!request) return { mode, items: [], status: 'idle', preselect: true };
   if (mode === 'command') {
     if (
       visible &&
@@ -261,13 +286,13 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
         templateSearch.request === templateRequest)
     )
       templateRequest.displayed = true;
-    return { mode, items: commandItems, status: 'ready' };
+    return { mode, items: commandItems, status: 'ready', preselect: true };
   }
 
   // Node types wait for the same debounced search as nodes, so the list
   // appears once and never reorders when the nodes arrive.
   const current = search.request === request;
-  if (!current) return { mode, items: [], status: 'loading' };
+  if (!current) return { mode, items: [], status: 'loading', preselect: true };
   const typeItems = (nodeTypes || []).map((type) => ({ kind: 'nodeType', ...type }));
   const nodeItems = search.nodes.map((node) => ({
     kind: 'node',
@@ -282,11 +307,15 @@ export function useCommandSuggestions(input, context, nodeTypes, active = true, 
     template,
   }));
   const status = search.failed ? 'error' : 'ready';
+  if (mode === 'find') {
+    return { mode, items: nodeItems.slice(0, MAX_SUGGESTIONS), status, preselect: !search.weak };
+  }
   const items = rankSuggestions([...nodeItems, ...typeItems, ...templateItems], query, locale);
   if (visible && items.length) templateRequest.displayed = true;
   return {
     mode,
     items,
     status,
+    preselect: true,
   };
 }

@@ -818,20 +818,32 @@ matching nodes, node types and templates above the input, and the name may conta
 **@** inside a word, as in an e-mail address, does not trigger suggestions.
 Start with **/** to list commands instead, such as creating a node, saving a view or the session actions
 (**/** alone lists them all). Commands are only offered after **/**, so ordinary
-text never runs one.
+text never runs one. Type **/find** and a name (in Swedish also **/hitta**) to
+find a node and put it on the canvas without the search bar.
 
-- **↓** / **↑** choose a suggestion; **Tab** accepts the first one; **Enter**
-  accepts the chosen one; **Esc** closes the list and keeps your text. On a
-  touch screen, tap a row.
-- A node replaces the **@** and what you typed after it with a reference such
-  as `[Labour Force Survey](node:…)`, which the assistant can look up; a node
-  type is inserted as its name. A template inserts a reference containing its ID.
-  These selections do not send the message or create anything.
+The list highlights its first suggestion, as the search bar does (and, like it,
+highlights nothing when **/find** has only weak matches), and the keys work the
+same way:
+
+- **↓** / **↑** move the highlight, stopping at the ends. **Enter** (or **Send**)
+  takes the highlighted suggestion; **Tab** writes it into the input without
+  running it, so you can check or edit it and then press **Enter**; **Esc**
+  closes the list and keeps your text, and a second **Esc** closes a dialog the
+  input opened.
 - A command opens the same dialog or action as its button elsewhere, including
   any confirmation. If it cannot run, your text is kept.
-- With no suggestion chosen, **Enter** and **Send** send your text as a chat
-  message exactly as typed, even when it starts with **/**. **Shift+Enter**
-  adds a new line.
+- A node found with **@** or **/find** is added to the canvas with **Enter**, as
+  from the search bar; what you typed to find it is removed from the input.
+  **Shift+Enter** instead inserts a reference such as
+  `[Labour Force Survey](node:…)`, which the assistant can look up, in place of
+  the **@** and what you typed after it. The highlighted node shows these two
+  keys. On a touch screen, tapping a node found with **@** inserts the reference.
+- A node type is inserted as its name, and a template as a reference containing
+  its ID. These selections do not send the message or create anything.
+- With no suggestion list open, **Enter** and **Send** send your text as a chat
+  message exactly as typed, even when it starts with **/**; press **Esc** first
+  to send text that has suggestions open. **/find** text is never sent as a
+  message. **Shift+Enter** adds a new line.
 
 Collection kiosks have no suggestions or commands.
 

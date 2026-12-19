@@ -4,14 +4,19 @@ import { createRef, useState } from 'react';
 import * as api from '../services/api';
 import { CommandRegistryContext, createCommandRegistry } from '../commands/commandRegistry';
 import { NODE_QUERY_DEBOUNCE_MS } from '../commands/commandSuggestions';
+import { showNodeOnCanvas } from '../utils/showNodeOnCanvas';
 import ChatComposer, { formatNodeReference } from './ChatComposer';
 
 const scope = vi.hoisted(() => ({ language: 'en', federationDepth: 1 }));
 vi.mock('../services/api', () => ({ searchGraph: vi.fn(), listTemplates: vi.fn() }));
 vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key) => key, language: scope.language }) }));
 vi.mock('../store/graphStore', () => ({
-  default: (selector) => selector({ federationDepth: scope.federationDepth, schema: null }),
+  default: Object.assign(
+    (selector) => selector({ federationDepth: scope.federationDepth, schema: null }),
+    { getState: () => ({ nodes: [] }) }
+  ),
 }));
+vi.mock('../utils/showNodeOnCanvas', () => ({ showNodeOnCanvas: vi.fn() }));
 
 const goalNode = { id: 'n1', name: 'Goals 2030', type: 'Goal' };
 let registry;
@@ -62,24 +67,31 @@ describe('ChatComposer', () => {
     registry = createCommandRegistry();
     ['alpha', 'beta', 'gamma'].forEach((id) => registry.register(command(id)));
     onSend = vi.fn();
+    showNodeOnCanvas.mockReset();
     api.searchGraph.mockReset().mockResolvedValue({ nodes: [goalNode] });
     api.listTemplates.mockReset().mockResolvedValue({ templates: [] });
   });
   afterEach(() => vi.useRealTimers());
 
-  it('sends slash-prefixed text as chat on Enter or the send control unless an item is selected', () => {
+  it('preselects the first suggestion so Enter runs it; without a list Enter and the send control send chat', async () => {
     const execute = vi.fn();
     registry.register(command('settings', execute));
     const input = renderComposer();
-    type(input, '/settings');
-    expect(options()).toHaveLength(1);
+    type(input, '/sett');
+    expect(selected()).toBe(0);
+    expect(input).toHaveAttribute('aria-activedescendant', options()[0].id);
 
     expect(key(input, 'Enter', { shiftKey: true })).toBe(true);
+    expect(execute).not.toHaveBeenCalled();
+    await act(async () => expect(key(input, 'Enter')).toBe(false));
+    expect(execute).toHaveBeenCalledTimes(1);
     expect(onSend).not.toHaveBeenCalled();
-    expect(key(input, 'Enter')).toBe(false);
+
+    type(input, '/zzz');
+    key(input, 'Enter');
     act(() => composer.current.submit());
     expect(onSend).toHaveBeenCalledTimes(2);
-    expect(execute).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('offers nodes and node types only after an @ trigger and only commands in slash mode', async () => {
@@ -111,6 +123,7 @@ describe('ChatComposer', () => {
     expect(options().map((o) => o.textContent)).toEqual([
       'alphacommand_box.kind_command',
       'betacommand_box.kind_command',
+      'command_box.find_commandcommand_box.kind_command',
       'gammacommand_box.kind_command',
     ]);
   });
@@ -129,9 +142,9 @@ describe('ChatComposer', () => {
     const input = renderComposer();
     type(input, '@goal');
     await settle();
+    key(input, 'ArrowDown');
     const original = options().map((option) => option.textContent);
     expect(original).toHaveLength(3);
-    key(input, 'ArrowUp');
     const highlightedId = input.getAttribute('aria-activedescendant');
 
     await act(async () => resolveTemplates({ templates: [{ template_id: 't1', name: 'Goal' }] }));
@@ -145,13 +158,17 @@ describe('ChatComposer', () => {
       'Goalcommand_box.kind_template',
       ...nodes.map((node) => `${node.name}command_box.kind_node`),
     ]);
-    key(input, 'ArrowUp');
+    ['ArrowDown', 'ArrowDown', 'ArrowDown'].forEach((k) => key(input, k));
     key(input, 'Enter');
-    expect(input).toHaveValue(`${formatNodeReference(nodes[1])} `);
+    expect(showNodeOnCanvas).toHaveBeenCalledWith(
+      nodes[1],
+      expect.anything(),
+      expect.any(Function)
+    );
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('moves with arrows without wrapping, accepts the first item on Tab and keeps native keys otherwise', async () => {
+  it('moves with arrows from the first item without wrapping, completes on Tab and keeps native keys otherwise', async () => {
     const sheetKeyDown = vi.fn();
     const input = renderComposer((composerElement) => (
       <div onKeyDown={sheetKeyDown}>{composerElement}</div>
@@ -159,28 +176,23 @@ describe('ChatComposer', () => {
     type(input, '/');
     expect(input).toHaveAttribute('aria-expanded', 'true');
     expect(input).toHaveAttribute('aria-controls', screen.getByRole('listbox').id);
-    expect(input).not.toHaveAttribute('aria-activedescendant');
     // The scrolling popup is no Tab stop, so Shift+Tab leaves the box natively.
     expect(screen.getByRole('listbox')).toHaveAttribute('tabindex', '-1');
 
     key(input, 'ArrowUp');
-    expect(selected()).toBe(2);
-    key(input, 'ArrowDown');
-    expect(selected()).toBe(2);
-    key(input, 'ArrowUp');
-    key(input, 'ArrowUp');
-    key(input, 'ArrowUp');
     expect(selected()).toBe(0);
-    key(input, 'ArrowDown');
-    expect(input).toHaveAttribute('aria-activedescendant', options()[1].id);
+    ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown'].forEach((k) => key(input, k));
+    expect(selected()).toBe(3);
+    key(input, 'ArrowUp');
+    expect(input).toHaveAttribute('aria-activedescendant', options()[2].id);
 
     // IME composition and Shift+Tab pass through untouched.
     expect(key(input, 'Enter', { isComposing: true })).toBe(true);
     expect(key(input, 'Tab', { shiftKey: true })).toBe(true);
 
-    // An edit clears the active item; Esc closes and keeps the draft.
+    // An edit drops the arrow choice back to the first item; Esc closes and keeps the draft.
     type(input, '/a');
-    expect(selected()).toBe(-1);
+    expect(selected()).toBe(0);
     expect(key(input, 'Escape')).toBe(false);
     expect(options()).toHaveLength(0);
     expect(input).toHaveValue('/a');
@@ -202,38 +214,41 @@ describe('ChatComposer', () => {
     expect(key(input, 'Escape')).toBe(true);
     expect(sheetKeyDown.mock.calls.filter(([e]) => e.key === 'Escape')).toHaveLength(2);
 
-    type(input, '/a');
-    key(input, 'ArrowDown');
-    expect(selected()).toBe(0);
+    // Tab writes the chosen command into the draft without running it.
     type(input, '/');
     key(input, 'ArrowDown');
-    key(input, 'ArrowDown');
-    await act(async () => expect(key(input, 'Tab')).toBe(false));
-    expect(registry.get('alpha').execute).toHaveBeenCalledTimes(1);
+    expect(key(input, 'Tab')).toBe(false);
+    expect(input).toHaveValue('/beta');
     expect(registry.get('beta').execute).not.toHaveBeenCalled();
+    expect(selected()).toBe(0);
+    await act(async () => key(input, 'Enter'));
+    expect(registry.get('beta').execute).toHaveBeenCalledTimes(1);
+    expect(registry.get('alpha').execute).not.toHaveBeenCalled();
   });
 
   it.each([
     ['language', { language: 'sv' }],
     ['graph scope', { federationDepth: 2 }],
-  ])('a %s change clears the selection so Enter sends instead of accepting', (_, change) => {
-    const input = renderComposer();
-    type(input, '/');
-    key(input, 'ArrowDown');
-    expect(selected()).toBe(0);
-    Object.assign(scope, change);
-    rerenderComposer();
-    expect(selected()).toBe(-1);
-    key(input, 'Enter');
-    expect(onSend).toHaveBeenCalledTimes(1);
-    expect(registry.get('alpha').execute).not.toHaveBeenCalled();
-  });
+  ])(
+    'a %s change drops the arrow choice so Enter accepts the new first item',
+    async (_, change) => {
+      const input = renderComposer();
+      type(input, '/');
+      key(input, 'ArrowDown');
+      expect(selected()).toBe(1);
+      Object.assign(scope, change);
+      rerenderComposer();
+      expect(selected()).toBe(0);
+      await act(async () => key(input, 'Enter'));
+      expect(registry.get('alpha').execute).toHaveBeenCalledTimes(1);
+      expect(registry.get('beta').execute).not.toHaveBeenCalled();
+    }
+  );
 
-  it('a caret move that changes the @ query clears the selection so Enter sends', async () => {
+  it('a caret move that changes the @ query drops the selection until its results arrive', async () => {
     const input = renderComposer();
     type(input, '@goals 2030');
     await settle();
-    key(input, 'ArrowDown');
     expect(selected()).toBe(0);
     const moveCaret = (caret) =>
       act(() => {
@@ -242,18 +257,12 @@ describe('ChatComposer', () => {
       });
     moveCaret(6);
     expect(input).not.toHaveAttribute('aria-activedescendant');
-    await settle();
-    // Back at the end, the results reopen with nothing selected.
-    moveCaret(11);
-    await settle();
-    expect(options().length).toBeGreaterThan(0);
-    expect(selected()).toBe(-1);
     key(input, 'Enter');
     expect(onSend).toHaveBeenCalledTimes(1);
-    expect(input).toHaveValue('@goals 2030');
+    expect(showNodeOnCanvas).not.toHaveBeenCalled();
   });
 
-  it('inserts a node reference at the caret or a type label without sending, and keeps focus', async () => {
+  it('adds an @ node to the canvas on Enter, consuming its reference; Shift+Enter, a tap or Tab insert it', async () => {
     const input = renderComposer();
     // A slash-led word mid-sentence is ordinary text, not command mode.
     type(input, 'see /alpha');
@@ -264,11 +273,28 @@ describe('ChatComposer', () => {
     type(input, draft, draft.indexOf(' please'));
     await settle();
     expect(api.searchGraph).toHaveBeenLastCalledWith('goals', expect.anything());
-    key(input, 'ArrowDown');
+    expect(screen.getByText('command_box.node_keys')).toBeInTheDocument();
     key(input, 'Enter');
+    expect(showNodeOnCanvas).toHaveBeenCalledWith(
+      goalNode,
+      expect.anything(),
+      expect.any(Function)
+    );
+    expect(input).toHaveValue('tell me about please');
+    expect(input.selectionStart).toBe('tell me about '.length);
+
     const reference = formatNodeReference(goalNode);
-    expect(input).toHaveValue(`tell me about ${reference} please`);
-    expect(input.selectionStart).toBe(`tell me about ${reference} `.length);
+    for (const accept of [
+      () => key(input, 'Enter', { shiftKey: true }),
+      () => fireEvent.click(options()[0]),
+    ]) {
+      type(input, draft, draft.indexOf(' please'));
+      await settle();
+      accept();
+      expect(input).toHaveValue(`tell me about ${reference} please`);
+      expect(input.selectionStart).toBe(`tell me about ${reference} `.length);
+    }
+    expect(showNodeOnCanvas).toHaveBeenCalledTimes(1);
 
     // An @ inside an inserted reference never becomes a trigger of its own.
     api.searchGraph.mockResolvedValueOnce({
@@ -312,7 +338,7 @@ describe('ChatComposer', () => {
     );
     const input = renderComposer();
     type(input, '/alpha');
-    await act(async () => key(input, 'Tab'));
+    await act(async () => key(input, 'Enter'));
     expect(registry.get('alpha').execute).toHaveBeenCalledWith({
       view: 'interactive',
       locale: 'en',
@@ -328,7 +354,7 @@ describe('ChatComposer', () => {
       )
     );
     type(input, '/slow');
-    await act(async () => key(input, 'Tab'));
+    await act(async () => key(input, 'Enter'));
     type(input, 'next question');
     await act(async () => finish());
     expect(input).toHaveValue('next question');
@@ -338,13 +364,13 @@ describe('ChatComposer', () => {
     registry.register(stale);
     type(input, '/stale');
     stale.isAvailable = () => false;
-    await act(async () => key(input, 'Tab'));
+    await act(async () => key(input, 'Enter'));
     expect(stale.execute).not.toHaveBeenCalled();
     expect(input).toHaveValue('/stale');
     expect(screen.getByRole('status')).toHaveTextContent('command_box.command_failed');
 
     type(input, '/broken');
-    await act(async () => key(input, 'Tab'));
+    await act(async () => key(input, 'Enter'));
     expect(input).toHaveValue('/broken');
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent('command_box.command_failed');
@@ -356,6 +382,50 @@ describe('ChatComposer', () => {
     await act(async () => key(input, 'Enter'));
     expect(status).toHaveTextContent('command_box.command_failed');
     expect(status.firstChild).not.toBe(firstFailure);
+  });
+
+  it('/find searches nodes as the search bar does: Enter adds to the canvas, Shift+Enter inserts, Tab completes', async () => {
+    const input = renderComposer();
+    type(input, '/fi');
+    expect(options().map((o) => o.textContent)).toEqual([
+      'command_box.find_commandcommand_box.kind_command',
+    ]);
+    key(input, 'Enter');
+    expect(input).toHaveValue('/command_box.find_keyword ');
+    expect(options()).toHaveLength(0);
+
+    type(input, '/find goals');
+    await settle();
+    expect(api.searchGraph).toHaveBeenLastCalledWith('goals', expect.anything());
+    key(input, 'Tab');
+    expect(input).toHaveValue('/find Goals 2030');
+    await settle();
+    key(input, 'Enter', { shiftKey: true });
+    expect(input).toHaveValue(`${formatNodeReference(goalNode)} `);
+    expect(showNodeOnCanvas).not.toHaveBeenCalled();
+
+    type(input, '/find goals');
+    await settle();
+    key(input, 'Enter');
+    expect(showNodeOnCanvas).toHaveBeenCalledWith(
+      goalNode,
+      expect.anything(),
+      expect.any(Function)
+    );
+    expect(input).toHaveValue('');
+
+    // Meaning-only hits start unselected, and Enter then neither adds nor sends.
+    api.searchGraph.mockResolvedValueOnce({
+      nodes: [{ id: 'n3', name: 'Targets' }],
+      semantic: true,
+    });
+    type(input, '/find aims');
+    await settle();
+    expect(options()).toHaveLength(1);
+    expect(selected()).toBe(-1);
+    key(input, 'Enter');
+    expect(showNodeOnCanvas).toHaveBeenCalledTimes(1);
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it('gives every item a distinct option id that stays its own when the list reorders', async () => {
@@ -372,7 +442,6 @@ describe('ChatComposer', () => {
     expect(ids).toHaveLength(3);
     expect(new Set(ids).size).toBe(3);
     key(input, 'ArrowDown');
-    key(input, 'ArrowDown');
     expect(input).toHaveAttribute('aria-activedescendant', ids[1]);
 
     type(input, '/');
@@ -380,7 +449,7 @@ describe('ChatComposer', () => {
     // A command sorting first shifts every row of the same query down.
     act(() => registry.register(command('aaa')));
     const after = Object.fromEntries(options().map((o) => [o.textContent, o.id]));
-    expect(Object.keys(after)).toHaveLength(4);
+    expect(Object.keys(after)).toHaveLength(5);
     Object.keys(before).forEach((label) => expect(after[label]).toBe(before[label]));
     expect(Object.values(before)).not.toContain(Object.values(after)[0]);
   });

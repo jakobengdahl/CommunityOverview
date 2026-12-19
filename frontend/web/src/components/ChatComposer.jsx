@@ -12,6 +12,7 @@ import useGraphStore from '../store/graphStore';
 import { getSuggestedNodeTypes } from '../commands/appCommands';
 import { useCommandRegistry } from '../commands/commandRegistry';
 import { parseCommandInput, useCommandSuggestions } from '../commands/commandSuggestions';
+import { showNodeOnCanvas } from '../utils/showNodeOnCanvas';
 
 const KIND_LABEL_KEYS = {
   node: 'command_box.kind_node',
@@ -93,6 +94,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   const boxRef = useRef(null);
   const inputRef = useRef(null);
   const pendingCaret = useRef(null);
+  const canvasPick = useRef(0);
 
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -120,17 +122,19 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     suggestionInput = query.trimStart().startsWith('/') ? '' : query;
   }
   const suggestionsActive = focused && !disabled;
-  const { mode, items, status } = useCommandSuggestions(
+  const findKeyword = t('command_box.find_keyword');
+  const { mode, items, status, preselect } = useCommandSuggestions(
     suggestionInput,
     context,
     nodeTypes,
     suggestionsActive,
-    !dismissed
+    !dismissed,
+    findKeyword
   );
 
-  // A new query (a caret move included), language or graph scope drops the
-  // selection before the recomputed results render, so Enter cannot accept an
-  // item chosen for another query.
+  // A new query (a caret move included), language or graph scope drops an
+  // arrow-key choice before the recomputed results render, so Enter accepts
+  // the new list's first item, never one chosen for another query.
   const scope = `${language}|${federationDepth}|${suggestionInput}`;
   const [selectionScope, setSelectionScope] = useState(scope);
   if (selectionScope !== scope) {
@@ -148,9 +152,12 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
 
   const active = mode !== 'idle' && focused && !disabled;
   const open = active && !dismissed && items.length > 0;
-  // A closed list holds no selection to reappear when it reopens.
+  // A closed list holds no selection to reappear when it reopens. An open one
+  // starts at its first item, as the search bar's does.
   if (!open && activeKey !== null) setActiveKey(null);
-  const activeIndex = open ? items.findIndex((item) => keyOf(item) === activeKey) : -1;
+  let activeIndex = -1;
+  if (open && activeKey === null) activeIndex = preselect ? 0 : -1;
+  else if (open) activeIndex = items.findIndex((item) => keyOf(item) === activeKey);
   const activeItem = activeIndex >= 0 ? items[activeIndex] : null;
 
   useLayoutEffect(() => {
@@ -227,6 +234,42 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     inputRef.current?.focus();
   };
 
+  // Replaces the whole draft and keeps the list open for it.
+  const setDraft = (next) => {
+    pendingCaret.current = next.length;
+    setSelection({ value: next, caret: next.length });
+    setActiveKey(null);
+    setDismissed(false);
+    setFailure(null);
+    onChange(next);
+    inputRef.current?.focus();
+  };
+
+  const insertNode = (node) => {
+    if (mode === 'find') setDraft(`${formatNodeReference(node)} `);
+    else insert(formatNodeReference(node));
+  };
+
+  // The search bar's add path. The `@` reference or `/find` draft it was
+  // found with is consumed; the rest of the draft stays.
+  const addToCanvas = (node) => {
+    const pick = canvasPick.current + 1;
+    canvasPick.current = pick;
+    showNodeOnCanvas(node, useGraphStore.getState(), () => canvasPick.current === pick);
+    close();
+    const mention = mode === 'find' ? null : mentionAtCaret(value, caret);
+    if (!mention) {
+      onChange('');
+      return;
+    }
+    const before = value.slice(0, mention.start);
+    let rest = value.slice(caret);
+    if (!before || /\s$/.test(before)) rest = rest.replace(/^\s+/, '');
+    pendingCaret.current = before.length;
+    setSelection({ value: before + rest, caret: before.length });
+    onChange(before + rest);
+  };
+
   const runCommand = async (item) => {
     close();
     const command = registry.get(item.id);
@@ -251,16 +294,32 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
     if (latestValue.current === accepted) onChange('');
   };
 
-  const accept = (item) => {
-    if (item.kind === 'command') runCommand(item);
-    else if (item.kind === 'node') insert(formatNodeReference(item.node));
+  const insertItem = (item) => {
+    if (item.kind === 'node') insertNode(item.node);
     else if (item.kind === 'template') insert(formatReference('template', item.id, item.label));
     else insert(item.label);
   };
 
+  // Enter: run a command, put a node on the canvas, insert anything else.
+  const accept = (item) => {
+    if (item.completion) setDraft(item.completion);
+    else if (item.kind === 'command') runCommand(item);
+    else if (item.kind === 'node') addToCanvas(item.node);
+    else insertItem(item);
+  };
+
+  // Tab: write the item into the draft without running or adding anything.
+  const complete = (item) => {
+    if (item.completion) setDraft(item.completion);
+    else if (item.kind === 'command') setDraft(`/${item.label}`);
+    else if (mode === 'find') setDraft(`${/^\s*\/\S+\s+/.exec(value)[0]}${item.label}`);
+    else insertItem(item);
+  };
+
   const submit = () => {
     if (activeItem) accept(activeItem);
-    else {
+    // `/find` text is a search, never a chat message.
+    else if (mode !== 'find') {
       close();
       onSend();
     }
@@ -277,14 +336,17 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
       setActiveKey(keyOf(items[Math.max(0, Math.min(items.length - 1, index))]));
     };
     if (e.key === 'Tab') {
-      if (!e.shiftKey && open) {
+      if (!e.shiftKey && activeItem) {
         e.preventDefault();
-        accept(items[0]);
+        complete(activeItem);
       }
     } else if (e.key === 'ArrowDown' && eligible) {
-      step(activeIndex < 0 ? 0 : activeIndex + 1);
+      step(activeIndex + 1);
     } else if (e.key === 'ArrowUp' && open) {
-      step(activeIndex < 0 ? items.length - 1 : activeIndex - 1);
+      step(activeIndex - 1);
+    } else if (e.key === 'Enter' && e.shiftKey && activeItem?.kind === 'node') {
+      e.preventDefault();
+      insertNode(activeItem.node);
     } else if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       submit();
@@ -331,9 +393,20 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
                 aria-selected={selected}
                 className={`command-box-option${selected ? ' active' : ''}`}
                 // Accepting mid-composition would rewrite text the IME still owns.
-                onClick={() => frozenInput === null && accept(item)}
+                // Touch has no Shift: a tapped `@` node is inserted as before.
+                onClick={() => {
+                  if (frozenInput !== null) return;
+                  if (item.kind === 'node' && mode !== 'find') insertNode(item.node);
+                  else accept(item);
+                }}
               >
                 <span className="command-box-option-label">{item.label}</span>
+                {selected && item.kind === 'node' && (
+                  // The help text describes the keys to assistive technology.
+                  <span className="command-box-option-keys" aria-hidden="true">
+                    {t('command_box.node_keys')}
+                  </span>
+                )}
                 <span className="command-box-option-kind">{t(KIND_LABEL_KEYS[item.kind])}</span>
               </li>
             );
