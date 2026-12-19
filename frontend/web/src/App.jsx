@@ -4162,6 +4162,7 @@ function App() {
     onOpenSettings: handleOpenSettings,
     onOpenFirstRunGuide:
       presentation && presentation.first_run_guide !== false ? handleOpenFirstRunGuide : undefined,
+    showPoweredByLink: !!presentation && presentation.powered_by_link !== false,
     canvasLocked,
     onToggleLock: handleToggleLock,
     suspendEscape,
