@@ -172,13 +172,13 @@ export function useCommandBoxShortcut(enabled) {
  * that `@` follows a non-whitespace character (an e-mail address), and the text
  * from there to the caret, spaces included so multi-word names can be queried.
  * `null` without one, or when that `@` starts a mention (`ranges`, from
- * mentionRanges) already inserted before the caret. Accepting a suggestion
- * replaces `[start, caret)`.
+ * mentionRanges), whether the caret is after it or inside it. Accepting a
+ * suggestion replaces `[start, caret)`.
  */
 export function mentionAtCaret(text, caret, ranges = []) {
   const start = text.lastIndexOf('@', caret - 1);
   if (start < 0 || /\S/.test(text.charAt(start - 1))) return null;
-  if (ranges.some((r) => r.start === start && r.end <= caret)) return null;
+  if (ranges.some((r) => r.start === start)) return null;
   return { start, query: text.slice(start + 1, caret) };
 }
 

@@ -346,6 +346,14 @@ describe('ChatComposer', () => {
     type(input, `${input.value} now`);
     await settle();
     expect(options()).toHaveLength(0);
+    // Nor does a caret placed inside the chip after an edit.
+    act(() => {
+      input.setSelectionRange('tell me about @Goals'.length, 'tell me about @Goals'.length);
+      fireEvent.focusIn(input);
+      fireEvent.select(input);
+    });
+    await settle();
+    expect(options()).toHaveLength(0);
     const twin = { id: 'n3', name: 'Goals 2030', type: 'Goal' };
     api.searchGraph.mockResolvedValueOnce({ nodes: [twin] });
     type(input, `${input.value} and @Goals 2030 `);
