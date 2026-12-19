@@ -21,6 +21,7 @@ import { useViewportMode } from '../hooks/useViewportMode';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { useAppInstallPrompt } from '../pwa/useAppInstallPrompt';
 import SessionContextMenu from './SessionContextMenu';
+import PoweredByLink from './PoweredByLink';
 import './SessionDrawer.css';
 
 // Each row owns its pending press and the one release click it may suppress.
@@ -162,6 +163,7 @@ function SessionDrawer({
   onCopyTriggerUrl,
   onOpenSettings,
   onOpenFirstRunGuide,
+  showPoweredByLink = false,
   onOpenActivity,
   canvasLocked = false,
   onToggleLock,
@@ -509,6 +511,7 @@ function SessionDrawer({
             <GearFill size={15} />
             <span>{t('sessions.settings')}</span>
           </button>
+          {showPoweredByLink && <PoweredByLink />}
         </div>
       </div>
     </>

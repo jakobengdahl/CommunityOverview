@@ -392,6 +392,10 @@
     "group": "Grupp",
     "webhook": "Webhook"
   },
+  "powered_by": {
+    "title": "Drivs av CommunityOverview — öppen källkod",
+    "subtitle": "Kör din egen"
+  },
   "first_run_guide": {
     "title": "Kom igång",
     "intro": "Det här är en kunskapsgraf: korten är sakerna i den, och linjerna visar hur de hänger ihop.",
