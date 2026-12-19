@@ -1,51 +1,142 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
+import * as api from '../services/api';
+import { focusCommandBox } from '../utils/focusCommandBox';
 import './FirstRunGuide.css';
 import './ContinueSessionPanel.css';
 
 export const CONTINUE_PANEL_MAX_SESSIONS = 5;
 
+const hasContent = (payload) =>
+  Boolean(payload?.state?.node_refs?.length || payload?.state?.annotations?.length);
+
 /**
  * Whether the "Continue where you left off" panel is on screen. It offers
- * this browser's recent sessions (those with content) when the app opened
- * without a link, until the user picks one, starts new, or fills the canvas.
+ * this browser's recent sessions when the app opened without a link, until
+ * the user picks one, starts new, or fills the canvas. Each entry is listed
+ * once (by id, and by name when named) and only after the server shows it
+ * holds content, so sessions emptied or gone since are not offered.
  * `returning` is fixed at page load: a browser with recent sessions then is a
  * returning visitor, who gets this panel instead of the first-run guide.
  */
 export function useContinueSessionPanel({ enabled, sessions, currentSessionId, canvasEmpty }) {
   const [returning] = useState(() => sessions.length > 0);
   const [dismissed, setDismissed] = useState(false);
+  const [contentById, setContentById] = useState({});
+  const requested = useRef(new Set());
 
   useEffect(() => {
     if (!canvasEmpty) setDismissed(true);
   }, [canvasEmpty]);
 
-  const recent = useMemo(
-    () => sessions.filter((s) => s.id !== currentSessionId).slice(0, CONTINUE_PANEL_MAX_SESSIONS),
-    [sessions, currentSessionId]
-  );
+  const candidates = useMemo(() => {
+    const seen = new Set();
+    return sessions.filter((s) => {
+      if (s.id === currentSessionId) return false;
+      const keys = [`id:${s.id}`];
+      if (s.name?.trim()) keys.push(`name:${s.name.trim().toLocaleLowerCase()}`);
+      if (keys.some((k) => seen.has(k))) return false;
+      keys.forEach((k) => seen.add(k));
+      return true;
+    });
+  }, [sessions, currentSessionId]);
+
+  // Newest first: the confirmed entries, and the unchecked ones that could
+  // still be among the first CONTINUE_PANEL_MAX_SESSIONS.
+  const { recent, unchecked } = useMemo(() => {
+    const found = [];
+    const pending = [];
+    for (const s of candidates) {
+      if (found.length + pending.length >= CONTINUE_PANEL_MAX_SESSIONS) break;
+      if (contentById[s.id] === undefined) pending.push(s.id);
+      else if (contentById[s.id]) found.push(s);
+    }
+    return { recent: found, unchecked: pending };
+  }, [candidates, contentById]);
+
+  const checking = Boolean(enabled) && !dismissed && canvasEmpty;
+  const uncheckedKey = unchecked.join(',');
+  useEffect(() => {
+    if (!checking) return;
+    uncheckedKey
+      .split(',')
+      .filter((id) => id && !requested.current.has(id))
+      .forEach((id) => {
+        requested.current.add(id);
+        api.getSession(id).then(
+          (payload) => setContentById((prev) => ({ ...prev, [id]: hasContent(payload) })),
+          () => setContentById((prev) => ({ ...prev, [id]: false }))
+        );
+      });
+  }, [checking, uncheckedKey]);
+
   const dismiss = useCallback(() => setDismissed(true), []);
 
-  const visible = Boolean(enabled) && !dismissed && canvasEmpty && recent.length > 0;
+  const visible = checking && unchecked.length === 0 && recent.length > 0;
   return { visible, returning, sessions: recent, dismiss };
 }
 
 /**
  * A small non-modal card over the empty canvas listing recent sessions to
- * reopen. Nothing opens by itself; "Start new" keeps the fresh session.
+ * reopen. Nothing opens by itself; "Start new" or Escape keeps the fresh
+ * session. It takes focus when nothing is being typed, arrow keys move between
+ * its buttons, and closing it hands focus to the command box.
  */
 function ContinueSessionPanel({ sessions, onOpenSession, onStartNew }) {
   const { t, language } = useI18n();
+  const panelRef = useRef(null);
   const formatter = useMemo(
     () => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }),
     [language]
   );
 
+  useEffect(() => {
+    const current = document.activeElement;
+    const idle =
+      !current ||
+      current === document.body ||
+      (current.matches('[data-command-box]') && !current.value);
+    if (idle) panelRef.current?.querySelector('button')?.focus();
+  }, []);
+
+  const startNew = useCallback(() => {
+    const hadFocus = panelRef.current?.contains(document.activeElement);
+    onStartNew();
+    if (hadFocus) focusCommandBox();
+  }, [onStartNew]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      // A dialog above the panel takes its own Escape.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      startNew();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [startNew]);
+
+  const handleKeyDown = (e) => {
+    const buttons = [...panelRef.current.querySelectorAll('button')];
+    const index = buttons.indexOf(document.activeElement);
+    const next = {
+      ArrowDown: Math.min(buttons.length - 1, index + 1),
+      ArrowUp: Math.max(0, index - 1),
+      Home: 0,
+      End: buttons.length - 1,
+    }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    buttons[next].focus();
+  };
+
   return (
     <div
+      ref={panelRef}
       className="first-run-guide continue-session-panel"
       role="region"
       aria-labelledby="continue-session-panel-title"
+      onKeyDown={handleKeyDown}
     >
       <h2 id="continue-session-panel-title" className="first-run-guide-title">
         {t('continue_panel.title')}
@@ -74,7 +165,7 @@ function ContinueSessionPanel({ sessions, onOpenSession, onStartNew }) {
           </li>
         ))}
       </ul>
-      <button type="button" className="first-run-guide-dismiss" onClick={onStartNew}>
+      <button type="button" className="first-run-guide-dismiss" onClick={startNew}>
         {t('continue_panel.start_new')}
       </button>
     </div>

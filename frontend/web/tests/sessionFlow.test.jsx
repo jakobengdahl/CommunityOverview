@@ -290,9 +290,17 @@ describe('Server-backed session lifecycle', () => {
 
   it('the continue panel leaves once the canvas holds only an annotation', async () => {
     sessionStore.touchSession('5555-6666');
+    const defaultGetSession = api.getSession.getMockImplementation();
+    api.getSession.mockImplementation(async (id, opts) =>
+      id === '5555-6666' && !opts
+        ? { id, state: { node_refs: ['node-b'] }, roster: [] }
+        : defaultGetSession(id, opts)
+    );
     renderApp();
     const panel = () => screen.queryByRole('region', { name: 'Continue where you left off' });
-    expect(panel()).toBeInTheDocument();
+    expect(
+      await screen.findByRole('region', { name: 'Continue where you left off' })
+    ).toBeInTheDocument();
 
     canvasProps.viewAnnotations = [{ id: 'note-1', type: 'note', text: 'Why' }];
     act(() => canvasProps.onAnnotationChange('create'));
@@ -310,12 +318,14 @@ describe('Server-backed session lifecycle', () => {
     let startId;
     api.getSession.mockImplementation(async (id, opts) => {
       if (id === startId && !opts) throw new TypeError('Failed to fetch');
+      if (id === '7777-8888' && !opts) return { id, state: { node_refs: ['node-b'] }, roster: [] };
       return defaultGetSession(id, opts);
     });
     sessionStore.touchSession('7777-8888');
     renderApp();
     [startId] = api.setActiveSessionForRequests.mock.calls[0];
     const panel = () => screen.queryByRole('region', { name: 'Continue where you left off' });
+    await screen.findByRole('region', { name: 'Continue where you left off' });
     fireEvent.click(await screen.findByTestId('write-mode-direct'));
     fireEvent.click(screen.getByText('Switch to staged…'));
     fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
@@ -1889,7 +1899,8 @@ describe('Server-backed session lifecycle', () => {
     let returningLoads = 0;
     const originalGetSession = api.getSession.getMockImplementation();
     api.getSession.mockImplementation(async (id, opts) => {
-      if (id !== '7777-8888') return originalGetSession(id, opts);
+      // Only loads count; the continue panel's content check is none.
+      if (id !== '7777-8888' || !opts?.resolve) return originalGetSession(id, opts);
       returningLoads += 1;
       const call = returningLoads;
       // 1: first load (seq 3, older than the stream's seq 9) — 2: the resync
@@ -1953,7 +1964,8 @@ describe('Server-backed session lifecycle', () => {
     let returningLoads = 0;
     const originalGetSession = api.getSession.getMockImplementation();
     api.getSession.mockImplementation(async (id, opts) => {
-      if (id !== '7777-8888') return originalGetSession(id, opts);
+      // Only loads count; the continue panel's content check is none.
+      if (id !== '7777-8888' || !opts?.resolve) return originalGetSession(id, opts);
       returningLoads += 1;
       const call = returningLoads;
       // 1: first load (seq 3, older than the stream's seq 9) — 2: the resync
@@ -2678,7 +2690,8 @@ describe('Server-backed session lifecycle', () => {
     let returningLoads = 0;
     const originalGetSession = api.getSession.getMockImplementation();
     api.getSession.mockImplementation(async (id, opts) => {
-      if (id !== '7777-8888') return originalGetSession(id, opts);
+      // Only loads count; the continue panel's content check is none.
+      if (id !== '7777-8888' || !opts?.resolve) return originalGetSession(id, opts);
       returningLoads += 1;
       const call = returningLoads;
       // 1: first load (seq 3) — 2: its first-snapshot resync, held — 3: the
