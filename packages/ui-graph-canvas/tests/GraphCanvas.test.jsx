@@ -2,7 +2,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
-import { nodeShapeAreaValues } from '../src/utils/nodeShapes';
+import { contrastRatio, nodeShapeAreaValues } from '../src/utils/nodeShapes';
+import { EDGE_LABEL_OPACITY } from '../src/utils/constants';
+import { readFileSync } from 'node:fs';
+import { URL as NodeURL } from 'node:url';
 
 vi.mock('../src/utils/nodeShapes', async (importOriginal) => {
   const actual = await importOriginal();
@@ -55,6 +58,7 @@ vi.mock('reactflow', () => {
             data-edge-opacity-var={String(edge.style?.['--edge-opacity'] ?? '')}
             data-marker-end={edge.markerEnd ? String(edge.markerEnd.type) : ''}
             data-marker-start={edge.markerStart ? String(edge.markerStart.type) : ''}
+            data-label-fill={edge.labelStyle?.fill ?? ''}
             onContextMenu={(event) => onEdgeContextMenu?.(event, edge)}
             onDoubleClick={(event) => onEdgeDoubleClick?.(event, edge)}
           >
@@ -426,6 +430,53 @@ describe('GraphCanvas', () => {
       'edge-1',
       expect.objectContaining({ type: 'RELATES_TO', label: 'funds' })
     );
+  });
+
+  it("draws an edge's type, staged or not, legible at rest on the canvas in every theme", () => {
+    const staged = { ...sampleEdges[0], id: 'edge-2', source: 'node-2', target: 'node-1' };
+    render(
+      <GraphCanvas
+        nodes={sampleNodes}
+        edges={[{ ...sampleEdges[0], label: '  ' }, staged]}
+        stagedStates={{ nodes: {}, edges: { 'edge-2': 'created' } }}
+      />
+    );
+    const edge = screen.getByTestId('edge-edge-1');
+    expect(edge.textContent).toBe('RELATES_TO');
+    // An inline fill would pin the colour to one theme over the CSS below.
+    expect(edge.dataset.labelFill).toBe('');
+    const stagedEdge = screen.getByTestId('edge-edge-2');
+    expect(stagedEdge.dataset.labelFill).toBe('');
+    expect(stagedEdge.classList.contains('staged-edge')).toBe(true);
+
+    const css = readFileSync(
+      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
+      'utf8'
+    );
+    expect(css).toMatch(
+      /\.staged-edge \.react-flow__edge-text \{\s*fill: var\(--graph-edge-label-staged\);/
+    );
+    const themes = [...css.matchAll(/\.graph-canvas-container[\w.-]* \{([^}]*)\}/g)]
+      .map(([, body]) => body)
+      .filter((body) => body.includes('--graph-edge-label-text'));
+    const value = (body, prop) =>
+      body.match(new RegExp(`${prop}: (#\\w+)`))[1].replace(/^#(\w)(\w)(\w)$/, '#$1$1$2$2$3$3');
+    const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const blend = (fg, bg, alpha) =>
+      `#${rgb(fg)
+        .map((c, i) => Math.round(c * alpha + rgb(bg)[i] * (1 - alpha)))
+        .map((c) => c.toString(16).padStart(2, '0'))
+        .join('')}`;
+    // Dark default, the light media query and both pinned themes.
+    expect(themes).toHaveLength(4);
+    for (const body of themes) {
+      const canvas = value(body, 'background');
+      expect(value(body, '--graph-edge-label-bg')).toBe(canvas);
+      for (const prop of ['--graph-edge-label-text', '--graph-edge-label-staged']) {
+        const text = blend(value(body, prop), canvas, EDGE_LABEL_OPACITY);
+        expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(2.5);
+      }
+    }
   });
 
   it('suppresses text selection while modifier-clicking to multi-select', () => {
