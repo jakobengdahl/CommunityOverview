@@ -1,6 +1,7 @@
 import { useState, useEffect, useId } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
+import { useEscapeToClose } from '../hooks/useEscapeToClose';
 import './CreateSubscriptionDialog.css';
 
 /**
@@ -147,6 +148,8 @@ export default function CreateSubscriptionDialog({ onClose, onSave, initialData 
     }
     onClose();
   };
+
+  useEscapeToClose(onClose);
 
   return (
     <div className="dialog-overlay" onClick={onClose}>
