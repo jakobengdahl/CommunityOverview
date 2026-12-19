@@ -19,6 +19,7 @@ import ActivityDrawer from './components/ActivityDrawer';
 import AppDialogs from './components/AppDialogs';
 import NodeAppearanceDialog, { appearanceOperation } from './components/NodeAppearanceDialog';
 import ConfirmDialog from './components/ConfirmDialog';
+import ExpandChooserDialog from './components/ExpandChooserDialog';
 import SaveTemplateDialog from './components/SaveTemplateDialog';
 import AppInstallPrompt from './components/AppInstallPrompt';
 import * as api from './services/api';
@@ -62,6 +63,7 @@ import {
   openAgentEditor,
   persistNewNodes,
   persistNodeUpdates,
+  serialChooser,
   setEdgeType,
 } from './utils/sessionScopedGraphEdits';
 import {
@@ -1855,7 +1857,13 @@ function App() {
     [setDetailNode]
   );
 
-  // Callback: Expand node to show related nodes
+  // Callback: Expand node to show related nodes. Past the configured number
+  // of new neighbours the chooser asks which to add; it resolves the pending
+  // promise with the answer (null on cancel) and serialChooser closes it;
+  // concurrent expands queue.
+  const [expandChoice, setExpandChoice] = useState(null);
+  const chooseNeighbours = useMemo(() => serialChooser(setExpandChoice), []);
+  const expandThreshold = presentation?.expand_neighbour_threshold;
   const handleExpand = useCallback(
     (nodeId) =>
       expandNode({
@@ -1863,9 +1871,12 @@ function App() {
         getRelatedNodes: api.getRelatedNodes,
         addNodesToVisualization,
         showNotification,
+        threshold: expandThreshold,
+        chooseNeighbours,
       }),
-    [addNodesToVisualization, showNotification]
+    [addNodesToVisualization, showNotification, expandThreshold, chooseNeighbours]
   );
+  const closeExpandChoice = useCallback((choice) => expandChoice?.resolve(choice), [expandChoice]);
 
   // Callback: Edit node
   const handleEdit = useCallback(
@@ -4259,6 +4270,7 @@ function App() {
           marksLegendStorageKey={sessionId}
           marksLegendLabels={marksLegendLabels}
           marksLegendInsets={marksLegendInsets}
+          fitViewInsets={marksLegendInsets}
           pulsedNodeIds={pulsedNodeIds}
           clearGroupsFlag={clearGroupsFlag}
           onExpand={handleExpand}
@@ -4591,6 +4603,17 @@ function App() {
         roster={roster}
         onUndo={handleSessionUndo}
       />
+      {expandChoice && (
+        <ExpandChooserDialog
+          key={expandChoice.id}
+          anchorName={nodes.find((n) => n.id === expandChoice.anchorId)?.name || ''}
+          total={expandChoice.total}
+          limit={expandChoice.limit}
+          byType={expandChoice.byType}
+          onChoose={closeExpandChoice}
+          onCancel={() => closeExpandChoice(null)}
+        />
+      )}
       {clearConfirm && (
         <ConfirmDialog
           title={

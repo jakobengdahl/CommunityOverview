@@ -40,6 +40,12 @@ import {
 import { useRemotePositions } from '../hooks/useRemotePositions';
 import { useAnimatedLayout } from '../hooks/useAnimatedLayout';
 import { useViewportRequest } from '../hooks/useViewportRequest';
+import {
+  FIT_MAX_ZOOM,
+  awaitingMeasure,
+  boundsOfNodes,
+  viewportForVisibleArea,
+} from '../utils/fitViewport';
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
 import {
   applyLayout,
@@ -461,6 +467,9 @@ function GraphCanvasInner({
   marksLegendInsets,
   // { title, moveLabel, collapseLabel, expandLabel }; English defaults.
   marksLegendLabels = EMPTY_OBJECT,
+  // { top, right, bottom, left } px the host's chrome covers; fitting the view
+  // frames the nodes in the rest of the canvas.
+  fitViewInsets,
   pulsedNodeIds = EMPTY_OBJECT,
   clearGroupsFlag = false,
   onExpand,
@@ -1124,6 +1133,29 @@ function GraphCanvasInner({
     zoomOut,
   } = useReactFlow();
   useViewportRequest({ viewportRequest, fitBounds, setViewport });
+  // Every fit (initial, session switch, Fit view, focus, presentation) frames
+  // the nodes in the part of the canvas the host's chrome leaves visible, and
+  // never zooms past FIT_MAX_ZOOM. Read through a ref so the effects that fit
+  // do not re-run when an input changes identity.
+  const fitInputsRef = useRef(null);
+  fitInputsRef.current = { getFlowNodes, fitView, setViewport, fitViewInsets };
+  const fitToVisibleArea = useCallback((padding, duration) => {
+    const {
+      getFlowNodes: getAll,
+      fitView: fit,
+      setViewport: setVp,
+      fitViewInsets: insets,
+    } = fitInputsRef.current;
+    const bounds = boundsOfNodes(getAll?.());
+    const wrapper = reactFlowWrapper.current;
+    const width = wrapper?.clientWidth || 0;
+    const height = wrapper?.clientHeight || 0;
+    if (bounds && width > 0 && height > 0 && setVp) {
+      setVp(viewportForVisibleArea(bounds, { width, height, insets, padding }), { duration });
+    } else {
+      fit?.({ padding, duration, maxZoom: FIT_MAX_ZOOM });
+    }
+  }, []);
   // Read through refs (updated every render below) inside the freehand
   // pointer-capture effect instead of closing over these directly: some
   // `useReactFlow()` implementations (and this package's own test mocks)
@@ -1140,7 +1172,7 @@ function GraphCanvasInner({
   setViewportRef.current = setViewport;
   // Last session identity seen by the node-reconciliation effect and the
   // refit-on-switch effect. Seeded with the mount value so the very first render
-  // is not treated as a switch (mount already fits via the ReactFlow fitView prop).
+  // is not treated as a switch (mount fits once its nodes are measured, below).
   const lastSessionKeyRef = useRef(sessionKey);
   const fitOnSessionKeyRef = useRef(sessionKey);
   // The clear signal as the node-reconciliation effect last saw it.
@@ -1940,15 +1972,29 @@ function GraphCanvasInner({
   // Refit the view whenever the session identity changes so switching sessions
   // (e.g. via "recent sessions") frames the newly loaded content instead of
   // leaving the camera on the viewport of the session just left. The mount value
-  // is seeded into the ref, so the initial fit still comes from the ReactFlow
-  // fitView prop and this effect only reacts to real switches. Deferred a frame
-  // so the incoming nodes are committed to the flow before it fits to them.
+  // is seeded into the ref, so the initial fit still comes from the mount fit
+  // below and this effect only reacts to real switches. Deferred a frame so the
+  // incoming nodes are committed to the flow before it fits to them. A session
+  // with any card not measured by then (ReactFlow keeps the size of a node id
+  // the previous session shared) also gets the measured fit below.
+  const mountFitPendingRef = useRef(true);
   useEffect(() => {
     if (fitOnSessionKeyRef.current === sessionKey) return;
     fitOnSessionKeyRef.current = sessionKey;
-    const raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 800 }));
+    const raf = requestAnimationFrame(() => {
+      fitToVisibleArea(fitPadding, 800);
+      if (awaitingMeasure(fitInputsRef.current.getFlowNodes?.())) mountFitPendingRef.current = true;
+    });
     return () => cancelAnimationFrame(raf);
-  }, [sessionKey, fitView, fitPadding]);
+  }, [sessionKey, fitToVisibleArea, fitPadding]);
+
+  // The first fit, once the first nodes are measured: what ReactFlow's own
+  // fitView prop would do, but framed in the visible area and zoom-capped.
+  useEffect(() => {
+    if (!mountFitPendingRef.current || awaitingMeasure(nodes)) return;
+    mountFitPendingRef.current = false;
+    fitToVisibleArea(fitPadding, 800);
+  }, [nodes, fitToVisibleArea, fitPadding]);
 
   // The camera the user had before presenting, put back when they leave so the
   // presentation fit does not cost them their place. Keyed on `readOnly` alone
@@ -1969,17 +2015,17 @@ function GraphCanvasInner({
   // it lasts reframes it (entering browser fullscreen resizes after the switch).
   useEffect(() => {
     if (!readOnly) return undefined;
-    let raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 400 }));
+    let raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
     const refit = () => {
       cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 400 }));
+      raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
     };
     window.addEventListener('resize', refit);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', refit);
     };
-  }, [readOnly, fitView, fitPadding]);
+  }, [readOnly, fitToVisibleArea, fitPadding]);
 
   // Entering focus narrows the canvas to a handful of nodes and leaving it
   // widens back out; either way the camera has to reframe or the user is left
@@ -1989,9 +2035,9 @@ function GraphCanvasInner({
   useEffect(() => {
     if (fitOnFocusRef.current === activeFocusRootId) return undefined;
     fitOnFocusRef.current = activeFocusRootId;
-    const raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 400 }));
+    const raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
     return () => cancelAnimationFrame(raf);
-  }, [activeFocusRootId, fitView, fitPadding]);
+  }, [activeFocusRootId, fitToVisibleArea, fitPadding]);
 
   const enterFocusView = useCallback(
     (rootId) => {
@@ -5733,8 +5779,6 @@ function GraphCanvasInner({
             onDrop={readOnly ? undefined : onDrop}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            fitView
-            fitViewOptions={{ padding: fitPadding, duration: 800 }}
             minZoom={0.1}
             maxZoom={2}
             defaultEdgeOptions={{ animated: true, style: { strokeWidth: 2 } }}
@@ -5776,7 +5820,22 @@ function GraphCanvasInner({
             proOptions={{ hideAttribution: true }}
           >
             <Background color="#333" gap={16} />
-            {!isCompact && <Controls />}
+            {!isCompact && (
+              <Controls showFitView={false}>
+                {/* ReactFlow's own fit button cannot take the host's insets. */}
+                <button
+                  type="button"
+                  className="react-flow__controls-button react-flow__controls-fitview"
+                  onClick={() => fitToVisibleArea(fitPadding, 400)}
+                  title={compactFitViewLabel}
+                  aria-label={compactFitViewLabel}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 30" aria-hidden="true">
+                    <path d="M3.692 4.63c0-.53.4-.938.939-.938h5.215V0H4.708C2.13 0 0 2.054 0 4.63v5.216h3.692V4.631zM27.354 0h-5.2v3.692h5.17c.53 0 .984.4.984.939v5.215H32V4.631A4.624 4.624 0 0027.354 0zm.954 24.83c0 .532-.4.94-.939.94h-5.215v3.768h5.215c2.577 0 4.631-2.13 4.631-4.707v-5.139h-3.692v5.139zm-23.677.94c-.531 0-.939-.4-.939-.94v-5.138H0v5.139c0 2.577 2.13 4.707 4.708 4.707h5.138V25.77H4.631z" />
+                  </svg>
+                </button>
+              </Controls>
+            )}
             {showMinimap && !isCompact && (
               <MiniMap
                 nodeColor={(node) => node.data?.color || '#9CA3AF'}
@@ -5828,7 +5887,7 @@ function GraphCanvasInner({
               <button
                 type="button"
                 className="graph-compact-control"
-                onClick={() => fitView({ padding: fitPadding, duration: 400 })}
+                onClick={() => fitToVisibleArea(fitPadding, 400)}
                 aria-label={compactFitViewLabel}
                 title={compactFitViewLabel}
               >

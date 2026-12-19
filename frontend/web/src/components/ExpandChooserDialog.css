@@ -1,0 +1,49 @@
+.expand-chooser .confirm-dialog-content p {
+  margin-bottom: 12px;
+}
+
+.expand-chooser-types {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--co-border);
+  border-radius: var(--co-radius-md);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.expand-chooser-types legend {
+  padding: 0 4px;
+  color: var(--co-text-soft);
+  font-size: 13px;
+}
+
+.expand-chooser-types label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--co-text-strong);
+  cursor: pointer;
+}
+
+.expand-chooser-type {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.expand-chooser-count {
+  color: var(--co-text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.expand-chooser-types .confirm-dialog-button {
+  align-self: flex-end;
+  margin-top: 4px;
+}
+
+.expand-chooser-types .confirm-dialog-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

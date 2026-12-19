@@ -772,6 +772,14 @@
     "aria_kind_reference_broken": "broken target",
     "open_in_source_graph": "Open in source graph"
   },
+  "expand_chooser": {
+    "title": "Add {count} cards?",
+    "message": "{name} has {count} related cards that are not on the canvas yet.",
+    "by_type": "Or pick by relationship type",
+    "add_types": "Add selected types ({count})",
+    "add_first": "Add the first {count}",
+    "add_all": "Add all {count}"
+  },
   "annotation_toolbox": {
     "toggle_expand": "Add annotation",
     "toggle_collapse": "Collapse annotation toolbox",
