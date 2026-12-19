@@ -320,26 +320,31 @@ function ChatPanel({
     }
   };
 
-  const handleSend = async () => {
+  // `assistantText` is the draft as the assistant reads it (the command box
+  // expands its mentions to node references); the chat shows the draft.
+  const handleSend = async (assistantText) => {
     if ((!inputValue.trim() && !uploadedFile) || isProcessing) return;
 
     let messageContent = inputValue.trim();
+    let assistantContent =
+      typeof assistantText === 'string' ? assistantText.trim() : messageContent;
 
     if (uploadedFile) {
       const fileContext = t('chat.file_context', {
         filename: uploadedFile.filename,
         text: uploadedFile.text,
       });
-      messageContent = messageContent
-        ? messageContent + fileContext
-        : t('chat.analyze_document', { fileContext });
+      const withFile = (text) =>
+        text ? text + fileContext : t('chat.analyze_document', { fileContext });
+      messageContent = withFile(messageContent);
+      assistantContent = withFile(assistantContent);
     }
 
     // Extract Skill-node instructions (sent as system context, not shown in chat)
     const skillsContext = buildSkillsContext();
     // Append regular selected-node context to the user message (not shown in chat bubble)
     const selectionContext = buildSelectionContext();
-    const messageForLLM = selectionContext ? messageContent + selectionContext : messageContent;
+    const messageForLLM = selectionContext ? assistantContent + selectionContext : assistantContent;
 
     const activeSkillNodes = (selectedGraphNodes || []).filter(isSkillNode);
     const userMessage = {
