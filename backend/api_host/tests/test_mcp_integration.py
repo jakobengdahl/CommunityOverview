@@ -939,4 +939,4 @@ def test_requirements_pin_an_mcp_release_with_the_transport_body_limit():
         if line.split("#")[0].strip().startswith("mcp")
         and line.split("#")[0].strip()[3:4] in ("=", ">", "<", "~", "!", "")
     ]
-    assert pins == ["mcp>=2.3.0,<2.4"]
+    assert pins == ["mcp>=2.3.0,<3"]
