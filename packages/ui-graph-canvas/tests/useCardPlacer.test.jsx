@@ -54,6 +54,34 @@ describe('useCardPlacer', () => {
     expect(1120 * vp.zoom + vp.x).toBeLessThanOrEqual(600);
   });
 
+  it('resolves drawn assistant cards against the other cards only, and frames where they are headed', () => {
+    const anchor = cardNode('a', 100, 100);
+    // Both new cards are drawn stacked on the anchor, where the assistant put them.
+    const { cardPlacerRef, setViewport, draw } = setup([
+      anchor,
+      cardNode('n1', 100, 100),
+      cardNode('n2', 100, 100),
+    ]);
+    const positions = cardPlacerRef.current.resolve(
+      [
+        { id: 'n1', x: 100, y: 100 },
+        { id: 'n2', x: 100, y: 100 },
+      ],
+      { ignoreIds: ['n1', 'n2'] }
+    );
+    const rects = [anchor.position, positions.n1, positions.n2].map((p) => ({
+      ...p,
+      width: 220,
+      height: 100,
+    }));
+    rects.forEach((r, i) => rects.slice(i + 1).forEach((o) => expect(overlaps(r, o)).toBe(false)));
+
+    // Drawn far right, but on its way into view: the camera stays.
+    draw([anchor, cardNode('n1', 3000, 100)]);
+    cardPlacerRef.current.reveal(['n1'], [], null, { at: { n1: { x: 300, y: 300 } } });
+    expect(setViewport).not.toHaveBeenCalled();
+  });
+
   it('keeps placed-but-undrawn cards clear and reveals every waiting add once drawn', () => {
     const anchor = cardNode('a', 0, 0);
     const { cardPlacerRef, setViewport, draw } = setup([anchor]);

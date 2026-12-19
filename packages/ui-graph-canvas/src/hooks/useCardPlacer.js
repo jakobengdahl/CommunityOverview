@@ -7,6 +7,7 @@ import {
   freeModelRect,
   intersects,
   placeNearAnchor,
+  resolveGroupPlacement,
   revealViewport,
 } from '../utils/placement';
 
@@ -20,12 +21,17 @@ const RESERVE_MS = 60000;
 // Cards and groups are what new cards must not cover; annotations are not.
 const isObstacle = (n) => !n.hidden && (n.type === 'custom' || n.type === 'group');
 
-const rectOf = (n) => ({
-  x: (n.positionAbsolute ?? n.position).x,
-  y: (n.positionAbsolute ?? n.position).y,
-  width: n.width ?? DEFAULT_CARD_SIZE.width,
-  height: n.height ?? DEFAULT_CARD_SIZE.height,
-});
+// `at` holds where the session has a free card when the canvas may still be
+// moving it there (an arrange tweening); a grouped card keeps its drawn spot.
+const rectOf = (n, at = null) => {
+  const pos = (!n.parentId && at?.[n.id]) || n.positionAbsolute || n.position;
+  return {
+    x: pos.x,
+    y: pos.y,
+    width: n.width ?? DEFAULT_CARD_SIZE.width,
+    height: n.height ?? DEFAULT_CARD_SIZE.height,
+  };
+};
 
 /**
  * Publish `{ place, reveal }` on the host's `cardPlacerRef`, so every path that
@@ -40,13 +46,21 @@ const rectOf = (n) => ({
  *   `fixed` are new cards that already have a `_savedPosition`; they are not
  *   placed but kept clear of. A card placed but not laid out yet keeps its
  *   spot: a later place() avoids it, and gives the same card the same
- *   position while nothing laid out has moved onto it.
+ *   position while nothing laid out has moved onto it. `ignoreIds` are cards
+ *   already drawn that are being placed anew, so they are no obstacle; `at`
+ *   overrides positions as for rectOf.
+ * - `resolve(cards, { ignoreIds, at })` → `{ id: {x, y} }` for new cards that
+ *   come with positions of their own (`{id, x, y}`, an assistant's layout):
+ *   kept as arranged, shifted as a group and then one by one until none
+ *   overlaps another card (resolveGroupPlacement). A card drawn in a group
+ *   box is not moved and gets no position.
  * - `reveal(ids, anchorIds, onShown)` asks the host to draw those cards
  *   (`ensureDrawn(ids)`) and moves the camera as little as needed to show
  *   them and their anchors outside the chrome, once they are drawn; after
  *   PENDING_WAIT_MS it shows those that were. `onShown(drawnIds)` runs with
  *   that camera move, so a highlight plays while the cards are in view.
- *   Reveals waiting at the same time are all kept.
+ *   Reveals waiting at the same time are all kept. `{ at }` gives positions
+ *   the cards are on their way to, which the camera frames instead.
  *
  * `chromeInsets` are the screen px per side the host's floating chrome covers;
  * `sizeOf(node)` is a card's size when known before it is drawn, else null.
@@ -87,6 +101,28 @@ export function useCardPlacer({
     return rect?.width > 0 ? { width: rect.width, height: rect.height } : null;
   };
 
+  // The cards new ones must avoid, and the model rect the viewer sees; null
+  // while the host has no layout to read.
+  const readLayout = (ignoreIds, at) => {
+    const {
+      getFlowNodes,
+      getLayoutNodes,
+      getViewport: camera,
+      chromeInsets: insets,
+    } = live.current;
+    const read = getLayoutNodes || getFlowNodes;
+    if (!read) return null;
+    const layout = read() || [];
+    const existing = layout.filter((n) => isObstacle(n) && !ignoreIds.includes(n.id));
+    return {
+      layout,
+      existing,
+      existingRects: existing.map((n) => rectOf(n, at)),
+      // The focus view's camera frames its ego ring, not the layout placed into.
+      visibleRect: live.current.focusActive ? null : freeModelRect(camera?.(), paneSize(), insets),
+    };
+  };
+
   const tryReveal = () => {
     if (!pendingReveals.current.length) return;
     const { getFlowNodes: read, getViewport: camera, setViewport: move } = live.current;
@@ -106,11 +142,12 @@ export function useCardPlacer({
     });
     if (!ready.length) return;
     // Reveals that become ready together share one camera move.
-    const rects = ready
-      .flatMap((pending) => [...pending.ids, ...pending.anchorIds])
-      .map((id) => byId.get(id))
-      .filter(Boolean)
-      .map(rectOf);
+    const rects = ready.flatMap((pending) =>
+      [...pending.ids, ...pending.anchorIds]
+        .map((id) => byId.get(id))
+        .filter(Boolean)
+        .map((n) => rectOf(n, pending.at))
+    );
     const next = revealViewport({
       viewport: camera?.(),
       pane: paneSize(),
@@ -127,27 +164,16 @@ export function useCardPlacer({
   useEffect(() => {
     if (!cardPlacerRef) return undefined;
     const placer = {
-      place(newNodes, { anchorIds = [], fixed = [] } = {}) {
-        const {
-          getFlowNodes,
-          getLayoutNodes,
-          getViewport: camera,
-          chromeInsets: insets,
-        } = live.current;
-        const read = getLayoutNodes || getFlowNodes;
-        if (!read) return null;
-        const layout = read() || [];
-        const existing = layout.filter(isObstacle);
-        const known = new Set(layout.map((n) => n.id));
+      place(newNodes, { anchorIds = [], fixed = [], ignoreIds = [], at = null } = {}) {
+        const view = readLayout(ignoreIds, at);
+        if (!view) return null;
+        const { existing, existingRects, visibleRect } = view;
+        const known = new Set(view.layout.map((n) => n.id));
         const now = Date.now();
         for (const [id, r] of reserved.current) {
           if (known.has(id) || now > r.expires) reserved.current.delete(id);
         }
-        // The focus view's camera frames its ego ring, not the layout placed into.
-        const visibleRect = live.current.focusActive
-          ? null
-          : freeModelRect(camera?.(), paneSize(), insets);
-        const anchors = existing.filter((n) => anchorIds.includes(n.id)).map(rectOf);
+        const anchors = existing.filter((n) => anchorIds.includes(n.id)).map((n) => rectOf(n, at));
         let anchor;
         if (anchors.length === 1) [anchor] = anchors;
         else if (anchors.length > 1) {
@@ -159,7 +185,7 @@ export function useCardPlacer({
         } else {
           // The middle of the view, else of the layout: any start point gives
           // a free spot, the ring search only decides how close.
-          const around = visibleRect || boundingRect(existing.map(rectOf));
+          const around = visibleRect || boundingRect(existingRects);
           anchor = around
             ? {
                 x: around.x + around.width / 2,
@@ -169,7 +195,6 @@ export function useCardPlacer({
               }
             : { x: 0, y: 0, width: 0, height: 0 };
         }
-        const existingRects = existing.map(rectOf);
         // A spot is kept only while no laid-out card has moved onto it since
         // (removed and re-added, with another card dragged or added there).
         for (const n of newNodes) {
@@ -207,11 +232,45 @@ export function useCardPlacer({
         });
         return Object.fromEntries(placed);
       },
-      reveal(ids, anchorIds = [], onShown = null) {
+      resolve(cards, { ignoreIds = [], at = null } = {}) {
+        const view = readLayout(ignoreIds, at);
+        if (!view || !cards?.length) return null;
+        const drawn = new Map(view.layout.map((n) => [n.id, n]));
+        // A card in a group box stays where the box has it, as an obstacle.
+        const grouped = cards.filter((c) => drawn.get(c.id)?.parentId);
+        const free = cards.filter((c) => !drawn.get(c.id)?.parentId);
+        const sized = free.map((c) => {
+          const n = drawn.get(c.id);
+          const size = n
+            ? {
+                width: n.width ?? DEFAULT_CARD_SIZE.width,
+                height: n.height ?? DEFAULT_CARD_SIZE.height,
+              }
+            : live.current.sizeOf?.(c) || DEFAULT_CARD_SIZE;
+          return { id: c.id, x: c.x, y: c.y, ...size };
+        });
+        const now = Date.now();
+        const held = [...reserved.current]
+          .filter(([id, r]) => !drawn.has(id) && !ignoreIds.includes(id) && now <= r.expires)
+          .map(([, r]) => r.rect);
+        return Object.fromEntries(
+          resolveGroupPlacement({
+            cards: sized,
+            existing: [
+              ...view.existingRects,
+              ...held,
+              ...grouped.map((c) => rectOf(drawn.get(c.id))),
+            ],
+            visibleRect: view.visibleRect,
+          })
+        );
+      },
+      reveal(ids, anchorIds = [], onShown = null, { at = null } = {}) {
         if (!ids?.length) return;
         pendingReveals.current.push({
           ids,
           anchorIds,
+          at,
           onShown,
           expires: Date.now() + PENDING_WAIT_MS,
         });
