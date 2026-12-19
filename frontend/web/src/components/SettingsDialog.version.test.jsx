@@ -1,6 +1,6 @@
 // covers: frontend/web/src/components/SettingsDialog.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import SettingsDialog from './SettingsDialog';
 import { getBuildInfo } from '../buildInfo';
 import useGraphStore from '../store/graphStore';
@@ -100,5 +100,27 @@ describe('SettingsDialog access gating', () => {
       'href',
       `/auth/login?next=${encodeURIComponent('/web/?session=s1')}`
     );
+  });
+});
+
+describe('SettingsDialog Escape', () => {
+  it.each([
+    ['open', 'aria-expanded', 'true'],
+    ['loading', 'data-owns-escape', 'true'],
+  ])('leaves Escape to a %s suggestion list outside it, then closes on the next', (_, attr, on) => {
+    getBuildInfo.mockReturnValue({ version: '', sha: '' });
+    const onClose = vi.fn();
+    render(
+      <>
+        <textarea role="combobox" aria-expanded="false" {...{ [attr]: on }} />
+        <SettingsDialog stats={null} onClose={onClose} />
+      </>
+    );
+    const box = screen.getByRole('combobox');
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    box.removeAttribute(attr);
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
