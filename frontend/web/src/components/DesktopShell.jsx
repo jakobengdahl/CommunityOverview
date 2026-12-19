@@ -71,6 +71,7 @@ function DesktopShell({
         onSummonEveryone={onSummonEveryone}
         onEnterPresentation={onEnterFullscreen}
         onCopyLink={onCopySessionLink && ((id) => onCopySessionLink(id, { notify: false }))}
+        onRename={onRenameSession}
       />
       <SessionDrawer
         graphName={graphName}

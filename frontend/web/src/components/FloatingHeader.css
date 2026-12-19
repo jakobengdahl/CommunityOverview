@@ -203,9 +203,48 @@
   color: #ddd;
 }
 
+/* A labelled, outlined button: the bare icon went unnoticed by new users. */
+.floating-header-copy-link {
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid #444;
+  color: #ccc;
+  font: inherit;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
 .floating-header-copy-link:hover {
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
+}
+
+/* After the base rule: same specificity, so source order decides. */
+@media (max-width: 600px) {
+  .floating-header-share-label {
+    display: none;
+  }
+
+  .floating-header-copy-link {
+    padding: 4px;
+    border-color: transparent;
+  }
+}
+
+/* The title opens the rename dialog; it keeps the plain title look. */
+.floating-header-title-rename {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  user-select: none;
+  cursor: pointer;
+}
+
+.floating-header-title-rename:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 
 .floating-header-copy-link-wrap {
@@ -307,6 +346,13 @@
 }
 .app.session-drawer-open:not(.is-mobile) .floating-header-app-icon {
   display: none;
+}
+/* The docked drawer narrows the row: Share collapses to its icon. */
+.app.session-drawer-open:not(.is-mobile) .floating-header-share-label {
+  display: none;
+}
+.app.session-drawer-open:not(.is-mobile) .floating-header-copy-link {
+  padding: 4px;
 }
 .app.session-drawer-open:not(.is-mobile) .floating-header-session-id {
   min-width: 0;

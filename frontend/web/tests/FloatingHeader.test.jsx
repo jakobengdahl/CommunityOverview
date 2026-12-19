@@ -98,7 +98,7 @@ describe('FloatingHeader', () => {
     expect(screen.getByText('1626-9849')).toBeInTheDocument();
   });
 
-  it('copies the session link and confirms it briefly, only after a successful copy', async () => {
+  it('copies the session link from a labelled Share button, confirming only a successful copy', async () => {
     vi.useFakeTimers();
     const onCopyLink = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
     render(
@@ -106,7 +106,18 @@ describe('FloatingHeader', () => {
         <FloatingHeader sessionId="1626-9849" onCopyLink={onCopyLink} />
       </I18nProvider>
     );
-    const button = screen.getByRole('button', { name: en.header.copy_link });
+    const button = screen.getByRole('button', { name: en.header.share });
+    expect(button).toHaveAttribute('title', en.header.copy_link);
+    // A visible text label, not only an accessible name; CSS collapses it when narrow.
+    expect(button.querySelector('.floating-header-share-label')).toHaveTextContent(en.header.share);
+    const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
+    // The narrow collapse must follow the equally specific base rule, or it never applies.
+    const baseRule = css.search(/\n\.floating-header-copy-link\s*\{[^}]*border:\s*1px solid/);
+    const narrowRule = css.search(
+      /@media \(max-width: 600px\)\s*\{\s*\.floating-header-share-label\s*\{\s*display:\s*none;\s*\}\s*\.floating-header-copy-link\s*\{\s*padding:\s*4px;\s*border-color:\s*transparent;/
+    );
+    expect(baseRule).toBeGreaterThan(-1);
+    expect(narrowRule).toBeGreaterThan(baseRule);
     await act(async () => fireEvent.click(button));
     expect(screen.queryByRole('status')).toBeNull();
 
@@ -116,6 +127,25 @@ describe('FloatingHeader', () => {
     act(() => vi.advanceTimersByTime(2000));
     expect(screen.queryByRole('status')).toBeNull();
     vi.useRealTimers();
+  });
+
+  it('renames the session from the title only when a session and a rename handler exist', () => {
+    const onRename = vi.fn();
+    const header = (props) => (
+      <I18nProvider>
+        <FloatingHeader graphName="Graph" sessionName="My view" {...props} />
+      </I18nProvider>
+    );
+    const { rerender } = render(header({ onRename }));
+    expect(screen.queryByRole('button', { name: 'My view' })).toBeNull();
+
+    rerender(header({ onRename, sessionId: '1626-9849' }));
+    const title = screen.getByRole('button', { name: 'My view' });
+    // The tooltip carries the full name, which the ellipsis may hide.
+    expect(title).toHaveAttribute('title', 'My view');
+    expect(title).toHaveClass('floating-header-title', 'is-session-name');
+    fireEvent.click(title);
+    expect(onRename).toHaveBeenCalledWith('1626-9849');
   });
 
   it('falls back to the i18n default title when no title prop is given', () => {
