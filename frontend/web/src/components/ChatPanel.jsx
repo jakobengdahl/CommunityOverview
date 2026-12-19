@@ -8,6 +8,7 @@ import {
   Mortarboard,
 } from 'react-bootstrap-icons';
 import useGraphStore, { isStaleSessionEpoch } from '../store/graphStore';
+import { expectAddedCards } from '../utils/cardPlacement';
 import { useI18n } from '../i18n';
 import * as api from '../services/api';
 import ExpertAgentSelector from './ExpertAgentSelector';
@@ -117,6 +118,12 @@ function ChatPanel({
   useEffect(() => {
     setProgressSteps([]);
   }, [sessionEpoch]);
+
+  // A turn's view tools draw cards over the session stream before the reveal
+  // that settles them, so the canvas is told up front that they are an add.
+  useEffect(() => {
+    if (isProcessing) expectAddedCards();
+  }, [isProcessing]);
 
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);

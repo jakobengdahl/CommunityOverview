@@ -1803,8 +1803,16 @@ function GraphCanvasInner({
       }));
     return undrawn.length ? [...base, ...undrawn] : base;
   }, [activeFocusRootId, getFlowNodes, inputNodes, shapedCardSize]);
+  // The first fit waits for the first measured cards (see the mount fit). On a
+  // canvas that opened empty those come from an addition, which its reveal
+  // frames with the smallest camera move, so an add gives up the first fit.
+  const mountFitPendingRef = useRef(true);
+  const onCardsAdded = useCallback(() => {
+    if (!getFlowNodes()?.length) mountFitPendingRef.current = false;
+  }, [getFlowNodes]);
   const { revealing, offscreen, fitOffscreen, dismissOffscreen } = useCardPlacer({
     cardPlacerRef,
+    onAdd: onCardsAdded,
     nodes,
     getFlowNodes,
     getLayoutNodes,
@@ -2037,7 +2045,6 @@ function GraphCanvasInner({
   // incoming nodes are committed to the flow before it fits to them. A session
   // with any card not measured by then (ReactFlow keeps the size of a node id
   // the previous session shared) also gets the measured fit below.
-  const mountFitPendingRef = useRef(true);
   useEffect(() => {
     if (fitOnSessionKeyRef.current === sessionKey) return;
     fitOnSessionKeyRef.current = sessionKey;

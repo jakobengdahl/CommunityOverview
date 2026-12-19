@@ -228,7 +228,8 @@ otherwise pans first and zooms out only as far as needed — never so far that c
 becomes unreadable. If not all of them fit at that zoom, it shows the node you expanded
 and the new nodes nearest to it, and a small **N more off-screen — Fit** hint at the
 bottom of the canvas; **Fit** zooms out to show all of them. The new nodes pulse briefly
-so even a single one is easy to spot.
+so even a single one is easy to spot. The same holds for the first nodes added to an empty canvas, for
+example by the assistant: only opening a session frames all of its content.
 
 A card's name shows at most three lines; rest the pointer on the card for its full name
 and details. That tooltip opens after a short pause, never while new nodes are being

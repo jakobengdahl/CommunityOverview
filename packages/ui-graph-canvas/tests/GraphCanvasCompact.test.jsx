@@ -256,6 +256,35 @@ describe('desktop canvas defaults are unchanged', () => {
     );
   });
 
+  it('leaves the first cards of an addition into an empty canvas to its reveal, not a full fit', () => {
+    const size = (name, value) =>
+      vi.spyOn(HTMLElement.prototype, name, 'get').mockReturnValue(value);
+    size('clientWidth', 1000);
+    size('clientHeight', 600);
+    const props = { edges: [], compactMode: 'off', sessionKey: 'a' };
+    const arrive = (cardPlacerRef, announce) => {
+      hoisted.nodesState = [];
+      hoisted.liveNodes = [];
+      const { rerender } = render(
+        <GraphCanvas nodes={[]} cardPlacerRef={cardPlacerRef} {...props} />
+      );
+      if (announce) act(() => cardPlacerRef.current.expect());
+      hoisted.nodesState = measured([nodes[0]]);
+      hoisted.liveNodes = hoisted.nodesState;
+      rerender(<GraphCanvas nodes={[nodes[0]]} cardPlacerRef={cardPlacerRef} {...props} />);
+    };
+
+    arrive({ current: null }, true);
+    expect(hoisted.setViewport).not.toHaveBeenCalled();
+    expect(hoisted.fitView).not.toHaveBeenCalled();
+
+    // Control: cards that arrive with no add announced are a load, and fit.
+    cleanup();
+    arrive({ current: null }, false);
+    vi.restoreAllMocks();
+    expect(hoisted.setViewport).toHaveBeenCalledTimes(1);
+  });
+
   it('offers no focus control at all, so nothing about desktop selection changes', () => {
     render(<GraphCanvas nodes={nodes} edges={edges} compactMode="off" />);
     selectNodes([{ id: 'node-1', type: 'custom' }]);

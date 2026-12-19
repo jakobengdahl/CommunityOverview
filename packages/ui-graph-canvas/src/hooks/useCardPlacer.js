@@ -67,6 +67,11 @@ const centreOf = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
  *   that camera move, so a highlight plays while the cards are in view.
  *   Reveals waiting at the same time are all kept. `{ at }` gives positions
  *   the cards are on their way to, which the camera frames instead.
+ * - `expect()` says cards are about to be added by a path that draws them
+ *   before it calls the placer (an assistant turn writing the session).
+ *
+ * Every call above, and `expect()`, runs `onAdd()`: the host's cue that the
+ * cards arriving next are an addition, whose reveal frames them, not a load.
  *
  * Returns `{ revealing, offscreen, fitOffscreen, dismissOffscreen }`:
  * `revealing` is true from a reveal() until its cards have been shown and
@@ -89,6 +94,7 @@ export function useCardPlacer({
   sizeOf = null,
   getLayoutNodes = null,
   ensureDrawn = null,
+  onAdd = null,
 }) {
   const live = useRef({});
   // Declared first so it runs before the reveal effect below on every render.
@@ -102,6 +108,7 @@ export function useCardPlacer({
       chromeInsets,
       focusActive,
       sizeOf,
+      onAdd,
     };
   });
   const pendingReveals = useRef([]);
@@ -238,6 +245,7 @@ export function useCardPlacer({
     if (!cardPlacerRef) return undefined;
     const placer = {
       place(cards, { anchorIds = [], fixed: given = [], ignoreIds = [], at = null } = {}) {
+        live.current.onAdd?.();
         const view = readLayout(ignoreIds, at);
         if (!view) return null;
         const { existing, visibleRect } = view;
@@ -320,6 +328,7 @@ export function useCardPlacer({
         return { ...Object.fromEntries(placed), ...boxed };
       },
       resolve(cards, { ignoreIds = [], at = null } = {}) {
+        live.current.onAdd?.();
         const view = readLayout(ignoreIds, at);
         if (!view || !cards?.length) return null;
         const drawn = new Map(view.layout.map((n) => [n.id, n]));
@@ -362,6 +371,7 @@ export function useCardPlacer({
       },
       reveal(ids, anchorIds = [], onShown = null, { at = null } = {}) {
         if (!ids?.length) return;
+        live.current.onAdd?.();
         clearTimeout(settleTimer.current);
         setRevealing(true);
         pendingReveals.current.push({
@@ -379,6 +389,9 @@ export function useCardPlacer({
           tryReveal();
         }, PENDING_WAIT_MS + 1);
         timers.current.add(timer);
+      },
+      expect() {
+        live.current.onAdd?.();
       },
     };
     cardPlacerRef.current = placer;
