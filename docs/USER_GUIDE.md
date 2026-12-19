@@ -226,6 +226,18 @@ briefly so even a single one is easy to spot.
 
 A card's name shows at most three lines; hover the card for its full name.
 
+When **Expand** (or a card's **+** button) would add more than 15 new cards, a small
+dialog asks first: **Add all**, **Add the first 15** (in the order the graph returns
+them), or tick one or more relationship types — each listed with how many cards it
+reaches — and add only those. Cancel adds nothing. An installation can change the
+number with `presentation.expand_neighbour_threshold` ([PROFILES.md](PROFILES.md)).
+
+**Fit view** (the frame button among the zoom controls), opening the canvas and
+switching or reopening a session all frame the cards in the part of the canvas the
+toolbar and the chat panel leave visible (the chat panel counts only while it is open),
+and never zoom in past natural size, so a session with a single card shows it at
+normal size rather than filling the screen.
+
 ![Context menu](images/context-menu.png)
 *Context menu on a ProductionSolution node. "Open in SSPCloud" is a custom action defined in the schema's `context_menu` configuration.*
 

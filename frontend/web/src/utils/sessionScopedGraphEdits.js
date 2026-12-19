@@ -253,6 +253,86 @@ export async function persistNewNodes({
   return true;
 }
 
+// How many new neighbours an expand adds without asking, unless the
+// presentation config sets `expand_neighbour_threshold`.
+export const DEFAULT_EXPAND_THRESHOLD = 15;
+
+/**
+ * The relationship types that link `anchorId` to each of `neighbourIds`, with
+ * how many of those neighbours each type reaches, most first. A neighbour
+ * linked by two types counts under both.
+ */
+export function neighbourCountsByType(anchorId, neighbourIds, edges) {
+  const wanted = new Set(neighbourIds);
+  const byType = new Map();
+  for (const e of edges || []) {
+    const other = e.source === anchorId ? e.target : e.target === anchorId ? e.source : null;
+    if (other === null || !wanted.has(other) || !e.type) continue;
+    if (!byType.has(e.type)) byType.set(e.type, new Set());
+    byType.get(e.type).add(other);
+  }
+  return [...byType]
+    .map(([type, ids]) => ({ type, count: ids.size }))
+    .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+}
+
+/**
+ * The ids of the new neighbours a chooser answer keeps: `{ mode: 'all' }`,
+ * `{ mode: 'first', limit }` in the order the API returned them, or
+ * `{ mode: 'types', types }` for those linked to the anchor by any of `types`.
+ */
+export function pickNeighbours(choice, { anchorId, neighbourIds, edges }) {
+  if (choice.mode === 'first') return new Set(neighbourIds.slice(0, choice.limit));
+  if (choice.mode === 'types') {
+    const types = new Set(choice.types);
+    const wanted = new Set(neighbourIds);
+    const picked = new Set();
+    for (const e of edges || []) {
+      if (!types.has(e.type)) continue;
+      const other = e.source === anchorId ? e.target : e.target === anchorId ? e.source : null;
+      if (other !== null && wanted.has(other)) picked.add(other);
+    }
+    return picked;
+  }
+  return new Set(neighbourIds);
+}
+
+/**
+ * A `chooseNeighbours` that asks one expand at a time: `show` gets the options
+ * plus a numbered `id` and `resolve`, and the next expand's question waits
+ * until that one is answered, so two expands in flight are both offered
+ * instead of one replacing the other. Answering calls `show(null)` before the
+ * next question is shown; a second answer to the same question is ignored.
+ * When its turn comes a queued question is rebuilt with `options.refresh()`,
+ * since an earlier answer may have changed the canvas; null there means it no
+ * longer needs asking and resolves to `{ mode: 'all' }`.
+ */
+export function serialChooser(show) {
+  let tail = Promise.resolve();
+  let seq = 0;
+  return ({ refresh, ...asked }) => {
+    const answer = tail.then(() => {
+      const options = refresh ? refresh() : asked;
+      if (!options) return { mode: 'all' };
+      return new Promise((resolve) => {
+        let open = true;
+        show({
+          ...options,
+          id: ++seq,
+          resolve: (choice) => {
+            if (!open) return;
+            open = false;
+            show(null);
+            resolve(choice);
+          },
+        });
+      });
+    });
+    tail = answer.catch(() => {});
+    return answer;
+  };
+}
+
 /**
  * Add a node's neighbours to this canvas.
  *
@@ -260,11 +340,20 @@ export async function persistNewNodes({
  * off a node on the canvas it was asked from: after a switch that canvas is
  * gone, and after a clear the anchor is, so the neighbours would land unattached.
  *
+ * More than `threshold` new neighbours asks `chooseNeighbours` which to add
+ * first; the same staleness rules apply once it answers.
+ *
  * @param {Object} params
  * @param {string} params.nodeId  The node to expand.
  * @param {Function} params.getRelatedNodes  API call: fetch the neighbourhood.
  * @param {Function} params.addNodesToVisualization  Store action: add to the canvas.
  * @param {Function} params.showNotification  Surface the outcome to the user.
+ * @param {number} [params.threshold]  New neighbours added without asking.
+ * @param {Function} [params.chooseNeighbours]  Called with
+ *   `{ anchorId, total, limit, byType, refresh }`, where `refresh()` rebuilds
+ *   that question from the current canvas (null once it needs no asking);
+ *   resolves to a `pickNeighbours` choice, or null to add nothing. Without it
+ *   everything is added.
  * @returns {Promise<boolean>} Whether the result was applied (or reported as empty).
  */
 export async function expandNode({
@@ -272,25 +361,46 @@ export async function expandNode({
   getRelatedNodes,
   addNodesToVisualization,
   showNotification,
+  threshold = DEFAULT_EXPAND_THRESHOLD,
+  chooseNeighbours,
 }) {
   const scope = captureCanvasScope();
+  const anchorGone = () =>
+    scope.sessionChanged() || !useGraphStore.getState().nodes.some((n) => n.id === nodeId);
   try {
     const result = await getRelatedNodes(nodeId, { depth: 1 });
-    if (scope.sessionChanged()) return false;
-    const { nodes } = useGraphStore.getState();
-    if (!nodes.some((n) => n.id === nodeId)) return false;
+    if (anchorGone()) return false;
     if (result.nodes && result.nodes.length > 0) {
-      const existingIds = new Set(nodes.map((n) => n.id));
-      const newCount = result.nodes.filter((n) => !existingIds.has(n.id)).length;
+      const onCanvas = () => new Set(useGraphStore.getState().nodes.map((n) => n.id));
+      const newIds = (present) => result.nodes.map((n) => n.id).filter((id) => !present.has(id));
+      let existingIds = onCanvas();
+      let nodes = result.nodes;
+      let edges = result.edges || [];
+      // Rebuilt against the canvas when asked, as an earlier expand may have
+      // added some of these neighbours meanwhile.
+      const question = () => {
+        if (anchorGone()) return null;
+        const ids = newIds(onCanvas());
+        if (ids.length <= threshold) return null;
+        const byType = neighbourCountsByType(nodeId, ids, edges);
+        return { anchorId: nodeId, total: ids.length, limit: threshold, byType };
+      };
+      const asked = chooseNeighbours && question();
+      if (asked) {
+        const choice = await chooseNeighbours({ ...asked, refresh: question });
+        if (!choice || anchorGone()) return false;
+        existingIds = onCanvas();
+        const neighbourIds = newIds(existingIds);
+        const picked = pickNeighbours(choice, { anchorId: nodeId, neighbourIds, edges });
+        const kept = (id) => existingIds.has(id) || picked.has(id);
+        nodes = nodes.filter((n) => kept(n.id));
+        edges = edges.filter((e) => kept(e.source) && kept(e.target));
+      }
+      const newCount = nodes.filter((n) => !existingIds.has(n.id)).length;
       publishMembership(
         'nodes_added',
-        result.nodes.map((n) => n.id),
-        {
-          nodes: result.nodes,
-          edges: result.edges || [],
-          draw: addNodesToVisualization,
-          placeNear: { ids: [nodeId] },
-        }
+        nodes.map((n) => n.id),
+        { nodes, edges, draw: addNodesToVisualization, placeNear: { ids: [nodeId] } }
       );
       if (newCount > 0) {
         showNotification('success', `Added ${newCount} new node${newCount !== 1 ? 's' : ''}`);

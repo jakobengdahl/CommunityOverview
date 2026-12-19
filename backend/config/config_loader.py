@@ -403,6 +403,9 @@ _CSS_COLOR = re.compile(
 _CSS_COLOR_MAX_LEN = 64
 
 
+DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD = 15
+
+
 class PresentationConfig(BaseModel):
     """Presentation configuration for UI and prompts."""
 
@@ -418,6 +421,9 @@ class PresentationConfig(BaseModel):
     default_chat_collapsed: bool = False
     # Whether the web UI offers its first-run guide over an empty canvas.
     first_run_guide: bool = True
+    # Expanding a card that would add more new neighbours than this asks the
+    # user which ones to add instead of adding them all at once.
+    expand_neighbour_threshold: int = DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD
     # Whether the web UI's main menu shows the "Powered by CommunityOverview" link.
     powered_by_link: bool = True
     language_policy: LanguagePolicyConfig = Field(default_factory=LanguagePolicyConfig)
@@ -427,6 +433,19 @@ class PresentationConfig(BaseModel):
     capabilities: List[CapabilityConfig] = Field(default_factory=list)
     guides: List[GuideConfig] = Field(default_factory=list)
     theme: Dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("expand_neighbour_threshold", mode="before")
+    @classmethod
+    def _default_invalid_threshold(cls, v: Any) -> int:
+        """Fall back to the default instead of failing the whole config."""
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 1:
+            return v
+        logger.warning(
+            "presentation.expand_neighbour_threshold must be a positive integer; "
+            "using %d",
+            DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD,
+        )
+        return DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD
 
     @field_validator("theme", mode="before")
     @classmethod
@@ -1065,6 +1084,7 @@ def get_presentation() -> Dict[str, Any]:
     - default_chat_collapsed: Whether the assistant panel starts collapsed
       for a visitor with no stored preference of their own
     - first_run_guide: Whether the web UI offers its first-run guide
+    - expand_neighbour_threshold: New neighbours an expand adds without asking
     - powered_by_link: Whether the web UI's main menu links to the project
     - theme: Design-token overrides for the web UI (keys in THEME_KEYS)
     """
@@ -1087,6 +1107,7 @@ def get_presentation() -> Dict[str, Any]:
         "default_language": pres.default_language,
         "default_chat_collapsed": pres.default_chat_collapsed,
         "first_run_guide": pres.first_run_guide,
+        "expand_neighbour_threshold": pres.expand_neighbour_threshold,
         "powered_by_link": pres.powered_by_link,
         "language_policy": pres.language_policy.model_dump(),
         "widget_url": pres.widget_url,
