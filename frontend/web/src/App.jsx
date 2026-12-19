@@ -14,6 +14,7 @@ import MobileShell from './components/MobileShell';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
 import FirstRunGuide, { useFirstRunGuide } from './components/FirstRunGuide';
+import ContinueSessionPanel, { useContinueSessionPanel } from './components/ContinueSessionPanel';
 import ActivityDrawer from './components/ActivityDrawer';
 import AppDialogs from './components/AppDialogs';
 import NodeAppearanceDialog, { appearanceOperation } from './components/NodeAppearanceDialog';
@@ -74,7 +75,7 @@ import { createAnnotationChangeScheduler } from './utils/annotationChangeSchedul
 import { prepareTemplateCapture } from './utils/templateCapture';
 import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
-import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
+import { hasCanvasContent, shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
 import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
 import { applyTheme } from './utils/theme';
@@ -119,6 +120,11 @@ function readNodeForRemoteOp(nodeId) {
 const _urlParams = new URLSearchParams(window.location.search);
 const _collectShortName = _urlParams.get('collect');
 const _akcShortName = _urlParams.get('akc');
+// Opened without a link that decides what the canvas shows: only then are
+// recent sessions offered to continue.
+const _openedWithoutLink = !['session', 'view', 'node', 'akc', 'collect'].some((key) =>
+  _urlParams.get(key)
+);
 
 // Reflect the active session id in the URL so it can be shared/bookmarked
 // (design 3.6). replaceState avoids polluting history on every switch.
@@ -327,6 +333,11 @@ function App() {
     setSessionIdState(id);
   }, []);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Set once the user switches session: the continue panel then has done its job.
+  const [userSwitchedSession, setUserSwitchedSession] = useState(false);
+  // Annotations and group boxes live only in the canvas, never in the graph
+  // store, so the last snapshot is where App learns the canvas holds them.
+  const [canvasHasAnnotations, setCanvasHasAnnotations] = useState(false);
   // Independent viewport signals (WAVE 0 mobile-shell enabler) — isMobile is a
   // width breakpoint, isCoarsePointer is an input-type signal; neither implies
   // the other (e.g. a touch-enabled laptop is coarse but not mobile-width).
@@ -358,11 +369,33 @@ function App() {
   const [clearConfirm, setClearConfirm] = useState(null);
   const [sessionsVersion, setSessionsVersion] = useState(0);
   const sessions = useMemo(() => sessionStore.listSessions(), [sessionsVersion]);
+  // Entries saved before the store recorded content stay unlisted until the
+  // server says whether they hold any; a gone session (404) never will.
+  useEffect(() => {
+    sessionStore.unsettledSessionIds().forEach((id) => {
+      api.getSession(id).then(
+        (payload) => {
+          sessionStore.settleSession(
+            id,
+            Boolean(payload?.state?.node_refs?.length || payload?.state?.annotations?.length)
+          );
+          setSessionsVersion((v) => v + 1);
+        },
+        (error) => {
+          if (error?.status !== 404) return;
+          sessionStore.settleSession(id, false);
+          setSessionsVersion((v) => v + 1);
+        }
+      );
+    });
+  }, []);
   // A session is "named" once the user has given it a title; the clear-board
   // guard treats named boards as worth protecting (unnamed ones clear freely).
+  // Read from the whole index: a named session is not listed until it has
+  // content, but its title still shows.
   const currentSessionName = useMemo(
-    () => sessions.find((s) => s.id === sessionId)?.name || '',
-    [sessions, sessionId]
+    () => sessionStore.getSession(sessionId)?.name || '',
+    [sessionsVersion, sessionId] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // ── Realtime sync (design step 6) ───────────────────────────────────────
@@ -1513,7 +1546,9 @@ function App() {
     let settleBootstrapWait;
     if (sessionStore.isValidSessionId(urlSession)) {
       markModeUnknown(urlSession);
-      sessionStore.touchSession(urlSession);
+      // Listed only once the load finds content: a link to a session that was
+      // never filled (or no longer exists) is not one to return to.
+      sessionStore.touchSession(urlSession, { empty: true });
       // This id came in via a ?session= deep link, so a 404 means the linked
       // session is gone/expired (not a brand-new local one) — surface it rather
       // than silently opening an empty canvas (contract §5.3).
@@ -1538,6 +1573,13 @@ function App() {
       });
       // Bound the wait even if fetch never settles. Invalidate the load itself
       // too, so a late reply cannot undo later canvas changes.
+      load
+        .then((hasContent) => {
+          if (!hasContent) return;
+          sessionStore.touchSession(urlSession);
+          setSessionsVersion((v) => v + 1);
+        })
+        .catch(() => {});
       urlSessionBootstrapRef.current = Promise.race([
         load,
         new Promise((resolve) => {
@@ -2063,6 +2105,12 @@ function App() {
     (viewData) => {
       const state = useGraphStore.getState();
       const targetId = sessionId;
+      setCanvasHasAnnotations(
+        hasCanvasContent({
+          annotationCount: viewData?.annotations?.length ?? 0,
+          groupCount: viewData?.groups?.length ?? 0,
+        })
+      );
       // Suppress only while the session has never materialised server-side: an
       // empty, never-edited session must not register (D13).
       //
@@ -2118,7 +2166,9 @@ function App() {
       // behaviour of step 4 (an empty, never-edited session never connects).
       const sync = ensureSyncConnected(targetId);
       sync?.syncState(nextState);
-      sessionStore.touchSession(targetId);
+      sessionStore.touchSession(targetId, {
+        empty: !nextState.node_refs.length && !nextState.annotations.length,
+      });
       setSessionsVersion((v) => v + 1);
     },
     [sessionId, ensureSyncConnected, isSessionMaterialized]
@@ -2878,7 +2928,7 @@ function App() {
             await loadSessionFromServer(created.id, { eagerConnect: true });
             setSessionId(created.id);
             reflectSessionUrl(created.id);
-            sessionStore.touchSession(created.id);
+            sessionStore.touchSession(created.id, { empty: true });
             forgetStagedSession(deletedId);
             return true;
           } catch (error) {
@@ -2906,7 +2956,7 @@ function App() {
         await loadSessionFromServer(created.id, { eagerConnect: true });
         setSessionId(created.id);
         reflectSessionUrl(created.id);
-        sessionStore.touchSession(created.id);
+        sessionStore.touchSession(created.id, { empty: true });
         forgetStagedSession(deletedId);
         return true;
       } catch (error) {
@@ -3028,7 +3078,7 @@ function App() {
       // connects now, so the first staged change shows as it happens.
       setSessionId(created.id);
       reflectSessionUrl(created.id);
-      sessionStore.touchSession(created.id);
+      sessionStore.touchSession(created.id, { empty: true });
       setSessionsVersion((v) => v + 1);
       ensureSyncConnected(created.id)?.setBaseline(
         {},
@@ -3314,12 +3364,14 @@ function App() {
   // the URL) and load the target's canvas from the server.
   const switchToSession = useCallback(
     (targetId, { register = true, eagerConnect = false, onMissing } = {}) => {
+      // A retry of the current session (onRetryMode) is no switch away from it.
+      if (targetId !== sessionIdRef.current) setUserSwitchedSession(true);
       requestSessionSnapshot(async () => {
         try {
-          await loadSessionFromServer(targetId, { eagerConnect, onMissing });
+          const hasContent = await loadSessionFromServer(targetId, { eagerConnect, onMissing });
           setSessionId(targetId);
           reflectSessionUrl(targetId);
-          if (register) sessionStore.touchSession(targetId);
+          if (register) sessionStore.touchSession(targetId, { empty: !hasContent });
           setSessionsVersion((v) => v + 1);
         } catch {
           showNotification('error', t('sessions.connect_error'));
@@ -3354,7 +3406,7 @@ function App() {
           await new Promise((resolve) => requestSessionSnapshot(resolve));
           await syncRef.current?.flushPending();
         }
-        const source = sessionStore.listSessions().find((entry) => entry.id === targetId);
+        const source = sessionStore.getSession(targetId);
         const created = await api.copySession(
           targetId,
           // The server caps session names at 200 code points; slicing UTF-16
@@ -3967,18 +4019,27 @@ function App() {
 
   const handleRequestRenameSession = useCallback(
     (id) => {
-      const entry = sessions.find((s) => s.id === id);
+      const entry = sessionStore.getSession(id);
       setRenameDialog({ id, name: entry?.name || '' });
     },
-    [sessions, setRenameDialog]
+    [setRenameDialog]
   );
   const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
   const interactiveGuideActive = useGraphStore((state) => state.guide.isActive);
+  const continuePanel = useContinueSessionPanel({
+    // Not while the session drawer is open: it lists the same sessions.
+    enabled: _openedWithoutLink && !interactiveGuideActive && !drawerOpen && !userSwitchedSession,
+    sessions,
+    currentSessionId: sessionId,
+    canvasEmpty: nodes.length === 0 && !canvasHasAnnotations,
+  });
+  const { dismiss: dismissContinuePanel } = continuePanel;
   const firstRunGuide = useFirstRunGuide({
     // Off until the presentation has loaded, so an installation that turns it
     // off never flashes it.
     enabled: !!presentation && presentation.first_run_guide !== false && !interactiveGuideActive,
     canvasEmpty: nodes.length === 0,
+    returning: continuePanel.returning,
   });
   const { reopen: reopenFirstRunGuide } = firstRunGuide;
   const handleOpenFirstRunGuide = useCallback(() => {
@@ -4715,6 +4776,13 @@ function App() {
       />
 
       <GuideOverlay />
+      {continuePanel.visible && !firstRunGuide.visible && (
+        <ContinueSessionPanel
+          sessions={continuePanel.sessions}
+          onOpenSession={handleSelectSession}
+          onStartNew={dismissContinuePanel}
+        />
+      )}
       {firstRunGuide.visible && (
         <FirstRunGuide
           onDismiss={firstRunGuide.dismiss}
