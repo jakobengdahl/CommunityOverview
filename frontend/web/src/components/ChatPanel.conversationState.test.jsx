@@ -391,6 +391,37 @@ describe('ChatPanel conversation state', () => {
     vi.restoreAllMocks();
   });
 
+  it('a turn after a capped restore sends the full history its signed state covers', async () => {
+    reloadInto('s-cap');
+    const earlier = Array.from({ length: 60 }, (_, i) => ({
+      id: `m${i}`,
+      role: i % 2 ? 'assistant' : 'user',
+      content: `message ${i}`,
+    }));
+    useGraphStore.setState({ chatMessages: [welcome, ...earlier] });
+    conversationStates.set(useGraphStore.getState().chatConversationId, {
+      state: 'state-60',
+      id: 'srv-cap',
+    });
+    useGraphStore.getState().addChatMessage({ id: 'm60', role: 'user', content: 'message 60' });
+    useGraphStore
+      .getState()
+      .addChatMessage({ id: 'm61', role: 'assistant', content: 'message 61' });
+
+    reloadInto('s-cap');
+    global.fetch.mockResolvedValueOnce(streamed({ content: 'ok' }));
+    render(<ChatPanel />);
+    expect(screen.queryByText('message 0')).toBeNull();
+    await send('next');
+    await screen.findByText('ok');
+    const body = sentBody(0);
+    expect(body.conversation_state).toBe('state-60');
+    expect(body.messages.map((m) => m.content)).toEqual([
+      ...Array.from({ length: 62 }, (_, i) => `message ${i}`),
+      'next',
+    ]);
+  });
+
   it('New conversation forgets the stored thread so a reload starts empty', async () => {
     reloadInto('s-new');
     global.fetch.mockResolvedValueOnce(streamed({ content: 'hello', conversation_state: 's-1' }));
