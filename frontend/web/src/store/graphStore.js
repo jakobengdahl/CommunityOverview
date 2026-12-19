@@ -431,7 +431,13 @@ const useGraphStore = create((set, get) => ({
       if (placed.reveal) {
         const drawn = onDrawn;
         onDrawn = () => {
-          placed.reveal(get().pulseNode);
+          // Only the cards that reached the view: the session can drop some
+          // (membership changed meanwhile), and a reveal waits for every id.
+          const { nodes: inView, pulseNode } = get();
+          placed.reveal(
+            pulseNode,
+            inView.map((n) => n.id)
+          );
           drawn?.();
         };
       }

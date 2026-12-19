@@ -276,22 +276,32 @@ describe('graphStore.publishMembership placeNear', () => {
     useGraphStore.setState({ nodes: [], edges: [], selectedGraphNodes: [] });
   });
 
-  it('sends the cards placed at their anchor and reveals them once drawn', () => {
-    const placer = { place: vi.fn(() => ({ n: { x: 3, y: 4 } })), reveal: vi.fn() };
+  it('sends the cards placed at their anchor and reveals only those the session drew', () => {
+    const placer = {
+      place: vi.fn(() => ({ n: { x: 3, y: 4 }, m: { x: 5, y: 6 } })),
+      reveal: vi.fn(),
+    };
     setCardPlacerRef({ current: placer });
     const publisher = vi.fn(() => true);
     useGraphStore.getState().setMembershipPublisher(publisher);
     useGraphStore.setState({ nodes: [{ id: 'a' }], edges: [], selectedGraphNodes: [] });
 
-    useGraphStore.getState().publishMembership('nodes_added', ['a', 'n'], {
-      nodes: [{ id: 'a' }, { id: 'n' }],
+    useGraphStore.getState().publishMembership('nodes_added', ['a', 'n', 'm'], {
+      nodes: [{ id: 'a' }, { id: 'n' }, { id: 'm' }],
       placeNear: { ids: ['a'] },
     });
     const [, , sent] = publisher.mock.calls[0];
-    expect(sent.nodes).toEqual([{ id: 'a' }, { id: 'n', _savedPosition: { x: 3, y: 4 } }]);
+    expect(sent.nodes).toEqual([
+      { id: 'a' },
+      { id: 'n', _savedPosition: { x: 3, y: 4 } },
+      { id: 'm', _savedPosition: { x: 5, y: 6 } },
+    ]);
     expect(placer.reveal).not.toHaveBeenCalled();
+    // The broadcast drew `n` only: `m` left the session meanwhile.
+    useGraphStore.setState({ nodes: [{ id: 'a' }, { id: 'n' }] });
     sent.onDrawn();
     expect(placer.reveal).toHaveBeenCalledWith(['n'], ['a']);
+    expect(useGraphStore.getState().pulsedNodeIds.m).toBeUndefined();
     expect(useGraphStore.getState().pulsedNodeIds.n).toBeDefined();
   });
 });

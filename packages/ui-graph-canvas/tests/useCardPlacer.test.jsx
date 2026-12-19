@@ -11,16 +11,19 @@ const cardNode = (id, x, y) => ({
   height: 100,
 });
 
-function setup(initialFlow, { focusActive = false } = {}) {
+function setup(initialFlow, { focusActive = false, layout = null, pane = 1000 } = {}) {
   let flow = initialFlow;
   const cardPlacerRef = { current: null };
   const setViewport = vi.fn();
+  const ensureDrawn = vi.fn();
   const props = {
     cardPlacerRef,
     getFlowNodes: () => flow,
+    getLayoutNodes: layout && (() => layout),
+    ensureDrawn,
     getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
     setViewport,
-    wrapperRef: { current: { getBoundingClientRect: () => ({ width: 1000, height: 800 }) } },
+    wrapperRef: { current: { getBoundingClientRect: () => ({ width: pane, height: 800 }) } },
     chromeInsets: { top: 0, right: 400, bottom: 0, left: 0 },
     focusActive,
   };
@@ -29,8 +32,11 @@ function setup(initialFlow, { focusActive = false } = {}) {
     flow = next;
     hook.rerender({ ...props, nodes: next });
   };
-  return { cardPlacerRef, setViewport, draw };
+  return { cardPlacerRef, setViewport, ensureDrawn, draw };
 }
+
+const overlaps = (r, o) =>
+  r.x < o.x + o.width && o.x < r.x + r.width && r.y < o.y + o.height && o.y < r.y + r.height;
 
 describe('useCardPlacer', () => {
   it('places beside the anchor card and reveals the card once it is drawn', () => {
@@ -57,18 +63,7 @@ describe('useCardPlacer', () => {
     const second = placer.place([{ id: 'q' }, { id: 'r' }], { anchorIds: ['a'] });
     expect(second.q).toEqual(first.q);
     const rects = [first.p, first.q, second.r].map((p) => ({ ...p, width: 250, height: 150 }));
-    rects.forEach((r, i) =>
-      rects
-        .slice(i + 1)
-        .forEach((o) =>
-          expect(
-            r.x < o.x + o.width &&
-              o.x < r.x + r.width &&
-              r.y < o.y + o.height &&
-              o.y < r.y + r.height
-          ).toBe(false)
-        )
-    );
+    rects.forEach((r, i) => rects.slice(i + 1).forEach((o) => expect(overlaps(r, o)).toBe(false)));
 
     placer.reveal(['p', 'q'], ['a']);
     placer.reveal(['r'], ['a']);
@@ -82,8 +77,38 @@ describe('useCardPlacer', () => {
     expect(setViewport).toHaveBeenCalledTimes(2);
   });
 
-  it('places nothing while the focus view is shown', () => {
-    const { cardPlacerRef } = setup([cardNode('a', 0, 0)], { focusActive: true });
-    expect(cardPlacerRef.current.place([{ id: 'n' }], { anchorIds: ['a'] })).toBeNull();
+  it('reveals the drawn cards of an add once its wait is over and asks for all to be drawn', () => {
+    vi.useFakeTimers();
+    try {
+      const anchor = cardNode('a', 0, 0);
+      const { cardPlacerRef, setViewport, ensureDrawn, draw } = setup([anchor]);
+      cardPlacerRef.current.reveal(['n', 'gone'], ['a']);
+      expect(ensureDrawn).toHaveBeenCalledWith(['n', 'gone']);
+      draw([anchor, cardNode('n', 2000, 0)]);
+      expect(setViewport).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(6000);
+      expect(setViewport).toHaveBeenCalledTimes(1);
+      const [vp] = setViewport.mock.calls[0];
+      expect(2220 * vp.zoom + vp.x).toBeLessThanOrEqual(600);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Undrawn cards (past a large canvas's slice, hidden, or the layout under the
+  // focus view) are still in the way; no view size and no anchor still places.
+  it.each([
+    ['under the focus view', { focusActive: true }, ['a']],
+    ['with no view size or anchor', { pane: 0 }, []],
+  ])('places clear of every laid-out card %s', (_, opts, anchorIds) => {
+    const layout = [cardNode('a', 0, 0), cardNode('u1', 260, 0), cardNode('u2', -260, 0)];
+    for (let i = 0; i < 6; i++) layout.push(cardNode(`v${i}`, -520 + i * 260, 140));
+    const { cardPlacerRef } = setup([cardNode('a', 500, 500)], { ...opts, layout });
+    const positions = cardPlacerRef.current.place([{ id: 'n' }, { id: 'm' }], { anchorIds });
+    expect(Object.keys(positions)).toEqual(['n', 'm']);
+    for (const pos of Object.values(positions)) {
+      const r = { ...pos, width: 250, height: 150 };
+      layout.forEach((o) => expect(overlaps(r, o)).toBe(false));
+    }
   });
 });

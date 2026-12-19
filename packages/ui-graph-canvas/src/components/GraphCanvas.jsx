@@ -1517,13 +1517,26 @@ function GraphCanvasInner({
     [inputNodes, hiddenNodeIds]
   );
 
+  // Cards an add revealed are drawn even past the lazy-load slice, or the
+  // camera would have nothing to show (see useCardPlacer).
+  const [revealedNodeIds, setRevealedNodeIds] = useState(() => new Set());
+  const ensureDrawn = useCallback(
+    (ids) =>
+      setRevealedNodeIds((prev) =>
+        ids.every((id) => prev.has(id)) ? prev : new Set([...prev, ...ids])
+      ),
+    []
+  );
+
   // Lazy loading for large graphs
   const nodesToRender = useMemo(() => {
     if (visibleNodes.length <= LAZY_LOAD_THRESHOLD) {
       return visibleNodes;
     }
-    return visibleNodes.slice(0, loadedNodeCount);
-  }, [visibleNodes, loadedNodeCount]);
+    const slice = visibleNodes.slice(0, loadedNodeCount);
+    const revealed = visibleNodes.slice(loadedNodeCount).filter((n) => revealedNodeIds.has(n.id));
+    return revealed.length ? [...slice, ...revealed] : slice;
+  }, [visibleNodes, loadedNodeCount, revealedNodeIds]);
 
   // Filter edges to visible nodes and not hidden edges
   const visibleEdges = useMemo(() => {
@@ -1738,10 +1751,28 @@ function GraphCanvasInner({
     },
     [nodeShapeLook]
   );
+  // The layout new cards are placed into: what is drawn (under the focus view,
+  // the layout it was entered from) plus the cards not drawn but positioned —
+  // past the lazy-load slice or hidden — which reappear where they are saved.
+  const getLayoutNodes = useCallback(() => {
+    const base = (activeFocusRootId && preFocusRef.current?.nodes) || getFlowNodes() || [];
+    const known = new Set(base.map((n) => n.id));
+    const undrawn = inputNodes
+      .filter((n) => n._savedPosition && !known.has(n.id))
+      .map((n) => ({
+        id: n.id,
+        type: 'custom',
+        position: n._savedPosition,
+        ...shapedCardSize(n),
+      }));
+    return undrawn.length ? [...base, ...undrawn] : base;
+  }, [activeFocusRootId, getFlowNodes, inputNodes, shapedCardSize]);
   useCardPlacer({
     cardPlacerRef,
     nodes,
     getFlowNodes,
+    getLayoutNodes,
+    ensureDrawn,
     getViewport,
     setViewport,
     wrapperRef: reactFlowWrapper,

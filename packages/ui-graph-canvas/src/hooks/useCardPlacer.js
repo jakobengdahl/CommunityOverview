@@ -9,10 +9,12 @@ import {
   revealViewport,
 } from '../utils/placement';
 
-// A reveal waits for its cards to be drawn (a shared session draws them on the
-// op's broadcast), and a placed card keeps its spot reserved until then; both
-// are dropped after this long if the cards never arrive.
+// A reveal waits this long for all its cards to be drawn (a shared session
+// draws them on the op's broadcast), then shows the ones that were.
 const PENDING_WAIT_MS = 5000;
+// A placed card keeps its spot reserved until the layout holds it. A slow
+// session can take longer than a reveal waits; a stale hold only leaves a gap.
+const RESERVE_MS = 60000;
 
 // Cards and groups are what new cards must not cover; annotations are not.
 const isObstacle = (n) => !n.hidden && (n.type === 'custom' || n.type === 'group');
@@ -29,14 +31,18 @@ const rectOf = (n) => ({
  * adds cards (expand, assistant, search) places them the same way:
  *
  * - `place(newNodes, { anchorIds })` → `{ id: {x, y} }` positions around the
- *   anchor cards on the canvas, or around the middle of the area the viewer
- *   sees past the chrome when none of them is drawn. Null while the focus view
- *   is shown: its ego-ring coordinates are not the layout to place into.
- *   A card placed but not drawn yet keeps its spot: a later place() avoids
+ *   anchor cards, or around the middle of the area the viewer sees past the
+ *   chrome when none of them is laid out (the middle of the layout when that
+ *   area is unknown). They avoid every card of `getLayoutNodes()` (falling
+ *   back to the drawn ones): cards a large canvas has not drawn yet and hidden
+ *   ones included, and under the focus view the layout it was entered from.
+ *   A card placed but not laid out yet keeps its spot: a later place() avoids
  *   it, and gives the same card the same position.
- * - `reveal(ids, anchorIds)` moves the camera as little as needed to show
- *   those cards and their anchors outside the chrome, once they are drawn.
- *   Reveals waiting at the same time are all kept.
+ * - `reveal(ids, anchorIds)` asks the host to draw those cards
+ *   (`ensureDrawn(ids)`) and moves the camera as little as needed to show
+ *   them and their anchors outside the chrome, once they are drawn; after
+ *   PENDING_WAIT_MS it shows those that were. Reveals waiting at the same
+ *   time are all kept.
  *
  * `chromeInsets` are the screen px per side the host's floating chrome covers;
  * `sizeOf(node)` is a card's size when known before it is drawn, else null.
@@ -51,11 +57,22 @@ export function useCardPlacer({
   chromeInsets,
   focusActive,
   sizeOf = null,
+  getLayoutNodes = null,
+  ensureDrawn = null,
 }) {
   const live = useRef({});
   // Declared first so it runs before the reveal effect below on every render.
   useEffect(() => {
-    live.current = { getFlowNodes, getViewport, setViewport, chromeInsets, focusActive, sizeOf };
+    live.current = {
+      getFlowNodes,
+      getLayoutNodes,
+      ensureDrawn,
+      getViewport,
+      setViewport,
+      chromeInsets,
+      focusActive,
+      sizeOf,
+    };
   });
   const pendingReveals = useRef([]);
   // id → { rect, expires } for cards placed but not drawn yet.
@@ -74,11 +91,14 @@ export function useCardPlacer({
     const now = Date.now();
     const ready = [];
     pendingReveals.current = pendingReveals.current.filter((pending) => {
-      if (pending.ids.every((id) => byId.has(id))) {
-        ready.push(pending);
+      const all = pending.ids.every((id) => byId.has(id));
+      // Past its wait a reveal shows what was drawn rather than nothing: a card
+      // can be dropped on the way (membership change, hidden, focus view).
+      if (all || now > pending.expires) {
+        if (all || pending.ids.some((id) => byId.has(id))) ready.push(pending);
         return false;
       }
-      return now <= pending.expires;
+      return true;
     });
     if (!ready.length) return;
     // Reveals that become ready together share one camera move.
@@ -95,21 +115,33 @@ export function useCardPlacer({
     });
     if (next) move?.(next, { duration: prefersReducedMotion() ? 0 : VIEWPORT_REQUEST_DURATION_MS });
   };
+  // Each reveal's wait ends on a timer, not on the next render that may not come.
+  const timers = useRef(new Set());
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   useEffect(() => {
     if (!cardPlacerRef) return undefined;
     const placer = {
       place(newNodes, { anchorIds = [] } = {}) {
-        const { getFlowNodes: read, getViewport: camera, chromeInsets: insets } = live.current;
-        if (live.current.focusActive || !read) return null;
-        const flow = read() || [];
-        const existing = flow.filter(isObstacle);
-        const drawn = new Set(flow.map((n) => n.id));
+        const {
+          getFlowNodes,
+          getLayoutNodes,
+          getViewport: camera,
+          chromeInsets: insets,
+        } = live.current;
+        const read = getLayoutNodes || getFlowNodes;
+        if (!read) return null;
+        const layout = read() || [];
+        const existing = layout.filter(isObstacle);
+        const known = new Set(layout.map((n) => n.id));
         const now = Date.now();
         for (const [id, r] of reserved.current) {
-          if (drawn.has(id) || now > r.expires) reserved.current.delete(id);
+          if (known.has(id) || now > r.expires) reserved.current.delete(id);
         }
-        const visibleRect = freeModelRect(camera?.(), paneSize(), insets);
+        // The focus view's camera frames its ego ring, not the layout placed into.
+        const visibleRect = live.current.focusActive
+          ? null
+          : freeModelRect(camera?.(), paneSize(), insets);
         const anchors = existing.filter((n) => anchorIds.includes(n.id)).map(rectOf);
         let anchor;
         if (anchors.length === 1) [anchor] = anchors;
@@ -119,14 +151,19 @@ export function useCardPlacer({
           const cx = anchors.reduce((s, r) => s + r.x + r.width / 2, 0) / anchors.length;
           const cy = anchors.reduce((s, r) => s + r.y + r.height / 2, 0) / anchors.length;
           anchor = { x: cx, y: cy, width: 0, height: 0 };
-        } else if (visibleRect) {
-          anchor = {
-            x: visibleRect.x + visibleRect.width / 2,
-            y: visibleRect.y + visibleRect.height / 2,
-            width: 0,
-            height: 0,
-          };
-        } else return null;
+        } else {
+          // The middle of the view, else of the layout: any start point gives
+          // a free spot, the ring search only decides how close.
+          const around = visibleRect || boundingRect(existing.map(rectOf));
+          anchor = around
+            ? {
+                x: around.x + around.width / 2,
+                y: around.y + around.height / 2,
+                width: 0,
+                height: 0,
+              }
+            : { x: 0, y: 0, width: 0, height: 0 };
+        }
         const kept = newNodes.filter((n) => reserved.current.has(n.id));
         const placed = placeNearAnchor({
           newNodes: newNodes.filter((n) => !reserved.current.has(n.id)),
@@ -135,7 +172,7 @@ export function useCardPlacer({
           visibleRect,
           sizeOf: live.current.sizeOf,
         });
-        const expires = now + PENDING_WAIT_MS;
+        const expires = now + RESERVE_MS;
         for (const n of newNodes) {
           const pos = placed.get(n.id);
           if (!pos) continue;
@@ -151,7 +188,14 @@ export function useCardPlacer({
       reveal(ids, anchorIds = []) {
         if (!ids?.length) return;
         pendingReveals.current.push({ ids, anchorIds, expires: Date.now() + PENDING_WAIT_MS });
+        // A large canvas draws only a slice of its cards; new ones must be in it.
+        live.current.ensureDrawn?.(ids);
         tryReveal();
+        const timer = setTimeout(() => {
+          timers.current.delete(timer);
+          tryReveal();
+        }, PENDING_WAIT_MS + 1);
+        timers.current.add(timer);
       },
     };
     cardPlacerRef.current = placer;
