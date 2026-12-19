@@ -106,6 +106,7 @@ from backend.runtime.authorization import (
 )
 from . import access, graph_merge_plan, session_capture, templates
 from .service import GraphService
+from .session_layout import suggest_layout
 from .staging import refusal_result, session_storage_error
 from .system_nodes import SYSTEM_CREATE_MODELS, make_system_create_tools
 
@@ -125,6 +126,10 @@ _ASSUMED_NODE_SIZE = {"width": 220, "height": 120}
 # takes its width from the shape and its scale instead, so it is not covered.
 # Height wraps with the label, so it has no bound.
 _NODE_WIDTH_BOUNDS = {"min": 150, "max": 250}
+
+# Gaps between cards in get_visualization_layout's suggested_positions: room
+# for edge labels between columns, for wrapped labels between rows.
+_SUGGESTED_GAP = {"x": 110, "y": 60}
 
 # summon_session_viewport: who summoned, when the caller names no one, and the
 # largest node set one summon may frame (the add_nodes_to_session batch size).
@@ -2433,9 +2438,19 @@ def register_mcp_tools(
         """
         Read the geometry of every node in an open visualization session.
 
-        Returns each node's model-space position *and what it is*, so an AI agent
-        can compute a new arrangement (a left-to-right DAG, a grid, type or status
-        swimlanes) and then call ``apply_visualization_layout`` to move them.
+        Returns each node's model-space position, *what it is* and how the nodes
+        connect, so an AI agent can arrange them and then call
+        ``apply_visualization_layout`` to move them.
+
+        Arranging ("tidy up", "organise"): ``suggested_positions`` is the default
+        arrangement for the visible nodes — each connected cluster laid out by
+        its edges, so a node sits next to what it relates to, unconnected nodes
+        in a compact grid after the clusters, starting where the nodes already
+        are. Pass it (or an adjusted copy) as ``positions``. Columns by type or
+        status lanes separate related nodes; use them only when the user asks
+        for that grouping. ``edges`` are the edges between this session's
+        readable nodes as ``{id, source, target, type}``; only these exist
+        between them, so never describe a connection that is not listed.
 
         Geometry contract (read this before computing positions):
         - Coordinates are **model space**: independent of the user's zoom and pan,
@@ -2485,7 +2500,8 @@ def register_mcp_tools(
 
         Returns:
             Dict with revision, node_count, nodes (id/x/y/hidden/dimmed/type/status),
-            selected_node_ids, assumed_node_size, node_width_bounds (the
+            edges, suggested_positions ({node_id: {x, y}}), selected_node_ids,
+            assumed_node_size, node_width_bounds (the
             rendered min/max outer width of a card node; space columns at
             ``max`` plus a gap to rule out horizontal overlap between card nodes — shaped
             nodes are not covered and height has no bound)
@@ -2521,6 +2537,7 @@ def register_mcp_tools(
                 node_refs,
                 action=GRAPH_ACTION_READ,
                 target="get_visualization_layout",
+                with_edges=True,
             )
         if resolved.get("error") in _SESSION_REFUSALS:
             # A staged session this instance cannot read is refused, never
@@ -2553,11 +2570,29 @@ def register_mcp_tools(
                     ),
                 }
             )
+        edges = resolved.get("edges") or []
+        shown = [n for n in nodes if not n["hidden"]]
+        placed = [n for n in shown if _finite(n["x"]) and _finite(n["y"])]
+        suggested = suggest_layout(
+            [n["id"] for n in shown],
+            [(e["source"], e["target"]) for e in edges],
+            column_pitch=_NODE_WIDTH_BOUNDS["max"] + _SUGGESTED_GAP["x"],
+            row_pitch=_ASSUMED_NODE_SIZE["height"] + _SUGGESTED_GAP["y"],
+            # Arranged where the cards already are, so the camera need not travel.
+            origin={
+                "x": min(n["x"] for n in placed),
+                "y": min(n["y"] for n in placed),
+            }
+            if placed
+            else None,
+        )
         return {
             "session_id": session_id,
             "revision": session.seq,
             "node_count": len(nodes),
             "nodes": nodes,
+            "edges": edges,
+            "suggested_positions": suggested,
             "selected_node_ids": _claimed_node_ids(session_id, node_refs),
             "assumed_node_size": _ASSUMED_NODE_SIZE,
             "node_width_bounds": _NODE_WIDTH_BOUNDS,

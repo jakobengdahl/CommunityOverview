@@ -117,3 +117,52 @@ def format_view_change_guidance(surface: str) -> str:
     """Rules for changing the user's view; ``surface`` is "chat" or "mcp"."""
     rules = (*_VIEW_CHANGE_RULES, _VIEW_CONFIRMATION_LINES[surface])
     return "CHANGING THE USER'S VIEW:\n" + "".join(f"- {rule}\n" for rule in rules)
+
+
+# A user test asked the chat to "tidy up the layout": it sorted every card into
+# columns by node type inside coloured group boxes, far from the cards each
+# related to, added a sticky note nobody asked for, and took 35 tool steps.
+ARRANGE_RULES = {
+    "keep_connected_close": (
+        "When asked to tidy, arrange or organise a view, keep connected nodes "
+        "close: group by connection, and place each node next to the nodes it "
+        "relates to. get_visualization_layout returns suggested_positions, an "
+        "arrangement by connection; apply it unless the user asked for "
+        "something else."
+    ),
+    "type_grouping_on_request": (
+        "Group by node type, status or theme only when the user asks for that "
+        "grouping: it separates related nodes and sends edges across the view."
+    ),
+    "no_unrequested_annotations": (
+        "Never add sticky notes, text, labels, arrows, shapes or group boxes "
+        "the user did not ask for, also not as a legend or explanation."
+    ),
+    "few_tool_steps": (
+        "Keep it to a few tool calls: read the layout once, move the nodes in "
+        "one apply_visualization_layout call."
+    ),
+}
+
+# The same test saw documents added "by topical relevance" with no edges, and
+# the assistant then said edges had been created that the user could not see.
+EDGE_HONESTY_RULES = {
+    "say_when_unconnected": (
+        "When you add nodes that have no edge to the nodes in the view, say "
+        "so plainly, e.g. that they were added for their topic and are not "
+        "connected."
+    ),
+    "claim_only_confirmed_edges": (
+        "Never say an edge or connection exists unless a tool result shows it: "
+        "an edge in add_nodes' added_edge_ids, or one returned by "
+        "get_related_nodes or in get_visualization_layout's edges."
+    ),
+}
+
+
+def format_arrange_guidance() -> str:
+    """Rules for arranging a view and describing its connections."""
+    rules = (*ARRANGE_RULES.values(), *EDGE_HONESTY_RULES.values())
+    return "ARRANGING THE VIEW AND ITS CONNECTIONS:\n" + "".join(
+        f"- {rule}\n" for rule in rules
+    )

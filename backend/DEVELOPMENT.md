@@ -1434,7 +1434,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `get_session_activity` | Read retained session annotation/canvas activity, newest first, with the same read authorization as session state. `session_id`, `limit` (1–500, default 50), `offset` (nonnegative, default 0), optional `action` (exact op name, filtered before paging). Returns `activity` with prior annotation/inverse data, `total` matches and nullable `next_offset`. No writes; retention is 500 membership records plus 500 other records / 7 days. New records can shift offset pages. |
 | `get_visualization_session_state` | Read a session's visible and selected node ids. `node_count` counts every node the session references, hidden ones included (the same meaning as in `get_visualization_layout`, `add_nodes_to_session` and the session resource); `visible_node_count` counts `visible_node_ids` only |
 | `clear_visualization` | Clear the canvas in the browsers displaying a session (refuses unless a client is on the op stream or draining the legacy push channel; a leftover registry entry does not count, see below) |
-| `get_visualization_layout` | Read every node's model-space position, type and status in an open session, plus the current selection (for an agent to compute a new arrangement); a group member is reported absolute, though stored relative to its group as the canvas keeps it |
+| `get_visualization_layout` | Read every node's model-space position, type and status in an open session, the edges between its nodes, a suggested arrangement by connection and the current selection (for an agent to arrange the nodes); a group member is reported absolute, though stored relative to its group as the canvas keeps it |
 | `apply_visualization_layout` | Move nodes in an open session by absolute positions or deltas (a group member's absolute target is stored relative to its group); applied atomically, animated on the canvas, and mirrored live to all connected browsers |
 | `summon_session_viewport` | Move every client connected to a session to one model-space region — `bounds` `{x, y, width, height}` or the bounding box of `node_ids` on the session's canvas (each must be placed and readable by the caller; in a staged session, the composed view; a group member's parent-relative position is offset by its group's origin). Ephemeral (nothing stored; later joiners are not moved), animated unless the viewer prefers reduced motion; the viewer sees who summoned them (`display_name`, default "AI assistant") with a Return action. Asks the hook as a mutate; draws from its own MCP rate budget; returns `connected_clients` |
 | `add_nodes_to_session` | Put a known set of nodes on a session's canvas by id (additive, skips ids the caller may not add) |
@@ -1662,6 +1662,8 @@ positions and the annotations themselves are untouched.
 | `nodes[].hidden` | bool | Hidden in the session. The visible set is the nodes with `hidden` false. |
 | `nodes[].type` | string \| null | Graph node type, e.g. `"Initiative"`. `null` when the reference does not resolve to a node this caller may read. |
 | `nodes[].status` | string \| null | The node's `metadata["status"]` when the deployment stores one as a non-blank string, whitespace-trimmed; `null` otherwise. |
+| `edges` | object[] | `{ id, source, target, type }` for each edge between two of the session's nodes the caller may read. |
+| `suggested_positions` | object | `{ node_id: { x, y } }` for every visible node: the default arrangement, by connection (see below). |
 | `selected_node_ids` | string[] | Currently selected **nodes**, same value as `get_visualization_session_state`. Selection claims are taken on elements, so edge claims are filtered out — every id here is one of this response's `nodes`. |
 | `assumed_node_size` | object | `{ width, height }` of a typical node box; not a bound. |
 | `node_width_bounds` | object | `{ min, max }` rendered outer width of a card node; a column pitch of `max` plus a gap never overlaps card nodes horizontally. Nodes drawn with a configured shape are not covered; height has no bound. |
@@ -1691,6 +1693,14 @@ to the session's node references: an id read from it can always be passed back
 into a node argument such as `apply_visualization_layout`'s positions map.
 
 #### Arranging a session (agent recipes)
+
+**Default ("tidy up").** Pass `suggested_positions` as `positions`. Each connected
+cluster is laid out left to right in breadth-first layers from its best-connected
+node, so a node sits one column from the nodes it links to. Clusters go side by side,
+largest first, with an empty column between them, and unconnected nodes form a
+compact grid after them. The arrangement starts at the top-left of the nodes'
+current positions. Columns by type and status lanes (below) separate related nodes;
+use them only when the user asks for that grouping.
 
 Coordinates are model space with `x`/`y` at the node **top-left**, so spacing is
 computed from the node size plus a gap — offset by the full size, not half, to

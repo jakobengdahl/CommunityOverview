@@ -8,6 +8,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import ChatPanel from './ChatPanel';
 import useGraphStore from '../store/graphStore';
 import * as api from '../services/api';
+import { setCardPlacerRef } from '../utils/cardPlacement';
 
 vi.mock('../i18n', () => ({
   useI18n: () => ({ t: (key) => key, language: 'en' }),
@@ -146,6 +147,20 @@ describe('ChatPanel session-switch epoch guard', () => {
       { role: 'assistant', content: 'answer' },
       { role: 'user', content: 'follow up' },
     ]);
+  });
+
+  it('tells the canvas before a turn that the cards it brings are an addition', async () => {
+    const placer = { expect: vi.fn() };
+    setCardPlacerRef({ current: placer });
+    api.sendChatMessage.mockImplementation(() => {
+      // Cards a turn's view tools add are drawn before it answers.
+      expect(placer.expect).toHaveBeenCalledTimes(1);
+      return Promise.resolve({ content: 'answer', toolResult: null });
+    });
+    render(<ChatPanel />);
+    await sendMessage('add the guides');
+    setCardPlacerRef(null);
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
   });
 
   it('appends the response normally when no session switch happens', async () => {

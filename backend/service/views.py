@@ -171,14 +171,16 @@ def resolve_session_node_semantics(
     *,
     action: str,
     target: str,
+    with_edges: bool = False,
 ) -> Dict[str, Any]:
     """Resolve the *meaning* of session node references: type and status only.
 
     The layout tools need this projection so an agent can arrange a session by
     node type or status without parsing id strings or issuing one
     ``get_node_details`` call per node. It deliberately does not reuse
-    ``resolve_session_nodes``: that one serializes whole nodes and scans for the
-    edges between them, which a geometry read never uses.
+    ``resolve_session_nodes``, which serializes whole nodes. ``with_edges``
+    adds the edges between the visible nodes as ``{id, source, target, type}``,
+    so an arrangement can keep connected nodes together.
 
     ``status`` is not a schema field — it is whatever the deployment stores
     under ``metadata["status"]`` — so it is reported only when that value is a
@@ -217,7 +219,21 @@ def resolve_session_node_semantics(
             "status": status.strip() or None if isinstance(status, str) else None,
         }
 
-    return {"success": True, "nodes": semantics}
+    result: Dict[str, Any] = {"success": True, "nodes": semantics}
+    if with_edges:
+        narrowed = decision.graph_access.enabled
+        result["edges"] = [
+            {
+                "id": edge.id,
+                "source": edge.source,
+                "target": edge.target,
+                "type": edge.type_str,
+            }
+            for edge in storage.get_edges_between_nodes(list(semantics))
+            if not narrowed
+            or access.is_edge_visible(edge, storage, decision.graph_access)
+        ]
+    return result
 
 
 def get_saved_view(

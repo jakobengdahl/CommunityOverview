@@ -1693,6 +1693,7 @@ class GraphService:
         *,
         action: str = GRAPH_ACTION_READ,
         target: str = "resolve_session_node_semantics",
+        with_edges: bool = False,
     ) -> Dict[str, Any]:
         """Resolve session node references to their type and status.
 
@@ -1712,6 +1713,7 @@ class GraphService:
                 node_ids,
                 action=action,
                 target=target,
+                with_edges=with_edges,
             ),
         )
 

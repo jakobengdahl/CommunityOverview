@@ -106,6 +106,8 @@ DAG/grid/swimlane layouts the initiative targets.
 | `revision` | int | The session's monotonic op sequence (`seq`). Pass back as `expected_revision` to the write tool for optimistic concurrency (§7). |
 | `node_count` | int | Number of nodes referenced by the session. |
 | `nodes` | object[] | One entry per referenced node: `{ id, x, y, hidden, type, status }`. `x`/`y` are model-space top-left, or `null` when unset (§2). `hidden` is `true` when the node is currently hidden in the session (§8). `type`/`status` are the semantic projection below. |
+| `edges` | object[] | `{ id, source, target, type }` for each edge between two of this response's nodes that the caller may read (§4.3). |
+| `suggested_positions` | object | `{ node_id: { x, y } }` for every visible node: the default arrangement by connection (§4.3). |
 | `selected_node_ids` | string[] | The **nodes** currently selected in the session — the same value `get_visualization_session_state` reports (§4.2). Always a subset of this response's `nodes`. |
 | `assumed_node_size` | object | `{ width, height }` typical node box (§3); not a bound. |
 | `node_width_bounds` | object | `{ min, max }` rendered outer width of a card node; a column pitch of `max` plus a gap never overlaps card nodes horizontally. Shaped nodes are not covered (§3). |
@@ -139,6 +141,19 @@ Per-node measured `width`/`height` remain **out of this projection** (§3): the
 server has no measured size to report, and inventing one would be worse than the
 honest `assumed_node_size` and `node_width_bounds` constants. That extension
 stays reserved (§10, §14).
+
+### 4.3 Edges and the suggested arrangement
+
+`edges` lists the connections among the session's readable nodes. They are the
+only connections between them, so an agent must not describe any other.
+`suggested_positions` is the default answer to "tidy up": each connected cluster
+is laid out left to right in breadth-first layers from its best-connected node, so a
+node sits one column from the nodes it links to. Clusters are placed side by side,
+largest first, unconnected nodes go in a compact grid after them, and the whole
+arrangement starts at the top-left of the current positions. Columns are spaced
+`node_width_bounds.max` plus a gap apart, so no two card nodes overlap.
+Arranging by type or status separates related nodes, so it is for an explicit
+request only.
 
 ### 4.2 Why the selection is merged but the visible set is not
 

@@ -230,7 +230,8 @@ otherwise pans first and zooms out only as far as needed — never so far that c
 becomes unreadable. If not all of them fit at that zoom, it shows the node you expanded
 and the new nodes nearest to it, and a small **N more off-screen — Fit** hint at the
 bottom of the canvas; **Fit** zooms out to show all of them. The new nodes pulse briefly
-so even a single one is easy to spot.
+so even a single one is easy to spot. The same holds for the first nodes added to an empty canvas, for
+example by the assistant: only opening a session frames all of its content.
 
 A card's name shows at most three lines; rest the pointer on the card for its full name
 and details. That tooltip opens after a short pause, never while new nodes are being
@@ -987,10 +988,10 @@ The assistant can also **organise the view** for you:
 
 > *"Add the initiatives about open data and organise the view into a clear overview."*
 
-It puts the relevant nodes in the view, moves them into rows, columns or clusters (for
-example by theme or process step), draws a titled group box around each cluster and
-can add a sticky note explaining the structure. Everyone with the session open sees the
-nodes move. The assistant moves nodes that were already in the view only when you ask it to
+It puts the relevant nodes in the view and groups them by how they connect, so each node
+sits next to the nodes it relates to. It groups nodes by type, status or theme, and draws group
+boxes or notes, only when you ask for that. When it adds nodes that have no connection to
+the ones in the view, it says so. Everyone with the session open sees the nodes move. The assistant moves nodes that were already in the view only when you ask it to
 organise or rearrange the view; when it just adds nodes, the existing ones stay where they
 are. Positions, group boxes and notes are part of the session, not the graph,
 and you can move or remove them afterwards like any you made yourself. Unlike marks,

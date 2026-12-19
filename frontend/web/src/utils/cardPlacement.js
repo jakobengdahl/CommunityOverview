@@ -17,6 +17,15 @@ export function setCardPlacerRef(ref) {
 const NEW_CARD_PULSE = { style: 'glow', durationMs: 1600 };
 
 /**
+ * Cards are about to arrive by a path that draws them before it places them
+ * (an assistant turn writing the session), so the canvas frames them with the
+ * add's reveal rather than fitting the whole view to them.
+ */
+export function expectAddedCards() {
+  placerRef?.current?.expect?.();
+}
+
+/**
  * The anchor of an assistant addition: the selected cards if any, else the
  * cards in view the new ones connect to (empty: the middle of the view).
  */
