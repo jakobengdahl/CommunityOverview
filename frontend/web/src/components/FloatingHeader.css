@@ -128,15 +128,6 @@
   .floating-header-session-id {
     flex: 0 1 7rem;
   }
-
-  .floating-header-share-label {
-    display: none;
-  }
-
-  .floating-header-copy-link {
-    padding: 4px;
-    border-color: transparent;
-  }
 }
 
 .floating-header-presence {
@@ -226,6 +217,18 @@
 .floating-header-copy-link:hover {
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
+}
+
+/* After the base rule: same specificity, so source order decides. */
+@media (max-width: 600px) {
+  .floating-header-share-label {
+    display: none;
+  }
+
+  .floating-header-copy-link {
+    padding: 4px;
+    border-color: transparent;
+  }
 }
 
 /* The title opens the rename dialog; it keeps the plain title look. */

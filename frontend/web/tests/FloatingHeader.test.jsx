@@ -111,9 +111,13 @@ describe('FloatingHeader', () => {
     // A visible text label, not only an accessible name; CSS collapses it when narrow.
     expect(button.querySelector('.floating-header-share-label')).toHaveTextContent(en.header.share);
     const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
-    expect(css).toMatch(
-      /@media \(max-width: 600px\)[^]*?\.floating-header-share-label\s*\{\s*display:\s*none;/
+    // The narrow collapse must follow the equally specific base rule, or it never applies.
+    const baseRule = css.search(/\n\.floating-header-copy-link\s*\{[^}]*border:\s*1px solid/);
+    const narrowRule = css.search(
+      /@media \(max-width: 600px\)\s*\{\s*\.floating-header-share-label\s*\{\s*display:\s*none;\s*\}\s*\.floating-header-copy-link\s*\{\s*padding:\s*4px;\s*border-color:\s*transparent;/
     );
+    expect(baseRule).toBeGreaterThan(-1);
+    expect(narrowRule).toBeGreaterThan(baseRule);
     await act(async () => fireEvent.click(button));
     expect(screen.queryByRole('status')).toBeNull();
 
