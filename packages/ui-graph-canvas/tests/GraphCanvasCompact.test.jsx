@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, cleanup, fireEvent } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
 import { LAZY_LOAD_THRESHOLD, INITIAL_LOAD_COUNT } from '../src/utils/constants';
+import { FIT_MAX_ZOOM } from '../src/utils/fitViewport';
 
 // Captures what GraphCanvas hands to ReactFlow (the nodes it renders, the
 // fitViewOptions it configures), the camera calls the compact pill makes, and
@@ -19,6 +20,7 @@ const hoisted = vi.hoisted(() => ({
   selectionOnChange: null,
   setNodes: null,
   fitView: null,
+  setViewport: null,
   zoomIn: null,
   zoomOut: null,
   nodesState: null,
@@ -65,6 +67,7 @@ vi.mock('reactflow', () => {
       setCenter: vi.fn(),
       getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
       fitView: hoisted.fitView,
+      setViewport: hoisted.setViewport,
       zoomIn: hoisted.zoomIn,
       zoomOut: hoisted.zoomOut,
     }),
@@ -94,6 +97,10 @@ const edges = [
   { id: 'edge-2', source: 'node-2', target: 'node-3', type: 'RELATES_TO' },
 ];
 
+// Nodes as ReactFlow holds them once it has measured their cards.
+const measured = (list) =>
+  list.map((n) => ({ ...n, position: { x: 0, y: 0 }, width: 200, height: 80 }));
+
 const renderedNodeIds = () =>
   Array.from(document.querySelectorAll('.react-flow__node'))
     .map((el) => el.dataset.id)
@@ -119,6 +126,7 @@ beforeEach(() => {
   hoisted.liveNodes = null;
   hoisted.setNodes = vi.fn();
   hoisted.fitView = vi.fn();
+  hoisted.setViewport = vi.fn();
   hoisted.zoomIn = vi.fn();
   hoisted.zoomOut = vi.fn();
   hoisted.nodesState = null;
@@ -163,8 +171,9 @@ describe('compact canvas chrome', () => {
   });
 
   it('fits with tighter padding than the desktop canvas', () => {
+    hoisted.nodesState = measured(nodes);
     render(<GraphCanvas nodes={nodes} edges={edges} compactMode="on" />);
-    expect(hoisted.flowProps.fitViewOptions.padding).toBe(0.05);
+    expect(hoisted.fitView).toHaveBeenCalledWith(expect.objectContaining({ padding: 0.05 }));
   });
 
   it('takes its labels from props so the host can translate them', () => {
@@ -205,7 +214,27 @@ describe('desktop canvas defaults are unchanged', () => {
     expect(screen.getByTestId('controls')).toBeInTheDocument();
     expect(screen.getByTestId('minimap')).toBeInTheDocument();
     expect(document.querySelector('.graph-compact-controls')).not.toBeInTheDocument();
-    expect(hoisted.flowProps.fitViewOptions.padding).toBe(0.2);
+    expect(hoisted.flowProps.fitView).toBeUndefined();
+  });
+
+  it('fits once measured into the area the insets leave visible, never past FIT_MAX_ZOOM', () => {
+    const size = (name, value) =>
+      vi.spyOn(HTMLElement.prototype, name, 'get').mockReturnValue(value);
+    size('clientWidth', 1000);
+    size('clientHeight', 600);
+    const single = measured([nodes[0]]);
+    hoisted.nodesState = single;
+    hoisted.liveNodes = single;
+    const insets = { top: 80, right: 404, bottom: 0, left: 128 };
+    render(<GraphCanvas nodes={[nodes[0]]} edges={[]} compactMode="off" fitViewInsets={insets} />);
+    vi.restoreAllMocks();
+
+    expect(hoisted.setViewport).toHaveBeenCalledTimes(1);
+    const [{ x, y, zoom }] = hoisted.setViewport.mock.calls[0];
+    expect(zoom).toBe(FIT_MAX_ZOOM);
+    // The 200x80 card sits centred between the left rail and the chat panel.
+    expect(x).toBe(128 + (1000 - 128 - 404) / 2 - 100);
+    expect(y).toBe(80 + (600 - 80) / 2 - 40);
   });
 
   it('offers no focus control at all, so nothing about desktop selection changes', () => {
@@ -373,7 +402,7 @@ describe('mobile focus view', () => {
 
     // The focus refit is the short one; the mount fit and the session refit both
     // run at 800ms, so asserting on padding alone would not tell them apart.
-    const focusRefit = { padding: 0.05, duration: 400 };
+    const focusRefit = { padding: 0.05, duration: 400, maxZoom: FIT_MAX_ZOOM };
 
     hoisted.fitView.mockClear();
     click(focusButton());

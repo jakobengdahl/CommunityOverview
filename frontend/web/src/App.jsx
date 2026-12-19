@@ -4197,6 +4197,7 @@ function App() {
           marksLegendStorageKey={sessionId}
           marksLegendLabels={marksLegendLabels}
           marksLegendInsets={marksLegendInsets}
+          fitViewInsets={marksLegendInsets}
           pulsedNodeIds={pulsedNodeIds}
           clearGroupsFlag={clearGroupsFlag}
           onExpand={handleExpand}
