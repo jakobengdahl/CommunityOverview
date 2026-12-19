@@ -125,6 +125,48 @@ const MOD_KEY =
     ? '⌘'
     : 'Ctrl';
 
+// Set when the shortcut opened the chat panel; the box it mounts takes focus.
+let focusOnMount = false;
+
+/**
+ * Ctrl/Cmd+K anywhere focuses the command box, and so does `/` outside a text
+ * field in the command-box-only layout (the classic one keeps it for the
+ * search bar); keys inside another dialog stay that dialog's. With the chat
+ * panel closed the box is not mounted, so the shortcut opens the panel and the
+ * box focuses itself on mount. Mounted once, where it outlives the panel.
+ */
+export function useCommandBoxShortcut(enabled) {
+  const commandBoxOnly = useUserPreferencesStore((s) => s.preferences.hideClassicSurfaces);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const handleGlobalKeyDown = (e) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      const modK =
+        (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k';
+      const target = e.target instanceof Element ? e.target : null;
+      const editable = target?.closest(
+        'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
+      );
+      const slash =
+        commandBoxOnly && e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !editable;
+      if (!modK && !slash) return;
+      const input = document.querySelector('[data-command-box]');
+      if (input?.disabled) return;
+      const dialog = target?.closest(DIALOG_SELECTOR);
+      if (dialog && !dialog.contains(input)) return;
+      e.preventDefault();
+      if (input) {
+        input.focus();
+        return;
+      }
+      focusOnMount = true;
+      useGraphStore.getState().setChatPanelOpen(true);
+    };
+    document.addEventListener('keydown', handleGlobalKeyDown);
+    return () => document.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [enabled, commandBoxOnly]);
+}
+
 /**
  * The node reference being typed at `caret`: the nearest `@` before it, unless
  * that `@` follows a non-whitespace character (an e-mail address), and the text
@@ -322,31 +364,11 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
       document.getElementById(optionId(activeItem))?.scrollIntoView?.({ block: 'nearest' });
   }, [activeItem]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Ctrl/Cmd+K anywhere focuses the box, and so does `/` outside a text field
-  // in the command-box-only layout (the classic one keeps it for the search
-  // bar); keys inside another dialog stay that dialog's.
   useEffect(() => {
-    const handleGlobalKeyDown = (e) => {
-      if (e.defaultPrevented || e.isComposing) return;
-      const input = inputRef.current;
-      if (!input || input.disabled) return;
-      const modK =
-        (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k';
-      const target = e.target instanceof Element ? e.target : null;
-      const editable = target?.closest(
-        'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
-      );
-      const slash =
-        commandBoxOnly && e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !editable;
-      if (!modK && !slash) return;
-      const dialog = target?.closest(DIALOG_SELECTOR);
-      if (dialog && !dialog.contains(input)) return;
-      e.preventDefault();
-      input.focus();
-    };
-    document.addEventListener('keydown', handleGlobalKeyDown);
-    return () => document.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [commandBoxOnly]);
+    if (!focusOnMount) return;
+    focusOnMount = false;
+    inputRef.current?.focus();
+  }, []);
 
   // In the command-box-only layout the box is where work starts: focus it
   // once on load, unless something else already has focus or the device

@@ -11,6 +11,7 @@ import useUserPreferencesStore from './store/userPreferencesStore';
 import { useI18n } from './i18n';
 import DesktopShell from './components/DesktopShell';
 import MobileShell from './components/MobileShell';
+import { useCommandBoxShortcut } from './components/ChatComposer';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
 import FirstRunGuide, { useFirstRunGuide } from './components/FirstRunGuide';
@@ -458,6 +459,7 @@ function App() {
   // Without the assistant there is no command box to take over their work.
   const hideClassicSurfaces =
     useUserPreferencesStore((state) => state.preferences.hideClassicSurfaces) && llmAvailable;
+  useCommandBoxShortcut(llmAvailable);
   const preferencesSignedIn = useUserPreferencesStore((state) => state.signedIn);
   const handleToggleCommandBoxOnly = useCallback(async () => {
     const { preferences, setHideClassicSurfaces } = useUserPreferencesStore.getState();

@@ -1,20 +1,24 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { createRef, useState } from 'react';
+import { createRef, useEffect, useState } from 'react';
 import useUserPreferencesStore from '../store/userPreferencesStore';
 import * as api from '../services/api';
 import { CommandRegistryContext, createCommandRegistry } from '../commands/commandRegistry';
 import { NODE_QUERY_DEBOUNCE_MS } from '../commands/commandSuggestions';
 import { showNodeOnCanvas } from '../utils/showNodeOnCanvas';
-import ChatComposer, { DIALOG_OPEN_WAIT_MS, formatNodeReference } from './ChatComposer';
+import ChatComposer, {
+  DIALOG_OPEN_WAIT_MS,
+  formatNodeReference,
+  useCommandBoxShortcut,
+} from './ChatComposer';
 
-const scope = vi.hoisted(() => ({ language: 'en', federationDepth: 1 }));
+const scope = vi.hoisted(() => ({ language: 'en', federationDepth: 1, setChatPanelOpen: null }));
 vi.mock('../services/api', () => ({ searchGraph: vi.fn(), listTemplates: vi.fn() }));
 vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key) => key, language: scope.language }) }));
 vi.mock('../store/graphStore', () => ({
   default: Object.assign(
     (selector) => selector({ federationDepth: scope.federationDepth, schema: null }),
-    { getState: () => ({ nodes: [] }) }
+    { getState: () => ({ nodes: [], setChatPanelOpen: scope.setChatPanelOpen }) }
   ),
 }));
 vi.mock('../utils/showNodeOnCanvas', () => ({ showNodeOnCanvas: vi.fn() }));
@@ -521,24 +525,40 @@ describe('ChatComposer', () => {
     );
   });
 
-  it('Ctrl/Cmd+K anywhere focuses the box; / outside a text field does only in the command-box-only layout, which focuses it on load', () => {
-    const classic = render(
-      <CommandRegistryContext.Provider value={registry}>
-        <Harness />
-      </CommandRegistryContext.Provider>
-    );
+  it('Ctrl/Cmd+K anywhere focuses the box, opening a closed chat panel; / outside a text field does only in the command-box-only layout, which focuses it on load', () => {
+    let openPanel;
+    scope.setChatPanelOpen = vi.fn((open) => openPanel(open));
+    function App({ children }) {
+      const [open, setOpen] = useState(false);
+      useEffect(() => {
+        openPanel = setOpen;
+      }, []);
+      useCommandBoxShortcut(true);
+      return (
+        <CommandRegistryContext.Provider value={registry}>
+          {children}
+          {open && <Harness />}
+        </CommandRegistryContext.Provider>
+      );
+    }
+    const classic = render(<App />);
     // The classic layout's search bar owns `/`.
     expect(fireEvent.keyDown(document.body, { key: '/' })).toBe(true);
-    expect(screen.getByRole('combobox')).not.toHaveFocus();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    });
+    expect(scope.setChatPanelOpen).toHaveBeenCalledWith(true);
+    expect(screen.getByRole('combobox')).toHaveFocus();
     classic.unmount();
 
     useUserPreferencesStore.setState({ preferences: { hideClassicSurfaces: true } });
     render(
-      <CommandRegistryContext.Provider value={registry}>
+      <App>
         <input aria-label="other" />
-        <Harness />
-      </CommandRegistryContext.Provider>
+      </App>
     );
+    act(() => openPanel(true));
     const input = screen.getByRole('combobox');
     expect(input).toHaveFocus();
 
