@@ -66,6 +66,36 @@ _request_federation_depth: contextvars.ContextVar[Optional[int]] = (
 )
 
 
+_LAYOUT_FIELDS = ("positions", "deltas")
+_KEPT_MESSAGE = (
+    "Cards that were already in the user's view stay where they are; only "
+    "cards added this turn can be moved. Pass rearrange_existing=true only "
+    "when the user asked to rearrange the view."
+)
+
+
+def _without_moves_of(kwargs: Dict, locked: set) -> tuple:
+    """A layout call's arguments without moves of the ``locked`` cards, and
+    the ids left out."""
+    kept: List[str] = []
+    out = dict(kwargs)
+    for field in _LAYOUT_FIELDS:
+        moves = kwargs.get(field)
+        if isinstance(moves, dict):
+            kept += [node_id for node_id in moves if node_id in locked]
+            out[field] = {k: v for k, v in moves.items() if k not in locked}
+    return out, kept
+
+
+def _existing_kept(kept: List[str]) -> Dict:
+    return {
+        "success": False,
+        "error": "existing_cards_kept",
+        "kept_in_place": kept,
+        "message": _KEPT_MESSAGE,
+    }
+
+
 class ChatService:
     """
     High-level chat service that handles user conversations.
@@ -191,13 +221,28 @@ class ChatService:
             if name in mcp_tools_map
         }
 
-    def _bind_view_session_tools(self, session_id: str) -> Dict[str, Callable]:
-        """VIEW_SESSION_TOOLS acting in *session_id*, without a session_id parameter."""
+    def _bind_view_session_tools(
+        self, session_id: str, existing_ids: Optional[List[str]] = None
+    ) -> Dict[str, Callable]:
+        """VIEW_SESSION_TOOLS acting in *session_id*, without a session_id parameter.
+
+        ``existing_ids`` are the cards in the user's view when the turn began:
+        apply_visualization_layout leaves them where they are unless the call
+        passes ``rearrange_existing`` (the user asked to rearrange the view).
+        """
+        locked = set(existing_ids or [])
         bound = {}
         for name, func in self._view_session_tools.items():
             signature = inspect.signature(func)
 
             def call(_func=func, _name=name, **kwargs):
+                kept: List[str] = []
+                if _name == "apply_visualization_layout":
+                    rearrange = kwargs.pop("rearrange_existing", False) is True
+                    if not rearrange:
+                        kwargs, kept = _without_moves_of(kwargs, locked)
+                        if kept and not any(kwargs.get(f) for f in _LAYOUT_FIELDS):
+                            return _existing_kept(kept)
                 created = (
                     _name in VIEW_SESSION_WRITE_TOOLS
                     and self._materialize_view_session(session_id, _name)
@@ -214,14 +259,23 @@ class ChatService:
                     and (result.get("error") or result.get("success") is False)
                 ):
                     self._discard_materialized_session(session_id)
+                if kept and isinstance(result, dict) and result.get("success"):
+                    result = {**result, "kept_in_place": kept, "message": _KEPT_MESSAGE}
                 return result
 
+            parameters = [
+                p for p in signature.parameters.values() if p.name != "session_id"
+            ]
+            if name == "apply_visualization_layout":
+                parameters.append(
+                    inspect.Parameter(
+                        "rearrange_existing",
+                        inspect.Parameter.KEYWORD_ONLY,
+                        default=False,
+                    )
+                )
             call.__name__ = name
-            call.__signature__ = signature.replace(
-                parameters=[
-                    p for p in signature.parameters.values() if p.name != "session_id"
-                ]
-            )
+            call.__signature__ = signature.replace(parameters=parameters)
             bound[name] = call
         return bound
 
@@ -1118,7 +1172,7 @@ class ChatService:
                 # A collection kiosk has no canvas of its own to arrange.
                 tools_override = {
                     **(tools_override or {}),
-                    **self._bind_view_session_tools(view_session),
+                    **self._bind_view_session_tools(view_session, visible_node_ids),
                 }
             if _confirmation:
                 # The audit names the tool only if this execution's tool set has it.

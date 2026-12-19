@@ -167,6 +167,60 @@ VIEW_SESSION_WRITE_TOOLS = frozenset(
 )
 VIEW_SESSION_TOOLS = VIEW_SESSION_READ_TOOLS | VIEW_SESSION_WRITE_TOOLS
 
+
+def _note_session_adds(
+    turn_session: Dict, tool_name: str, tool_input: Any, tool_result: Any
+) -> None:
+    """Record the cards a completed view tool added to the session this turn,
+    which of them the assistant gave positions, whether it rearranged the
+    view, and the revision reached."""
+    if not isinstance(tool_result, dict):
+        return
+    adds = turn_session.setdefault(
+        "adds", {"node_ids": [], "positioned_node_ids": [], "revision": 0}
+    )
+    revision = tool_result.get("revision")
+    if isinstance(revision, int) and not isinstance(revision, bool):
+        adds["revision"] = max(adds["revision"], revision)
+    if tool_name == "add_nodes_to_session":
+        named = tool_result.get("added") or []
+        key = "node_ids"
+    elif tool_name == "apply_visualization_layout" and isinstance(tool_input, dict):
+        if tool_input.get("rearrange_existing") is True:
+            adds["rearranged"] = True
+        kept = set(tool_result.get("kept_in_place") or [])
+        named = [
+            node_id
+            for field in ("positions", "deltas")
+            if isinstance(tool_input.get(field), dict)
+            for node_id in tool_input[field]
+            if node_id not in kept
+        ]
+        key = "positioned_node_ids"
+    else:
+        return
+    adds[key] += [n for n in named if isinstance(n, str) and n not in adds[key]]
+
+
+def _session_adds(turn_session: Dict) -> Dict:
+    """``session_nodes_added`` for the tool result when the turn added cards to
+    the session: the browser that asked places, reveals and pulses them."""
+    adds = turn_session.get("adds")
+    if not adds or not adds["node_ids"]:
+        return {}
+    added = set(adds["node_ids"])
+    return {
+        "session_nodes_added": {
+            "node_ids": list(adds["node_ids"]),
+            "positioned_node_ids": [
+                n for n in adds["positioned_node_ids"] if n in added
+            ],
+            "revision": adds["revision"],
+            "rearranged": adds.get("rearranged", False),
+        }
+    }
+
+
 _COLOR_NAMES = {
     "#3B82F6": "blue",
     "#A855F7": "purple",
@@ -657,9 +711,9 @@ WORKFLOW FOR ORGANISING THE VIEW:
 When the user asks to organise, arrange, structure, lay out or make an overview of the view:
 1. Make sure the relevant nodes are in the view: add_nodes_to_session with their ids
 2. get_visualization_layout to read the current positions, node types and the revision
-3. apply_visualization_layout to place the nodes in clear rows/columns or clusters (e.g. by
-   theme, type or process step). Leave a column pitch of node_width_bounds.max plus a gap,
-   and space between clusters for their group boxes
+3. apply_visualization_layout with rearrange_existing=true to place the nodes in clear
+   rows/columns or clusters (e.g. by theme, type or process step). Leave a column pitch of
+   node_width_bounds.max plus a gap, and space between clusters for their group boxes
 4. create_group_annotation around each cluster, with a short title as label and the
    cluster's nodes as member_node_ids
 5. Optionally create_sticky_note with a short legend or explanation, placed in free canvas
@@ -669,6 +723,10 @@ Coordinates: every x/y you read or write is absolute model space (top-left, pixe
 1), for nodes inside a group too. Grouping never moves a node, so lay the nodes out first and
 size each box to enclose them. Moving a group box (create_group_annotation with its
 annotation_id and a new x/y) moves its members along with it.
+When you only add nodes, leave rearrange_existing unset: nodes already in the view keep their
+place, and the app places the new ones next to them without overlap and brings them into view.
+Describe only what the tool results confirm: if a layout call failed or reports kept_in_place,
+do not say the nodes were arranged or shown together.
 You can change node positions and draw annotations yourself with these tools. Never tell the
 user that positions can only be changed by dragging nodes manually. If a tool reports that
 no visualization session is attached or that it was refused, say so plainly.
@@ -1033,7 +1091,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
     },
     {
         "name": "apply_visualization_layout",
-        "description": "Move nodes in the current view, as one atomic change shown live to every viewer. Give exactly one of positions (absolute model space, also for nodes inside a group box) or deltas (relative). Only the named nodes move.",
+        "description": "Move nodes in the current view, as one atomic change shown live to every viewer. Give exactly one of positions (absolute model space, also for nodes inside a group box) or deltas (relative). Only the named nodes move. Nodes that were in the view before this turn stay put (reported in kept_in_place) unless rearrange_existing is true. The app then shifts new nodes as needed so none overlaps another node.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -1044,6 +1102,10 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
                 "deltas": {
                     "type": "object",
                     "description": "{node_id: {dx, dy}} relative moves",
+                },
+                "rearrange_existing": {
+                    "type": "boolean",
+                    "description": "True only when the user asked to rearrange, organise or lay out the view: lets nodes already in it move too",
                 },
                 **_EXPECTED_REVISION,
             },
@@ -2118,7 +2180,10 @@ class ChatProcessor:
             return {
                 "content": error_msg,
                 "toolUsed": None,
-                "toolResult": {"session_view_changed": True}
+                "toolResult": {
+                    "session_view_changed": True,
+                    **_session_adds(turn_session),
+                }
                 if turn_session["view_changed"]
                 else None,
                 "pending_actions": turn_pending,
@@ -2426,11 +2491,13 @@ class ChatProcessor:
                 # "nodes" are positions and must not be drawn as node results.
                 if tool_name in VIEW_SESSION_WRITE_TOOLS and outcome == "completed":
                     turn_session["view_changed"] = True
+                    _note_session_adds(turn_session, tool_name, tool_input, tool_result)
                 if execution_only and isinstance(tool_result, dict):
                     # A confirmed call's result goes to the canvas, not a model.
                     tool_result = {k: v for k, v in tool_result.items() if k != "nodes"}
                     if turn_session["view_changed"]:
                         tool_result["session_view_changed"] = True
+                        tool_result.update(_session_adds(turn_session))
                 tool_results.append({"tool_use_id": tool_id, "result": tool_result})
                 continue
 
@@ -2613,7 +2680,11 @@ class ChatProcessor:
         if turn_session["view_changed"] and isinstance(final_tool_result, dict):
             # The changes reached the session's op stream already; this tells a
             # browser not yet joined to it to join.
-            final_tool_result = {**final_tool_result, "session_view_changed": True}
+            final_tool_result = {
+                **final_tool_result,
+                "session_view_changed": True,
+                **_session_adds(turn_session),
+            }
 
         # Preserve a browser capture request even when another tool returned data.
         capture_requests = [
