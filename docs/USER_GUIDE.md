@@ -220,11 +220,17 @@ top of another node, and nodes already on the canvas stay where they are:
   ones connect to; otherwise in the middle of the visible canvas.
 - **Search** — in the middle of the visible canvas.
 
-The view then pans (zooming out only if it must) so the new nodes and the node they were
-placed around are visible beside the toolbar and chat panel, and the new nodes pulse
-briefly so even a single one is easy to spot.
+The view then moves as little as it can so the new nodes and the node they were placed
+around are visible beside the toolbar and chat panel: it keeps your zoom when they fit,
+otherwise pans first and zooms out only as far as needed — never so far that card text
+becomes unreadable. If not all of them fit at that zoom, it shows the node you expanded
+and the new nodes nearest to it, and a small **N more off-screen — Fit** hint at the
+bottom of the canvas; **Fit** zooms out to show all of them. The new nodes pulse briefly
+so even a single one is easy to spot.
 
-A card's name shows at most three lines; hover the card for its full name.
+A card's name shows at most three lines; rest the pointer on the card for its full name
+and details. That tooltip opens after a short pause, never while new nodes are being
+shown, and on the side of the card with free space so it does not cover its neighbours.
 
 When **Expand** (or a card's **+** button) would add more than 15 new cards, a small
 dialog asks first: **Add all**, **Add the first 15** (in the order the graph returns

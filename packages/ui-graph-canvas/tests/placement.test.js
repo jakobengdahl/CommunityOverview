@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_CARD_SIZE,
   PLACEMENT_GAP,
-  boundingRect,
+  READABLE_MIN_ZOOM,
   freeModelRect,
   placeNearAnchor,
   revealViewport,
@@ -106,41 +106,79 @@ describe('revealViewport', () => {
     r.x + r.width <= outer.x + outer.width + 0.01 &&
     r.y + r.height <= outer.y + outer.height + 0.01;
 
-  it('pans, at the same zoom, cards hidden behind the chat panel into the free area', () => {
+  it('keeps the zoom and only pans when the anchor and new cards fit in the free area', () => {
     const viewport = { x: 0, y: 0, zoom: 1 };
-    const target = boundingRect([card(700, 300), card(900, 300)]);
-    const next = revealViewport({ viewport, pane, insets, target });
+    const anchor = card(400, 300);
+    const cards = [card(700, 300), card(700, 500)];
+    const { viewport: next, offscreen } = revealViewport({ viewport, pane, insets, anchor, cards });
     expect(next.zoom).toBe(1);
-    expect(inside(toScreen(target, next), freeScreen)).toBe(true);
+    expect(offscreen).toBe(0);
+    [anchor, ...cards].forEach((r) => expect(inside(toScreen(r, next), freeScreen)).toBe(true));
   });
 
-  it('keeps the cards in the free strip of a narrow window with the drawer and chat open', () => {
+  it('centres the nearest card in the free strip of a narrow window too thin for it', () => {
     const narrow = { width: 900, height: 800 };
     const wide = { top: 80, right: 404, bottom: 0, left: 408 };
     const strip = { x: 408, y: 80, width: 900 - 408 - 404, height: 720 };
-    const target = boundingRect([card(0, 300), card(0, 500)]);
-    const next = revealViewport({
+    const cards = [card(0, 300), card(0, 500)];
+    const { viewport: next } = revealViewport({
       viewport: { x: 0, y: 0, zoom: 1 },
       pane: narrow,
       insets: wide,
-      target,
+      cards,
     });
-    expect(inside(toScreen(target, next), strip)).toBe(true);
+    const shown = toScreen(cards[0], next);
+    expect(shown.x + shown.width / 2).toBeCloseTo(strip.x + strip.width / 2);
+    expect(inside({ ...shown, x: strip.x, width: strip.width }, strip)).toBe(true);
   });
 
-  it('zooms out, never in, when the cards do not fit at the current zoom', () => {
+  it('zooms out only as far as needed, keeping the anchor where it was on screen', () => {
     const viewport = { x: 0, y: 0, zoom: 1 };
-    const target = boundingRect([card(-2000, 0), card(2000, 900)]);
-    const next = revealViewport({ viewport, pane, insets, target });
+    const anchor = card(300, 200);
+    const cards = [card(800, 200), card(800, 600)];
+    const { viewport: next, offscreen } = revealViewport({ viewport, pane, insets, anchor, cards });
     expect(next.zoom).toBeLessThan(1);
-    expect(inside(toScreen(target, next), freeScreen)).toBe(true);
-    const small = revealViewport({ viewport: { x: 0, y: 0, zoom: 0.5 }, pane, insets, target });
-    expect(small.zoom).toBeLessThanOrEqual(0.5);
+    expect(next.zoom).toBeGreaterThan(READABLE_MIN_ZOOM);
+    expect(offscreen).toBe(0);
+    [anchor, ...cards].forEach((r) => expect(inside(toScreen(r, next), freeScreen)).toBe(true));
+  });
+
+  it.each([
+    ['keeps zoom when the anchor and nearest cards fit at it', 300, (z) => z === 1],
+    ['zooms out only as far as the kept cards need', 650, (z) => z < 1 && z > READABLE_MIN_ZOOM],
+  ])('never zooms below the readable minimum, %s, and counts the rest', (_, nearX, zoomOk) => {
+    const viewport = { x: 0, y: 0, zoom: 1 };
+    const anchor = card(0, 0);
+    const near = card(nearX, 0);
+    const far = [card(3000, 0), card(-3000, 2000), card(0, 4000)];
+    const { viewport: moved, offscreen } = revealViewport({
+      viewport,
+      pane,
+      insets,
+      anchor,
+      cards: [...far, near],
+    });
+    const next = moved || viewport;
+    expect(zoomOk(next.zoom)).toBe(true);
+    expect(offscreen).toBe(far.length);
+    [anchor, near].forEach((r) => expect(inside(toScreen(r, next), freeScreen)).toBe(true));
+    // A camera already further out than readable is not zoomed in.
+    const out = revealViewport({
+      viewport: { x: 0, y: 0, zoom: 0.3 },
+      pane,
+      insets,
+      anchor,
+      cards: [...far, near],
+    });
+    expect(out.viewport?.zoom ?? 0.3).toBe(0.3);
   });
 
   it('leaves the camera alone when the cards are already in the free area', () => {
     const viewport = { x: 0, y: 0, zoom: 1 };
-    expect(revealViewport({ viewport, pane, insets, target: card(300, 300) })).toBeNull();
+    expect(revealViewport({ viewport, pane, insets, cards: [card(300, 300)] })).toEqual({
+      viewport: null,
+      offscreen: 0,
+    });
   });
 
   it('a free model rect is the view minus the chrome', () => {

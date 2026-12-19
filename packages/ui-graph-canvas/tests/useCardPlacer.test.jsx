@@ -1,7 +1,8 @@
 // covers: packages/ui-graph-canvas/src/hooks/useCardPlacer.js
 import { describe, it, expect, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { useCardPlacer } from '../src/hooks/useCardPlacer';
+import { READABLE_MIN_ZOOM } from '../src/utils/placement';
 
 const cardNode = (id, x, y) => ({
   id,
@@ -32,7 +33,7 @@ function setup(initialFlow, { focusActive = false, layout = null, pane = 1000 } 
     flow = next;
     hook.rerender({ ...props, nodes: next });
   };
-  return { cardPlacerRef, setViewport, ensureDrawn, draw };
+  return { cardPlacerRef, setViewport, ensureDrawn, draw, hook };
 }
 
 const overlaps = (r, o) =>
@@ -69,11 +70,11 @@ describe('useCardPlacer', () => {
     placer.reveal(['r'], ['a']);
     const at = (id, { x, y }) => cardNode(id, x, y);
     // The first add is drawn (far right, under the chat panel) before the second.
-    draw([anchor, at('p', { x: 2000, y: 0 }), at('q', first.q)]);
+    draw([anchor, at('p', { x: 600, y: 0 }), at('q', first.q)]);
     expect(setViewport).toHaveBeenCalledTimes(1);
     const [vp] = setViewport.mock.calls[0];
-    expect(2220 * vp.zoom + vp.x).toBeLessThanOrEqual(600);
-    draw([anchor, at('p', { x: 2000, y: 0 }), at('q', first.q), at('r', second.r)]);
+    expect(820 * vp.zoom + vp.x).toBeLessThanOrEqual(600);
+    draw([anchor, at('p', { x: 600, y: 0 }), at('q', first.q), at('r', second.r)]);
     expect(setViewport).toHaveBeenCalledTimes(2);
   });
 
@@ -85,7 +86,7 @@ describe('useCardPlacer', () => {
       const onShown = vi.fn();
       cardPlacerRef.current.reveal(['n', 'gone'], ['a'], onShown);
       expect(ensureDrawn).toHaveBeenCalledWith(['n', 'gone']);
-      draw([anchor, cardNode('n', 2000, 0)]);
+      draw([anchor, cardNode('n', 600, 0)]);
       expect(setViewport).not.toHaveBeenCalled();
       expect(onShown).not.toHaveBeenCalled();
       vi.advanceTimersByTime(6000);
@@ -93,10 +94,54 @@ describe('useCardPlacer', () => {
       // The highlight runs with the camera move, on the cards it shows.
       expect(onShown).toHaveBeenCalledWith(['n']);
       const [vp] = setViewport.mock.calls[0];
-      expect(2220 * vp.zoom + vp.x).toBeLessThanOrEqual(600);
+      expect(820 * vp.zoom + vp.x).toBeLessThanOrEqual(600);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('stays readable for a far-flung add, counts what it left out, and fits it on request', () => {
+    vi.useFakeTimers();
+    try {
+      const anchor = cardNode('a', 0, 0);
+      const { cardPlacerRef, setViewport, draw, hook } = setup([anchor]);
+      act(() => cardPlacerRef.current.reveal(['n', 'far'], ['a']));
+      expect(hook.result.current.revealing).toBe(true);
+      act(() => draw([anchor, cardNode('n', 300, 0), cardNode('far', 4000, 3000)]));
+      // The anchor and its neighbour fit at the current zoom, so it is kept.
+      expect(setViewport.mock.calls[0][0].zoom).toBe(1);
+      expect(hook.result.current.offscreen).toBe(1);
+      act(() => hook.result.current.fitOffscreen());
+      expect(setViewport.mock.calls[1][0].zoom).toBeLessThan(READABLE_MIN_ZOOM);
+      expect(hook.result.current.offscreen).toBe(0);
+      act(() => vi.advanceTimersByTime(3000));
+      expect(hook.result.current.revealing).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends the reveal window when none of an add is ever drawn', () => {
+    vi.useFakeTimers();
+    try {
+      const { cardPlacerRef, setViewport, hook } = setup([cardNode('a', 0, 0)]);
+      act(() => cardPlacerRef.current.reveal(['gone'], ['a']));
+      expect(hook.result.current.revealing).toBe(true);
+      act(() => vi.advanceTimersByTime(9000));
+      expect(setViewport).not.toHaveBeenCalled();
+      expect(hook.result.current.revealing).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps zoom for an add beside one of several far-apart anchors', () => {
+    const anchors = [cardNode('a', 0, 0), cardNode('b', 6000, 0)];
+    const { cardPlacerRef, setViewport, draw, hook } = setup(anchors);
+    act(() => cardPlacerRef.current.reveal(['n'], ['a', 'b']));
+    act(() => draw([...anchors, cardNode('n', 260, 0)]));
+    expect(setViewport.mock.calls.every(([vp]) => vp.zoom === 1)).toBe(true);
+    expect(hook.result.current.offscreen).toBe(0);
   });
 
   it('places clear of new cards that keep their own position', () => {

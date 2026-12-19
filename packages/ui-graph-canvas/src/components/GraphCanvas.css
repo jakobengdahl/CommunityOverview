@@ -1097,3 +1097,47 @@ body.graph-suppress-selection * {
   background: rgba(56, 189, 248, 0.12);
   border-radius: 2px;
 }
+
+/* "N more off-screen — Fit": a reveal that stayed readable rather than show
+   every added card. Placed by GraphCanvas in the middle of the free area. */
+.graph-offscreen-hint {
+  position: absolute;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(24, 24, 24, 0.88);
+  color: #e5e7eb;
+  font-size: 0.85rem;
+}
+
+.graph-offscreen-hint button {
+  border: none;
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.graph-offscreen-hint .graph-offscreen-hint-dismiss {
+  padding: 2px 8px;
+  background: transparent;
+}
+
+@media (prefers-color-scheme: light) {
+  .graph-offscreen-hint {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(0, 0, 0, 0.12);
+    color: #374151;
+  }
+
+  .graph-offscreen-hint button {
+    background: rgba(0, 0, 0, 0.06);
+  }
+}

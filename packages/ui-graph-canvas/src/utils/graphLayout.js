@@ -417,9 +417,11 @@ function layoutBatch(nodes, edges, origin) {
 // Within a session we keep each node's live position: it may have been dragged
 // since it was loaded, so incremental updates (highlighting, expanding a node,
 // remote edits) must not snap a dragged node back to its stored position. That
-// is why an existing node with a non-origin position wins over the incoming one.
-// So does a group member wherever it sits: its group lives only on the flow
-// node, and a member placed on its group's left edge has a relative x of 0.
+// is why an existing node with a non-origin position wins over the incoming one:
+// any position but (0, 0), the placeholder of a card not laid out yet. A card in
+// the layout's left column has x 0 and must keep its place when cards are added
+// (they turn on saved positions, which hands it a (0, 0) placeholder). So does a
+// group member wherever it sits: its group lives only on the flow node.
 //
 // On a *session switch* that preservation is wrong. A node present in both the
 // session being left and the one being opened would keep the coordinates it had
@@ -438,7 +440,8 @@ export function reconcileSessionNodes({
 
   const mapped = incomingNodes.map((n) => {
     const existing = prevById.get(n.id);
-    if (existing && (existing.position.x !== 0 || existing.parentId)) {
+    const placed = existing && (existing.position.x !== 0 || existing.position.y !== 0);
+    if (placed || existing?.parentId) {
       return {
         ...n,
         position: existing.position,
