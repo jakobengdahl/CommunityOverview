@@ -103,6 +103,7 @@
     "confirm_delete": "Yes, delete the nodes.",
     "delete_cancelled": "Deletion cancelled.",
     "selected_nodes": "{count} nodes selected",
+    "selected_nodes_one": "{count} node selected",
     "minimize": "Minimize",
     "new_conversation": "New conversation",
     "new_conversation_tooltip": "Start a new conversation; earlier messages and file content are no longer sent",
@@ -252,6 +253,7 @@
     "name": "Name:",
     "description": "Description:",
     "similar_found": "Similar nodes found:",
+    "similar_match": "{percent}% match",
     "approve": "Approve",
     "reject": "Reject"
   },

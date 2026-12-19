@@ -103,6 +103,7 @@
     "confirm_delete": "Ja, ta bort noderna.",
     "delete_cancelled": "Borttagning avbruten.",
     "selected_nodes": "{count} noder markerade",
+    "selected_nodes_one": "{count} nod markerad",
     "minimize": "Minimera",
     "new_conversation": "Nytt samtal",
     "new_conversation_tooltip": "Starta ett nytt samtal; tidigare meddelanden och filinnehåll skickas inte längre",
@@ -252,6 +253,7 @@
     "name": "Namn:",
     "description": "Beskrivning:",
     "similar_found": "Liknande noder hittades:",
+    "similar_match": "{percent} % likhet",
     "approve": "Godkänn",
     "reject": "Avvisa"
   },

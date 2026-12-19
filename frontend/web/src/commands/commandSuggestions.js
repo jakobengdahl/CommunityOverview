@@ -4,6 +4,7 @@ import * as api from '../services/api';
 import { useI18n } from '../i18n';
 import useGraphStore from '../store/graphStore';
 import { useCommandRegistry, useCommandRegistryVersion } from './commandRegistry';
+import { getTypeLabel } from './appCommands';
 
 // docs/COMMAND_BOX_DESIGN.md, "Suggestion lifecycle and ranking".
 export const MAX_SUGGESTIONS = 8;
@@ -109,23 +110,32 @@ export function commandSuggestion(command, t) {
 /**
  * The graph search FloatingSearch runs, minus the types it never lists, shared
  * so the search bar and the command box offer the same nodes for a query; plus
- * whether every hit is a weak match: no hit has the query in its name or
- * aliases. When the backend fell back to meaning-based ranking, its local hits
- * are weak whatever their names, but federated hits appended after them were
- * still matched on text. Weak hits are hinted and not preselected; the order is
- * the backend's.
+ * whether every hit is a weak match. A hit is strong when its name, aliases and
+ * type (key or the shown `typeLabel`) together contain each word of the query,
+ * ignoring case and accents. When
+ * the backend fell back to meaning-based ranking, its local hits are weak
+ * whatever their names, but federated hits appended after them were still
+ * matched on text. Weak hits are hinted and not preselected; the order is the
+ * backend's.
  */
-export async function searchVisibleNodeMatches(query, { limit = 10, federationDepth } = {}) {
+export async function searchVisibleNodeMatches(
+  query,
+  { limit = 10, federationDepth, typeLabel = (type) => type } = {}
+) {
   const result = await api.searchGraph(query, { limit, federationDepth });
   const nodes = (result.nodes || []).filter((n) => n.type !== 'Community');
-  const needle = query.trim().toLowerCase();
-  const namesQuery = (node) =>
-    (!result.semantic || isFederatedNode(node)) &&
-    [node.name, ...(node.aliases || [])].some(
-      (text) => typeof text === 'string' && text.toLowerCase().includes(needle)
-    );
+  const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const needle = fold(query.trim());
+  const words = needle.split(/\s+/);
+  const isStrong = (node) => {
+    if (result.semantic && !isFederatedNode(node)) return false;
+    const texts = [node.name, ...(node.aliases || []), node.type, typeLabel(node.type)]
+      .filter((text) => typeof text === 'string')
+      .map(fold);
+    return words.every((word) => texts.some((text) => text.includes(word)));
+  };
   // An empty needle is a match-all query: every name "contains" it.
-  return { nodes, weak: !needle || !nodes.some(namesQuery) };
+  return { nodes, weak: !needle || !nodes.some(isStrong) };
 }
 
 /**
@@ -146,10 +156,11 @@ export function useCommandSuggestions(
   visible = true,
   findKeyword = null
 ) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const registry = useCommandRegistry();
   const registryVersion = useCommandRegistryVersion(registry);
   const federationDepth = useGraphStore((s) => s.federationDepth);
+  const schema = useGraphStore((s) => s.schema);
   const findKeywords = findKeyword ? [FIND_KEYWORD, findKeyword.toLowerCase()] : [];
   const { mode, query } = parseCommandInput(input, findKeywords);
   const searchable =
@@ -215,7 +226,10 @@ export function useCommandSuggestions(
     if (!request || mode === 'command') return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
-      searchVisibleNodeMatches(query, { federationDepth }).then(
+      searchVisibleNodeMatches(query, {
+        federationDepth,
+        typeLabel: (type) => getTypeLabel(schema, type, language),
+      }).then(
         ({ nodes, weak }) => {
           if (!cancelled) setSearch({ request, nodes, weak, failed: false });
         },
@@ -228,7 +242,7 @@ export function useCommandSuggestions(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [request, mode, query, federationDepth]);
+  }, [request, mode, query, federationDepth, schema, language]);
 
   const templates =
     templateSearch.request === templateRequest ? templateSearch.templates : NO_TEMPLATES;
