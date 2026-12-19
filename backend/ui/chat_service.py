@@ -11,7 +11,7 @@ All graph mutations MUST go through GraphService to ensure
 consistency and proper validation.
 """
 
-from typing import List, Dict, Any, Optional, Callable
+from typing import List, Dict, Any, Optional, Callable, Iterable
 import asyncio
 import copy
 import functools
@@ -227,7 +227,7 @@ class ChatService:
         }
 
     def _bind_view_session_tools(
-        self, session_id: str, existing_ids: Optional[List[str]] = None
+        self, session_id: str, existing_ids: Optional[Iterable[str]] = None
     ) -> Dict[str, Callable]:
         """VIEW_SESSION_TOOLS acting in *session_id*, without a session_id parameter.
 
@@ -290,6 +290,22 @@ class ChatService:
             call.__signature__ = signature.replace(parameters=parameters)
             bound[name] = call
         return bound
+
+    def _cards_in_view(
+        self, session_id: str, visible_node_ids: Optional[List[str]]
+    ) -> set:
+        """The cards in the view as the turn begins: the stored session's, and
+        those the browser reports (it may hold some it has not saved yet)."""
+        cards = set(visible_node_ids or [])
+        manager = self._graph_service.session_gate.session_manager
+        session = (
+            manager.get_session(session_id)
+            if manager is not None and is_valid_session_id(session_id)
+            else None
+        )
+        if session is not None:
+            cards.update(session.state.get("node_refs", []))
+        return cards
 
     def _group_move_carries(self, session_id: str, kwargs: Dict) -> set:
         """The cards a create_group_annotation call would carry along: the
@@ -1214,7 +1230,10 @@ class ChatService:
                 # A collection kiosk has no canvas of its own to arrange.
                 tools_override = {
                     **(tools_override or {}),
-                    **self._bind_view_session_tools(view_session, visible_node_ids),
+                    **self._bind_view_session_tools(
+                        view_session,
+                        self._cards_in_view(view_session, visible_node_ids),
+                    ),
                 }
             if _confirmation:
                 # The audit names the tool only if this execution's tool set has it.

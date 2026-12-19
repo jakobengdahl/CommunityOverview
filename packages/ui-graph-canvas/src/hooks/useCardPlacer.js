@@ -48,7 +48,8 @@ const rectOf = (n, at = null) => {
  *   spot: a later place() avoids it, and gives the same card the same
  *   position while nothing laid out has moved onto it. `ignoreIds` are cards
  *   already drawn that are being placed anew, so they are no obstacle; `at`
- *   overrides positions as for rectOf.
+ *   overrides positions as for rectOf. A card drawn in a group box, new or
+ *   fixed, is not moved and gets no position.
  * - `resolve(cards, { ignoreIds, at })` → `{ id: {x, y} }` for new cards that
  *   come with positions of their own (`{id, x, y}`, an assistant's layout):
  *   kept as arranged, shifted as a group and then one by one until none
@@ -164,14 +165,23 @@ export function useCardPlacer({
   useEffect(() => {
     if (!cardPlacerRef) return undefined;
     const placer = {
-      place(newNodes, { anchorIds = [], fixed = [], ignoreIds = [], at = null } = {}) {
+      place(cards, { anchorIds = [], fixed: given = [], ignoreIds = [], at = null } = {}) {
         const view = readLayout(ignoreIds, at);
         if (!view) return null;
-        const { existing, existingRects, visibleRect } = view;
-        const known = new Set(view.layout.map((n) => n.id));
+        const { existing, visibleRect } = view;
+        // A card drawn in a group box stays where the box has it (its own
+        // position is relative to the box), as an obstacle, as in resolve().
+        const drawn = new Map(view.layout.map((n) => [n.id, n]));
+        const inBox = (n) => drawn.get(n.id)?.parentId;
+        const existingRects = [
+          ...view.existingRects,
+          ...[...cards, ...given].filter(inBox).map((n) => rectOf(drawn.get(n.id))),
+        ];
+        const newNodes = cards.filter((n) => !inBox(n));
+        const fixed = given.filter((n) => !inBox(n));
         const now = Date.now();
         for (const [id, r] of reserved.current) {
-          if (known.has(id) || now > r.expires) reserved.current.delete(id);
+          if (drawn.has(id) || now > r.expires) reserved.current.delete(id);
         }
         const anchors = existing.filter((n) => anchorIds.includes(n.id)).map((n) => rectOf(n, at));
         let anchor;

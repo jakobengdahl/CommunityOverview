@@ -3227,6 +3227,7 @@ class TestViewSessionTools:
                     "input": {
                         "session_id": other.id,
                         "positions": {"a": {"x": 40, "y": 80}},
+                        "rearrange_existing": True,
                     },
                 }
             ],
@@ -3251,9 +3252,10 @@ class TestViewSessionTools:
     def test_layout_moves_cards_in_view_only_when_asked_to_rearrange(
         self, view_session_chat
     ):
-        """Cards in the view stay put, also when a moved group would carry
-        them, unless rearrange_existing is passed; the result names the cards
-        the turn added and those it positioned."""
+        """Cards in the stored view stay put, also when the browser reports
+        none or a moved group would carry them, unless rearrange_existing is
+        passed; the result names the cards the turn added and those it
+        positioned."""
         service, mock_llm, manager = view_session_chat
         session = _stored_session(manager, ["a"])
         new_id = service.graph_service.add_nodes(
@@ -3271,7 +3273,6 @@ class TestViewSessionTools:
         result = service.process_message(
             [{"role": "user", "content": "add the new agency"}],
             visualization_session_id=session.id,
-            visible_node_ids=["a"],
         )
 
         positions = manager.get_session(session.id).state["positions"]
@@ -3331,7 +3332,10 @@ class TestViewSessionTools:
         mock_llm.mock_tool_calls = [
             {
                 "name": "apply_visualization_layout",
-                "input": {"positions": {"a": {"x": 1, "y": 2}}},
+                "input": {
+                    "positions": {"a": {"x": 1, "y": 2}},
+                    "rearrange_existing": True,
+                },
             },
             {"name": "create_sticky_note", "input": {"x": 0, "y": 0, "text": "n"}},
             {"name": "add_nodes_to_session", "input": {"node_ids": ["a"]}},
@@ -3459,7 +3463,7 @@ class TestViewSessionTools:
         service._processor.tools_map["get_schema"] = lambda: {"untrusted_content": True}
         move = {
             "name": "apply_visualization_layout",
-            "input": {"positions": {"a": {"x": 7, "y": 9}}},
+            "input": {"positions": {"a": {"x": 7, "y": 9}}, "rearrange_existing": True},
         }
         with use_request_authorization(
             actor_id="owner", authenticated_principal={"kind": "user", "id": "owner"}
@@ -3506,7 +3510,10 @@ class TestViewSessionTools:
         mock_llm.mock_tool_calls = [
             {
                 "name": "apply_visualization_layout",
-                "input": {"positions": {"a": {"x": 1, "y": 2}}},
+                "input": {
+                    "positions": {"a": {"x": 1, "y": 2}},
+                    "rearrange_existing": True,
+                },
             }
         ]
         answer = mock_llm.create_completion

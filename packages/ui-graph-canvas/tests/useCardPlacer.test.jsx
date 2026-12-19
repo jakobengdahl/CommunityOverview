@@ -127,7 +127,7 @@ describe('useCardPlacer', () => {
     }
   });
 
-  it('places clear of new cards that keep their own position', () => {
+  it('places clear of new cards that keep their own position or sit in a group box', () => {
     const anchor = cardNode('a', 0, 0);
     const { cardPlacerRef: probe } = setup([anchor]);
     const nearest = probe.current.place([{ id: 'n' }], { anchorIds: ['a'] }).n;
@@ -136,6 +136,19 @@ describe('useCardPlacer', () => {
     const { n } = cardPlacerRef.current.place([{ id: 'n' }], { anchorIds: ['a'], fixed });
     const r = { ...n, width: 250, height: 150 };
     expect(overlaps(r, { ...nearest, width: 250, height: 150 })).toBe(false);
+
+    // A new card drawn in a group box: its position is box-relative, so it
+    // gets none, and the card placed with it keeps clear of where it is drawn.
+    const boxed = { ...cardNode('g', 10, 10), parentId: 'box', positionAbsolute: nearest };
+    const { cardPlacerRef: grouped } = setup([anchor, boxed]);
+    const placed = grouped.current.place([{ id: 'g' }, { id: 'n' }], {
+      anchorIds: ['a'],
+      ignoreIds: ['g', 'n'],
+    });
+    expect(Object.keys(placed)).toEqual(['n']);
+    expect(overlaps({ ...placed.n, width: 250, height: 150 }, { ...nearest, ...boxed })).toBe(
+      false
+    );
   });
 
   it('gives a re-added card a new spot when another card was moved onto its reserved one', () => {

@@ -89,6 +89,8 @@ function revealCards(ids, anchorIds, pulseNode, ...options) {
  * towards; the reveal frames those targets for cards settle leaves alone.
  * Cards that were in the view before are never moved, also after a turn
  * that rearranged them (`at` holds where they are going).
+ * A card drawn in a group box stays where the box has it (the placer gives
+ * it no position: its `at` is relative to the box).
  *
  * @returns {{ positions: Object, reveal: Function|null }} id → {x, y} for
  *   the new cards, and `reveal(pulseNode)` to call once they are applied
