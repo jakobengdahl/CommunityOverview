@@ -1,12 +1,13 @@
 // covers: packages/ui-graph-canvas/src/components/SimpleFloatingEdge.jsx
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import SimpleFloatingEdge from '../src/components/SimpleFloatingEdge';
 import { EDGE_LABEL_MIN_ZOOM, EDGE_LABEL_OPACITY } from '../src/utils/constants';
 
-const hoisted = vi.hoisted(() => ({ zoom: 1, baseEdge: null }));
+const HORIZONTAL = { sx: 0, sy: 0, tx: 100, ty: 0, sourcePos: 'right', targetPos: 'left' };
+const hoisted = vi.hoisted(() => ({ zoom: 1, baseEdge: null, edgeParams: null }));
 
 vi.mock('reactflow', async (importOriginal) => {
   const actual = await importOriginal();
@@ -29,8 +30,12 @@ vi.mock('reactflow', async (importOriginal) => {
 });
 
 vi.mock('../src/utils/graphLayout', () => ({
-  getEdgeParams: () => ({ sx: 0, sy: 0, tx: 100, ty: 0, sourcePos: 'right', targetPos: 'left' }),
+  getEdgeParams: () => hoisted.edgeParams,
 }));
+
+beforeEach(() => {
+  hoisted.edgeParams = HORIZONTAL;
+});
 
 function renderEdge(props) {
   render(<SimpleFloatingEdge id="e" source="a" target="b" label="funds" {...props} />);
@@ -56,6 +61,51 @@ describe('SimpleFloatingEdge', () => {
   it('drops the label when zoomed out past the threshold', () => {
     hoisted.zoom = EDGE_LABEL_MIN_ZOOM - 0.1;
     expect(renderEdge({}).label).toBeUndefined();
+  });
+
+  it.each([
+    ['funds', HORIZONTAL, false],
+    ['BELONGS_TO_PROGRAMME', HORIZONTAL, true],
+    // Stacked cards: the unrotated label sits between them, clear of both.
+    [
+      'BELONGS_TO_PROGRAMME',
+      { sx: 0, sy: 0, tx: 0, ty: 80, sourcePos: 'bottom', targetPos: 'top' },
+      false,
+    ],
+    // Side-by-side cards offset vertically: the label's height fits in dy, but
+    // its width reaches back over the cards' left and right faces.
+    [
+      'BELONGS_TO_PROGRAMME',
+      { sx: 150, sy: 37, tx: 250, ty: 53, sourcePos: 'right', targetPos: 'left' },
+      true,
+    ],
+  ])('hides %s at rest only when the cards would cover it (%j)', (label, params, unfit) => {
+    hoisted.zoom = 1;
+    hoisted.edgeParams = params;
+    const { container } = render(<SimpleFloatingEdge id="e" source="a" target="b" label={label} />);
+    expect(Boolean(container.querySelector('.edge-label-unfit'))).toBe(unfit);
+  });
+
+  it.each([
+    ['react-flow__edge', '0'],
+    ['react-flow__edge selected', '1'],
+  ])('an unfit label in a "%s" has opacity %s', (edgeClass, opacity) => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(
+      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
+      'utf8'
+    );
+    document.head.appendChild(style);
+    const edge = document.body.appendChild(document.createElement('div'));
+    edge.className = edgeClass;
+    edge.innerHTML =
+      '<div class="edge-label-unfit"><div class="react-flow__edge-text"></div></div>';
+    try {
+      expect(getComputedStyle(edge.querySelector('.react-flow__edge-text')).opacity).toBe(opacity);
+    } finally {
+      style.remove();
+      edge.remove();
+    }
   });
 
   it.each(['react-flow__edge-text', 'react-flow__edge-textbg'])(

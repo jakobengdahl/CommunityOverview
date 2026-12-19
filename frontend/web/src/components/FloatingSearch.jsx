@@ -220,6 +220,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         const { nodes, weak } = await searchVisibleNodeMatches(query, {
           limit: 10,
           federationDepth,
+          typeLabel: getTypeLabel,
         });
         if (cancelled || activeSearchRef.current !== searchId) return;
         setResults(nodes);
@@ -252,7 +253,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
       runSearchRef.current = null;
       clearTimeout(debounceRef.current);
     };
-  }, [query, federationDepth]);
+  }, [query, federationDepth, getTypeLabel]);
 
   // Click outside to close
   useEffect(() => {
@@ -450,9 +451,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
                   <span className="floating-search-result-dot" style={{ backgroundColor: color }} />
                   {Icon && <Icon size={14} style={{ color, flexShrink: 0 }} />}
                   <span className="floating-search-result-name">{getResultLabel(node)}</span>
-                  <span className="floating-search-result-type" style={{ color }}>
-                    {getTypeLabel(node.type)}
-                  </span>
+                  <span className="floating-search-result-type">{getTypeLabel(node.type)}</span>
                   {isInViz && (
                     <span className="floating-search-result-badge">
                       {t('floating_search.in_view_badge')}

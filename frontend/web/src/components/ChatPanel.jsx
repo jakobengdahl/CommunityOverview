@@ -50,6 +50,13 @@ const MAX_SELECTION_CONTEXT_CHARS = 6000;
  *  Checks all known locations for the type string to be resilient against
  *  different node-object shapes (plain data object, raw React-Flow node, etc.).
  */
+// A similar node's score as a whole percent, or null when the backend sent
+// none or a non-number, so the list never renders "NaN%".
+const similarityPercent = (sim) => {
+  const score = sim.similarity_score ?? sim.score;
+  return Number.isFinite(score) ? Math.round(score * 100) : null;
+};
+
 const isSkillNode = (node) =>
   node.nodeType === 'Skill' ||
   node.type === 'Skill' ||
@@ -949,12 +956,20 @@ function ChatPanel({
                           <strong>{t('proposal.similar_found')}</strong>
                         </p>
                         <ul>
-                          {msg.proposal.similar_nodes.map((sim, i) => (
-                            <li key={i}>
-                              {sim.node?.name || sim.name} (
-                              {Math.round((sim.similarity_score || sim.score) * 100)}% match)
-                            </li>
-                          ))}
+                          {msg.proposal.similar_nodes.map((sim, i) => {
+                            const percent = similarityPercent(sim);
+                            return (
+                              <li key={i}>
+                                {sim.node?.name || sim.name}
+                                {percent !== null && (
+                                  <span className="similar-node-score">
+                                    {' '}
+                                    ({t('proposal.similar_match', { percent })})
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     )}
@@ -1080,7 +1095,12 @@ function ChatPanel({
               {selectionSummary.regularCount > 0 && (
                 <>
                   <span className="selection-indicator-label">
-                    {t('chat.selected_nodes', { count: selectionSummary.regularCount })}
+                    {t(
+                      selectionSummary.regularCount === 1
+                        ? 'chat.selected_nodes_one'
+                        : 'chat.selected_nodes',
+                      { count: selectionSummary.regularCount }
+                    )}
                   </span>
                   <div className="selection-indicator-types">
                     {selectionSummary.types.map(({ type, count, color, names }) => (
