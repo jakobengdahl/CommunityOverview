@@ -355,46 +355,101 @@ export function freeModelRect(viewport, pane, insets) {
   };
 }
 
+// The lowest zoom a reveal zooms out to: below it card text is too small to
+// read. A camera already further out is left there, never zoomed in.
+export const READABLE_MIN_ZOOM = 0.6;
+
+const fitsIn = (r, width, height) => r.width <= width + 1e-6 && r.height <= height + 1e-6;
+
 /**
- * The smallest camera change that shows `target` (a model rect) inside the
- * pane's free area with `padding` screen px around it: a pan when it fits at
- * the current zoom, otherwise a zoom out centred on it. Never zooms in.
- * Null when the target is already in view, or the inputs are unusable.
+ * The smallest camera change that shows the `anchor` rect and the `cards` that
+ * were added near it inside the pane's free area, with `padding` screen px
+ * around them. At the current zoom when they fit: only a pan, or nothing when
+ * they are already in view. Otherwise it zooms out only as far as needed and
+ * never below `minZoom`, keeping the anchor where it is on screen as far as
+ * possible. When not all of them fit even then, it shows the anchor and as
+ * many of the cards nearest to it as fit. Never zooms in.
+ *
+ * @returns {{ viewport: Object|null, offscreen: number }} the new viewport
+ *   (null to leave the camera alone) and how many `cards` stay out of view.
  */
-export function revealViewport({ viewport, pane, insets, target, padding = 40, minZoom = 0.1 }) {
-  if (!target || !viewport || !(viewport.zoom > 0) || !(pane?.width > 0) || !(pane?.height > 0)) {
-    return null;
+export function revealViewport({
+  viewport,
+  pane,
+  insets,
+  anchor = null,
+  cards = [],
+  padding = 40,
+  minZoom = READABLE_MIN_ZOOM,
+}) {
+  const all = anchor ? [anchor, ...cards] : cards;
+  if (
+    !all.length ||
+    !viewport ||
+    !(viewport.zoom > 0) ||
+    !(pane?.width > 0) ||
+    !(pane?.height > 0)
+  ) {
+    return { viewport: null, offscreen: 0 };
   }
   const free = freeScreenRect(pane, insets);
   // A thin free strip keeps at most a quarter of itself as padding, so the
   // cards still get most of it.
   padding = Math.min(padding, free.width / 4, free.height / 4);
-  const { zoom } = viewport;
-  const left = target.x * zoom + viewport.x - padding;
-  const top = target.y * zoom + viewport.y - padding;
-  const width = target.width * zoom + 2 * padding;
-  const height = target.height * zoom + 2 * padding;
+  const room = { width: free.width - 2 * padding, height: free.height - 2 * padding };
+  const whole = boundingRect(all);
+  const fit = Math.min(
+    room.width / Math.max(whole.width, 1),
+    room.height / Math.max(whole.height, 1)
+  );
+  let zoom = Math.min(viewport.zoom, Math.max(fit, minZoom));
+  const roomModel = { width: room.width / zoom, height: room.height / zoom };
 
-  if (width <= free.width && height <= free.height) {
-    let dx = 0;
-    let dy = 0;
-    if (left < free.x) dx = free.x - left;
-    else if (left + width > free.x + free.width) dx = free.x + free.width - (left + width);
-    if (top < free.y) dy = free.y - top;
-    else if (top + height > free.y + free.height) dy = free.y + free.height - (top + height);
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return null;
-    return { x: viewport.x + dx, y: viewport.y + dy, zoom };
+  // What is kept in view: everything when it fits, else the anchor and the
+  // cards nearest to it, as many as fit together.
+  let kept = all;
+  if (!fitsIn(whole, roomModel.width, roomModel.height)) {
+    const c = centreOf(anchor || cards[0]);
+    const byDistance = cards
+      .map((r) => ({ r, d: Math.hypot(centreOf(r).x - c.x, centreOf(r).y - c.y) }))
+      .sort((p, q) => p.d - q.d)
+      .map(({ r }) => r);
+    kept = anchor ? [anchor] : [byDistance.shift()];
+    for (const r of byDistance) {
+      if (fitsIn(boundingRect([...kept, r]), roomModel.width, roomModel.height)) kept.push(r);
+    }
+  }
+  const target = boundingRect(kept);
+  if (kept !== all) {
+    // The kept cards were chosen at the floor; zoom out only as far as they need.
+    const keptFit = Math.min(
+      room.width / Math.max(target.width, 1),
+      room.height / Math.max(target.height, 1)
+    );
+    zoom = Math.min(viewport.zoom, Math.max(keptFit, minZoom));
   }
 
-  const fit = Math.min(
-    (free.width - 2 * padding) / Math.max(target.width, 1),
-    (free.height - 2 * padding) / Math.max(target.height, 1)
-  );
-  const nextZoom = Math.max(minZoom, Math.min(zoom, fit));
-  const c = centreOf(target);
-  return {
-    x: free.x + free.width / 2 - c.x * nextZoom,
-    y: free.y + free.height / 2 - c.y * nextZoom,
-    zoom: nextZoom,
+  // Zoom about the anchor so it stays put on screen, then pan as little as
+  // needed; a target larger than the room (one huge anchor) is centred.
+  const focal = centreOf(anchor || target);
+  const sx = focal.x * viewport.zoom + viewport.x;
+  const sy = focal.y * viewport.zoom + viewport.y;
+  let x = sx - focal.x * zoom;
+  let y = sy - focal.y * zoom;
+  const panAxis = (start, length, freeStart, freeLength) => {
+    const lo = start - padding;
+    const size = length + 2 * padding;
+    if (size > freeLength) return freeStart + (freeLength - size) / 2 - lo;
+    if (lo < freeStart) return freeStart - lo;
+    if (lo + size > freeStart + freeLength) return freeStart + freeLength - (lo + size);
+    return 0;
   };
+  x += panAxis(target.x * zoom + x, target.width * zoom, free.x, free.width);
+  y += panAxis(target.y * zoom + y, target.height * zoom, free.y, free.height);
+
+  const seen = freeModelRect({ x, y, zoom }, pane, insets);
+  const offscreen = cards.filter((r) => !contains(seen, r)).length;
+  const moved =
+    zoom !== viewport.zoom || Math.abs(x - viewport.x) >= 0.5 || Math.abs(y - viewport.y) >= 0.5;
+  return { viewport: moved ? { x, y, zoom } : null, offscreen };
 }

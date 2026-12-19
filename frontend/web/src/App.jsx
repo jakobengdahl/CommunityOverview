@@ -4399,6 +4399,9 @@ function App() {
           lazyLoadShowingLabel={t('canvas.lazy_showing')}
           lazyLoadMoreLabel={t('canvas.lazy_load_more')}
           lazyLoadHiddenConnectionsLabel={t('canvas.lazy_hidden_connections')}
+          offscreenCardsLabel={t('canvas.offscreen_cards')}
+          offscreenFitLabel={t('canvas.offscreen_fit')}
+          offscreenDismissLabel={t('canvas.offscreen_dismiss')}
           showMinimap={showMinimap}
           compactMode={isMobile ? 'on' : 'off'}
           compactZoomInLabel={t('canvas.zoom_in')}
