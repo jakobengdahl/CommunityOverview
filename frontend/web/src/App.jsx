@@ -369,6 +369,26 @@ function App() {
   const [clearConfirm, setClearConfirm] = useState(null);
   const [sessionsVersion, setSessionsVersion] = useState(0);
   const sessions = useMemo(() => sessionStore.listSessions(), [sessionsVersion]);
+  // Entries saved before the store recorded content stay unlisted until the
+  // server says whether they hold any; a gone session (404) never will.
+  useEffect(() => {
+    sessionStore.unsettledSessionIds().forEach((id) => {
+      api.getSession(id).then(
+        (payload) => {
+          sessionStore.settleSession(
+            id,
+            Boolean(payload?.state?.node_refs?.length || payload?.state?.annotations?.length)
+          );
+          setSessionsVersion((v) => v + 1);
+        },
+        (error) => {
+          if (error?.status !== 404) return;
+          sessionStore.settleSession(id, false);
+          setSessionsVersion((v) => v + 1);
+        }
+      );
+    });
+  }, []);
   // A session is "named" once the user has given it a title; the clear-board
   // guard treats named boards as worth protecting (unnamed ones clear freely).
   // Read from the whole index: a named session is not listed until it has
@@ -3344,7 +3364,8 @@ function App() {
   // the URL) and load the target's canvas from the server.
   const switchToSession = useCallback(
     (targetId, { register = true, eagerConnect = false, onMissing } = {}) => {
-      setUserSwitchedSession(true);
+      // A retry of the current session (onRetryMode) is no switch away from it.
+      if (targetId !== sessionIdRef.current) setUserSwitchedSession(true);
       requestSessionSnapshot(async () => {
         try {
           const hasContent = await loadSessionFromServer(targetId, { eagerConnect, onMissing });

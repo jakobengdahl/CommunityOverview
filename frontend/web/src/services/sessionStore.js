@@ -7,11 +7,13 @@
  * can offer quick navigation — never any canvas content (decision D6).
  *
  * Storage layout:
- *   graph_sessions_index → [{id, name, updatedAt, empty?}]
+ *   graph_sessions_index → [{id, name, updatedAt, empty}]
  *
- * An entry flagged `empty` is a session this browser entered that has not
+ * An entry with `empty: true` is a session this browser entered that has not
  * received any content yet. It is kept (so a later touch can list it) but not
- * listed: opening it would only find nothing, or no session at all.
+ * listed: opening it would only find nothing, or no session at all. Only
+ * `empty: false` lists an entry; one saved before the flag existed is unlisted
+ * until the server settles it (settleSession).
  *
  * Names in this list are a cached hint; the drawer refreshes them from the
  * server when it lists sessions.
@@ -74,8 +76,29 @@ export function purgeLegacySnapshots() {
  */
 export function listSessions() {
   return readIndex()
-    .filter((e) => !e.empty)
+    .filter((e) => e.empty === false)
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+/**
+ * Ids of entries saved before the `empty` flag existed: their content is
+ * unknown until the server is asked.
+ */
+export function unsettledSessionIds() {
+  return readIndex()
+    .filter((e) => typeof e.empty !== 'boolean')
+    .map((e) => e.id);
+}
+
+/**
+ * Record whether an unsettled entry holds content, without bumping its order.
+ */
+export function settleSession(id, hasContent) {
+  const index = readIndex();
+  const entry = index.find((e) => e.id === id);
+  if (!entry || typeof entry.empty === 'boolean') return;
+  entry.empty = !hasContent;
+  writeIndex(index);
 }
 
 /**
@@ -112,11 +135,9 @@ export function touchSession(id, { empty = false, ...patch } = {}) {
   if (!id) return;
   let index = readIndex();
   const existing = index.find((e) => e.id === id);
-  const stillEmpty = empty && (!existing || existing.empty === true);
+  const stillEmpty = empty && existing?.empty !== false;
   index = upsertEntry(index, id, { updatedAt: Date.now(), ...patch });
-  const entry = index.find((e) => e.id === id);
-  if (stillEmpty) entry.empty = true;
-  else delete entry.empty;
+  index.find((e) => e.id === id).empty = stillEmpty;
   // Evict beyond the cap: unlisted (empty) entries first, then the oldest.
   while (index.length > MAX_SESSIONS) {
     const victim = [...index].sort(
