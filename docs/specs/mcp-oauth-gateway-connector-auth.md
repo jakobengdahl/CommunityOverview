@@ -23,8 +23,8 @@ last-updated date; re-check both before implementing each rollout step.
 | | Claude custom connectors (C) | ChatGPT custom MCP servers (O) |
 |---|---|---|
 | Auth modes | none, OAuth, or static request headers (`authorization`, `x-api-key`, `x-auth-token`) | none, OAuth, or mixed: per-tool `securitySchemes` of type `noauth` and `oauth2` |
-| Client identification | CIMD, used only when the AS metadata has `client_id_metadata_document_supported: true` and `none` in `token_endpoint_auth_methods_supported`; else DCR; or a client id/secret entered by hand. No `client_credentials` grant. | CIMD (`https://chatgpt.com/oauth/client.json`, token auth `none` or `private_key_jwt`), DCR, or a predefined client. No `client_credentials` grant. |
-| Callback | `https://claude.ai/api/mcp/auth_callback` for the hosted apps; loopback, any port, for Claude Code | `https://chatgpt.com/connector_platform_oauth_redirect` when the AS supports RFC 9207 issuer identification (`authorization_response_iss_parameter_supported: true`, `iss` in every authorization response, equal to the metadata `issuer`); otherwise a per-connector `https://chatgpt.com/connector/oauth/{callback_id}` |
+| Client identification | CIMD, used only when the AS metadata has `client_id_metadata_document_supported: true` and `none` in `token_endpoint_auth_methods_supported` (the public client authenticates with `none`); when the AS also lists `private_key_jwt`, Claude may instead present a second document whose URL ends in `/confidential_client` and use a signed client assertion. Else DCR; or a client id/secret entered by hand. No `client_credentials` grant. | CIMD preferred over DCR. The document (`https://chatgpt.com/oauth/client.json`, or `https://chatgpt.com/oauth/{callback_id}/client.json` in per-connector mode) lists `token_endpoint_auth_methods_supported: ["none", "private_key_jwt"]` with `private_key_jwt` as its preferred `token_endpoint_auth_method`, RS256, keys at `jwks_uri`; ChatGPT picks from the intersection with the AS's methods, and the AS must reject any method outside it. DCR or a predefined client otherwise. No `client_credentials` grant. |
+| Callback | `https://claude.ai/api/mcp/auth_callback` for the hosted apps; for Claude Code, loopback (`http://localhost/callback`, `http://127.0.0.1/callback` in its CIMD) on an ephemeral port the AS must ignore | `https://chatgpt.com/connector_platform_oauth_redirect` when the AS supports RFC 9207 issuer identification (`authorization_response_iss_parameter_supported: true`, `iss` in every authorization response, equal to the metadata `issuer`); otherwise a per-connector `https://chatgpt.com/connector/oauth/{callback_id}` |
 | Discovery | `401` with `WWW-Authenticate: Bearer resource_metadata=…`; PRM `resource` equal to the MCP server URL exactly, path included; without a pointer, probes `/.well-known/oauth-protected-resource/<mcp-path>` and then the root form; first `authorization_servers` entry only; RFC 8414 or OIDC metadata with `code_challenge_methods_supported: ["S256"]` | PRM at `/.well-known/oauth-protected-resource` or via `WWW-Authenticate` on `401`; RFC 8414 or OIDC metadata that must list `S256` |
 | Tokens | refreshed on a `401` and up to 5 minutes before expiry; refresh tokens rotated for public clients; `invalid_grant` for a dead one | sends `resource` on both the authorization and the token request; the token should carry it as `aud` |
 | Auth challenge from a tool | n/a | an error result with `_meta["mcp/www_authenticate"]` holding a `Bearer` challenge with both `error` and `error_description` |
@@ -80,7 +80,7 @@ The gateway today falls short in five ways:
 - Static bearer tokens for connector clients, even though Claude now accepts
   static headers: a shared key names no user. `GATEWAY_API_KEY` stays for
   scripts only, never yields a core assertion and so never satisfies G6
-  (§6.5).
+  (§6.6, D2).
 - Changing core's REST or browser auth (Basic, session cookie,
   `AUTH_BEARER_TOKEN`).
 
@@ -138,10 +138,15 @@ URI that matches exactly.
 
 - **CIMD (default on).** The `client_id` is an HTTPS URL. On first use the
   gateway fetches the document and checks four things: the document's
-  `client_id` equals the URL, `redirect_uris` contains the requested URI,
-  `token_endpoint_auth_method` is `none` or `private_key_jwt` (Claude's
-  documents use `none`; ChatGPT's may use either, per the requirements
-  table), and the URL's host is in `GATEWAY_CIMD_ALLOWED_HOSTS`. The fetch
+  `client_id` equals the URL, `redirect_uris` contains the requested URI
+  (ignoring the port for `localhost` and `127.0.0.1` loopback URIs), the
+  document's methods (`token_endpoint_auth_methods_supported`, else the
+  singular `token_endpoint_auth_method`) intersect `{none, private_key_jwt}`,
+  and the URL's host is in `GATEWAY_CIMD_ALLOWED_HOSTS`. At `/token` the
+  method the client actually uses must lie in that intersection. Both
+  vendors are covered: Claude's public document and ChatGPT's both allow
+  `none`, while ChatGPT prefers and Claude's `/confidential_client` document
+  uses `private_key_jwt` (requirements table). The fetch
   is limited to HTTPS on port 443, refuses private, loopback and link-local addresses (re-checked after DNS
   resolution), follows no redirects, times out after 5 s and accepts at most
   64 KiB. The result is cached for its `Cache-Control` max-age, clamped
@@ -154,8 +159,8 @@ URI that matches exactly.
   allowlist and fetch limits, and cached like the document), with `iss` and
   `sub` equal to the `client_id`, `aud` equal to the token endpoint or the
   issuer, `exp` at most 5 minutes ahead, and a `jti` used only once (kept in
-  the shared store, §3, until `exp`). A missing or failing assertion, or a
-  `none` client that sends one, is `invalid_client`.
+  the shared store, §3, until `exp`). A failing assertion, or a method
+  outside the document's intersection, is `invalid_client`.
 - **DCR (default off for new deployments, on for existing ones during
   rollout).** A registration whose `redirect_uris` are not all on the
   allowlist is refused at registration time, not just at authorize time. Only
@@ -174,8 +179,8 @@ callback, which applies because the gateway supports RFC 9207, §1). A
 ChatGPT connector that still shows a per-connector
 `https://chatgpt.com/connector/oauth/{callback_id}` callback needs that exact
 URI added. A client's own redirect URIs must be a subset of this
-list. Loopback URIs (RFC 8252, any port) stay allowed only when
-`GATEWAY_ALLOW_LOOPBACK=true`, for local tooling. If the list is empty, the
+list. Loopback URIs (RFC 8252, matched with the port ignored) stay allowed
+only when `GATEWAY_ALLOW_LOOPBACK=true`, for Claude Code and local tooling. If the list is empty, the
 gateway refuses to start. The current fallback to "any redirect URI" is
 removed (rollout step R1). `/authorize` resolves `client_id` first and checks
 `redirect_uri` against that client. `/token` re-checks `client_id`,
@@ -423,7 +428,7 @@ this spec widens it.
 | CIMD SSRF or oversized documents | HTTPS only, no private addresses (checked after DNS resolution), no redirects, size and time limits, bounded cache; the same rules for a `private_key_jwt` client's `jwks_uri`. |
 | Client assertion replay or forgery (`private_key_jwt`) | Keys only from the trusted CIMD document; `iss`, `sub` and `aud` pinned; at most 5 minutes' lifetime; single-use `jti` in the shared store (§2). |
 | Allowlist bypass | Only verified emails match; no dot or plus folding; exact domain only; GitHub unverified emails ignored; `sub` namespaced by provider; magic links mailed only to allowlisted addresses and bound to the initiating browser; allowlist re-checked on refresh and on every request. |
-| Mixed-mode downgrade | An invalid token is a 401, not anonymous; at core, an assertion-less request is anonymous only on `/mcp` and `/mcp/*` with `MCP_GATEWAY_REQUIRED=false`, and other paths keep today's checks (§6.3); `/public/mcp` never forwards an assertion; tool-level scope checks in core; attachment tools refuse anonymous callers per call, and public read cannot be combined with gateway verification (§6.5). |
+| Mixed-mode downgrade | An invalid token is a 401, not anonymous; at core, an assertion-less request is anonymous only on `/mcp` and `/mcp/*` with `MCP_GATEWAY_REQUIRED=false`, and other paths keep today's checks (§6.3); `/public/mcp` never forwards an assertion; tool-level scope checks in core; attachment tools refuse anonymous callers per call, and public read cannot be combined with gateway verification (§6.5); direct anonymous reach to core's `/mcp` rests on invoker IAM (D1). |
 | Misconfigured auth flags | `MCP_AUTH_ENABLED=false` never counts as authenticated; `MCP_GATEWAY_REQUIRED=true` with it, or without verification configured, fails at boot (§6.2, §6.5). |
 | Signing key compromise | Keys come from the secret provider; rotation through `kid` with one retiring key; core pins the issuer and its JWKS source. |
 
@@ -454,7 +459,34 @@ unless stated otherwise, and updates [mcp-oauth-gateway.md](../mcp-oauth-gateway
 - **R6. Pluggable providers:** extract Google behind the interface, then add
   GitHub and magic link and `GATEWAY_ALLOWLIST`.
 
-## 9. Test plan
+## 9. Decisions needed
+
+Open design choices for the owner. The spec as written assumes the first
+option in each; the step named blocks on the answer.
+
+- **D1. Anonymous `/mcp` at core in mixed mode (R4/R5).** With
+  `MCP_GATEWAY_REQUIRED=false`, an assertion-less `/mcp` call is anonymous
+  even when core's own Basic or bearer auth is configured (§6.3), so anyone
+  who reaches core directly gets the same read access as the gateway's open
+  path; only invoker IAM (§6.8) keeps them out. Alternative: on a deployment
+  with core auth active, admit assertion-less calls only with a valid core
+  credential, which makes gateway mixed mode require a gateway-only
+  deployment (no core auth).
+- **D2. `GATEWAY_API_KEY` with assertions on (R4).** As written the key
+  never yields an assertion and the gateway refuses to start with it in
+  `oauth` mode (§6.6), so scripts lose MCP access there. Alternative: mint
+  an assertion for a fixed service subject (for example
+  `gateway:api-key`, scope capped by config). That still names no user, so
+  its writes would carry a service actor, against G6's intent.
+- **D3. `private_key_jwt` for CIMD in R3.** As written R3 ships both `none`
+  and `private_key_jwt`: ChatGPT prefers the latter, and listing it makes
+  Claude switch to its confidential document. Alternative: advertise only
+  `none` in R3 (both vendors accept it, and §2's assertion checks and `jti`
+  store are deferred), adding `private_key_jwt` later.
+- **D4. HS256 cutover date (R2)** and whether DCR stays on for existing
+  deployments after R3.
+
+## 10. Test plan
 
 Gateway tests extend `test_oauth_flow.py`. Core tests go in the existing
 `backend/api_host/tests/` files for the auth middleware and `create_app`.
@@ -472,7 +504,9 @@ Gateway tests extend `test_oauth_flow.py`. Core tests go in the existing
   is refused. A static client with a wrong secret is refused at `/token`. A
   `private_key_jwt` CIMD client gets a token with a valid client assertion
   and `invalid_client` with a reused `jti`, a wrong `aud` or a key not in its
-  document.
+  document; a client whose document lists only `private_key_jwt` gets
+  `invalid_client` without an assertion, and one listing both may use
+  either; a loopback redirect matches on any port.
 - **Tokens:** a wrong `resource` gives `invalid_target`; an access token with
   another `aud` is refused; a reused refresh token revokes its family; a
   refresh after allowlist removal fails; a retiring `kid` still verifies.
@@ -505,7 +539,8 @@ Gateway tests extend `test_oauth_flow.py`. Core tests go in the existing
   `/public/mcp` and no authorization server; `/public/mcp` and its document
   are 404 outside `mixed` mode.
 - **Manual, per release:** connect as a Claude custom connector (CIMD, then
-  a client id/secret typed in) and as a ChatGPT connector (static, CIMD,
-  mixed), over Streamable HTTP and SSE. Check that a write carries the
+  a client id/secret typed in, then Claude Code over loopback) and as a
+  ChatGPT connector (static, CIMD with `private_key_jwt`, mixed), over
+  Streamable HTTP and SSE. Check that a write carries the
   user's actor in the graph audit, and that revoking access via the allowlist
   takes effect on the next call.
