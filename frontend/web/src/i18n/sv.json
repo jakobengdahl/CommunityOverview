@@ -568,7 +568,7 @@
     "copy_link": "Kopiera länk till den här sessionen",
     "link_copied": "Länken kopierad",
     "share": "Dela",
-    "rename": "Byt namn"
+    "rename_tooltip": "{name} — klicka för att byta namn"
   },
   "clear_confirm": {
     "named_title": "Rensa den här visualiseringen?",
