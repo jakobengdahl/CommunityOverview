@@ -230,6 +230,7 @@ The presentation section controls the UI and AI behavior:
     },
     "prompt_prefix": "You are a knowledge agent for my domain...",
     "prompt_suffix": "Always confirm before making changes.",
+    "coverage_description": "Covers national agencies well; regional bodies are sparse.",
     "default_language": "en",
     "default_chat_collapsed": false,
     "first_run_guide": true,
@@ -246,6 +247,7 @@ The presentation section controls the UI and AI behavior:
 | `colors` | Color overrides per node type (supplements schema colors) |
 | `prompt_prefix` | Injected at the start of the AI system prompt |
 | `prompt_suffix` | Appended to the AI system prompt |
+| `coverage_description` | Optional short text on what this graph covers well and what it does not (default empty). When set, it is added to both the in-app chat prompt and the MCP server instructions, and `describe_graph` returns it as `coverage_description`. Both assistants are told to base claims about what the graph contains on this text plus their actual search results, and to say when coverage is uncertain. Unset or empty changes nothing; a non-string value is ignored with a warning |
 | `default_language` | Default UI language (`"en"` or `"sv"`) |
 | `default_chat_collapsed` | Whether the assistant panel starts collapsed for a visitor with no stored preference of their own (default `false`, i.e. open). A visitor's own explicit open/collapse choice, once made, is stored in their browser and takes precedence over this on every later visit until they reset it |
 | `first_run_guide` | Whether the web UI shows its short first-run guide over an empty canvas and offers **Getting started** in the session menu (default `true`). Set `false` for an installation that does its own onboarding |
@@ -523,6 +525,7 @@ The metadata model is automatically exposed to MCP clients (like ChatGPT). When 
 - All node types with their descriptions
 - All relationship types
 - The `prompt_prefix` as domain context
+- The `coverage_description`, when set, with the rule to base coverage claims on it and on search results
 
 This means MCP clients understand your custom domain concepts without additional configuration.
 
@@ -855,6 +858,8 @@ entries. Each string is truncated to 256 Unicode characters in the response;
 ordering and counts use the original values, so truncated labels can coincide.
 Types, subtypes and relationships are ordered by name; tags are ordered
 by descending count then name. A self-loop contributes two to degree.
+When `presentation.coverage_description` is set, `describe_graph` and the
+resource also return it as `coverage_description`.
 
 When MCP skills are enabled, each listen stream compares its own authorized
 profile, evaluated with the listen request's own authorization headers,

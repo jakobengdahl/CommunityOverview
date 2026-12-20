@@ -64,6 +64,28 @@ def format_user_guidance(default_write_mode: Optional[str] = None) -> str:
     )
 
 
+# In simulations the in-app chat said a group of member organisations was in
+# the graph while the MCP assistant said it was missing; both now judge
+# coverage from the same operator note and their own search results.
+def format_coverage_guidance(coverage_description: str) -> str:
+    """The operator's coverage note and how to make coverage claims from it;
+    empty when no note is configured."""
+    if not coverage_description:
+        return ""
+    return (
+        "GRAPH COVERAGE:\n"
+        "The operator of this installation describes what the graph covers "
+        "well and what it does not:\n"
+        f"{coverage_description}\n"
+        "- Base every claim about what the graph does or does not contain on "
+        "this description together with actual search results, never on "
+        "assumption.\n"
+        "- When the description and search results disagree, or neither "
+        "settles the question, say that coverage is uncertain instead of "
+        "stating that something is or is not in the graph.\n"
+    )
+
+
 # A new-user test saw the assistant create "Statistics Sweden" next to an
 # existing "SCB" that carried it as an alias; the name searched for was not
 # the name the entity was stored under.
