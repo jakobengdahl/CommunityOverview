@@ -1124,7 +1124,45 @@
       "layer_full": "Sessionen rymmer inte fler väntande ändringar. Slå samman eller kasta några först.",
       "layer_not_empty": "Sessionen har fortfarande väntande ändringar. Slå samman eller kasta dem först."
     },
-    "discard_raced": "Några av ändringarna har ändrats igen sedan du granskade dem; inget kastades. Kontrollera dem och försök igen."
+    "discard_raced": "Några av ändringarna har ändrats igen sedan du granskade dem; inget kastades. Kontrollera dem och försök igen.",
+    "summary": {
+      "line": "{changes}; {decisions}",
+      "new_cards_one": "{count} nytt kort",
+      "new_cards_other": "{count} nya kort",
+      "new_connections_one": "{count} ny koppling",
+      "new_connections_other": "{count} nya kopplingar",
+      "changed_cards_one": "{count} ändrat kort",
+      "changed_cards_other": "{count} ändrade kort",
+      "changed_connections_one": "{count} ändrad koppling",
+      "changed_connections_other": "{count} ändrade kopplingar",
+      "removed_one": "{count} borttagning",
+      "removed_other": "{count} borttagningar",
+      "decisions_none": "inget kräver beslut",
+      "decisions_one": "1 kräver beslut",
+      "decisions_other": "{count} kräver beslut"
+    },
+    "group": {
+      "new_cards": "Nya kort",
+      "new_connections": "Nya kopplingar",
+      "changed_cards": "Ändrade kort",
+      "changed_connections": "Ändrade kopplingar",
+      "removed": "Borttagna"
+    },
+    "field_name": {
+      "name": "Namn",
+      "type": "Typ",
+      "description": "Beskrivning",
+      "tags": "Taggar",
+      "label": "Etikett",
+      "source": "Från",
+      "target": "Till"
+    },
+    "change_before": "Före",
+    "change_after": "Efter",
+    "show_more": "Visa mer",
+    "show_less": "Visa mindre",
+    "show_technical": "Visa tekniska detaljer",
+    "hide_technical": "Dölj tekniska detaljer"
   },
   "node_appearance": {
     "title": "Nodens utseende",
