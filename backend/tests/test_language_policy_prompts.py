@@ -1,8 +1,9 @@
-# covers: backend/llm/language_policy.py, backend/llm/user_guidance.py
+# covers: backend/llm/language_policy.py, backend/llm/user_guidance.py, backend/service/mcp_tools.py
 import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -19,6 +20,7 @@ from backend.llm.user_guidance import (
     RECENT_SESSIONS_LABEL,
     describe_write_mode,
     format_arrange_guidance,
+    format_coverage_guidance,
     format_existing_node_guidance,
     format_user_guidance,
     format_view_change_guidance,
@@ -171,3 +173,52 @@ def test_user_guidance_names_session_controls_by_their_web_app_labels(key, label
 
     assert sessions[key] == label
     assert label in format_user_guidance()
+
+
+COVERAGE = "Covers national agencies well; regional bodies are sparse."
+
+
+def _with_coverage(text):
+    from backend.config import config_loader
+
+    original = config_loader.get_presentation
+    return patch.object(
+        config_loader,
+        "get_presentation",
+        lambda: {**original(), "coverage_description": text},
+    )
+
+
+def test_both_assistants_get_the_coverage_note_only_when_it_is_set():
+    from backend.api_host.mcp_mount import build_mcp_instructions
+    from backend.ui.chat_logic import _build_system_prompt
+
+    unset_prompt = _build_system_prompt()
+    unset_instructions = build_mcp_instructions(skills_fallback=False)
+    with _with_coverage(COVERAGE):
+        prompt = _build_system_prompt()
+        instructions = build_mcp_instructions(skills_fallback=False)
+
+    guidance = format_coverage_guidance(COVERAGE)
+    assert COVERAGE in guidance
+    assert format_coverage_guidance("") == ""
+    # Set, the note is added to both; unset, nothing else differs.
+    assert prompt.replace(guidance, "") == unset_prompt
+    assert instructions.replace(guidance, "") == unset_instructions
+    assert guidance in prompt and guidance in instructions
+
+
+def test_describe_graph_returns_the_coverage_note_only_when_it_is_set(tmp_path):
+    from backend.api_host import create_app
+    from backend.api_host.config import AppConfig
+
+    app = create_app(AppConfig(graph_file=str(tmp_path / "graph.json")))
+    describe_graph = app.state.tools_map["describe_graph"]
+
+    assert "coverage_description" not in describe_graph()
+    with patch(
+        "backend.service.mcp_tools.get_coverage_description", return_value=COVERAGE
+    ):
+        described = describe_graph()
+    assert described["coverage_description"] == COVERAGE
+    assert "node_count" in described

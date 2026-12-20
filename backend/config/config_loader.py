@@ -414,6 +414,9 @@ class PresentationConfig(BaseModel):
     colors: Dict[str, str] = Field(default_factory=dict)
     prompt_prefix: str = ""
     prompt_suffix: str = ""
+    # The operator's short note on what this graph covers well and what it
+    # does not; both assistants base coverage claims on it when set.
+    coverage_description: str = ""
     default_language: str = "en"
     # Whether the chat/assistant panel starts collapsed for a first-time visitor.
     # A visitor's own explicit open/collapse choice (persisted client-side) always
@@ -446,6 +449,17 @@ class PresentationConfig(BaseModel):
             DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD,
         )
         return DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD
+
+    @field_validator("coverage_description", mode="before")
+    @classmethod
+    def _strip_coverage_description(cls, v: Any) -> str:
+        """Ignore a non-string value instead of failing the whole config."""
+        if v is None:
+            return ""
+        if not isinstance(v, str):
+            logger.warning("presentation.coverage_description must be a string")
+            return ""
+        return v.strip()
 
     @field_validator("theme", mode="before")
     @classmethod
@@ -1080,6 +1094,7 @@ def get_presentation() -> Dict[str, Any]:
     - colors: Dict of node type -> color
     - prompt_prefix: Prefix for LLM system prompt
     - prompt_suffix: Suffix for LLM system prompt
+    - coverage_description: What the graph covers well and what it does not
     - default_language: Default language code
     - default_chat_collapsed: Whether the assistant panel starts collapsed
       for a visitor with no stored preference of their own
@@ -1104,6 +1119,7 @@ def get_presentation() -> Dict[str, Any]:
         "colors": colors,
         "prompt_prefix": pres.prompt_prefix,
         "prompt_suffix": pres.prompt_suffix,
+        "coverage_description": pres.coverage_description,
         "default_language": pres.default_language,
         "default_chat_collapsed": pres.default_chat_collapsed,
         "first_run_guide": pres.first_run_guide,
@@ -1117,6 +1133,11 @@ def get_presentation() -> Dict[str, Any]:
         "theme": dict(pres.theme),
         "ui": loader.config.ui.model_dump(),
     }
+
+
+def get_coverage_description() -> str:
+    """The operator's note on what the graph covers; empty when unset."""
+    return _get_loader().config.presentation.coverage_description
 
 
 # Capability every deployment reports whether or not its config declares one, so
