@@ -82,7 +82,7 @@ async def test_only_sessions_that_never_held_content_go_once_idle_past_retention
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("via", ["open", "disconnect"])
-async def test_opening_or_leaving_restarts_the_idle_clock_unless_a_write_holds_it(via):
+async def test_opening_or_leaving_restarts_the_idle_clock_never_mid_write(via):
     manager = SessionManager(SessionStore(InMemorySessionPersistenceBackend()))
     session = manager.create_session()
 
@@ -96,6 +96,10 @@ async def test_opening_or_leaving_restarts_the_idle_clock_unless_a_write_holds_i
     # A write in flight holds the session: its half-applied state is not saved.
     async with manager._lock(session.id):
         assert mark() is False
+    if via == "disconnect":
+        # No later event retries a disconnect's mark, so cleanup records it.
+        assert await _cleanup(manager, 25) == 0
+        assert manager.get_session(session.id).opened_at is not None
     with (
         patch("backend.core.session_store._now_iso", return_value=_iso_in(20)),
         patch(

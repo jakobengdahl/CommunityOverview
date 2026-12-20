@@ -970,6 +970,9 @@ class SessionManager:
         # this keyspace inside the MCP path without changing unlabelled callers.
         self._mcp_bucket = _TokenBucket(bucket_capacity, bucket_refill_per_sec)
         self._locks: Dict[str, asyncio.Lock] = {}
+        # Sessions a viewer left while a write held them; empty-session
+        # cleanup records the open before judging them (delete_if_unused).
+        self._deferred_opens: set[str] = set()
         self._pending_pushes: set[asyncio.Task] = set()
         # Queued pushes another instance follows, by ticket, and the tasks
         # following this instance's pushes queued on their owner.
@@ -2028,6 +2031,13 @@ class SessionManager:
             return False
         async with self._lock(session_id):
             if self.presence.count(session_id):
+                return False
+            if session_id in self._deferred_opens:
+                # A disconnect left no event that would retry its mark.
+                if self.store.is_writing(session_id):
+                    return False
+                self._deferred_opens.discard(session_id)
+                self.store.mark_opened(session_id)
                 return False
             with self.store.fenced(session_id):
                 retired = []
@@ -3806,9 +3816,14 @@ class SessionManager:
             )
         # Presence protects a session only while someone is connected, so a
         # viewer leaving restarts the idle clock of empty-session cleanup.
-        # Best effort: a failed mark never fails the disconnect.
+        # A write holding the session defers the mark to cleanup, the next
+        # event that reads it. Best effort: a failed mark never fails the
+        # disconnect.
         try:
-            self._mark_opened(session_id, 0)
+            if not self._mark_opened(session_id, 0) and (
+                self._lock(session_id).locked() or self.store.is_writing(session_id)
+            ):
+                self._deferred_opens.add(session_id)
         except Exception:
             logger.warning("could not mark session %s opened", session_id)
 
