@@ -119,6 +119,11 @@ describe('StagedReviewDialog', () => {
     expect(title('node:n1')).toBe('New nodetype:Actor');
     expect(title('edge:e1')).toBe('New node — FUNDS → Graph node');
     expect(title('node:n2')).toBe('Oldtype:Goal');
+    // Once the conflict has an allowed resolution, nothing needs a decision.
+    fireEvent.change(screen.getByTestId('resolution-node:n2'), { target: { value: 'keep_main' } });
+    expect(screen.getByTestId('staged-summary').textContent).toMatch(
+      /; staged\.summary\.decisions_none$/
+    );
   });
 
   it('shows a changed field before and after by name, a long value clipped until expanded', () => {

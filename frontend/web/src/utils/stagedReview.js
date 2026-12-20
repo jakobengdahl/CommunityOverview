@@ -303,15 +303,19 @@ export function groupItems(items) {
 
 /**
  * What the review's one-line summary counts: entries per group, and those
- * that need a decision before they can be merged — any status but clean, not
- * only a conflict, so the count is not worded as conflicts.
+ * still without a resolution that decides them (per `isResolved`, as a merge
+ * judges them) — any status but clean, not only a conflict, so the count is
+ * not worded as conflicts.
+ * @param {Array} items
+ * @param {Object<string, Object>} [resolutions] - by entry key
  */
-export function reviewSummary(items) {
+export function reviewSummary(items, resolutions = {}) {
   const counts = Object.fromEntries(REVIEW_GROUPS.map((group) => [group, 0]));
   let undecided = 0;
   for (const item of items || []) {
     counts[reviewGroup(item)] += 1;
-    if (item.status !== STATUS_CLEAN) undecided += 1;
+    const held = heldByDroppedCreate(item, items, resolutions);
+    if (!isResolved(item, resolutions[itemKey(item)], held)) undecided += 1;
   }
   return { counts, undecided };
 }

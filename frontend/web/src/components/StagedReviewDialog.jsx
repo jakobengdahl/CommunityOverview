@@ -685,7 +685,16 @@ function StagedReviewDialog({
     );
   };
 
-  const summary = reviewSummary(judged);
+  // Judged as a merge would judge it; a manual value counts once typed.
+  const summary = reviewSummary(
+    judged,
+    Object.fromEntries(
+      Object.entries(liveResolutions).map(([key, resolution]) => [
+        key,
+        resolution.choice === 'manual' ? { ...resolution, values: manualText[key] } : resolution,
+      ])
+    )
+  );
   const plural = (count) => (count === 1 ? 'one' : 'other');
   const summaryText = t('staged.summary.line', {
     changes: Object.entries(summary.counts)
