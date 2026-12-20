@@ -34,6 +34,7 @@ from backend.config.model_profiles import (
 from backend.llm.language_policy import format_language_policy_for_prompt
 from backend.llm.user_guidance import (
     format_arrange_guidance,
+    format_coverage_guidance,
     format_existing_node_guidance,
     format_user_guidance,
     format_view_change_guidance,
@@ -294,6 +295,9 @@ def _build_system_prompt() -> str:
         relationship_types_section=rel_types_section,
         language_policy_section=language_policy_section,
         user_guidance_section=format_user_guidance(),
+        coverage_section=format_coverage_guidance(
+            presentation.get("coverage_description", "")
+        ),
         view_change_section=format_view_change_guidance("chat"),
         arrange_section=format_arrange_guidance(),
         existing_node_section=format_existing_node_guidance(),
@@ -384,7 +388,7 @@ LANGUAGE HANDLING:
 - Follow the graph language policy below for any new or updated graph content
 
 {language_policy_section}
-{user_guidance_section}
+{user_guidance_section}{coverage_section}
 {view_change_section}
 CRITICAL - API RATE LIMIT OPTIMIZATION:
 To avoid rate limit errors (429), follow these strict rules:

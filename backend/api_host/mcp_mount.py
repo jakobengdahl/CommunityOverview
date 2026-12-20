@@ -18,6 +18,7 @@ from backend.config import config_loader
 from backend.llm.language_policy import format_language_policy_for_prompt
 from backend.llm.user_guidance import (
     format_arrange_guidance,
+    format_coverage_guidance,
     format_existing_node_guidance,
     format_user_guidance,
     format_view_change_guidance,
@@ -98,7 +99,7 @@ DATA MANAGEMENT:
 
 {format_existing_node_guidance()}
 {language_policy_section}
-{format_user_guidance(default_write_mode)}
+{format_user_guidance(default_write_mode)}{format_coverage_guidance(presentation.get("coverage_description", ""))}
 {format_view_change_guidance("mcp")}
 {format_arrange_guidance()}
 VISUALIZATION:

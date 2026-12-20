@@ -508,6 +508,29 @@ class TestConfigLoader:
         assert presentation["expand_neighbour_threshold"] == expected
         assert presentation["title"] == "Capability Test Graph"
 
+    @pytest.mark.parametrize(
+        "setting, expected",
+        [
+            ("<absent>", ""),
+            ("  Covers A well; B is sparse.\n", "Covers A well; B is sparse."),
+            (7, ""),
+        ],
+    )
+    def test_coverage_description_is_trimmed_text_or_empty(
+        self, tmp_path, setting, expected
+    ):
+        config_loader = self._load_capability_config(tmp_path, [])
+        config_path = tmp_path / "schema_config.json"
+        raw = json.loads(config_path.read_text())
+        if setting != "<absent>":
+            raw["presentation"]["coverage_description"] = setting
+        config_path.write_text(json.dumps(raw))
+        config_loader.reset_loader()
+
+        assert config_loader.get_presentation()["coverage_description"] == expected
+        assert config_loader.get_coverage_description() == expected
+        assert config_loader.get_presentation()["title"] == "Capability Test Graph"
+
     @pytest.mark.parametrize("name", ["<absent>", "", None])
     def test_capability_without_name_keeps_schema_and_its_disabled_flag(
         self, tmp_path, name

@@ -95,7 +95,7 @@ from backend.core.session_annotations import (
     translate_freehand_points,
     translate_line_endpoints,
 )
-from backend.config.config_loader import build_session_url
+from backend.config.config_loader import build_session_url, get_coverage_description
 from backend.core import layer_store
 from backend.core.write_modes import WriteModeRefused
 from backend.runtime import session_context
@@ -1711,15 +1711,24 @@ def register_mcp_tools(
 
     @register_tool
     def describe_graph() -> dict:
-        """Describe visible graph content with deterministic aggregate statistics."""
+        """Describe visible graph content with deterministic aggregate statistics.
+
+        When the operator has described the graph's coverage, the result also
+        has coverage_description: what the graph covers well and what it does
+        not. Base coverage claims on it together with actual search results.
+        """
         from .graph_profile import describe
 
-        return service._read(
+        result = service._read(
             "get_node_details",
             lambda storage: describe(
                 storage, service.authorization_hook, profile_publisher
             ),
         )
+        coverage = get_coverage_description()
+        if coverage and result.get("success", True):
+            result["coverage_description"] = coverage
+        return result
 
     @mcp.resource("graph://profile", mime_type="application/json")
     def graph_profile_resource() -> str:
