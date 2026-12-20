@@ -47,6 +47,7 @@ This system helps organizations avoid overlapping investments by making visible:
 - **Data management:** Example datasets with easy loading from local files or URLs
 
 See [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) for a full user-facing walkthrough.
+To have Claude help you configure, start and use the app, use the Agent Skill in [.claude/skills/communityoverview/](./.claude/skills/communityoverview/SKILL.md): Claude Code in this repository finds it automatically, and the folder can be zipped and uploaded to claude.ai.
 
 **Tech Stack:**
 - **Frontend:** React + React Flow + Zustand (monorepo with npm workspaces)
