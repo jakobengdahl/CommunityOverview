@@ -99,6 +99,8 @@ def format_existing_node_guidance() -> str:
         "- If a node matches by name or alias, reuse it instead of creating a "
         "new one; you may add the new variant to its aliases.\n"
         "- Never create a second node for the same real-world entity.\n"
+        "- Before creating or linking nodes, check get_type_conventions for "
+        "the type and follow its common patterns; reuse existing subtypes.\n"
     )
 
 
