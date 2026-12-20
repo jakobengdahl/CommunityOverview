@@ -554,6 +554,17 @@ export async function getSubtypes(nodeType) {
 }
 
 /**
+ * Get the conventions digest for one node type (or all): schema rules, the
+ * graph's common patterns and a few hints.
+ * @param {string} [nodeType]
+ * @returns {Promise<{node_types: Array}>}
+ */
+export async function getTypeConventions(nodeType) {
+  const params = nodeType ? `?node_type=${encodeURIComponent(nodeType)}` : '';
+  return apiFetch(`${API_BASE}/meta/type-conventions${params}`);
+}
+
+/**
  * Get relationship type metadata
  * @returns {Promise<{relationship_types: Array}>}
  */

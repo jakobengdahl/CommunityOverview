@@ -1,5 +1,6 @@
+// covers: frontend/web/src/components/CreateNodeDialog.jsx
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 import CreateNodeDialog from '../src/components/CreateNodeDialog';
 import useGraphStore from '../src/store/graphStore';
@@ -7,6 +8,7 @@ import * as api from '../src/services/api';
 
 vi.mock('../src/services/api', () => ({
   getSubtypes: vi.fn().mockResolvedValue({ subtypes: {} }),
+  getTypeConventions: vi.fn().mockResolvedValue({ node_types: [] }),
   addNodes: vi.fn(),
 }));
 
@@ -85,5 +87,47 @@ describe('CreateNodeDialog', () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0][0].subtypes).toEqual(['Agency']);
+  });
+
+  it('shows the generated hints for the chosen type, and none when there are none', async () => {
+    api.getTypeConventions.mockResolvedValueOnce({
+      node_types: [
+        {
+          node_type: 'Actor',
+          hints: [
+            {
+              kind: 'relationship',
+              direction: 'outgoing',
+              relationship_type: 'BELONGS_TO',
+              other_type: 'Initiative',
+              share: 0.667,
+            },
+            { kind: 'subtypes', subtypes: [{ subtype: 'Agency', count: 2 }] },
+            {
+              kind: 'name_pattern',
+              pattern: 'acronym_dash_name',
+              share: 0.667,
+              example: 'SCB - Statistics Sweden',
+            },
+          ],
+        },
+      ],
+    });
+    const { unmount } = render(
+      <CreateNodeDialog nodeType="Actor" onClose={vi.fn()} onSave={vi.fn()} />
+    );
+
+    const items = within(await screen.findByRole('region')).getAllByRole('listitem');
+    expect(api.getTypeConventions).toHaveBeenCalledWith('Actor');
+    expect(items).toHaveLength(3);
+    expect(items[0].textContent).toContain('BELONGS_TO');
+    expect(items[0].textContent).toContain('67');
+    expect(items[1].textContent).toContain('Agency');
+    expect(items[2].textContent).toContain('SCB - Statistics Sweden');
+    unmount();
+
+    render(<CreateNodeDialog nodeType="Actor" onClose={vi.fn()} onSave={vi.fn()} />);
+    await waitFor(() => expect(api.getTypeConventions).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('region')).toBeNull();
   });
 });
