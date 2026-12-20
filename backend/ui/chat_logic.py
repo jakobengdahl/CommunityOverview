@@ -155,6 +155,8 @@ VIEW_SESSION_READ_TOOLS = frozenset({"get_visualization_layout", "list_annotatio
 VIEW_SESSION_WRITE_TOOLS = frozenset(
     {
         "add_nodes_to_session",
+        "remove_nodes_from_session",
+        "rename_visualization_session",
         "apply_visualization_layout",
         "create_annotation",
         "update_annotation",
@@ -706,9 +708,11 @@ TOOL USAGE GUIDELINES:
 - get_schema: For getting the complete schema configuration
 - get_presentation: For getting UI presentation settings
 - mark_nodes: For applying visual color annotations to nodes currently in the visualization (session-only, does not change the database). Call with empty marks array to clear all marks.
-- add_nodes_to_session, get_visualization_layout, apply_visualization_layout: Put nodes on the
-  user's current view, read node positions and move nodes there (available when the chat is
-  attached to a visualization session; session-only, never changes the database)
+- add_nodes_to_session, remove_nodes_from_session, get_visualization_layout,
+  apply_visualization_layout, rename_visualization_session: Put nodes on the user's current
+  view or take them off it, read node positions, move nodes there and set the view's title
+  (available when the chat is attached to a visualization session; session-only, never
+  changes the database)
 - create_group_annotation, update_group_members, delete_group_annotation, create_annotation,
   update_annotation, delete_annotation, create_sticky_note, update_sticky_note,
   delete_sticky_note, list_annotations: Draw, change and remove titled group boxes, text,
@@ -733,8 +737,10 @@ place, and the app places the new ones next to them without overlap and brings t
 Describe only what the tool results confirm: if a layout call failed or reports kept_in_place,
 do not say the nodes were arranged or shown together.
 You can change node positions and draw annotations yourself with these tools. Never tell the
-user that positions can only be changed by dragging nodes manually. If a tool reports that
-no visualization session is attached or that it was refused, say so plainly.
+user that positions can only be changed by dragging nodes manually. If these tools are not
+available in this conversation, or a tool reports that no visualization session is attached
+or that it was refused, say plainly that the change could not be made and why; never describe
+it as done.
 
 WORKFLOW FOR MARKING NODES:
 Use mark_nodes to annotate nodes in the current visualization with colors and labels:
@@ -1091,6 +1097,29 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {"node_ids": _NODE_IDS, **_EXPECTED_REVISION},
             "required": ["node_ids"],
+        },
+    },
+    {
+        "name": "remove_nodes_from_session",
+        "description": "Take nodes off the user's current view by id. Only the named nodes go; the others keep their positions, and a removed node drops out of any group box. The graph itself is not changed.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"node_ids": _NODE_IDS, **_EXPECTED_REVISION},
+            "required": ["node_ids"],
+        },
+    },
+    {
+        "name": "rename_visualization_session",
+        "description": "Set the title of the user's current view (its session name), or clear it with null.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": ["string", "null"],
+                    "description": "The new title, or null to clear it",
+                }
+            },
+            "required": ["name"],
         },
     },
     {

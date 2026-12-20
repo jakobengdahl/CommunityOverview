@@ -3424,6 +3424,35 @@ class TestViewSessionTools:
         assert all(p.get("error") or p.get("success") is False for p in payloads)
         assert manager.get_session("9999-0005") is None
 
+    def test_chat_groups_titles_and_removes_cards_in_a_fresh_session(
+        self, view_session_chat
+    ):
+        """A session the web app stored on create, holding only the cards the
+        browser added, can be grouped, titled and pruned from the chat."""
+        service, mock_llm, manager = view_session_chat
+        session, _ = manager.get_or_create("9999-0003")
+        manager.store.apply_state_op(
+            session, {"op": "nodes_added", "node_ids": ["a", "b"]}
+        )
+        manager.store.persist(session)
+        group = {"annotation_id": "g", "member_node_ids": ["a", "b"], "label": "Pair"}
+        mock_llm.mock_tool_call_sequence = [
+            [{"name": "get_visualization_layout", "input": {}}],
+            [{"name": "create_group_annotation", "input": {**group, "x": 0, "y": 0}}],
+            [{"name": "rename_visualization_session", "input": {"name": "Overview"}}],
+            [{"name": "remove_nodes_from_session", "input": {"node_ids": ["b"]}}],
+        ]
+
+        service.process_message(
+            [{"role": "user", "content": "group, title, then drop b"}],
+            visualization_session_id=session.id,
+        )
+
+        stored = manager.get_session(session.id)
+        assert stored.name == "Overview"
+        assert stored.state["node_refs"] == ["a"]
+        assert [a["id"] for a in stored.state["annotations"]] == ["g"]
+
     def test_only_a_write_to_an_unsaved_valid_session_materialises(
         self, view_session_chat
     ):
