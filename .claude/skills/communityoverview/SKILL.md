@@ -29,13 +29,20 @@ Details live in this skill's reference files:
 ### Docker Compose
 
 ```bash
-cp .env.example .env          # set ANTHROPIC_API_KEY, or OPENAI_API_KEY plus LLM_PROVIDER=openai (optional)
+cp .env.example .env          # then edit the LLM settings in .env (see below)
 docker compose up -d          # builds the image, serves http://localhost:${PORT:-8000}
 ```
 
-Open `http://localhost:8000/web/`. `.env.example` and both compose files set
-`LLM_PROVIDER=claude`, so with only an OpenAI key you must set `LLM_PROVIDER=openai`
-or the assistant stays hidden. The graph is `./data/graph.json` on the host
+Open `http://localhost:8000/web/`. `.env.example` ships `LLM_PROVIDER=claude` and a
+placeholder `ANTHROPIC_API_KEY`, and both compose files default `LLM_PROVIDER` to
+`claude`. Edit `.env` before starting:
+
+- Claude: replace the placeholder with a real `ANTHROPIC_API_KEY`.
+- OpenAI: set `OPENAI_API_KEY` **and** `LLM_PROVIDER=openai` (required; without it
+  the server selects `claude` and the assistant stays hidden).
+- No assistant: empty the line (`ANTHROPIC_API_KEY=`). The placeholder counts as a
+  key, so left in place the assistant is shown and every chat fails.
+ The graph is `./data/graph.json` on the host
 (mounted at `/data`); if it is missing the server starts an empty graph. To start
 from example data: `cp data/examples/default.json data/graph.json` before starting.
 `./config` is mounted read-only at `/app/config`.
@@ -185,8 +192,9 @@ options: `references/mcp-and-assistants.md`.
 | Symptom | Cause and fix |
 |---|---|
 | 401 on `/mcp` or the API | Auth is active; send Basic credentials or `Authorization: Bearer <AUTH_BEARER_TOKEN>`. Basic login needs **both** `AUTH_USERNAME` and `AUTH_PASSWORD`. Behind the gateway with `MCP_GATEWAY_REQUIRED=true`, direct calls without a gateway assertion are 401 |
-| 403 "Basic-auth writes require …" | A non-browser client wrote with Basic auth; add header `X-Requested-With: <anything>` or use the bearer token |
+| 403 "Basic-auth writes require …" | A non-browser client sent a non-GET request (every MCP call is a POST, reads included) with Basic auth; add header `X-Requested-With: <anything>` or use the bearer token |
 | Assistant hidden in the UI | No key for the active provider; set the key (and `LLM_PROVIDER`) and restart |
+| Assistant shown but every chat fails with an auth error | The key is invalid, e.g. the `.env.example` placeholder left in place; set a real key or empty it |
 | Model not found / 404 from the provider | `LLM_MODEL` (or `OPENAI_MODEL`) names a model the key or endpoint lacks; set a valid id. With Docker, add `LLM_MODEL` to the compose `environment:` list. Note `LLM_MODEL` beats `OPENAI_MODEL` |
 | Session link opens empty | Wrong instance or data directory (sessions live beside `GRAPH_FILE`); the session was deleted; or the assistant was given another session ID. Opening the app without a link always starts a new empty session; pick a recent one from the card or ☰ |
 | MCP tool returns no session link | Set `COMMUNITYOVERVIEW_PUBLIC_BASE_URL` |

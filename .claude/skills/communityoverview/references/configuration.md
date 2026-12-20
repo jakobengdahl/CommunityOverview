@@ -62,13 +62,13 @@ How values reach the server:
 | `SESSION_LAYER_MAX_ENTRIES` | `1000` | Most staged entries per session |
 | `SESSION_MERGE_RECORD_RETENTION_DAYS` | `90` | Retention of a deleted staged session's merge records |
 
-## LLM (built-in assistant and agents)
+## LLM (built-in assistant)
 
 | Variable | Default | Notes |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | *(unset)* | Claude key |
+| `ANTHROPIC_API_KEY` | *(unset)* | Claude key. Any non-empty value counts as configured: `.env.example` ships a placeholder, so replace or empty it |
 | `OPENAI_API_KEY` | *(unset)* | OpenAI or compatible key (any non-empty value for Ollama) |
-| `LLM_PROVIDER` | auto | `claude` or `openai`. Unset: `openai` if `OPENAI_API_KEY` is set, else `claude`. `.env.example` and both compose files set `claude`, so an OpenAI-only Docker setup needs `LLM_PROVIDER=openai` |
+| `LLM_PROVIDER` | auto | `claude` or `openai`. Unset: the assistant uses `openai` if `OPENAI_API_KEY` is set, else `claude` (agents differ, see `AGENTS_ENABLED`). `.env.example` and both compose files set `claude`, so an OpenAI-only Docker setup needs `LLM_PROVIDER=openai` |
 | `LLM_MODEL` | `claude-sonnet-4-6` (Claude) | Model for both providers; for OpenAI the order is `LLM_MODEL`, `OPENAI_MODEL`, `gpt-4o` |
 | `OPENAI_MODEL` | `gpt-4o` | OpenAI model when `LLM_MODEL` is unset |
 | `OPENAI_BASE_URL` | OpenAI API | OpenAI-compatible endpoint (Ollama, vLLM, Azure OpenAI, OpenWebUI, managed services) |
@@ -77,7 +77,7 @@ How values reach the server:
 | `LLM_ENABLE_THINKING` | *(unset)* | `false` sends `enable_thinking=false` to OpenAI-compatible models |
 | `CHAT_MAX_ROUNDS` | `64` | LLM rounds per chat tool chain |
 | `LLM_TIMEOUT_SECONDS` | `600` | Deadline per chat model call (1–86400) |
-| `AGENTS_ENABLED` | `false` | Enable event-triggered AI agents |
+| `AGENTS_ENABLED` | `false` | Enable event-triggered AI agents. Agents read `LLM_PROVIDER` themselves with default `openai` (no key auto-detection), so a Claude-only setup with agents needs `LLM_PROVIDER=claude` |
 | `AGENTS_SCHEDULER_ENABLED` | `false` | In-process scheduler for time-based agents (keep off on scale-to-zero hosts) |
 | `AGENTS_WORKSPACE_DIR` | `~/.communityoverview/agent-workspace` | Root for agent filesystem tools; must be owned by the service user |
 
@@ -126,8 +126,8 @@ security notes in the repository's `backend/DEVELOPMENT.md`.
 
 | Field | Default | Effect |
 |---|---|---|
-| `title` | — | Header title |
-| `introduction` | — | Assistant welcome text |
+| `title` | `Community Knowledge Graph` | Header title |
+| `introduction` | `Welcome to the knowledge graph.` | Assistant welcome text |
 | `prompt_prefix` / `prompt_suffix` | — | Before / after the assistant's system prompt |
 | `coverage_description` | empty | What the graph covers well and not; added to the assistant prompt, MCP instructions and `describe_graph` |
 | `language_policy` | none | `{mode, primary_language, allowed_languages, description_en, description_sv}`; language for new graph content |

@@ -26,7 +26,7 @@ machine (Claude Code, MCP Inspector).
 |---|---|---|
 | Local or trusted network, open data | nothing (default) | nothing |
 | Scripts and Claude Code | `AUTH_BEARER_TOKEN=<random>` plus `AUTH_ENABLED=true` or `MCP_BASIC_AUTH=true` | `Authorization: Bearer <token>` |
-| Basic auth | `AUTH_USERNAME`, `AUTH_PASSWORD`, plus `AUTH_ENABLED=true` (everything) or `MCP_BASIC_AUTH=true` (MCP only) | `Authorization: Basic …` **and** `X-Requested-With: <any value>` (writes without it are refused with 403) |
+| Basic auth | `AUTH_USERNAME`, `AUTH_PASSWORD`, plus `AUTH_ENABLED=true` (everything) or `MCP_BASIC_AUTH=true` (MCP only) | `Authorization: Basic …` **and** `X-Requested-With: <any value>` (every non-GET request without it is refused with 403, and every MCP call is a POST, reads included) |
 | claude.ai / ChatGPT with sign-in | MCP OAuth gateway in front (below) | OAuth, handled by the client |
 | Web UI protected, MCP open | `AUTH_ENABLED=true`, `MCP_AUTH_ENABLED=false` | nothing |
 
@@ -134,7 +134,8 @@ Writes respect a bound session's staged mode: in a staged session they wait for 
 - **401**: credentials missing or wrong for the active auth mode; with
   `MCP_GATEWAY_REQUIRED=true` the core refuses any call that did not come through
   the gateway.
-- **403 "Basic-auth writes require …"**: add `X-Requested-With`, or use a bearer token.
+- **403 "Basic-auth writes require …"**: any non-GET Basic-auth request, including
+  every MCP call (all are POSTs, reads too), needs `X-Requested-With`; or use a bearer token.
 - **Gateway: access denied after Google sign-in**: the email is not in `TEST_USERS`.
 - **Gateway refuses to start**: `GATEWAY_REDIRECT_URIS` missing.
 - **Connector from claude.ai/ChatGPT cannot connect**: the URL is not public HTTPS,
