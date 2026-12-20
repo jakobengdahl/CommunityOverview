@@ -979,13 +979,25 @@ describe('App handler wiring', () => {
       expect(openSpy).not.toHaveBeenCalled();
     });
 
-    it('loads a session target in-app without opening a window or a missing-link notice', async () => {
+    it('loads a session target in-app, saying staged changes wait there, without a window or missing-link notice', async () => {
       await renderApp();
       api.getSession.mockResolvedValueOnce({
         id: '8244-1742-3391-0057',
         state: {},
         resolved: { nodes: [NODE_B], edges: [] },
         roster: [],
+        write_mode: 'staged',
+      });
+      const staged = {
+        kind: 'node',
+        action: 'create',
+        status: 'clean',
+        fields: {},
+        depends_on: [],
+      };
+      api.getStagedChanges.mockResolvedValueOnce({
+        items: [{ ...staged, entity_id: 'n1' }],
+        count: 1,
       });
       await act(async () => {
         await canvas().onReferenceOpen({ targetKind: 'session', target: '8244-1742-3391-0057' });
@@ -996,6 +1008,8 @@ describe('App handler wiring', () => {
       expect(api.getSession).toHaveBeenCalledWith('8244-1742-3391-0057', { resolve: true });
       expect(canvas().sessionKey).toBe('8244-1742-3391-0057');
       expect(nodeIds()).toEqual(['b']);
+      expect(api.getStagedChanges).toHaveBeenCalledWith('8244-1742-3391-0057');
+      expect(await screen.findByTestId('staged-pending-notice')).toBeInTheDocument();
       expect(screen.queryByText(en.sessions.link_not_found)).toBeNull();
       expect(openSpy).not.toHaveBeenCalled();
     });

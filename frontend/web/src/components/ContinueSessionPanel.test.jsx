@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import * as api from '../services/api';
 import ContinueSessionPanel, { useContinueSessionPanel } from './ContinueSessionPanel';
+import { resetStagedCountsCache } from '../hooks/useStagedCounts';
 import FirstRunGuide, { useFirstRunGuide } from './FirstRunGuide';
 
 vi.mock('../services/api', () => ({ getSession: vi.fn(), getStagedCounts: vi.fn() }));
@@ -56,6 +57,7 @@ describe('ContinueSessionPanel', () => {
       return { id, state: { node_refs: EMPTY_IDS.has(id) ? [] : ['n1'] } };
     });
     api.getStagedCounts.mockReset().mockResolvedValue({ counts: {} });
+    resetStagedCountsCache();
   });
 
   it('lists recent sessions, newest first by name or id with time, and opens the one picked', async () => {

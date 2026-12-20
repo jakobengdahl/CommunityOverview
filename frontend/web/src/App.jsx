@@ -3669,6 +3669,7 @@ function App() {
         // following a tile to a session that has since been deleted would move
         // the user off their board onto a blank canvas with no explanation.
         // A reference tile is the same kind of deep link.
+        noteSessionOpened(target);
         switchToSession(target, {
           eagerConnect: true,
           onMissing: () => showNotification('info', t('sessions.link_not_found')),
@@ -3715,7 +3716,15 @@ function App() {
         }
       }
     },
-    [sessionId, switchToSession, showNotification, t, publishMembership, setFocusNodeId]
+    [
+      sessionId,
+      switchToSession,
+      showNotification,
+      t,
+      publishMembership,
+      setFocusNodeId,
+      noteSessionOpened,
+    ]
   );
 
   const handleRenameSession = useCallback(

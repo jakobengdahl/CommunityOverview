@@ -5,7 +5,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import * as api from '../services/api';
-import { STAGED_COUNTS_MAX_SESSIONS } from '../hooks/useStagedCounts';
+import {
+  STAGED_COUNTS_MAX_SESSIONS,
+  STAGED_COUNTS_MIN_INTERVAL_MS,
+  resetStagedCountsCache,
+} from '../hooks/useStagedCounts';
 import { renderDrawer, renderSessionRow } from './SessionDrawer.menuTestUtils';
 import SessionDrawer from './SessionDrawer';
 
@@ -161,6 +165,7 @@ describe('SessionDrawer — staged changes waiting in recent sessions', () => {
       id: `1111-1111-1111-${String(n).padStart(4, '0')}`,
       name: `Session ${n}`,
     }));
+    resetStagedCountsCache();
     const counts = api.getStagedCounts.mockResolvedValue({ counts: { [sessions[1].id]: 2 } });
     const { rerender } = renderDrawer({ sessions, open: false });
     expect(counts).not.toHaveBeenCalled();
@@ -173,5 +178,30 @@ describe('SessionDrawer — staged changes waiting in recent sessions', () => {
     expect(counts).toHaveBeenCalledWith(
       sessions.slice(0, STAGED_COUNTS_MAX_SESSIONS).map((s) => s.id)
     );
+
+    // Reopening soon reuses the answer: each read spends the lookup budget
+    // opening a session needs.
+    const reopen = () => {
+      rerender(
+        <SessionDrawer
+          sessions={sessions}
+          open={false}
+          onClose={vi.fn()}
+          onOpenSettings={vi.fn()}
+        />
+      );
+      rerender(
+        <SessionDrawer sessions={sessions} open onClose={vi.fn()} onOpenSettings={vi.fn()} />
+      );
+    };
+    reopen();
+    reopen();
+    expect(await within(row(1)).findByTestId('staged-count-badge')).toHaveTextContent('2');
+    expect(counts).toHaveBeenCalledTimes(1);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + STAGED_COUNTS_MIN_INTERVAL_MS);
+    reopen();
+    expect(counts).toHaveBeenCalledTimes(2);
+    clock.mockRestore();
   });
 });

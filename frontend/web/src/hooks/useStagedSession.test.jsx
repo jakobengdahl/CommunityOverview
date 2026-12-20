@@ -64,7 +64,7 @@ describe('useStagedSession', () => {
     expect(result.current.handleSessionOp({ op: 'nodes_added', node_ids: [] })).toBe(false);
   });
 
-  it('shows nothing of one session in another, a late answer included', async () => {
+  it('shows nothing of one session in another, a late answer or an earlier read included', async () => {
     let resolveFirst;
     api.getStagedChanges.mockImplementationOnce(
       () => new Promise((resolve) => (resolveFirst = resolve))
@@ -78,6 +78,21 @@ describe('useStagedSession', () => {
     expect(result.current.writeMode).toBe('direct');
     expect(result.current.items).toEqual([]);
     expect(result.current.pendingCount).toBe(0);
+
+    // Back, away and back again: the earlier read does not count as this visit's.
+    api.getStagedChanges.mockResolvedValueOnce({ items: [] });
+    rerender({ id: '1111-2222' });
+    await waitFor(() => expect(result.current.diffRead).toBe(true));
+    rerender({ id: '3333-4444' });
+    let resolveReturn;
+    api.getStagedChanges.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveReturn = resolve))
+    );
+    rerender({ id: '1111-2222' });
+    expect(result.current.diffRead).toBe(false);
+    await act(async () => resolveReturn({ items: [ITEM] }));
+    expect(result.current.diffRead).toBe(true);
+    expect(result.current.pendingCount).toBe(1);
   });
 
   it('clears the items when the diff cannot be read, rather than keeping old ones', async () => {
