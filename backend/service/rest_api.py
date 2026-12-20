@@ -553,6 +553,23 @@ class MergeStagedRequest(BaseModel):
     )
 
 
+# One recents panel's worth; each id costs one session-lookup token.
+STAGED_COUNTS_MAX_SESSIONS = 20
+# Lookup tokens a counts batch must leave behind, so badges never starve
+# opening a session (GET /api/sessions/{id}, the stream handshake).
+STAGED_COUNTS_LOOKUP_RESERVE = 20
+
+
+class StagedCountsRequest(BaseModel):
+    """Request model for the staged-change counts of named sessions (§10.1)."""
+
+    session_ids: List[str] = Field(
+        ...,
+        max_length=STAGED_COUNTS_MAX_SESSIONS,
+        description="Session ids the caller already holds (its recents)",
+    )
+
+
 class DiscardStagedRequest(BaseModel):
     """Request model for discarding a staged session's changes (§12)."""
 
@@ -1404,14 +1421,18 @@ def _register_session_endpoints(
         if denied:
             raise HTTPException(status_code=403, detail=denied.get("message"))
 
-    def _rate_limit_lookup(http_request: Request) -> None:
+    def _rate_limit_lookup(
+        http_request: Request, lookups: int = 1, reserve: int = 0
+    ) -> None:
         """Throttle auth-bypassed session-id lookups by client address.
 
         Guards the enumeration oracle these endpoints expose (200/404 for
         get, session creation for the stream handshake) against brute force.
         """
         try:
-            session_manager.check_lookup_rate(_lookup_rate_key(http_request))
+            session_manager.check_lookup_rate(
+                _lookup_rate_key(http_request), lookups, reserve
+            )
         except RateLimited:
             raise HTTPException(status_code=429, detail="rate limit exceeded")
 
@@ -1961,6 +1982,25 @@ def _register_session_endpoints(
         with use_request_authorization(headers=http_request.headers):
             result = service.get_staged_changes(session_id)
         return _staged_answer(result)
+
+    @router.post("/sessions/staged-counts")
+    async def get_staged_change_counts(
+        request: StagedCountsRequest, http_request: Request
+    ) -> Dict[str, Any]:
+        """Pending staged changes per session the caller names (§10.1): only
+        those, never a list of others, so a session's id stays what gives
+        access to it."""
+        if not all(is_valid_session_id(sid) for sid in request.session_ids):
+            raise HTTPException(status_code=400, detail="invalid session_id format")
+        if request.session_ids:
+            _rate_limit_lookup(
+                http_request,
+                len(set(request.session_ids)),
+                reserve=STAGED_COUNTS_LOOKUP_RESERVE,
+            )
+        with use_request_authorization(headers=http_request.headers):
+            counts = service.staged_change_counts(request.session_ids)
+        return {"counts": counts}
 
     @router.post("/sessions/{session_id}/staged/merge")
     async def merge_staged_changes(

@@ -1,3 +1,4 @@
+# covers: backend/service/rest_api.py
 """The review, merge and discard routes and tools over HTTP and MCP
 (docs/SESSION_OVERLAY_CONTRACT.md §16.2, §16.3), including named entries,
 resolutions, refusal details and per-request authorization."""
@@ -329,3 +330,63 @@ def test_review_routes_authorize_using_each_requests_headers(
         headers={"x-communityoverview-actor-id": "reader"},
     )
     assert allowed.status_code == 200, allowed.text
+
+
+# ==== Pending counts of named sessions (§10.1) ===============================
+
+
+def _counts(client, session_ids):
+    return client.post("/api/sessions/staged-counts", json={"session_ids": session_ids})
+
+
+def test_staged_counts_answer_only_the_named_sessions_holding_changes(client):
+    named, unnamed, empty = _staged(client), _staged(client), _staged(client)
+    _stage_node(client, named, "s1")
+    _stage_node(client, named, "s2")
+    _stage_node(client, unnamed, "s3")
+    direct = client.post("/api/sessions", json={"name": "d"}).json()["id"]
+    response = _counts(client, [named, empty, direct, UNKNOWN])
+    assert response.status_code == 200, response.text
+    assert response.json() == {"counts": {named: 2}}
+
+
+def test_staged_counts_enumerate_nothing_and_charge_a_lookup_per_id(client):
+    sid = _staged(client)
+    _stage_node(client, sid)
+    assert _counts(client, []).json() == {"counts": {}}
+    assert client.post("/api/sessions/staged-counts", json={}).status_code == 422
+    too_many = [f"1111-2222-3333-{n:04d}" for n in range(21)]
+    assert _counts(client, too_many).status_code == 422
+    manager = client.app.state.session_manager
+    with patch.object(manager, "check_lookup_rate") as charge:
+        assert _counts(client, [sid, sid, UNKNOWN]).status_code == 200
+    assert charge.call_args.args[1] == 2
+    # A full batch is refused before it would leave less than the reserve, so
+    # opening a session still finds a token.
+    full = [f"1111-2222-3333-{n:04d}" for n in range(20)]
+    assert _counts(client, full).status_code == 200
+    assert _counts(client, full).status_code == 200
+    assert _counts(client, full).status_code == 429
+    assert client.get(f"/api/sessions/{sid}").status_code == 200
+
+
+def test_staged_counts_leave_out_sessions_the_hook_hides(client):
+    from backend.runtime.authorization import GraphAuthorizationDecision
+
+    hidden, shown = _staged(client), _staged(client)
+    _stage_node(client, hidden, "h1")
+    _stage_node(client, shown, "s1")
+    seen = []
+
+    class HideOne:
+        def evaluate(self, context):
+            seen.append(context)
+            return GraphAuthorizationDecision(allowed=context.session_id != hidden)
+
+    client.app.state.graph_service._authorization_hook = HideOne()
+    response = _counts(client, [hidden, shown])
+    assert response.status_code == 200, response.text
+    assert response.json() == {"counts": {shown: 1}}
+    assert ("read", "get_staged_changes", hidden) in {
+        (c.action, c.target, c.session_id) for c in seen
+    }

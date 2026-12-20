@@ -454,7 +454,8 @@ class _TokenBucket:
     def capacity(self) -> float:
         return self._capacity
 
-    def consume(self, client_id: str, amount: float) -> bool:
+    def consume(self, client_id: str, amount: float, reserve: float = 0.0) -> bool:
+        """Take ``amount`` tokens if at least ``reserve`` would remain."""
         now = self._time()
         if now - self._last_sweep >= self._sweep_interval:
             self._evict(now)
@@ -462,7 +463,7 @@ class _TokenBucket:
         last = self._last.get(client_id, now)
         tokens = min(self._capacity, tokens + (now - last) * self._refill)
         self._last[client_id] = now
-        if tokens < amount:
+        if tokens < amount + reserve:
             self._tokens[client_id] = tokens
             return False
         self._tokens[client_id] = tokens - amount
@@ -1062,15 +1063,20 @@ class SessionManager:
             self._mcp_rate_limit_key(client_id, rate_limit_label), amount
         )
 
-    def check_lookup_rate(self, client_key: str) -> None:
+    def check_lookup_rate(
+        self, client_key: str, lookups: int = 1, reserve: int = 0
+    ) -> None:
         """Throttle unauthenticated session-id lookups by source.
 
-        Consumes one token from ``client_key``'s bucket, raising ``RateLimited``
-        when the source has exhausted its budget. Called by the auth-bypassed
-        ``GET /api/sessions/{id}`` and SSE stream-handshake endpoints so the
-        short session id cannot be brute-forced (see the bucket sizing note).
+        Consumes one token per looked-up id from ``client_key``'s bucket,
+        raising ``RateLimited`` when the source has exhausted its budget.
+        Called by the auth-bypassed ``GET /api/sessions/{id}`` and SSE
+        stream-handshake endpoints, and once per id by the staged-counts batch,
+        so the short session id cannot be brute-forced (see the bucket sizing
+        note). ``reserve`` refuses a lookup that would leave fewer tokens, so
+        a batch never spends what single lookups still need.
         """
-        if not self._lookup_bucket.consume(client_key, 1.0):
+        if not self._lookup_bucket.consume(client_key, float(lookups), float(reserve)):
             raise RateLimited()
 
     @property

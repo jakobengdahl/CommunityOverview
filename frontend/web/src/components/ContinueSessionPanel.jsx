@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import * as api from '../services/api';
+import { useStagedCounts } from '../hooks/useStagedCounts';
 import { focusCommandBox } from '../utils/focusCommandBox';
+import StagedCountBadge from './StagedCountBadge';
 import './FirstRunGuide.css';
 import './ContinueSessionPanel.css';
 
@@ -82,6 +84,8 @@ export function useContinueSessionPanel({ enabled, sessions, currentSessionId, c
 function ContinueSessionPanel({ sessions, onOpenSession, onStartNew }) {
   const { t, language } = useI18n();
   const panelRef = useRef(null);
+  const sessionIds = useMemo(() => sessions.map((s) => s.id), [sessions]);
+  const stagedCounts = useStagedCounts(sessionIds, true);
   const formatter = useMemo(
     () => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }),
     [language]
@@ -148,6 +152,7 @@ function ContinueSessionPanel({ sessions, onOpenSession, onStartNew }) {
               title={session.name ? `${session.name} (${session.id})` : session.id}
             >
               <span className="continue-session-name">{session.name || session.id}</span>
+              <StagedCountBadge count={stagedCounts[session.id]} />
               {session.updatedAt > 0 && (
                 <time
                   className="continue-session-time"

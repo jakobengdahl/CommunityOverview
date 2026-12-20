@@ -1269,6 +1269,20 @@ export async function getStagedChanges(sessionId) {
 }
 
 /**
+ * How many staged changes wait in each of the named sessions (contract
+ * §10.1): only sessions this browser already knows are ever asked about, and
+ * only those holding changes the caller may review are answered.
+ * @param {string[]} sessionIds - at most 20
+ * @returns {Promise<{counts: Object<string, number>}>}
+ */
+export async function getStagedCounts(sessionIds) {
+  return apiFetch(`${SESSIONS_BASE()}/staged-counts`, {
+    method: 'POST',
+    body: JSON.stringify({ session_ids: sessionIds }),
+  });
+}
+
+/**
  * Merge staged changes into the graph as one unit (contract §11). A thrown
  * error carries `code` (merge_blocked, merge_raced, merge_incomplete,
  * invalid_merge_request, ...) and `data` (e.g. `items`, `missing`).
