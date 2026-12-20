@@ -743,7 +743,9 @@ steps 6–8.
   (`GET /api/sessions/{id}` or its stream) writes `opened_at`, at most every 5
   minutes. `backend/core/session_cleanup.py` lists candidates hourly on each
   instance; the routed `SessionManager.delete_if_unused` takes the session lock,
-  skips a session with someone connected, and re-judges the stored document in
+  skips a session with someone connected to that instance (presence is per
+  instance: with the default `LocalSessionRouter`, a viewer on another instance
+  is seen only through the `opened_at` written at connect and disconnect), and re-judges the stored document in
   the store transaction that deletes it (a conditional delete on PostgreSQL), so
   concurrent activity on any instance keeps the session. A staged session goes
   only with an empty layer, its record retired as on any delete.

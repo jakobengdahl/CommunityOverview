@@ -2007,12 +2007,17 @@ class SessionManager:
         """Restart the idle clock of empty-session cleanup for ``session_id``
         (it was loaded or its stream connected). Written at most once per
         ``OPENED_MARK_INTERVAL_SECONDS``, and only for a session cleanup could
-        remove. Skipped while a write holds the session: saving its
-        half-applied state would store a seq nobody was sent."""
+        remove. Deferred to cleanup while a write holds the session: saving
+        its half-applied state would store a seq nobody was sent."""
         return self._mark_opened(session_id, OPENED_MARK_INTERVAL_SECONDS)
 
     def _mark_opened(self, session_id: str, every_seconds: float) -> bool:
         if self._lock(session_id).locked() or self.store.is_writing(session_id):
+            # Nothing retries the mark, and the write may roll back its
+            # updated_at, so cleanup records it before judging the session.
+            session = self.store.get(session_id)
+            if session is not None and not session.content_seen:
+                self._deferred_opens.add(session_id)
             return False
         return self.store.mark_opened(session_id, every_seconds=every_seconds)
 
@@ -2033,7 +2038,7 @@ class SessionManager:
             if self.presence.count(session_id):
                 return False
             if session_id in self._deferred_opens:
-                # A disconnect left no event that would retry its mark.
+                # An open or disconnect during a write left its mark here.
                 if self.store.is_writing(session_id):
                     return False
                 self._deferred_opens.discard(session_id)
@@ -3816,14 +3821,9 @@ class SessionManager:
             )
         # Presence protects a session only while someone is connected, so a
         # viewer leaving restarts the idle clock of empty-session cleanup.
-        # A write holding the session defers the mark to cleanup, the next
-        # event that reads it. Best effort: a failed mark never fails the
-        # disconnect.
+        # Best effort: a failed mark never fails the disconnect.
         try:
-            if not self._mark_opened(session_id, 0) and (
-                self._lock(session_id).locked() or self.store.is_writing(session_id)
-            ):
-                self._deferred_opens.add(session_id)
+            self._mark_opened(session_id, 0)
         except Exception:
             logger.warning("could not mark session %s opened", session_id)
 

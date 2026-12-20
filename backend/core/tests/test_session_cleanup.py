@@ -96,10 +96,9 @@ async def test_opening_or_leaving_restarts_the_idle_clock_never_mid_write(via):
     # A write in flight holds the session: its half-applied state is not saved.
     async with manager._lock(session.id):
         assert mark() is False
-    if via == "disconnect":
-        # No later event retries a disconnect's mark, so cleanup records it.
-        assert await _cleanup(manager, 25) == 0
-        assert manager.get_session(session.id).opened_at is not None
+    # No later event retries the skipped mark, so cleanup records it.
+    assert await _cleanup(manager, 25) == 0
+    assert manager.get_session(session.id).opened_at is not None
     with (
         patch("backend.core.session_store._now_iso", return_value=_iso_in(20)),
         patch(
