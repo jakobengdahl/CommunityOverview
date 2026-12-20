@@ -1361,6 +1361,10 @@
     "hint_incoming": "{share} % länkas med {relationship} från {other}",
     "hint_subtypes": "Befintliga undertyper: {subtypes}",
     "hint_name_pattern": "{share} % av namnen följer ”{pattern}”, t.ex. ”{example}”",
+    "authored_preferred_relationships": "Relationer: {rule}",
+    "authored_naming": "Namngivning: {rule}",
+    "authored_quality": "Kvalitet: {rule}",
+    "authored_avoid": "Undvik: {rule}",
     "patterns": {
       "acronym_dash_name": "FÖRKORTNING - Namn",
       "name_paren_acronym": "Namn (FÖRKORTNING)",

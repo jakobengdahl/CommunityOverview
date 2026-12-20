@@ -1317,8 +1317,8 @@ def _register_metadata_endpoints(router: APIRouter, service: GraphService) -> No
         request: Request,
         node_type: Optional[str] = Query(None, description="Limit to one node type"),
     ) -> Dict[str, Any]:
-        """Get the conventions digest per node type: schema rules and the
-        common patterns of the graph the caller can see."""
+        """Get the conventions digest per node type: schema rules, authored
+        rules and the common patterns of the graph the caller can see."""
         with use_request_authorization(headers=request.headers):
             result = service.get_type_conventions(node_type)
         _raise_for_access_denied(result)

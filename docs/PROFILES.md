@@ -906,10 +906,39 @@ the digest itself is never inlined into a prompt. Each entry of `node_types` has
   relationship type and other type; and `pairs`, per (source type, target type)
   the edge count and the top relationship types and edge labels with shares.
   Lists are capped and strings truncated as in the graph content profile.
+- `authored`, only when the type has authored conventions (below): its
+  non-empty rule lists, as written in the profile.
 - `hints`: at most four suggestions, each with `kind` (`relationship`,
   `subtypes` or `name_pattern`), a `key` and `source: "generated"`. A
   relationship or naming hint needs at least 30% of the type's nodes, and at
-  least two. The web app's create-node dialog shows them.
+  least two. Authored rules win on conflict: authored `naming` drops the
+  `name_pattern` hint and authored `preferred_relationships` the
+  `relationship` hints. The web app's create-node dialog lists the authored
+  rules first, then the hints, at most six lines in all.
+
+#### Authored conventions
+
+A node type may carry optional rules written by the profile's author, which
+assistants and the create-node dialog put before the generated patterns:
+
+```json
+"Actor": {
+  "description": "Organisations and agencies",
+  "conventions": {
+    "preferred_relationships": ["Link an actor to the initiatives it leads with BELONGS_TO"],
+    "quality": ["Write the description in one or two sentences"],
+    "naming": ["Acronym, a dash, then the full name: 'SCB - Statistics Sweden'"],
+    "avoid": ["Personal names; model people as contacts, not actors"]
+  }
+}
+```
+
+All four lists are optional. Each holds at most 10 non-empty strings of at
+most 300 characters (surrounding whitespace is trimmed), and no other key is
+accepted. At startup an invalid `conventions` block is logged and ignored and
+the type is kept; a live profile change with one is refused. `GET /api/schema`
+includes `conventions` only for types that have rules; without any, the
+schema, the digest and the generated graph-semantics skill are unchanged.
 
 Results are cached per access scope, dropped on every graph write or reload and
 after 60 seconds (which also covers another instance's writes). A staged

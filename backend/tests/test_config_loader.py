@@ -1571,7 +1571,7 @@ class TestAllowsAttachmentsSchemaField:
         assert rich == self.RICH
         assert set(schema["node_types"]["Plain"]) == set(
             NodeTypeConfig.model_fields
-        ) - {"shape"}
+        ) - {"shape", "conventions"}
         assert schema["node_types"]["Plain"]["allows_attachments"] is False
 
     def test_system_node_types_do_not_allow_attachments(self):

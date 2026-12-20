@@ -58,6 +58,22 @@ function hintText(t, hint) {
   }
 }
 
+// Authored rules come first and may fill the list: they win over generated hints.
+const AUTHORED_KINDS = ['preferred_relationships', 'naming', 'quality', 'avoid'];
+const MAX_GENERATED_HINTS = 4;
+const MAX_HINTS = 6;
+
+function conventionTexts(t, entry) {
+  const authored = AUTHORED_KINDS.flatMap((kind) =>
+    (entry?.authored?.[kind] || []).map((rule) => t(`create_node.authored_${kind}`, { rule }))
+  );
+  const generated = (entry?.hints || [])
+    .slice(0, MAX_GENERATED_HINTS)
+    .map((hint) => hintText(t, hint))
+    .filter(Boolean);
+  return [...authored, ...generated].slice(0, MAX_HINTS);
+}
+
 function CreateNodeDialog({ nodeType, onClose, onSave }) {
   const { t } = useI18n();
   const { getNodeColor, getNodeTypeConfig } = useGraphStore();
@@ -75,7 +91,7 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
   });
   const [subtypes, setSubtypes] = useState([]);
   const [existingSubtypes, setExistingSubtypes] = useState([]);
-  const [hints, setHints] = useState([]);
+  const [conventions, setConventions] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -95,12 +111,12 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
       .getTypeConventions(nodeType)
       .then((data) => {
         const entry = data.node_types?.find((e) => e.node_type === nodeType);
-        setHints((entry?.hints || []).slice(0, 4));
+        setConventions(entry || null);
       })
-      .catch(() => setHints([]));
+      .catch(() => setConventions(null));
   }, [nodeType]);
 
-  const hintTexts = hints.map((hint) => hintText(t, hint)).filter(Boolean);
+  const hintTexts = conventionTexts(t, conventions);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -188,8 +204,8 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
             aria-label={t('create_node.hints_title', { type: nodeType })}
           >
             <ul>
-              {hintTexts.map((text) => (
-                <li key={text}>{text}</li>
+              {hintTexts.map((text, index) => (
+                <li key={index}>{text}</li>
               ))}
             </ul>
           </section>
