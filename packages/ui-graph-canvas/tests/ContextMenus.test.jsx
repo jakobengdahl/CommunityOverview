@@ -21,6 +21,7 @@ const labels = {
   selectSameType: 'Select all nodes of the same type',
   selectRelated: 'Select related nodes',
   viewHistory: 'View change history',
+  copyNodeLink: 'Copy link to this card',
   organize: 'Organize',
   autoTidy: 'Auto-tidy',
   organizeCluster: 'Cluster',
@@ -221,6 +222,27 @@ describe('NodeContextMenu', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /view change history/i }));
     expect(onViewHistory).toHaveBeenCalledWith('n1', node.data);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('offers copying a link to the card only with a handler, passing the node id', () => {
+    const onCopyLink = vi.fn();
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <NodeContextMenu menu={{ x: 0, y: 0, node }} labels={labels} onClose={onClose} />
+    );
+    expect(screen.queryByRole('button', { name: /copy link to this card/i })).toBeNull();
+
+    rerender(
+      <NodeContextMenu
+        menu={{ x: 0, y: 0, node }}
+        labels={labels}
+        onCopyLink={onCopyLink}
+        onClose={onClose}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /copy link to this card/i }));
+    expect(onCopyLink).toHaveBeenCalledWith('n1');
     expect(onClose).toHaveBeenCalled();
   });
 

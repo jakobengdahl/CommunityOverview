@@ -132,6 +132,7 @@
     "pending_action_view_notice": "The assistant wants to clear or replace everything in your view. Nothing changes until you confirm."
   },
   "detail": {
+    "copy_link": "Copy link to this card",
     "summary": "Summary",
     "description": "Description",
     "tags": "Tags",
@@ -595,6 +596,10 @@
     "toggle_panel": "Add or remove expert agents",
     "close": "Close experts panel"
   },
+  "node_link": {
+    "not_found": "Card not found.",
+    "copied": "Link to the card copied"
+  },
   "federation": {
     "depth_label": "Depth",
     "depth_tooltip": "Depth levels are defined by installation configuration",
@@ -610,8 +615,7 @@
     "teleport_unknown_node": "This node could not be found.",
     "teleport_failed": "Could not work out where this node comes from.",
     "teleport_cross_deployment_confirm": "{graph} is a separate deployment. Open it in a new tab?",
-    "teleport_returned_from": "Opened from {graph}.",
-    "teleport_focus_not_found": "The linked node is not in this graph."
+    "teleport_returned_from": "Opened from {graph}."
   },
   "canvas": {
     "lazy_showing": "Showing {loaded} of {total} nodes",
@@ -652,6 +656,7 @@
     "select_same_type": "Select all nodes of the same type",
     "select_related": "Select related nodes",
     "view_history": "View change history",
+    "copy_node_link": "Copy link to this card",
     "organize": "Organize",
     "auto_tidy": "Auto-tidy",
     "organize_cluster": "Cluster",
