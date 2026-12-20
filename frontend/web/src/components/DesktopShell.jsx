@@ -50,6 +50,7 @@ function DesktopShell({
   onSaveView,
   flushBeforeCapture,
   getCaptureState,
+  onUndoActivity,
   onCreateGroup,
   onCreateActiveKnowledgeCollection,
   llmAvailable,
@@ -115,6 +116,7 @@ function DesktopShell({
           collectionShortName={akcShortName || undefined}
           flushBeforeCapture={flushBeforeCapture}
           getCaptureState={getCaptureState}
+          onUndoActivity={onUndoActivity}
         />
       )}
     </>

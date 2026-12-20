@@ -1460,15 +1460,21 @@ export async function getSessionActivity(sessionId, { actor, limit } = {}) {
  * 409 (a mismatched `expected_revision`) exists at the endpoint but not here,
  * since this call never sends that field. The three it can reach are told
  * apart by message in sessionActivity.js's classifyUndoError, since only the
- * first is permanent.
+ * first is permanent. With `activityId` that record is undone instead: the
+ * actor's own or the assistant's, under the same conflict check.
  * @param {string} sessionId
  * @param {string} clientId
+ * @param {string} [activityId]
  * @returns {Promise<{undone_activity_id: string, undone_op: string, applied: Object, revision: number}>}
  */
-export async function undoSessionAction(sessionId, clientId) {
+export async function undoSessionAction(sessionId, clientId, activityId) {
   return apiFetch(`${SESSIONS_BASE()}/${encodeURIComponent(sessionId)}/undo`, {
     method: 'POST',
-    body: JSON.stringify({ client_id: clientId, appearance_version: 1 }),
+    body: JSON.stringify({
+      client_id: clientId,
+      appearance_version: 1,
+      ...(activityId ? { activity_id: activityId } : {}),
+    }),
   });
 }
 

@@ -295,4 +295,18 @@ describe('session history appearance support', () => {
     expect(options.method).toBe('POST');
     expect(JSON.parse(options.body)).toEqual({ client_id: 'client', appearance_version: 1 });
   });
+
+  it('names the activity entry an undo targets when given one', async () => {
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    vi.stubGlobal('fetch', fetch);
+    const api = await import('../src/services/api.js');
+    await api.undoSessionAction('1234-5678', 'client', 'entry-1');
+    const [url, options] = fetch.mock.calls[0];
+    expect(url).toContain('/sessions/1234-5678/undo');
+    expect(JSON.parse(options.body)).toEqual({
+      client_id: 'client',
+      appearance_version: 1,
+      activity_id: 'entry-1',
+    });
+  });
 });

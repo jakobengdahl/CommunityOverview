@@ -20,15 +20,17 @@ describe('replayCanvasHistory', () => {
       calls.push('replay');
       return { revision: 3 };
     });
-    await replayCanvasHistory({
+    const result = await replayCanvasHistory({
       sessionId: sync.sessionId,
       clientId: 'me',
+      activityId: 'entry-1',
       getSync: () => sync,
       replay,
       snapshot: async () => calls.push('snapshot'),
     });
     expect(calls).toEqual(['snapshot', 'flush', 'replay', 'stream']);
-    expect(replay).toHaveBeenCalledWith(sync.sessionId, 'me');
+    expect(replay).toHaveBeenCalledWith(sync.sessionId, 'me', 'entry-1');
+    expect(result).toEqual({ revision: 3 });
     expect(sync.waitForRevision).toHaveBeenCalledWith(3);
   });
 

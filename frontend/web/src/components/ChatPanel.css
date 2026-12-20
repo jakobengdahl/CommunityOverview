@@ -1111,6 +1111,38 @@
   font-weight: 600;
 }
 
+.chat-undo-link {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+}
+
+.chat-undo-link button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.chat-undo-link button:disabled {
+  cursor: default;
+  text-decoration: none;
+  opacity: 0.5;
+}
+
+.chat-undo-link--done,
+.chat-undo-link-reason {
+  opacity: 0.7;
+}
+
 .chat-progress-log {
   margin-top: 0.4rem;
   font-size: 0.8rem;

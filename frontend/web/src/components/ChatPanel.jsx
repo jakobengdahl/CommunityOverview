@@ -17,6 +17,7 @@ import { buildExpertCommands } from '../commands/appCommands';
 import { useRegisterCommands } from '../commands/commandRegistry';
 import ChatComposer from './ChatComposer';
 import CommandBoxHint from './CommandBoxHint';
+import ChatUndoLink from './ChatUndoLink';
 import CollectionForm from './CollectionForm';
 import MarkdownMessage from './MarkdownMessage';
 import PendingActionCard from './PendingActionCard';
@@ -58,6 +59,7 @@ function ChatPanel({
   variant = 'floating',
   flushBeforeCapture,
   getCaptureState,
+  onUndoActivity,
 }) {
   const isSheet = variant === 'sheet';
   const {
@@ -407,6 +409,7 @@ function ChatPanel({
             }
           : null,
         form: formFromResponse(response),
+        undoActivityIds: toolResult?.session_activity_ids,
       };
       // Record the reply before side effects: the signed state covers it, and a
       // throwing side effect must not drop it from the replayed history.
@@ -889,6 +892,10 @@ function ChatPanel({
                   <MarkdownMessage>{msg.content}</MarkdownMessage>
                 ) : (
                   msg.content
+                )}
+
+                {msg.undoActivityIds?.length > 0 && onUndoActivity && (
+                  <ChatUndoLink activityIds={msg.undoActivityIds} onUndo={onUndoActivity} />
                 )}
 
                 {msg.role === 'user' && msg.activeSkillCount > 0 && (
