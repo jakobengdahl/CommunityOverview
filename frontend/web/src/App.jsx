@@ -582,16 +582,25 @@ function App() {
   // the legacy SSE push stream. The op-stream `command` events are wired below
   // through syncHandlersRef and route through these same appliers. Pulse
   // commands (external pulse-trigger URLs) share the channel and dedup.
-  // A push the server applied membership for materialised the session: join
-  // its op stream, reloading from seq 0 unless a client already holds a
-  // baseline for it.
-  const joinPushedSession = useCallback(() => {
-    if (syncRef.current?.sessionId === sessionId) {
-      ensureSyncConnected(sessionId);
-      return;
-    }
-    ensureSyncConnected(sessionId)?.setBaseline({}, { seq: 0 });
-  }, [sessionId, syncRef, ensureSyncConnected]);
+  // Join a session's op stream, reloading from seq 0 unless a client already
+  // holds a baseline for it. Connecting stores the session on the server, so
+  // every session the app creates is stored at once (design D15) and the
+  // assistant always finds its state.
+  const connectSessionStream = useCallback(
+    (id) => {
+      if (syncRef.current?.sessionId === id) {
+        ensureSyncConnected(id);
+        return;
+      }
+      ensureSyncConnected(id)?.setBaseline({}, { seq: 0 });
+    },
+    [syncRef, ensureSyncConnected]
+  );
+  // A push the server applied membership for materialised the session.
+  const joinPushedSession = useCallback(
+    () => connectSessionStream(sessionId),
+    [sessionId, connectSessionStream]
+  );
   const { applyToolResultCommand, applyPulseCommand } = useToolResultCommands({
     sessionId,
     opStreamReady,
@@ -1581,7 +1590,7 @@ function App() {
   // ── Session bootstrap (once) ────────────────────────────────────────────
   // Reflect the initial session id in the URL and, when it came from a
   // ?session= share link, load its content from the server. A freshly
-  // generated id has no server content yet — it materialises on first save.
+  // generated id is stored on the server once the start settles (D15).
   useEffect(() => {
     reflectSessionUrl(sessionId);
     const urlSession = _urlParams.get('session');
@@ -2151,9 +2160,9 @@ function App() {
   // Persist the current canvas to the server for the active session.
   // viewData carries node positions and groups collected by GraphCanvas;
   // node references come from the store. Session content lives server-side
-  // and is propagated as incremental ops (design step 6). The session is
-  // materialised server-side on the first non-empty save (get-or-create), so a
-  // fresh/shared id needs no eager POST.
+  // and is propagated as incremental ops (design step 6). Its stream connect
+  // stores the session server-side (get-or-create), so a fresh/shared id needs
+  // no eager POST.
   // Whether the active session already exists server-side (a sync client is
   // connected for it). Once true, an empty canvas is real content, not an
   // unmaterialised session to protect (D14 — see design §8.1 R4). Shared by
@@ -2223,9 +2232,8 @@ function App() {
         annotations: annotationDocument.annotations,
       };
       // Emit the change as incremental ops (design step 6, replacing step 4's
-      // full-state PUT). Connecting here — the first non-empty save — materialises
-      // the session server-side lazily, preserving the "no empty session files"
-      // behaviour of step 4 (an empty, never-edited session never connects).
+      // full-state PUT). The session is normally connected already (D15); a
+      // client whose connect has not happened yet connects here.
       const sync = ensureSyncConnected(targetId);
       sync?.syncState(nextState);
       sessionStore.touchSession(targetId, {
@@ -3061,6 +3069,7 @@ function App() {
           resetSessionScopedState: resetSessionScopedUi,
           setSessionId,
           reflectSessionUrl,
+          connectSession: connectSessionStream,
         });
         return true;
       }
@@ -3087,6 +3096,7 @@ function App() {
           resetSessionScopedState: resetSessionScopedUi,
           setSessionId,
           reflectSessionUrl,
+          connectSession: connectSessionStream,
         });
         showNotification('error', t('staged.replacement_failed'));
         return false;
@@ -3100,6 +3110,7 @@ function App() {
       resetSessionScopedUi,
       loadSessionFromServer,
       setSessionId,
+      connectSessionStream,
       showNotification,
       t,
     ]
@@ -3157,7 +3168,12 @@ function App() {
       const startId = startingSessionRef.current;
       if (!startId) return;
       startingSessionRef.current = null;
-      const settleDirect = () => adoptSessionPayload(startId, null);
+      // A start that stays in its browser-made id is stored on the server
+      // now (D15), unless the user has already moved on from it.
+      const settleDirect = () => {
+        adoptSessionPayload(startId, null);
+        if (sessionIdRef.current === startId) connectSessionStream(startId);
+      };
       const stagesByDefault =
         capabilities?.staged_sessions === true &&
         capabilities?.session_write_mode_default === 'staged';
@@ -3205,7 +3221,7 @@ function App() {
       );
       settleDirect();
     },
-    [adoptSessionPayload, ensureSyncConnected, setSessionId]
+    [adoptSessionPayload, ensureSyncConnected, connectSessionStream, setSessionId]
   );
   settleStartingSessionRef.current = (capabilities) =>
     settleStartingSession(capabilities).finally(() => setSettlingStartId(null));
@@ -3380,6 +3396,7 @@ function App() {
           resetSessionScopedState: resetSessionScopedUi,
           setSessionId,
           reflectSessionUrl,
+          connectSession: connectSessionStream,
         });
         if (!dropped) return; // our own delete — already handled locally
         setSessionsVersion((v) => v + 1);
@@ -3476,6 +3493,7 @@ function App() {
     setRoster,
     setRemoteSelections,
     setRemoteLeases,
+    connectSessionStream,
   ]);
 
   // Switch working session: persist the current one first (ops via the snapshot
@@ -3505,7 +3523,7 @@ function App() {
       setNewSessionDialogOpen(true);
       return;
     }
-    switchToSession(api.generateVisualizationSessionId(), { register: false });
+    switchToSession(api.generateVisualizationSessionId(), { register: false, eagerConnect: true });
     showNotification('info', t('sessions.new_session_started'));
   }, [stagedAvailable, switchToSession, showNotification, t]);
 
@@ -3868,7 +3886,10 @@ function App() {
     async (mode) => {
       setNewSessionDialogOpen(false);
       if (mode !== 'staged') {
-        switchToSession(api.generateVisualizationSessionId(), { register: false });
+        switchToSession(api.generateVisualizationSessionId(), {
+          register: false,
+          eagerConnect: true,
+        });
         showNotification('info', t('sessions.new_session_started'));
         return;
       }

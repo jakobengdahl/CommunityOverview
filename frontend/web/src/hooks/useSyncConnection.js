@@ -59,11 +59,11 @@ export function useSyncConnection(sessionId) {
     setSavedShapesRevision(null);
   }, []);
 
-  // Lazily create + connect the sync client for a session. Called on the first
-  // non-empty save and when loading an existing session — never eagerly on load,
-  // so an empty never-edited session is never materialised server-side (the
-  // step-4 lazy-materialisation behaviour). Handlers delegate through a ref so
-  // this long-lived client always runs the latest closures.
+  // Create + connect the sync client for a session; connecting stores the
+  // session on the server. Called as soon as the app opens or creates a
+  // session (design D15; empty sessions left unopened are cleaned up on the
+  // server). Handlers delegate through a ref so this long-lived client always
+  // runs the latest closures.
   const ensureSyncConnected = useCallback(
     (targetId) => {
       const existing = syncRef.current;
