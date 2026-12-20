@@ -213,6 +213,8 @@ Right-clicking a node opens the context menu:
 - **View change history** — open the node's detail dialog straight to its **History** tab,
   showing the read-only change log for that node (see [5.2](#52-recent-activity-audit-log)).
   When the deployment retains no history for the node, the tab shows a "no history" message.
+- **Copy link to this card** — copy a link to the current session that also opens this card
+  (see [section 5](#5-session-menu-and-settings)); the node's detail dialog has the same button
 - **Custom actions** — schema-defined items per node type, e.g. "Open in SSPCloud" that
   substitutes a field value into a URL and opens it in a new tab
 - **Delete** — remove the node permanently (shown in red, requires confirmation)
@@ -1153,6 +1155,14 @@ of recently visited sessions stays local to your browser; only the session
 *content* lives on the server. The canvas is saved automatically while you work
 and restored when you return to a session.
 
+To point someone at one card, use **Copy link to this card** in the node's context
+menu or detail dialog. The link is the session link plus the card
+(`?session=1234-5678-9012-3456&node=<id>`). Opening it loads the session, adds the
+card to the view if it is not already there, selects and centres it, and opens its
+detail dialog. A link with only `?node=<id>` does the same in a fresh session. If the
+card does not exist, or you do not have access to it, a short "Card not found" notice
+appears instead and the canvas is left as it was.
+
 Switching sessions leaves the previous session's graph-assistant conversation
 behind: the chat shows the new session's own conversation from earlier in this
 tab, or a fresh one, any active skills or experts from the previous session are
@@ -1572,7 +1582,7 @@ Four cases are handled explicitly:
 | "&lt;Graph&gt; cannot be reached right now" | The graph is unknown, offline, disabled, or has no usable address for its interface |
 | "This node is already in the current graph" | The node is local, so there is nowhere to travel to |
 
-Arriving from a teleport, the app focuses the node named in the link, tells you which
+Arriving from a teleport, the app opens the node named in the link as a card link does (see [section 5](#5-session-menu-and-settings)), tells you which
 graph you came from, and — when the link carries search text — puts it back in the search
 box.
 
