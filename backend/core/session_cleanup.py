@@ -9,7 +9,7 @@ deleted here. This module only finds the candidates in the session listing:
 document in the transaction that deletes it, so concurrent activity, on this
 instance or another sharing the store, keeps the session.
 
-Runs once at start, then every interval, on a daemon thread; each delete runs
+Runs every interval, the first one after start included, on a daemon thread; each delete runs
 on the app's event loop, where every other session write runs. A run that
 fails is logged and the loop carries on; what it did not reach is deleted by a
 later run.
@@ -43,6 +43,7 @@ def delete_unused_sessions(
     *,
     now: Optional[float] = None,
     limit: int = CLEANUP_MAX_PER_RUN,
+    stopped: Optional[threading.Event] = None,
 ) -> int:
     """Delete, on ``loop``, the sessions unused for ``retention``; return
     how many went."""
@@ -57,6 +58,8 @@ def delete_unused_sessions(
     ][:limit]
     deleted = 0
     for session_id in candidates:
+        if stopped is not None and stopped.is_set():
+            break
         future = asyncio.run_coroutine_threadsafe(
             manager.delete_if_unused(session_id, idle_before), loop
         )
@@ -95,7 +98,9 @@ class EmptySessionCleanup:
         if loop is None or loop.is_closed():
             return None
         try:
-            deleted = delete_unused_sessions(self._manager, self._retention, loop)
+            deleted = delete_unused_sessions(
+                self._manager, self._retention, loop, stopped=self._stop
+            )
         except Exception:
             logger.exception("Empty-session cleanup failed")
             return None
@@ -123,6 +128,8 @@ class EmptySessionCleanup:
             self._thread = None
 
     def _loop(self) -> None:
-        while not self._stop.is_set():
+        # The first run waits an interval too: presence is in memory, so
+        # right after a restart no browser has reconnected to the sessions
+        # it holds open.
+        while not self._stop.wait(self._interval):
             self.run_once()
-            self._stop.wait(self._interval)

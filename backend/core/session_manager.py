@@ -2004,7 +2004,10 @@ class SessionManager:
         """Restart the idle clock of empty-session cleanup for ``session_id``
         (it was loaded or its stream connected). Written at most once per
         ``OPENED_MARK_INTERVAL_SECONDS``, and only for a session cleanup could
-        remove."""
+        remove. Skipped while a write holds the session: saving its
+        half-applied state would store a seq nobody was sent."""
+        if self._lock(session_id).locked() or self.store.is_writing(session_id):
+            return False
         return self.store.mark_opened(
             session_id, every_seconds=OPENED_MARK_INTERVAL_SECONDS
         )

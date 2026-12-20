@@ -1036,7 +1036,9 @@ def _create_app(
         if merge_record_retention is not None:
             merge_record_retention.stop()
         if empty_session_cleanup is not None:
-            empty_session_cleanup.stop()
+            # Not joined: this runs on the loop a delete in flight waits on.
+            # The run stops before its next delete.
+            empty_session_cleanup.stop(timeout=0)
         if function_scheduler is not None:
             function_scheduler.stop()
         if profile_publisher is not None:

@@ -80,9 +80,12 @@ async def test_only_sessions_that_never_held_content_go_once_idle_past_retention
 
 
 @pytest.mark.asyncio
-async def test_opening_restarts_the_idle_clock():
+async def test_opening_restarts_the_idle_clock_unless_a_write_holds_the_session():
     manager = SessionManager(SessionStore(InMemorySessionPersistenceBackend()))
     session = manager.create_session()
+    # A write in flight holds the session: its half-applied state is not saved.
+    async with manager._lock(session.id):
+        assert manager.mark_opened(session.id) is False
     with (
         patch("backend.core.session_store._now_iso", return_value=_iso_in(20)),
         patch(
