@@ -121,14 +121,38 @@ describe('StagedReviewDialog', () => {
     expect(title('node:n2')).toBe('Oldtype:Goal');
   });
 
-  it('shows a changed field before and after, a long value clipped until expanded', () => {
+  it('shows a changed field before and after by name, a long value clipped until expanded', () => {
     const long = 'x'.repeat(400);
     const update = {
       ...CONFLICT,
       status: 'clean',
-      fields: { description: { base: 'short', staged: long, main: 'short', conflict: false } },
+      fields: {
+        description: { base: 'short', staged: long, main: 'short', conflict: false },
+        type: { base: 'Goal', staged: 'Actor', main: 'Goal', conflict: false },
+      },
     };
-    renderDialog({ items: [update] });
+    const repoint = {
+      ...EDGE,
+      action: 'update',
+      status: 'conflict',
+      depends_on: [],
+      fields: { source: { base: 'g1', staged: 'n2', main: 'g2', conflict: true } },
+    };
+    const graph = {
+      'node:g1': { name: 'Graph one' },
+      'node:g2': { name: 'Graph two' },
+      'node:n2': { name: 'Old' },
+    };
+    renderDialog({
+      items: [update, repoint],
+      graphEntity: (kind, id) => graph[`${kind}:${id}`] || null,
+    });
+    const values = (key) =>
+      [
+        ...screen.getByTestId(`staged-item-${key}`).querySelectorAll('.staged-review-changes dd'),
+      ].map((dd) => dd.lastChild.textContent);
+    expect(values('edge:e1')).toEqual(['Graph one', 'Old', 'Graph two']);
+    expect(values('node:n2').slice(2)).toEqual(['type:Goal', 'type:Actor']);
     const row = screen.getByTestId('staged-item-node:n2');
     expect(row.textContent).toContain('short');
     expect(row.textContent).not.toContain(long);

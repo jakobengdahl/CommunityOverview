@@ -16,6 +16,7 @@ import {
   entryRef,
   formatValue,
   groupItems,
+  nodeName,
   itemKey,
   mergeOutcomeUnknown,
   nextMergeAttempt,
@@ -540,10 +541,19 @@ function StagedReviewDialog({
   };
 
   // Per changed field, what it was and what it becomes; a conflicting field
-  // also shows what the graph holds now.
+  // also shows what the graph holds now. A connection's endpoints show as
+  // node names and a card's type by its label, as in the entry's title.
   const renderChanges = (item) => {
     const fields = Object.entries(item.fields || {});
     if (!fields.length) return null;
+    const shown = (name, value) => {
+      if (typeof value !== 'string' || !value) return value;
+      if (item.kind === 'edge' && (name === 'source' || name === 'target')) {
+        return nodeName(value, items, graphEntity);
+      }
+      if (item.kind !== 'edge' && name === 'type') return typeLabel(value);
+      return value;
+    };
     return (
       <dl className="staged-review-changes">
         {fields.map(([name, diff]) => (
@@ -556,16 +566,16 @@ function StagedReviewDialog({
             </dt>
             <dd>
               <span className="staged-review-change-label">{t('staged.change_before')}</span>
-              <ClippedValue value={diff?.base} />
+              <ClippedValue value={shown(name, diff?.base)} />
             </dd>
             <dd>
               <span className="staged-review-change-label">{t('staged.change_after')}</span>
-              <ClippedValue value={diff?.staged} />
+              <ClippedValue value={shown(name, diff?.staged)} />
             </dd>
             {diff?.conflict && (
               <dd>
                 <span className="staged-review-change-label">{t('staged.value_main')}</span>
-                <ClippedValue value={diff?.main} />
+                <ClippedValue value={shown(name, diff?.main)} />
               </dd>
             )}
           </div>
