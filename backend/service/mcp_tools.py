@@ -196,6 +196,7 @@ _COMPOSING_TOOLS = frozenset(
         "get_graph_stats",
         "describe_graph",
         "get_subtypes",
+        "get_type_conventions",
         "audit_relationship_applicability",
         "show_graph_widget",
     }
@@ -1828,6 +1829,33 @@ def register_mcp_tools(
             Dict with subtypes grouped by node type
         """
         return service.get_subtypes(node_type)
+
+    @register_tool
+    def get_type_conventions(
+        node_type: Optional[str] = None, visualization_session_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Get the conventions for a node type (read-only): the relationships and
+        fields the schema allows, and how the visible graph uses the type:
+        the most common relationship types and edge labels per (source type,
+        target type) pair with shares, existing subtypes with counts, common
+        name patterns (e.g. 'acronym_dash_name' for 'SCB - Statistics Sweden')
+        and the share of nodes having each field and each relationship.
+        Before creating or linking nodes of a type, check it and follow the
+        common patterns; reuse existing subtypes.
+
+        Args:
+            node_type: Optional node type (e.g. 'Actor'); all types if omitted.
+                An unknown type returns error="unknown_node_type".
+            visualization_session_id: Optional. The session to read in; one
+                that does not exist is refused with session_not_found, and a
+                staged session is read as composed: the graph with the
+                session's staged changes applied.
+
+        Returns:
+            Dict with node_types: a list of {node_type, schema, usage, hints}
+        """
+        return service.get_type_conventions(node_type)
 
     @register_tool
     def list_relationship_types() -> Dict[str, Any]:
