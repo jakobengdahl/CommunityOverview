@@ -1126,7 +1126,7 @@
     },
     "discard_raced": "Some of these changes were changed again since you reviewed them; nothing was discarded. Check them and try again.",
     "summary": {
-      "line": "{changes}; {conflicts}",
+      "line": "{changes}; {decisions}",
       "new_cards_one": "{count} new card",
       "new_cards_other": "{count} new cards",
       "new_connections_one": "{count} new connection",
@@ -1137,9 +1137,9 @@
       "changed_connections_other": "{count} changed connections",
       "removed_one": "{count} removal",
       "removed_other": "{count} removals",
-      "conflicts_none": "no conflicts",
-      "conflicts_one": "1 conflict",
-      "conflicts_other": "{count} conflicts"
+      "decisions_none": "nothing needs a decision",
+      "decisions_one": "1 needs a decision",
+      "decisions_other": "{count} need a decision"
     },
     "group": {
       "new_cards": "New cards",

@@ -303,16 +303,17 @@ export function groupItems(items) {
 
 /**
  * What the review's one-line summary counts: entries per group, and those
- * that need a decision before they can be merged.
+ * that need a decision before they can be merged — any status but clean, not
+ * only a conflict, so the count is not worded as conflicts.
  */
 export function reviewSummary(items) {
   const counts = Object.fromEntries(REVIEW_GROUPS.map((group) => [group, 0]));
-  let conflicts = 0;
+  let undecided = 0;
   for (const item of items || []) {
     counts[reviewGroup(item)] += 1;
-    if (item.status !== STATUS_CLEAN) conflicts += 1;
+    if (item.status !== STATUS_CLEAN) undecided += 1;
   }
-  return { counts, conflicts };
+  return { counts, undecided };
 }
 
 // A field's value as the entry stands: as staged, else as the graph or the
@@ -338,9 +339,12 @@ export function nodeName(id, items, graphEntity) {
 
 /**
  * How the readable review names an entry. A card: `{name, type}`. A
- * connection: `{source, relationship, target}` with the endpoints named per
- * `nodeName`. Each value is read from the diff first and from the graph's
- * entity for what the diff leaves out (an update holds only changed fields).
+ * connection: `{source, relationship, target, id}` with the endpoints named
+ * per `nodeName`; an endpoint neither the diff nor the graph knows is `?`,
+ * and then `id` is the connection's id so the entry stays identifiable (else
+ * null). Each value is read from the diff first and from the graph's entity
+ * for what the diff leaves out (an update holds only changed fields, a delete
+ * often none).
  * @param {Object} item
  * @param {Array} items - the whole diff, to name endpoints staged in it
  * @param {(kind: string, id: string) => Object|null} [graphEntity]
@@ -361,18 +365,21 @@ export function describeEntry(item, items, graphEntity) {
     source: source ? nodeName(source, items, graphEntity) : '?',
     relationship: value('label') || value('type') || null,
     target: target ? nodeName(target, items, graphEntity) : '?',
+    id: source && target ? null : item.entity_id,
   };
 }
 
 /**
  * An entry as one line of text: a card's name, or a connection as
- * `Source — relationship → Target`.
+ * `Source — relationship → Target`, followed by its id in parentheses when
+ * an endpoint is unknown.
  */
 export function entryLabel(item, items, graphEntity) {
   const entry = describeEntry(item, items, graphEntity);
   if (item.kind !== 'edge') return entry.name;
   const relationship = entry.relationship ? ` — ${entry.relationship}` : '';
-  return `${entry.source}${relationship} → ${entry.target}`;
+  const id = entry.id ? ` (${entry.id})` : '';
+  return `${entry.source}${relationship} → ${entry.target}${id}`;
 }
 
 /**

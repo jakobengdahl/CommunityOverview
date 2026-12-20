@@ -607,6 +607,7 @@ function StagedReviewDialog({
             <span className="staged-review-relationship"> — {entry.relationship}</span>
           )}
           {` → ${entry.target}`}
+          {entry.id && <span className="staged-review-type">{entry.id}</span>}
         </>
       );
     }
@@ -681,9 +682,9 @@ function StagedReviewDialog({
       .filter(([, count]) => count)
       .map(([group, count]) => t(`staged.summary.${group}_${plural(count)}`, { count }))
       .join(', '),
-    conflicts: summary.conflicts
-      ? t(`staged.summary.conflicts_${plural(summary.conflicts)}`, { count: summary.conflicts })
-      : t('staged.summary.conflicts_none'),
+    decisions: summary.undecided
+      ? t(`staged.summary.decisions_${plural(summary.undecided)}`, { count: summary.undecided })
+      : t('staged.summary.decisions_none'),
   });
 
   return (

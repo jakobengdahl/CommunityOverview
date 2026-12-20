@@ -5,7 +5,7 @@ vi.mock('../i18n', () => ({
   // The summary line is composed from parts; show them so a test can read it.
   useI18n: () => ({
     t: (key, params) =>
-      key === 'staged.summary.line' ? `${params.changes}; ${params.conflicts}` : key,
+      key === 'staged.summary.line' ? `${params.changes}; ${params.decisions}` : key,
     language: 'en',
   }),
 }));
@@ -103,7 +103,7 @@ describe('StagedReviewDialog', () => {
     renderDialog({ items, graphEntity: (kind, id) => graph[`${kind}:${id}`] || null });
     expect(screen.getByTestId('staged-summary').textContent).toBe(
       'staged.summary.new_cards_one, staged.summary.new_connections_one, ' +
-        'staged.summary.changed_cards_one; staged.summary.conflicts_one'
+        'staged.summary.changed_cards_one; staged.summary.decisions_one'
     );
     const group = (key) => screen.getByTestId(`staged-item-${key}`).closest('section');
     expect(group('node:n1').querySelector('h4').textContent).toContain('staged.group.new_cards');

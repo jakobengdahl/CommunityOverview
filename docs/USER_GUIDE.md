@@ -1484,11 +1484,12 @@ session appear for you as they happen.
 
 **Reviewing.** Select the staged session chip to open the list of staged changes. A
 summary line at the top counts them, for example *2 new cards, 5 new connections,
-1 changed card; no conflicts*. The changes are grouped under **New cards**, **New
+1 changed card; nothing needs a decision*. The changes are grouped under **New cards**, **New
 connections**, **Changed cards**, **Changed connections** and **Removed**. A card
 is shown by its name and type, and a connection as *Source — relationship →
 Target*, using names from the session and the graph. If a name cannot be found,
-the id is shown instead. For a changed card, each changed field shows **Before**
+the id is shown instead; a connection whose ends cannot be found shows *?* for
+them, followed by the connection's id. For a changed card, each changed field shows **Before**
 and **After**. If the graph changed the same field since, it also shows **Graph
 now**. Long values are cut short; select **Show more** to read all of the value.
 **Show technical details** shows the full table instead: every field's value

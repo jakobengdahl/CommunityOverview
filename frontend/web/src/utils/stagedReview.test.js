@@ -5,6 +5,7 @@ import {
   dependants,
   dependencyClosure,
   describeEntry,
+  entryLabel,
   groupItems,
   heldByDroppedCreate,
   isResolved,
@@ -315,6 +316,7 @@ describe('display helpers', () => {
       source: 'New one',
       relationship: 'PRODUCES',
       target: 'gone',
+      id: null,
     });
     // An update holds only what changed; the rest comes from the graph.
     const relabelled = {
@@ -326,11 +328,22 @@ describe('display helpers', () => {
       source: 'In graph',
       relationship: 'co-funds',
       target: 'New one',
+      id: null,
     });
+    // A clean delete of an edge gone from the graph has an empty diff; it
+    // still names the connection by its id.
+    const goneDelete = { ...edge({}), entity_id: 'e7', action: 'delete' };
+    expect(describeEntry(goneDelete, items, graphEntity)).toEqual({
+      source: '?',
+      relationship: null,
+      target: '?',
+      id: 'e7',
+    });
+    expect(entryLabel(goneDelete, items, graphEntity)).toBe('? → ? (e7)');
   });
 
-  it('groups and counts entries by what they do, and counts those needing a decision', () => {
-    const edgeDelete = { ...edgeCreate, entity_id: 'e9', action: 'delete' };
+  it('groups and counts entries by what they do, and counts every non-clean status as needing a decision', () => {
+    const edgeDelete = { ...edgeCreate, entity_id: 'e9', action: 'delete', status: 'orphaned' };
     const items = [edgeCreate, conflictUpdate, nodeCreate, edgeDelete];
     expect(
       groupItems(items).map(([group, members]) => [group, members.map((i) => i.entity_id)])
@@ -348,7 +361,7 @@ describe('display helpers', () => {
         changed_connections: 0,
         removed: 1,
       },
-      conflicts: 1,
+      undecided: 2,
     });
   });
 

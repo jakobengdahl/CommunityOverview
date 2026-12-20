@@ -1126,7 +1126,7 @@
     },
     "discard_raced": "Några av ändringarna har ändrats igen sedan du granskade dem; inget kastades. Kontrollera dem och försök igen.",
     "summary": {
-      "line": "{changes}; {conflicts}",
+      "line": "{changes}; {decisions}",
       "new_cards_one": "{count} nytt kort",
       "new_cards_other": "{count} nya kort",
       "new_connections_one": "{count} ny koppling",
@@ -1137,9 +1137,9 @@
       "changed_connections_other": "{count} ändrade kopplingar",
       "removed_one": "{count} borttagning",
       "removed_other": "{count} borttagningar",
-      "conflicts_none": "inga konflikter",
-      "conflicts_one": "1 konflikt",
-      "conflicts_other": "{count} konflikter"
+      "decisions_none": "inget kräver beslut",
+      "decisions_one": "1 kräver beslut",
+      "decisions_other": "{count} kräver beslut"
     },
     "group": {
       "new_cards": "Nya kort",
