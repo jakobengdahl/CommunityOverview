@@ -101,11 +101,14 @@ Fill in the node fields and click **Save**. The node appears in the canvas immed
 for an Actor, or "Research project" for an Initiative). The field autocompletes based on
 subtypes already in the graph, helping maintain consistent terminology across the team.
 
-**Conventions hints** — above the form, the dialog shows up to four short hints drawn
+**Conventions hints** — above the form, the dialog first lists any rules the profile
+defines for the type (preferred relationships, naming, quality, things to avoid), then
+up to four short hints drawn
 from how the graph you can see already uses the type: relationships most nodes of
 the type have (with their share), the most used existing subtypes, and a common naming
-pattern with an example (such as "ACRONYM - Name"). They are suggestions only; a
-type with too little data shows none.
+pattern with an example (such as "ACRONYM - Name"); at most six lines in all. A
+profile rule about naming or relationships replaces the matching hint. They are
+suggestions only; a type with no rules and too little data shows none.
 
 ![Create node dialog](images/create-node.png)
 *The node creation dialog. Fields shown depend on the node type and active profile.*
