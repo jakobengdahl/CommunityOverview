@@ -209,7 +209,7 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `GRAPH_FILE` | `data/active/graph.json` | Path to graph data file |
+| `GRAPH_FILE` | `graph.json`; a relative path resolves to `<repo root>/<path>` when that file exists or the path contains `data/`, else to `backend/<path>`, never the working directory (`start-dev.sh` sets `data/active/graph.json`, the Docker image `/data/graph.json`) | Path to graph data file |
 | `EMBEDDINGS_FILE` | `<graph stem>.embeddings.bin` next to the graph | Path to the binary embedding sidecar; a relative value resolves against the graph file's directory |
 | `GRAPH_BACKEND` | `file` | Which backend holds the graph: `file` or `postgres`. An unrecognised value fails at boot rather than falling back |
 | `GRAPH_POSTGRES_DSN` | *(unset)* | libpq connection string; required when `GRAPH_BACKEND=postgres` |
@@ -244,7 +244,7 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 | `HISTORY_MAX_EVENTS` | `100000` | Mutation-history records retained (file backend only — a non-file `GRAPH_BACKEND` keeps no history); `0` removes the count cap (age trimming, if configured, still applies) |
 | `HISTORY_MAX_AGE_DAYS` | *(unset)* | Drop history records older than this many days (file backend only); unset keeps them regardless of age |
 | `API_PREFIX` | `/api` | REST API URL prefix |
-| `MCP_NAME` | `community-graph` | MCP server name |
+| `MCP_NAME` | `community-knowledge-graph` | MCP server name |
 | `OPENAI_API_KEY` | - | OpenAI API key (for chat) |
 | `ANTHROPIC_API_KEY` | - | Anthropic API key (for chat) |
 | `LLM_PROVIDER` | auto-detect | Force LLM provider: `openai` or `claude` |
