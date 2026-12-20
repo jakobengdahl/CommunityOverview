@@ -182,6 +182,7 @@ routes; a session-named route can also explicitly bind its source session.
 | `POST /similar/batch` | `find_similar_nodes_batch` |
 | `GET /stats` | `get_graph_stats` |
 | `GET /meta/subtypes` | `get_subtypes` |
+| `GET /meta/type-conventions` | `get_type_conventions` |
 | `GET /meta/relationship-applicability/audit` | `audit_relationship_applicability` |
 | `GET /export` | `export_graph` |
 | `GET /export_graph` (root) | `export_graph` |
@@ -206,6 +207,7 @@ routes; a session-named route can also explicitly bind its source session.
 | `describe_graph` (and the graph profile resource built from it) | `service._read` |
 | `get_graph_stats` | `get_graph_stats` |
 | `get_subtypes` | `get_subtypes` |
+| `get_type_conventions` | `get_type_conventions` |
 | `audit_relationship_applicability` | `audit_relationship_applicability` |
 | `get_visualization_layout` | `resolve_session_node_semantics` in `reading_in(session_id)` |
 | `summon_session_viewport` | `resolve_session_node_semantics` in `reading_in(session_id)` when resolving nodes |

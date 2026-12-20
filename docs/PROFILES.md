@@ -882,3 +882,35 @@ one. Notifying from a session's composed view is not yet implemented. The
 notification carries no profile content. With skills disabled the
 bus is absent and no notification is published. Graph content does
 not change skill files or their digests.
+
+### Node type conventions digest
+
+The read-only MCP tool `get_type_conventions(node_type?)` and
+`GET /api/meta/type-conventions?node_type=` return, per node type, a generated
+digest of the type's conventions. Both the in-app chat prompt and the MCP
+instructions tell the assistant to check it before creating or linking nodes;
+the digest itself is never inlined into a prompt. Each entry of `node_types` has:
+
+- `schema`: the type's `description` and `fields`, and the relationships its
+  applicability allows: `outgoing` (with `target_types`) and `incoming` (with
+  `source_types`). An empty rule list or `*` allows any type and is shown as
+  `["*"]`.
+- `usage`, over the nodes and edges the caller can see (as `describe_graph`:
+  archived entities and edges with a hidden endpoint are left out):
+  `node_count`; `subtypes` with counts, each with its own `name_patterns`;
+  `name_patterns` with count, share and one example (`acronym_dash_name` for
+  "SCB - Statistics Sweden", `name_paren_acronym`, `acronym_only`,
+  `name_dash_qualifier`, `plain`); `field_completeness`, the share of nodes
+  with a value in each schema field (a field no node fills is absent);
+  `relationships`, the share of nodes with at least one edge of each direction,
+  relationship type and other type; and `pairs`, per (source type, target type)
+  the edge count and the top relationship types and edge labels with shares.
+  Lists are capped and strings truncated as in the graph content profile.
+- `hints`: at most four suggestions, each with `kind` (`relationship`,
+  `subtypes` or `name_pattern`), a `key` and `source: "generated"`. A
+  relationship or naming hint needs at least 30% of the type's nodes, and at
+  least two. The web app's create-node dialog shows them.
+
+Results are cached per access scope, dropped on every graph write or reload and
+after 60 seconds (which also covers another instance's writes). A staged
+session's composed view is computed per read, uncached.
