@@ -110,6 +110,7 @@ vi.mock('../src/services/api', () => {
     }),
     getSchema: vi.fn(async () => ({ node_types: {} })),
     getSubtypes: vi.fn(async () => ({ subtypes: {} })),
+    getTypeConventions: vi.fn(async () => ({ node_types: [] })),
     getPresentation: vi.fn(async () => ({ title: 'Test' })),
     getGraphStats: vi.fn(async () => ({ total_nodes: 0, total_edges: 0 })),
     getUiCapabilities: vi.fn(async () => ({ llm_available: false })),

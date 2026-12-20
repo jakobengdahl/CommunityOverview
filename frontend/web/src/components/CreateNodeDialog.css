@@ -102,6 +102,21 @@
   min-height: 60px;
 }
 
+.create-node-hints {
+  padding: 8px 12px;
+  background: var(--co-surface-control);
+  border-left: 3px solid var(--co-accent);
+  border-radius: var(--co-radius-sm);
+  color: var(--co-text-subtle);
+  font-size: 0.8rem;
+  margin-bottom: 16px;
+}
+
+.create-node-hints ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
 .create-node-error {
   padding: 8px 12px;
   background: rgba(239, 68, 68, 0.1);

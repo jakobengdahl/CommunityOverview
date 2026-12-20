@@ -45,7 +45,7 @@ from backend.skills import lock as skill_lock
 from backend.config import agent_modes
 
 from . import access, attachments, queries, mutations, views, import_service
-from . import attachment_tools, staged_review
+from . import attachment_tools, staged_review, type_conventions
 from .attachment_tools import AttachmentReadTools, ATTACHMENT_READ_DEFAULT_CHARS
 from .attachments import AttachmentSettings
 from .composed import annotate_staged_state
@@ -136,6 +136,10 @@ class GraphService:
         # (docs/SESSION_OVERLAY_CONTRACT.md §9). Until sessions are attached,
         # a call naming a session is refused, never handled as a direct one.
         self._session_gate = SessionGate(storage)
+        self._type_conventions_cache = type_conventions.TypeConventionsCache()
+        if hasattr(storage, "add_system_listener"):
+            storage.add_system_listener(self._type_conventions_cache.invalidate)
+            storage.add_reload_listener(self._type_conventions_cache.invalidate)
 
     def attach_sessions(
         self,
@@ -1599,6 +1603,23 @@ class GraphService:
             "get_subtypes",
             lambda storage: queries.get_subtypes(
                 storage, self._authorization_hook, node_type=node_type
+            ),
+        )
+
+    def get_type_conventions(self, node_type: Optional[str] = None) -> Dict[str, Any]:
+        from backend.config import config_loader
+
+        schema = config_loader.get_schema()
+        return self._read(
+            type_conventions.TARGET,
+            lambda storage: type_conventions.get_type_conventions(
+                storage,
+                self._authorization_hook,
+                schema,
+                node_type=node_type,
+                cache=(
+                    self._type_conventions_cache if storage is self._storage else None
+                ),
             ),
         )
 

@@ -1312,5 +1312,18 @@
       "other": "Mallen kunde inte sparas. Försök igen.",
       "revision_conflict": "Sessionen har ändrats. Stäng och öppna dialogen igen för att granska den."
     }
+  },
+  "create_node": {
+    "hints_title": "Konventioner för {type}",
+    "hint_outgoing": "{share} % har {relationship} → {other}",
+    "hint_incoming": "{share} % länkas med {relationship} från {other}",
+    "hint_subtypes": "Befintliga undertyper: {subtypes}",
+    "hint_name_pattern": "{share} % av namnen följer ”{pattern}”, t.ex. ”{example}”",
+    "patterns": {
+      "acronym_dash_name": "FÖRKORTNING - Namn",
+      "name_paren_acronym": "Namn (FÖRKORTNING)",
+      "acronym_only": "FÖRKORTNING",
+      "name_dash_qualifier": "Namn - tillägg"
+    }
   }
 }

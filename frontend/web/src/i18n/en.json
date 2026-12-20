@@ -1312,5 +1312,18 @@
       "other": "Could not save the template. Please try again.",
       "revision_conflict": "The session changed. Close and reopen this dialog to review it again."
     }
+  },
+  "create_node": {
+    "hints_title": "Conventions for {type}",
+    "hint_outgoing": "{share}% have {relationship} → {other}",
+    "hint_incoming": "{share}% are linked by {relationship} from {other}",
+    "hint_subtypes": "Existing subtypes: {subtypes}",
+    "hint_name_pattern": "{share}% of names follow “{pattern}”, e.g. “{example}”",
+    "patterns": {
+      "acronym_dash_name": "ACRONYM - Name",
+      "name_paren_acronym": "Name (ACRONYM)",
+      "acronym_only": "ACRONYM",
+      "name_dash_qualifier": "Name - qualifier"
+    }
   }
 }

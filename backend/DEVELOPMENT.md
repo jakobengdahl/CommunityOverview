@@ -276,7 +276,7 @@ subprocess is started for them, including for a `stdio` entry with a `command`.
 
 | Caller | Tools | Needs | Default status | When it is missing |
 |---|---|---|---|---|
-| Assistant | Graph read/write (`search_graph`, `get_node_details`, `get_related_nodes`, `find_similar_nodes(_batch)`, `get_graph_stats`, `add_nodes`, `update_node`, delete/archive tools, `list_node_types`, `get_subtypes`, `get_schema`, `get_presentation`, `list_visualization_sessions`), system-node create tools, `propose_new_node`, `mark_nodes`, `clear_visualization`, `present_form` | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Working | The chat replies with the name of the missing key variable |
+| Assistant | Graph read/write (`search_graph`, `get_node_details`, `get_related_nodes`, `find_similar_nodes(_batch)`, `get_graph_stats`, `add_nodes`, `update_node`, delete/archive tools, `list_node_types`, `get_subtypes`, `get_type_conventions`, `get_schema`, `get_presentation`, `list_visualization_sessions`), system-node create tools, `propose_new_node`, `mark_nodes`, `clear_visualization`, `present_form` | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Working | The chat replies with the name of the missing key variable |
 | Assistant | View-session tools (layout, groups, annotations, sticky notes) | Chat attached to a visualization session | Working | Not offered |
 | Assistant | `save_collection_response` | An active collection | Working | Not offered outside collection mode |
 | Assistant | Attachment tools | `ATTACHMENT_CONTENT_ACCESS` and `ASSISTANT_ATTACHMENT_ACCESS` | Off by default | Not offered |
@@ -597,6 +597,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | GET | `/api/nodes/{id}/history` | Mutation history for a single node |
 | GET | `/api/edges/{id}/history` | Mutation history for a single edge |
 | GET | `/api/stats` | Get graph statistics |
+| GET | `/api/meta/type-conventions` | Conventions digest per node type (`node_type` optional; `404` for an unknown type): `node_types`, each `{node_type, schema, usage, hints}`. Computed over the nodes and edges the caller can see; cached per access scope, dropped on every graph write or reload and after 60 s. MCP tool `get_type_conventions` returns the same. See [PROFILES.md](../docs/PROFILES.md#node-type-conventions-digest) |
 | POST | `/api/similar` | Find similar nodes |
 | POST | `/api/similar/batch` | Batch similarity search |
 | GET, HEAD | `/.well-known/ard.json` | ARD discovery manifest at the origin root, outside `API_PREFIX`; exists only when `discovery.mode` in the profile's `discovery_config.json` is `listed` or `public`, and is then served without authentication. See [Authentication and the unauthenticated read surface](#authentication-and-the-unauthenticated-read-surface) and [PROFILES.md](../docs/PROFILES.md#ard-discovery-discovery_configjson) |
@@ -1066,7 +1067,8 @@ entity main no longer holds) or `none`; `revision` is main's, or `0` for
 `created` and `orphaned`. The reads that compose are `POST /api/search`
 (lexical and semantic), `GET /api/nodes/{id}`, `POST /api/nodes/{id}/related`,
 `POST /api/similar` and `/api/similar/batch`, `GET /api/stats`,
-`GET /api/meta/subtypes`, `GET /api/meta/relationship-applicability/audit`,
+`GET /api/meta/subtypes`, `GET /api/meta/type-conventions`,
+`GET /api/meta/relationship-applicability/audit`,
 `GET /api/export` and `/export_graph`,
 the config-driven typed interfaces, their MCP tools (`show_graph_widget` and
 `describe_graph` with `graph://profile` included)
@@ -2200,7 +2202,7 @@ The routes that reach the graph (`/ui/chat`, `/ui/chat/simple`,
 `/ui/propose-nodes`, `/ui/upload`, `/ui/info`) bind the caller's request
 authorization exactly like the REST graph routes, so the service authorization
 hook evaluates the assistant's tool calls as the caller, `find_similar_nodes`,
-`find_similar_nodes_batch` and `get_subtypes` included, which narrow to the
+`find_similar_nodes_batch`, `get_subtypes` and `get_type_conventions` included, which narrow to the
 caller's visible graphs as `search_graph` does. A denied tool call comes back to the model as an
 `access_denied` tool result and nothing is written. A collection-mode chat
 whose collection lookup is denied runs with every write denied; a collection
