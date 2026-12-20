@@ -177,6 +177,9 @@ export function useStagedSession(sessionId) {
     writeMode,
     items,
     pendingCount: items.length,
+    // Whether the active session's diff has been read (or refused) since it
+    // became active: until then pendingCount says nothing.
+    diffRead: diff.sessionId === sessionId,
     diffError: diff.sessionId === sessionId ? diff.error : null,
     stagedStates,
     adoptWriteMode,

@@ -39,8 +39,10 @@ import {
 } from './services/sessionSyncClient';
 import { useSyncConnection } from './hooks/useSyncConnection';
 import { useStagedSession } from './hooks/useStagedSession';
+import { useStagedOpenNotice } from './hooks/useStagedOpenNotice';
 import NewSessionDialog from './components/NewSessionDialog';
 import StagedReviewDialog from './components/StagedReviewDialog';
+import StagedPendingNotice from './components/StagedPendingNotice';
 import { useToolResultCommands } from './hooks/useToolResultCommands';
 import { useViewportSummon } from './hooks/useViewportSummon';
 import SummonNotice from './components/SummonNotice';
@@ -457,6 +459,7 @@ function App() {
     writeMode: sessionWriteMode,
     items: stagedItems,
     pendingCount: stagedPendingCount,
+    diffRead: stagedDiffRead,
     diffError: stagedDiffError,
     stagedStates,
     adoptWriteMode,
@@ -512,6 +515,16 @@ function App() {
   defaultWriteModeRef.current = defaultWriteMode;
   const [newSessionDialogOpen, setNewSessionDialogOpen] = useState(false);
   const [stagedReviewOpen, setStagedReviewOpen] = useState(false);
+  const stagedOpenNotice = useStagedOpenNotice({
+    sessionId,
+    linkedSessionId: sessionStore.isValidSessionId(_urlParams.get('session'))
+      ? _urlParams.get('session')
+      : null,
+    writeMode: sessionWriteMode,
+    pendingCount: stagedPendingCount,
+    diffRead: stagedDiffRead,
+  });
+  const { noteOpened: noteSessionOpened, dismiss: dismissStagedOpenNotice } = stagedOpenNotice;
   const [switchToStagedConfirm, setSwitchToStagedConfirm] = useState(false);
   // Sessions this tab is deleting, so its own delete notice is told apart from
   // one another tab of the same browser (same client id) caused.
@@ -3493,10 +3506,11 @@ function App() {
   const handleSelectSession = useCallback(
     (targetId) => {
       if (targetId !== sessionId) {
+        noteSessionOpened(targetId);
         switchToSession(targetId);
       }
     },
-    [sessionId, switchToSession]
+    [sessionId, switchToSession, noteSessionOpened]
   );
 
   const handleCopySession = useCallback(
@@ -3605,12 +3619,13 @@ function App() {
       }
       setConnectDialogOpen(false);
       if (targetId !== sessionId) {
+        noteSessionOpened(targetId);
         // Explicit connect-by-id is a join, not a locally generated id: connect
         // eagerly even if the session hasn't been saved server-side yet (R1).
         switchToSession(targetId, { eagerConnect: true });
       }
     },
-    [sessionId, switchToSession, showNotification, t]
+    [sessionId, switchToSession, showNotification, t, noteSessionOpened]
   );
 
   // ── Reference tiles (docs/ANNOTATION_CONTRACT.md "Reference tiles") ──────
@@ -4846,6 +4861,16 @@ function App() {
           onDiscarded={handleStagedLayerChanged}
           onClose={closeStagedReview}
           canvasName={stagedCanvasName}
+        />
+      )}
+      {stagedOpenNotice.visible && !stagedReviewOpen && (
+        <StagedPendingNotice
+          count={stagedPendingCount}
+          onReview={() => {
+            dismissStagedOpenNotice();
+            setStagedReviewOpen(true);
+          }}
+          onDismiss={dismissStagedOpenNotice}
         />
       )}
       <SummonNotice

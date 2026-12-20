@@ -9,7 +9,7 @@ import * as api from '../services/api';
 import ContinueSessionPanel, { useContinueSessionPanel } from './ContinueSessionPanel';
 import FirstRunGuide, { useFirstRunGuide } from './FirstRunGuide';
 
-vi.mock('../services/api', () => ({ getSession: vi.fn() }));
+vi.mock('../services/api', () => ({ getSession: vi.fn(), getStagedCounts: vi.fn() }));
 
 const RECENT = [
   { id: '1111-1111-1111-1111', name: 'Roadmap', updatedAt: Date.UTC(2026, 11, 18, 9, 30) },
@@ -55,6 +55,7 @@ describe('ContinueSessionPanel', () => {
       if (id === '4444-4444-4444-4444') throw Object.assign(new Error('gone'), { status: 404 });
       return { id, state: { node_refs: EMPTY_IDS.has(id) ? [] : ['n1'] } };
     });
+    api.getStagedCounts.mockReset().mockResolvedValue({ counts: {} });
   });
 
   it('lists recent sessions, newest first by name or id with time, and opens the one picked', async () => {
@@ -69,9 +70,21 @@ describe('ContinueSessionPanel', () => {
       new Date(RECENT[0].updatedAt).toISOString()
     );
 
+    expect(screen.queryByTestId('staged-count-badge')).not.toBeInTheDocument();
+
     fireEvent.click(within(items[1]).getByRole('button'));
     expect(screen.getByTestId('opened')).toHaveTextContent('2222-2222-2222-2222');
     expect(panelRegion()).not.toBeInTheDocument();
+  });
+
+  it('marks the listed sessions holding staged changes, asking about those only', async () => {
+    api.getStagedCounts.mockResolvedValue({ counts: { [RECENT[1].id]: 3 } });
+    render(<Harness />);
+    await panelShown();
+    const items = within(panelRegion()).getAllByRole('listitem');
+    expect(await within(items[1]).findByTestId('staged-count-badge')).toHaveTextContent('3');
+    expect(within(items[0]).queryByTestId('staged-count-badge')).not.toBeInTheDocument();
+    expect(api.getStagedCounts).toHaveBeenCalledWith(RECENT.map((s) => s.id));
   });
 
   it('opens nothing on Start new and stays gone once dismissed or the canvas fills', async () => {

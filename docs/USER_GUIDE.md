@@ -1482,6 +1482,20 @@ session appear for you as they happen.
 ![Staged session bar and markers](images/staged-session.png)
 *A staged session: the pending count and a node changed in the session.*
 
+**Changes waiting in other sessions.** Anyone who has a staged session's link —
+who created it, opened the link or visited it before — can see that changes wait
+in it and merge them; there is no list of other people's sessions. Under
+**Recent sessions** in the session menu, and in the *Continue where you left
+off* card, a session holding staged changes carries a small amber
+**Staged · N** badge with the number waiting. Opening such a session from a link,
+the recents or **Connect to session (via ID)** shows the staged chip and a short notice,
+*This session has N staged changes waiting to be merged*, with **Review** to
+open the review. An installation may restrict who sees or may merge staged
+changes; a session you may not review shows no badge or notice.
+
+![Staged badge in recent sessions](images/staged-session-recents.png)
+*A recent session with staged changes waiting to be merged.*
+
 **Reviewing.** Select the staged session chip to open the list of staged changes. For each
 one it shows what kind of change it is, its status, and per field the value
 **Before** (when it was first staged), in **This session**, and in the **Graph

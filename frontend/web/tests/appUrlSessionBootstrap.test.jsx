@@ -1,7 +1,7 @@
 // covers: frontend/web/src/App.jsx
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { echoingOpsFetch } from './fakeSessionServer';
-import { render, screen, cleanup, act } from '@testing-library/react';
+import { render, screen, cleanup, act, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 
 // App captures URL session parameters at module load, before the first render.
@@ -354,6 +354,31 @@ describe('App URL session bootstrap', () => {
     expect(global.fetch.mock.calls[0][1].headers['x-communityoverview-session-id']).toBe(
       '1111-2222'
     );
+  });
+
+  it('says staged changes wait in a linked session, and Review opens the review', async () => {
+    const item = (id) => ({
+      kind: 'node',
+      entity_id: id,
+      action: 'create',
+      status: 'clean',
+      fields: {},
+      depends_on: [],
+    });
+    api.getStagedChanges.mockResolvedValue({ items: [item('n1'), item('n2')], count: 2 });
+    await renderApp();
+    expect(screen.queryByTestId('staged-pending-notice')).toBeNull();
+    await act(async () => bootstrap.resolve({ ...payload('old'), write_mode: 'staged' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(api.getStagedChanges).toHaveBeenCalledWith('1111-2222');
+    const notice = screen.getByTestId('staged-pending-notice');
+    await act(async () => {
+      within(notice).getByRole('button', { name: en.staged.open_notice_review }).click();
+    });
+    expect(screen.queryByTestId('staged-pending-notice')).toBeNull();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('connects the stream of a link settled direct by a late 404, so a later switch to staged is learnt', async () => {

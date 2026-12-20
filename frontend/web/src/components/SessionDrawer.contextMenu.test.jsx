@@ -3,8 +3,13 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import * as api from '../services/api';
+import { STAGED_COUNTS_MAX_SESSIONS } from '../hooks/useStagedCounts';
 import { renderDrawer, renderSessionRow } from './SessionDrawer.menuTestUtils';
+import SessionDrawer from './SessionDrawer';
+
+vi.mock('../services/api', () => ({ getStagedCounts: vi.fn(async () => ({ counts: {} })) }));
 
 describe('SessionDrawer — right-click opens the context menu', () => {
   it('opens the menu with the same items as the kebab button', () => {
@@ -147,5 +152,26 @@ describe('SessionDrawer — right-click opens the context menu (def-456)', () =>
       expect(menu.style.left).toBeTruthy();
       expect(menu.style.top).toBeTruthy();
     });
+  });
+});
+
+describe('SessionDrawer — staged changes waiting in recent sessions', () => {
+  it('badges the recents holding staged changes, asking about the first recents only', async () => {
+    const sessions = Array.from({ length: STAGED_COUNTS_MAX_SESSIONS + 1 }, (_, n) => ({
+      id: `1111-1111-1111-${String(n).padStart(4, '0')}`,
+      name: `Session ${n}`,
+    }));
+    const counts = api.getStagedCounts.mockResolvedValue({ counts: { [sessions[1].id]: 2 } });
+    const { rerender } = renderDrawer({ sessions, open: false });
+    expect(counts).not.toHaveBeenCalled();
+
+    rerender(<SessionDrawer sessions={sessions} open onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    const row = (n) => screen.getByText(`Session ${n}`).closest('.session-drawer-session');
+    expect(await within(row(1)).findByTestId('staged-count-badge')).toHaveTextContent('2');
+    expect(within(row(0)).queryByTestId('staged-count-badge')).toBeNull();
+    expect(counts).toHaveBeenCalledTimes(1);
+    expect(counts).toHaveBeenCalledWith(
+      sessions.slice(0, STAGED_COUNTS_MAX_SESSIONS).map((s) => s.id)
+    );
   });
 });

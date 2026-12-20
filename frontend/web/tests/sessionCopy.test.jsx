@@ -69,6 +69,7 @@ vi.mock('../src/services/api', () => {
     setMessageTranslator: vi.fn(),
     getStagedSessionBinding: vi.fn(() => null),
     getStagedChanges: vi.fn(async () => ({ items: [], count: 0 })),
+    getStagedCounts: vi.fn(async () => ({ counts: {} })),
     getDisplayName: vi.fn(() => null),
     listServerSessions: vi.fn(async () => ({ sessions: [] })),
     renameServerSession: vi.fn(async () => ({})),
