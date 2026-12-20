@@ -36,13 +36,12 @@ How values reach the server:
 | `SCHEMA_FILE` (alias `GRAPH_SCHEMA_CONFIG`) | `config/default/schema_config.json` | `start-dev.sh --profile X` resolves it to `config/X/schema_config.json` when that file exists |
 | `FEDERATION_FILE` (alias `GRAPH_FEDERATION_CONFIG`) | `config/default/federation_config.json` | Federation topology (admin-only configuration) |
 | `CONFIG_PROFILE` | `default` | Profile name reported by the server; `start-dev.sh` sets it. It does not select files by itself |
-| `APP_LANGUAGE` | `en` | Set by `start-dev.sh --lang`; the UI is currently locked to English |
 
 ## Graph storage
 
 | Variable | Default | Notes |
 |---|---|---|
-| `GRAPH_FILE` | `graph.json` in the working directory | `start-dev.sh` sets `data/active/graph.json`; the Docker image sets `/data/graph.json`. A missing file starts an empty graph |
+| `GRAPH_FILE` | `graph.json` | A relative path resolves to `<repo root>/<path>` when that file exists or the path contains `data/`, else to `backend/<path>`; never against the working directory. `start-dev.sh` sets `data/active/graph.json`; the Docker image sets `/data/graph.json`. A missing file starts an empty graph |
 | `EMBEDDINGS_FILE` | `<graph stem>.embeddings.bin` beside the graph | Relative values resolve against the graph file's directory |
 | `SESSIONS_DIR` | `sessions/` beside the graph file | Shared-session store (file backend) |
 | `GRAPH_BACKEND` | `file` | `file` or `postgres`; an unknown value fails at boot |
@@ -69,7 +68,7 @@ How values reach the server:
 |---|---|---|
 | `ANTHROPIC_API_KEY` | *(unset)* | Claude key |
 | `OPENAI_API_KEY` | *(unset)* | OpenAI or compatible key (any non-empty value for Ollama) |
-| `LLM_PROVIDER` | auto | `claude` or `openai`. Unset: `openai` if `OPENAI_API_KEY` is set, else `claude` |
+| `LLM_PROVIDER` | auto | `claude` or `openai`. Unset: `openai` if `OPENAI_API_KEY` is set, else `claude`. `.env.example` and both compose files set `claude`, so an OpenAI-only Docker setup needs `LLM_PROVIDER=openai` |
 | `LLM_MODEL` | `claude-sonnet-4-6` (Claude) | Model for both providers; for OpenAI the order is `LLM_MODEL`, `OPENAI_MODEL`, `gpt-4o` |
 | `OPENAI_MODEL` | `gpt-4o` | OpenAI model when `LLM_MODEL` is unset |
 | `OPENAI_BASE_URL` | OpenAI API | OpenAI-compatible endpoint (Ollama, vLLM, Azure OpenAI, OpenWebUI, managed services) |

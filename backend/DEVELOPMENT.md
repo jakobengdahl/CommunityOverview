@@ -209,7 +209,7 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `GRAPH_FILE` | `graph.json` in the working directory (`start-dev.sh` sets `data/active/graph.json`, the Docker image `/data/graph.json`) | Path to graph data file |
+| `GRAPH_FILE` | `graph.json`; a relative path resolves to `<repo root>/<path>` when that file exists or the path contains `data/`, else to `backend/<path>`, never the working directory (`start-dev.sh` sets `data/active/graph.json`, the Docker image `/data/graph.json`) | Path to graph data file |
 | `EMBEDDINGS_FILE` | `<graph stem>.embeddings.bin` next to the graph | Path to the binary embedding sidecar; a relative value resolves against the graph file's directory |
 | `GRAPH_BACKEND` | `file` | Which backend holds the graph: `file` or `postgres`. An unrecognised value fails at boot rather than falling back |
 | `GRAPH_POSTGRES_DSN` | *(unset)* | libpq connection string; required when `GRAPH_BACKEND=postgres` |

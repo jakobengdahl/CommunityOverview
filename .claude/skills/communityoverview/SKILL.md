@@ -29,11 +29,13 @@ Details live in this skill's reference files:
 ### Docker Compose
 
 ```bash
-cp .env.example .env          # set ANTHROPIC_API_KEY or OPENAI_API_KEY (optional)
+cp .env.example .env          # set ANTHROPIC_API_KEY, or OPENAI_API_KEY plus LLM_PROVIDER=openai (optional)
 docker compose up -d          # builds the image, serves http://localhost:${PORT:-8000}
 ```
 
-Open `http://localhost:8000/web/`. The graph is `./data/graph.json` on the host
+Open `http://localhost:8000/web/`. `.env.example` and both compose files set
+`LLM_PROVIDER=claude`, so with only an OpenAI key you must set `LLM_PROVIDER=openai`
+or the assistant stays hidden. The graph is `./data/graph.json` on the host
 (mounted at `/data`); if it is missing the server starts an empty graph. To start
 from example data: `cp data/examples/default.json data/graph.json` before starting.
 `./config` is mounted read-only at `/app/config`.
@@ -101,7 +103,7 @@ Node types opt in to file attachments with `allows_attachments: true`.
 
 | Variable | Meaning |
 |---|---|
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Keys. With `LLM_PROVIDER` unset the backend picks `openai` when an OpenAI key is present, else `claude` |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Keys. With `LLM_PROVIDER` unset the backend picks `openai` when an OpenAI key is present, else `claude`; Docker Compose and `.env.example` set it to `claude`, so set it explicitly there |
 | `LLM_PROVIDER` | `claude` or `openai` |
 | `LLM_MODEL` | Model for either provider. Defaults: `claude-sonnet-4-6` (Claude); for OpenAI `LLM_MODEL`, then `OPENAI_MODEL`, then `gpt-4o` |
 | `OPENAI_BASE_URL` | Any OpenAI-compatible endpoint (Ollama `http://localhost:11434/v1`, vLLM, Azure, …) |
