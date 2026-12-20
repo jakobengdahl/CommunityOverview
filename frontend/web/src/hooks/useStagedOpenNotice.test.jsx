@@ -37,4 +37,26 @@ describe('useStagedOpenNotice', () => {
     rerender(props({ sessionId: OTHER, pendingCount: 3, diffRead: true }));
     expect(result.current.visible).toBe(false);
   });
+
+  it('never shows for a session opened direct and staged later', () => {
+    // The linked session reads direct until the bootstrap marks it unknown.
+    const { result, rerender } = render({ writeMode: 'direct' });
+    rerender(props({ writeMode: 'unknown' }));
+    rerender(props({ writeMode: 'direct' }));
+    rerender(props({ pendingCount: 2, diffRead: true }));
+    expect(result.current.visible).toBe(false);
+
+    act(() => result.current.noteOpened(OTHER));
+    rerender(props({ sessionId: OTHER, writeMode: 'direct' }));
+    rerender(props({ sessionId: OTHER, pendingCount: 2, diffRead: true }));
+    expect(result.current.visible).toBe(false);
+  });
+
+  it('does not return for changes staged after the pending ones were merged', () => {
+    const { result, rerender } = render({ pendingCount: 2, diffRead: true });
+    expect(result.current.visible).toBe(true);
+    rerender(props({ pendingCount: 0, diffRead: true }));
+    rerender(props({ pendingCount: 1, diffRead: true }));
+    expect(result.current.visible).toBe(false);
+  });
 });
