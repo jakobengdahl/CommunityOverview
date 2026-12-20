@@ -4,9 +4,9 @@ import * as api from '../services/api';
 // The server's cap on one request (STAGED_COUNTS_MAX_SESSIONS in rest_api.py).
 export const STAGED_COUNTS_MAX_SESSIONS = 20;
 // Each id asked costs one token of the per-source lookup bucket that opening a
-// session (GET /api/sessions/{id}, the stream handshake) draws on too: asking
-// about each id at most once per interval keeps badges from ever starving a
-// session open.
+// session (GET /api/sessions/{id}, the stream handshake) draws on too. The
+// server refuses a batch that would leave too few tokens for opening one;
+// asking about each id at most once per interval keeps that refusal rare.
 export const STAGED_COUNTS_MIN_INTERVAL_MS = 30_000;
 
 const EMPTY = {};

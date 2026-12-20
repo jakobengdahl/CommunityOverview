@@ -714,8 +714,9 @@ of other people's sessions or proposals: the only way to learn a count is to
 name the session.
 
 `POST /api/sessions/staged-counts` with `{"session_ids": [...]}` (at most 20,
-each costing one session-lookup token, as `GET /api/sessions/{id}` does)
-answers `{"counts": {"<id>": <n>}}` for the named sessions that hold staged
+each costing one session-lookup token, as `GET /api/sessions/{id}` does;
+a batch that would leave fewer than 20 tokens is refused with `429`, so counts
+never use up what opening a session needs) answers `{"counts": {"<id>": <n>}}` for the named sessions that hold staged
 changes the caller may review. Each count is the `count` the diff of §10 gives
 that caller, so it follows the same view rule. Direct, unknown, refused and
 empty sessions are left out alike, so the answer tells a caller nothing about

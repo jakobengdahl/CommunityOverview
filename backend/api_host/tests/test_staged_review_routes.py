@@ -361,6 +361,13 @@ def test_staged_counts_enumerate_nothing_and_charge_a_lookup_per_id(client):
     with patch.object(manager, "check_lookup_rate") as charge:
         assert _counts(client, [sid, sid, UNKNOWN]).status_code == 200
     assert charge.call_args.args[1] == 2
+    # A full batch is refused before it would leave less than the reserve, so
+    # opening a session still finds a token.
+    full = [f"1111-2222-3333-{n:04d}" for n in range(20)]
+    assert _counts(client, full).status_code == 200
+    assert _counts(client, full).status_code == 200
+    assert _counts(client, full).status_code == 429
+    assert client.get(f"/api/sessions/{sid}").status_code == 200
 
 
 def test_staged_counts_leave_out_sessions_the_hook_hides(client):
