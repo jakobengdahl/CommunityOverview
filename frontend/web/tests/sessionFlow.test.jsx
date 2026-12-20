@@ -455,11 +455,17 @@ describe('Server-backed session lifecycle', () => {
     });
   });
 
-  it('an add naming no nodes does not create the session', async () => {
+  it('the starting session is stored on the server once the start settles', async () => {
     renderApp();
-    act(() => useGraphStore.getState().publishMembership('nodes_added', []));
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    expect(FakeEventSource.instances.filter((es) => es.url.includes('/api/sessions/'))).toEqual([]);
+    const sessionId = new URLSearchParams(window.location.search).get('session');
+    // Its stream connect is what stores it (D15), before anything is added.
+    await waitFor(() => {
+      expect(
+        FakeEventSource.instances.filter((es) =>
+          es.url.includes(`/api/sessions/${sessionId}/stream`)
+        )
+      ).toHaveLength(1);
+    });
   });
 
   // The canvas discards its position undo/redo history on this counter, so the
@@ -868,6 +874,9 @@ describe('Server-backed session lifecycle', () => {
   });
 
   it('MCP command dedup: same command_id is skipped, a different command_id re-applies (R5)', async () => {
+    api.getNodeDetails.mockImplementation(async (id) =>
+      id === 'node-a' ? { node: NODE_A, edges: [] } : { success: false }
+    );
     renderApp();
 
     // The legacy push stream is the fixed, id-less URL (distinct from the
@@ -889,12 +898,9 @@ describe('Server-backed session lifecycle', () => {
         });
       });
 
-    deliver('cmd-1');
-    await waitFor(() => {
-      expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-a']);
-    });
-    // The server applied the push's membership; the browser joins the op
-    // stream, where its broadcast arrives.
+    // The starting session's op stream is open from the start (D15); the
+    // server applied the push's membership, whose broadcast arrives there,
+    // and the push draws the node the session now holds.
     const opSource = await waitFor(() => {
       const found = FakeEventSource.instances.find((es) => es.url.includes('/api/sessions/'));
       expect(found).toBeTruthy();
@@ -911,6 +917,10 @@ describe('Server-backed session lifecycle', () => {
         }),
       })
     );
+    deliver('cmd-1');
+    await waitFor(() => {
+      expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-a']);
+    });
 
     act(() => {
       useGraphStore.getState().removeNode('node-a');

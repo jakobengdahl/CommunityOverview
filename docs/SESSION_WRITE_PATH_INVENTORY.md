@@ -452,7 +452,7 @@ Fencing persistence against a deposed owner (§8.2) is §10.
 |---|---|
 | REST session routes (§3) | each `SessionManager` method the handler calls: `create_session`, `copy_session(_async)`, `capture_source`, `get_session`, `roster`, `get_or_create`, `set_write_mode`, `rename_session`, `delete_session`, `apply_ops`, `summon_viewport`, `list_activity`, `lease_holder` (the image-ingest lease pre-check) |
 | MCP tools (§4) | the same methods' sync forms (`apply_layout`, `add_node_refs`, `remove_node_refs`, `upsert_annotation`, `upsert_image_annotation`, `update_annotation`, `delete_annotation`, `set_group_members`, `rename_session_sync`, `describe_session_sync`, `set_write_mode_sync`, `delete_session_sync`, `summon_viewport_sync`), and the reads `get_session`, `connected_count`, `claimed_elements` |
-| Stream (§5) | `get_or_create`, `catch_up`, and `join_presence` and `leave_presence`: the presence, claims and leases `connect` and `disconnect` change, which are the owner's; the subscription itself stays local (§9.2) |
+| Stream (§5) | `get_or_create`, `mark_opened` (also on a REST session read), `catch_up`, and `join_presence` and `leave_presence`: the presence, claims and leases `connect` and `disconnect` change, which are the owner's; the subscription itself stays local (§9.2) |
 | Auto-add reactor and queued pushes (§6) | `materialize_command`, `push_command`, and `push_published` for a push queued on its owner |
 | Undo and redo (§7) | `undo_last_action`, `redo_last_action` |
 | Image ingest | `upsert_image_annotation`; fetch and optimise touch no session state |
@@ -464,6 +464,7 @@ Fencing persistence against a deposed owner (§8.2) is §10.
 | Copy and saved-view destinations | `create_copy`, routed as a new session: the copy's document, staged record and copied entries, and the copy's access assignment (`authorize`, re-derived as `SessionAccess.assign_copy_access`); `discard_copy`, routed by the new session, when a saved view's access assignment fails |
 | Graph reads in a bound session | the session-mode resolution reads `get_session`; the layer store is shared and read where the call runs |
 | Library invalidation | `publish_library_invalidation`, routed per referencing session |
+| Empty-session cleanup | `delete_if_unused`, routed per candidate session; the listing that finds candidates is `list_sessions` (§9.2) |
 
 ### 9.2 Intentionally local
 

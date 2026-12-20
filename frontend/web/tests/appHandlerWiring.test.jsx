@@ -418,14 +418,16 @@ describe('App handler wiring', () => {
 
   it('guards double Escape while the template dialog is open and releases it on close', async () => {
     await renderApp();
+    // The session is stored, so the clear goes to it as an op (D15).
+    const send = vi.spyOn(SessionSyncClient.prototype, 'sendMembership');
     act(() => canvas().onSaveSelectionAsTemplate([]));
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(nodeIds()).toEqual(['a', 'b']);
+    expect(send).not.toHaveBeenCalled();
     act(() => captured.template.onClose());
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(nodeIds()).toEqual([]);
+    expect(send).toHaveBeenCalledWith('nodes_replaced', [], expect.anything());
   });
 
   it('presents a read-only canvas under its title and leaves on Escape without clearing', async () => {
@@ -514,11 +516,10 @@ describe('App handler wiring', () => {
   });
 
   it.each([false, true])(
-    'prepares a newly edited session for templates (edited: %s)',
+    'prepares the stored session for templates (edited: %s)',
     async (edited) => {
       await renderApp();
       if (!edited) act(() => store().clearVisualization());
-      const connect = vi.spyOn(SessionSyncClient.prototype, 'connect');
       act(() => canvas().onSaveSelectionAsTemplate([]));
       const preparation = captured.template.prepare();
       await act(async () => {
@@ -526,15 +527,9 @@ describe('App handler wiring', () => {
         await canvas().onSaveView({ nodes: [], edges: [] });
       });
       const source = await preparation;
-      if (edited) {
-        expect(source).toMatchObject({ id: canvas().sessionKey });
-        expect(connect).toHaveBeenCalled();
-        expect(api.getSession).toHaveBeenCalledWith(canvas().sessionKey, { resolve: true });
-      } else {
-        expect(source).toBeNull();
-        expect(connect).not.toHaveBeenCalled();
-        expect(api.getSession).not.toHaveBeenCalledWith(canvas().sessionKey, { resolve: true });
-      }
+      // Stored on create (D15), an unedited session is read like an edited one.
+      expect(source).toMatchObject({ id: canvas().sessionKey });
+      expect(api.getSession).toHaveBeenCalledWith(canvas().sessionKey, { resolve: true });
       act(() => captured.template.onClose());
       expect(screen.queryByRole('dialog')).toBeNull();
     }

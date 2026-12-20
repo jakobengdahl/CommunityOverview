@@ -42,6 +42,7 @@ function receiveDelete(deletedBy, overrides = {}) {
     resetSessionScopedState: () => useGraphStore.getState().resetSessionScopedState(t, 'en'),
     setSessionId: vi.fn(),
     reflectSessionUrl: vi.fn(),
+    connectSession: vi.fn(),
     ...overrides,
   };
   const dropped = receiveRemoteSessionDeleted(deps);
@@ -54,7 +55,7 @@ describe('receiveRemoteSessionDeleted (real store)', () => {
   });
 
   it('carries nothing from the deleted session into the fresh one', () => {
-    const { dropped, removeSession, setSessionId, reflectSessionUrl } =
+    const { dropped, removeSession, setSessionId, reflectSessionUrl, connectSession } =
       receiveDelete('another-browser');
 
     const state = useGraphStore.getState();
@@ -77,6 +78,9 @@ describe('receiveRemoteSessionDeleted (real store)', () => {
     expect(removeSession).toHaveBeenCalledWith('sess-deleted');
     expect(setSessionId).toHaveBeenCalledWith('sess-fresh');
     expect(reflectSessionUrl).toHaveBeenCalledWith('sess-fresh');
+    // The fresh session is stored on the server at once, so the assistant can
+    // act in it (design D15).
+    expect(connectSession).toHaveBeenCalledWith('sess-fresh');
   });
 
   it('ignores the echo of a delete this browser issued itself', () => {

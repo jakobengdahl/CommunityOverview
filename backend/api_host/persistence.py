@@ -21,6 +21,7 @@ from backend.core.layer_store import (
     DEFAULT_MERGE_RECORD_RETENTION_DAYS,
     MAX_MERGE_RECORD_RETENTION_DAYS,
 )
+from backend.core.session_cleanup import DEFAULT_EMPTY_SESSION_RETENTION_HOURS
 from backend.core.write_modes import (
     DEFAULT_LAYER_MAX_ENTRIES,
     WRITE_MODE_DIRECT,
@@ -34,6 +35,8 @@ from .config import AppConfig
 FILE_BACKEND = "file"
 POSTGRES_BACKEND = "postgres"
 SUPPORTED_BACKENDS = (FILE_BACKEND, POSTGRES_BACKEND)
+# Ten years, as the merge-record retention's bound.
+MAX_EMPTY_SESSION_RETENTION_HOURS = 87_600
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,8 @@ class SessionSettings:
     default_write_mode: str = WRITE_MODE_DIRECT
     layer_max_entries: int = DEFAULT_LAYER_MAX_ENTRIES
     merge_record_retention_days: int = DEFAULT_MERGE_RECORD_RETENTION_DAYS
+    # 0: sessions that never held content are kept.
+    empty_session_retention_hours: int = DEFAULT_EMPTY_SESSION_RETENTION_HOURS
     session_backend: str = FILE_BACKEND
     epoch_fencing: bool = False
 
@@ -120,6 +125,24 @@ def build_session_settings(config: AppConfig) -> SessionSettings:
                 f"{MAX_MERGE_RECORD_RETENTION_DAYS}, in at most 18 digits."
             )
 
+    empty_raw = (config.session_empty_retention_hours or "").strip()
+    empty_retention = DEFAULT_EMPTY_SESSION_RETENTION_HOURS
+    if empty_raw:
+        # _decimal's 0 also means unusable, and 0 is a setting here.
+        empty_retention = _decimal(empty_raw) if empty_raw.strip("0") else 0
+        if (
+            empty_raw.strip("0")
+            and not 1 <= empty_retention <= MAX_EMPTY_SESSION_RETENTION_HOURS
+        ):
+            raise PersistenceConfigurationError(
+                "SESSION_EMPTY_RETENTION_HOURS="
+                f"{config.session_empty_retention_hours!r} is not usable; it "
+                "is how many hours a session that never held content may go "
+                "unopened before it is deleted, so it must be a whole number "
+                f"from 1 to {MAX_EMPTY_SESSION_RETENTION_HOURS}, or 0 to keep "
+                "such sessions."
+            )
+
     session_backend = (config.session_backend or "").strip().lower() or FILE_BACKEND
     if session_backend not in SUPPORTED_BACKENDS:
         raise PersistenceConfigurationError(
@@ -150,6 +173,7 @@ def build_session_settings(config: AppConfig) -> SessionSettings:
         default_write_mode=mode,
         layer_max_entries=cap,
         merge_record_retention_days=retention,
+        empty_session_retention_hours=empty_retention,
         session_backend=session_backend,
         epoch_fencing=fencing,
     )

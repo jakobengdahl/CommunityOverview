@@ -140,9 +140,10 @@ Two protocols, mirroring the existing `GraphPersistenceBackend` pattern:
   `list_meta()`, `list_ids()`, `transaction()`. Core ships `FileSessionPersistenceBackend`: one JSON file per
   session under `data/sessions/<id>.json` (atomic temp+rename, same locking style as
   `storage_backends.py`). Per-session files keep write amplification low under
-  frequent op-driven saves. **No automatic retention/eviction in v1** (D13): sessions
-  persist until explicitly deleted, because long-lived sessions may evolve into
-  de-facto saved visualizations; retention remains unchanged after SavedView retirement.
+  frequent op-driven saves. Sessions persist until explicitly deleted (D13),
+  because long-lived sessions may evolve into de-facto saved visualizations; the
+  one exception is a session that never held content, deleted once unused for
+  `SESSION_EMPTY_RETENTION_HOURS` (D15).
 - `SessionEventBus` — `publish(session_id, event)`, `subscribe(session_id)`.
   Core ships `InProcessEventBus` (asyncio, per-subscriber queues). This is the seam a
   SaaS deployment replaces with a Redis-backed bus for multi-instance fan-out. The
@@ -224,10 +225,9 @@ adds real identity and ACLs behind its own boundary.
 
 - **Auto-create:** on first load without a valid `?session=` URL param or usable
   recent session, the client generates an id locally
-  (`generateVisualizationSessionId`) and enters the new session; the session is
-  materialised server-side lazily on the first non-empty save / stream connect
-  (see the lazy-connect note in the D-decisions), not via an eager
-  `POST /api/sessions`.
+  (`generateVisualizationSessionId`) and enters the new session; its stream
+  connect stores it server-side as soon as the start settles (D15), not via an
+  eager `POST /api/sessions`.
 - **URL sharing:** the active session ID is reflected in the URL
   (`?session=DDDD-DDDD`); opening such a URL joins that session (creating it
   server-side if it does not exist, preserving today's connect-by-ID behavior).
@@ -397,7 +397,8 @@ steps 6–8.
 
 - New `backend/core/session_store.py`: `Session` model (3.1),
   `SessionPersistenceBackend` protocol, `FileSessionPersistenceBackend`
-  (`data/sessions/<id>.json`, atomic writes; no retention/eviction per D13).
+  (`data/sessions/<id>.json`, atomic writes; no retention/eviction per D13,
+  except empty-session cleanup per D15).
 - REST in `backend/service/rest_api.py`: `POST /api/sessions`,
   `GET /api/sessions/{id}` (meta + state + roster placeholder),
   `PATCH /api/sessions/{id}` (rename), `DELETE /api/sessions/{id}`,
@@ -458,6 +459,8 @@ steps 6–8.
 >   server-side on its first non-empty save (`PUT` → `get_or_create`). Under D13
 >   (no auto-eviction) an eager POST-per-load would accumulate empty session
 >   files. `POST /api/sessions` remains available for SaaS/explicit use.
+>   **Superseded by D15:** every session the web app creates is stored at once
+>   (its stream connects), and empty sessions are cleaned up instead.
 >   **Refined (R1 fix, §8.1):** this laziness applies only to a locally
 >   generated id — an explicit join (`?session=` share URL, "Connect to
 >   session") now connects eagerly regardless of whether anything has been
@@ -717,7 +720,7 @@ steps 6–8.
 - **D12** *(2026-07-04)* All three annotation kinds (note, label, arrow) are in v1
   scope and are implemented early (step 5) so realistic content exists for testing
   realtime and presence.
-- **D13** *(2026-07-04)* No automatic session retention/eviction in v1 — sessions
+- **D13** *(2026-07-04; narrowed by D15)* No automatic session retention/eviction in v1 — sessions
   persist until explicitly deleted, since some sessions may evolve into de-facto
   saved visualizations. Session/SavedView retirement is recorded in the
   [compatibility contract](SESSION_SAVEDVIEW_COMPAT_CONTRACT.md).
@@ -728,6 +731,24 @@ steps 6–8.
   node removed, double-Escape clear, an MCP `clear_visualization`) is real
   content and must sync/save like any other state — it must not be resurrected
   from the last non-empty snapshot on reload, and it must reach collaborators.
+- **D15** *(2026-12-20)* The web app stores a session on the server as soon as it
+  creates one (its stream connects at once: the starting session once the start
+  settles, a new session, the session it moves to after a delete), so the in-app
+  assistant always has session state to act on; this supersedes the lazy
+  materialisation note and makes D14's guard apply only until that connect. A
+  session that has never held nodes, annotations or staged changes
+  (`Session.content_seen`, never reset; a document without the field reads as
+  true) is deleted once it has gone unchanged and unopened for
+  `SESSION_EMPTY_RETENTION_HOURS` (default 24, `0` keeps them). Opening it
+  (`GET /api/sessions/{id}` or its stream) writes `opened_at`, at most every 5
+  minutes. `backend/core/session_cleanup.py` lists candidates hourly on each
+  instance; the routed `SessionManager.delete_if_unused` takes the session lock,
+  skips a session with someone connected to that instance (presence is per
+  instance: with the default `LocalSessionRouter`, a viewer on another instance
+  is seen only through the `opened_at` written at connect and disconnect), and re-judges the stored document in
+  the store transaction that deletes it (a conditional delete on PostgreSQL), so
+  concurrent activity on any instance keeps the session. A staged session goes
+  only with an empty layer, its record retired as on any delete.
 
 ### Open (owner: project owner — resolve before the step that needs them)
 
@@ -943,7 +964,7 @@ core needs to change.
 | Downstream SaaS slice | Open-core seam it binds to | Core-shipped default | Where it is injected |
 |---|---|---|---|
 | Postgres-backed session store | `SessionPersistenceBackend` Protocol — `load` / `save` / `delete` / `list_meta` / `list_ids` / `transaction` (`backend/core/session_store.py`) | `FileSessionPersistenceBackend` (one JSON file per session, atomic temp+rename) | `SessionStore(<backend>)` |
-| Durability / retention | same `SessionPersistenceBackend` seam; the core adds **no** auto-eviction (D13), so a durable backend owns its own retention policy | file persistence, kept until explicit delete | `SessionStore(<backend>)` |
+| Durability / retention | same `SessionPersistenceBackend` seam; the core evicts only sessions that never held content (D15), so a durable backend owns any other retention policy | file persistence, kept until explicit delete or empty-session cleanup | `SessionStore(<backend>)` |
 | Redis event bus (multi-instance fan-out) | `SessionEventBus` Protocol — `publish` / `subscribe` / `unsubscribe` (`backend/core/session_hub.py`) | `InProcessEventBus` (per-subscriber asyncio queues, slow-consumer drop→resync) | `SessionManager(store, event_bus=<bus>)` |
 | Identity / named-identity presence | request-actor pass-through (`service.get_request_actor_info(headers=...)`) feeding the per-client `{client_id, display_name, color}` presence registration (§3.4) | anonymous guest identity (`Guest-<n>`, server-assigned colour); session id is the capability (D7) | session CRUD/stream endpoints in `rest_api.py` |
 | Session owner routing (one instance owns each session) | `SessionRouter` — `run` / `run_async` over a data-only `SessionCall` (operation name, JSON arguments, an opaque caller bound by `caller_context`; `backend/core/session_routing.py`), which the owner runs with `SessionManager.execute`; every session write and in-process session read passes `SessionManager.route` | `LocalSessionRouter` (every session runs here) | `RuntimeExtensions(session_router=<router>)` |

@@ -52,6 +52,7 @@ from backend.core.session_auto_add import (
     build_node_create_listener,
 )
 from backend.core.merge_record_retention import MergeRecordRetention
+from backend.core.session_cleanup import EmptySessionCleanup
 from backend.core.session_registry import SessionRegistry
 from backend.core.session_store import FileSessionPersistenceBackend, SessionStore
 from backend.core.shape_library import FileShapeLibraryPersistenceBackend, ShapeLibrary
@@ -497,6 +498,9 @@ def _create_app(
         await start_session_registry()
         if function_scheduler is not None:
             function_scheduler.start()
+        if empty_session_cleanup is not None:
+            # Started with the event loop its deletes run on.
+            empty_session_cleanup.start()
         try:
             async with streamable_session_lifecycle():
                 yield
@@ -676,6 +680,15 @@ def _create_app(
     )
     app.state.session_store = session_store
     app.state.session_manager = session_manager
+    # The web app stores every session it creates; one that never held
+    # content and sits unopened for the retention is deleted (docs/
+    # MULTI_USER_SESSIONS_DESIGN.md D15).
+    empty_session_cleanup = None
+    if session_settings.empty_session_retention_hours:
+        empty_session_cleanup = EmptySessionCleanup(
+            session_manager,
+            timedelta(hours=session_settings.empty_session_retention_hours),
+        )
 
     # Durable store backing graph.json import's background embedding jobs.
     # Recovery (reclaiming a job left RUNNING by a crashed process, per
@@ -1022,6 +1035,10 @@ def _create_app(
             app.state.session_cleanup_task.cancel()
         if merge_record_retention is not None:
             merge_record_retention.stop()
+        if empty_session_cleanup is not None:
+            # Not joined: this runs on the loop a delete in flight waits on.
+            # The run stops before its next delete.
+            empty_session_cleanup.stop(timeout=0)
         if function_scheduler is not None:
             function_scheduler.stop()
         if profile_publisher is not None:

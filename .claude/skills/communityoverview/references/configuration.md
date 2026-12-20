@@ -61,6 +61,7 @@ How values reach the server:
 | `SESSION_WRITE_MODE_DEFAULT` | `direct` | `staged` makes new sessions staged (requires `GRAPH_STAGED_SESSIONS=true`) |
 | `SESSION_LAYER_MAX_ENTRIES` | `1000` | Most staged entries per session |
 | `SESSION_MERGE_RECORD_RETENTION_DAYS` | `90` | Retention of a deleted staged session's merge records |
+| `SESSION_EMPTY_RETENTION_HOURS` | `24` | Hours a session that never held content may go unopened before it is deleted; `0` keeps such sessions |
 
 ## LLM (built-in assistant)
 

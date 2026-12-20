@@ -19,6 +19,8 @@
  * @param {Function} params.resetSessionScopedState  Store action: reset session-scoped UI.
  * @param {Function} params.setSessionId  Adopt the new session id.
  * @param {Function} params.reflectSessionUrl  Mirror the new id into the URL.
+ * @param {Function} [params.connectSession]  Connect the new session's stream,
+ *   which stores it on the server (design D15).
  */
 export function dropIntoFreshSession({
   freshId,
@@ -26,11 +28,13 @@ export function dropIntoFreshSession({
   resetSessionScopedState,
   setSessionId,
   reflectSessionUrl,
+  connectSession,
 }) {
   clearVisualization();
   resetSessionScopedState();
   setSessionId(freshId);
   reflectSessionUrl(freshId);
+  connectSession?.(freshId);
 }
 
 /**
@@ -55,6 +59,7 @@ export function dropIntoFreshSession({
  * @param {Function} params.resetSessionScopedState  Store action: reset session-scoped UI.
  * @param {Function} params.setSessionId  Adopt the new session id.
  * @param {Function} params.reflectSessionUrl  Mirror the new id into the URL.
+ * @param {Function} [params.connectSession]  Connect the new session's stream.
  * @returns {boolean} Whether this client was moved into a fresh session.
  */
 export function receiveRemoteSessionDeleted({
@@ -67,6 +72,7 @@ export function receiveRemoteSessionDeleted({
   resetSessionScopedState,
   setSessionId,
   reflectSessionUrl,
+  connectSession,
 }) {
   if (deletedBy && deletedBy === clientId) return false;
   removeSession(sessionId);
@@ -76,6 +82,7 @@ export function receiveRemoteSessionDeleted({
     resetSessionScopedState,
     setSessionId,
     reflectSessionUrl,
+    connectSession,
   });
   return true;
 }
