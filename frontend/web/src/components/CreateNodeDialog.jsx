@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import useGraphStore from '../store/graphStore';
 import StagedEditNotice from './StagedEditNotice';
 import * as api from '../services/api';
+import { useI18n } from '../i18n';
 import SubtypeInput from './SubtypeInput';
 import './CreateNodeDialog.css';
 
@@ -29,7 +30,36 @@ function formatFieldLabel(field) {
   return FIELD_LABELS[field] || field.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+const percent = (share) => Math.round(share * 100);
+
+function hintText(t, hint) {
+  switch (hint.kind) {
+    case 'relationship':
+      return t(
+        hint.direction === 'incoming' ? 'create_node.hint_incoming' : 'create_node.hint_outgoing',
+        {
+          share: percent(hint.share),
+          relationship: hint.relationship_type,
+          other: hint.other_type,
+        }
+      );
+    case 'subtypes':
+      return t('create_node.hint_subtypes', {
+        subtypes: hint.subtypes.map((s) => `${s.subtype} (${s.count})`).join(', '),
+      });
+    case 'name_pattern':
+      return t('create_node.hint_name_pattern', {
+        share: percent(hint.share),
+        pattern: t(`create_node.patterns.${hint.pattern}`, null, hint.pattern),
+        example: hint.example,
+      });
+    default:
+      return null;
+  }
+}
+
 function CreateNodeDialog({ nodeType, onClose, onSave }) {
+  const { t } = useI18n();
   const { getNodeColor, getNodeTypeConfig } = useGraphStore();
   const color = getNodeColor(nodeType);
   const typeConfig = getNodeTypeConfig(nodeType);
@@ -45,6 +75,7 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
   });
   const [subtypes, setSubtypes] = useState([]);
   const [existingSubtypes, setExistingSubtypes] = useState([]);
+  const [hints, setHints] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -57,6 +88,19 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
       })
       .catch(() => {});
   }, [nodeType]);
+
+  // Hints are optional guidance: a failed fetch just leaves them out.
+  useEffect(() => {
+    api
+      .getTypeConventions(nodeType)
+      .then((data) => {
+        const entry = data.node_types?.find((e) => e.node_type === nodeType);
+        setHints((entry?.hints || []).slice(0, 4));
+      })
+      .catch(() => setHints([]));
+  }, [nodeType]);
+
+  const hintTexts = hints.map((hint) => hintText(t, hint)).filter(Boolean);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -138,6 +182,18 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
         </header>
 
         <StagedEditNotice />
+        {hintTexts.length > 0 && (
+          <section
+            className="create-node-hints"
+            aria-label={t('create_node.hints_title', { type: nodeType })}
+          >
+            <ul>
+              {hintTexts.map((text) => (
+                <li key={text}>{text}</li>
+              ))}
+            </ul>
+          </section>
+        )}
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label htmlFor="create-name">Name *</label>
