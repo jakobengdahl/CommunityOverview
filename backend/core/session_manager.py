@@ -213,6 +213,9 @@ _DEFAULT_IMAGE_BUCKET_REFILL_PER_SEC = _DEFAULT_LOOKUP_REFILL_PER_SEC
 # genuinely changed server-side state and every *other* client sees it. A
 # distinct marker for this one attribution is required, not optional.
 _UNDO_REPLAY_CLIENT_ID = "undo-replay"
+# Actors whose entries any session participant may undo by activity id: the
+# assistant writes for whoever asked it, so its changes are the user's to undo.
+ASSISTANT_ACTORS = frozenset({"mcp-agent"})
 _STREAM_WITHHELD = frozenset({"base", "staged_by"})
 
 
@@ -3292,10 +3295,15 @@ class SessionManager:
         client_id: str,
         *,
         expected_revision: Optional[int] = None,
+        activity_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Revert the requesting actor's latest eligible session action."""
+        """Revert the requesting actor's latest eligible session action, or
+        the record ``activity_id`` names: the actor's own or an assistant's."""
         return self._replay_action(
-            session_id, client_id, expected_revision=expected_revision
+            session_id,
+            client_id,
+            expected_revision=expected_revision,
+            activity_id=activity_id,
         )
 
     @routed(WRITE)
@@ -3318,6 +3326,7 @@ class SessionManager:
         *,
         expected_revision: Optional[int] = None,
         redo: bool = False,
+        activity_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Revert the requesting actor's latest eligible action **synchronously**.
 
@@ -3327,7 +3336,9 @@ class SessionManager:
         has — see ``session_activity.undo_conflict_reason``). Only the single
         latest record is considered; a conflicted latest action is reported
         rather than silently falling back to an older one, so the caller
-        decides whether to retry.
+        decides whether to retry. With ``activity_id`` (undo only) that record
+        is the one considered, under the same conflict check; it must be the
+        actor's own or an assistant's (``ASSISTANT_ACTORS``).
 
         Replays the record's stored ``inverse_op`` through the same
         synchronous, lock-guarded path as ``delete_annotation``/``apply_layout``
@@ -3378,6 +3389,21 @@ class SessionManager:
                     ),
                     key=lambda r: r["redo_seq"],
                     default=None,
+                )
+            elif activity_id is not None:
+                record = next(
+                    (
+                        r
+                        for r in session.activity_log
+                        if r.get("id") == activity_id
+                        and (
+                            r.get("actor") == client_id
+                            or r.get("actor") in ASSISTANT_ACTORS
+                        )
+                        and not r.get("undone")
+                        and r.get("inverse_op")
+                    ),
+                    None,
                 )
             else:
                 record = self.store.find_latest_undoable(session, client_id)

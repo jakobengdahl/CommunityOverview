@@ -635,6 +635,12 @@ class UndoSessionActionRequest(BaseModel):
     expected_revision: Optional[int] = Field(
         None, description="Client's last-known seq; conflicts if the session moved on"
     )
+    activity_id: Optional[str] = Field(
+        None,
+        min_length=1,
+        max_length=64,
+        description="Undo this record (own or the assistant's) instead of the latest",
+    )
 
 
 class IngestSessionImageRequest(BaseModel):
@@ -2368,16 +2374,21 @@ def _register_session_endpoints(
                     status_code=409, detail={"error": "appearance_version_required"}
                 )
             _authorize_session_change(http_request, "apply_session_ops", session_id)
+        redo = http_request.url.path.endswith("/redo")
+        if redo and request.activity_id is not None:
+            raise HTTPException(status_code=400, detail="activity_id is undo-only")
         try:
-            replay = (
-                session_manager.redo_last_action
-                if http_request.url.path.endswith("/redo")
-                else session_manager.undo_last_action
-            )
-            return replay(
+            if redo:
+                return session_manager.redo_last_action(
+                    session_id,
+                    request.client_id,
+                    expected_revision=request.expected_revision,
+                )
+            return session_manager.undo_last_action(
                 session_id,
                 request.client_id,
                 expected_revision=request.expected_revision,
+                activity_id=request.activity_id,
             )
         except SessionNotFound:
             raise HTTPException(status_code=404, detail="session not found")

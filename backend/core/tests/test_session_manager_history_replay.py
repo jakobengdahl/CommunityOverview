@@ -135,6 +135,41 @@ class TestHistoryReplay:
         mgr.redo_last_action(s.id, "mcp-agent")
         assert s.state["positions"]["n1"] == {"x": 9.0, "y": 9.0}
 
+    async def test_user_undoes_an_assistant_entry_by_id_but_not_as_their_last(self):
+        """An assistant write is an undoable activity record; another actor
+        reaches it only by its id, and only an assistant's or their own."""
+        mgr = _manager()
+        s = mgr.create_session()
+        mgr.apply_layout(s.id, "mcp-agent", positions={"n1": {"x": 1.0, "y": 2.0}})
+        mgr.upsert_annotation(s.id, "c2", {"id": "b", "type": "note"})
+        (layout, other) = (
+            next(r for r in mgr.list_activity(s.id) if r["actor"] == actor)
+            for actor in ("mcp-agent", "c2")
+        )
+        assert layout["op"] == "layout_applied" and layout["inverse_op"]
+
+        with pytest.raises(NoUndoableAction):
+            mgr.undo_last_action(s.id, "user")
+        with pytest.raises(NoUndoableAction):
+            mgr.undo_last_action(s.id, "user", activity_id=other["id"])
+        result = mgr.undo_last_action(s.id, "user", activity_id=layout["id"])
+
+        assert result["undone_activity_id"] == layout["id"]
+        assert s.state["positions"]["n1"] != {"x": 1.0, "y": 2.0}
+        with pytest.raises(NoUndoableAction):
+            mgr.undo_last_action(s.id, "user", activity_id=layout["id"])
+
+    async def test_undo_of_an_assistant_entry_refuses_a_later_conflicting_change(self):
+        mgr = _manager()
+        s = mgr.create_session()
+        mgr.upsert_annotation(s.id, "mcp-agent", {"id": "a", "type": "note"})
+        (record,) = mgr.list_activity(s.id)
+        mgr.update_annotation(s.id, "user", {"id": "a", "type": "note", "text": "x"})
+
+        with pytest.raises(UndoConflict):
+            mgr.undo_last_action(s.id, "user", activity_id=record["id"])
+        assert s.state["annotations"][0]["text"] == "x"
+
 
 @pytest.mark.parametrize("action", ["undo", "redo", "remove"])
 async def test_appearance_writes_respect_document_budget(action, monkeypatch):

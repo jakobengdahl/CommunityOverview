@@ -677,6 +677,21 @@ class TestSessionActivityAndUndo:
         resp = test_app.post(f"/api/sessions/{sid}/undo", json={"client_id": "c1"})
         assert resp.status_code == 409
 
+    def test_undo_by_activity_id_reverts_that_assistant_entry(
+        self, test_app: TestClient
+    ):
+        sid = test_app.post("/api/sessions", json={}).json()["id"]
+        self._create_note(test_app, sid, client_id="mcp-agent")
+        (record,) = test_app.get(f"/api/sessions/{sid}/activity").json()["activity"]
+        body = {"client_id": "c1", "activity_id": record["id"]}
+
+        assert test_app.post(f"/api/sessions/{sid}/redo", json=body).status_code == 400
+        resp = test_app.post(f"/api/sessions/{sid}/undo", json=body)
+
+        assert resp.status_code == 200
+        assert resp.json()["undone_activity_id"] == record["id"]
+        assert test_app.get(f"/api/sessions/{sid}").json()["state"]["annotations"] == []
+
     def test_undo_with_no_history_returns_404(self, test_app: TestClient):
         sid = test_app.post("/api/sessions", json={}).json()["id"]
         resp = test_app.post(f"/api/sessions/{sid}/undo", json={"client_id": "c1"})
