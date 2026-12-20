@@ -196,7 +196,7 @@ options: `references/mcp-and-assistants.md`.
 | Assistant hidden in the UI | No key for the active provider; set the key (and `LLM_PROVIDER`) and restart |
 | Assistant shown but every chat fails with an auth error | The key is invalid, e.g. the `.env.example` placeholder left in place; set a real key or empty it |
 | Model not found / 404 from the provider | `LLM_MODEL` (or `OPENAI_MODEL`) names a model the key or endpoint lacks; set a valid id. With Docker, add `LLM_MODEL` to the compose `environment:` list. Note `LLM_MODEL` beats `OPENAI_MODEL` |
-| Session link opens empty | Wrong instance or data directory (sessions live beside `GRAPH_FILE`); the session was deleted; or the assistant was given another session ID. Opening the app without a link always starts a new empty session; pick a recent one from the card or ☰ |
+| Session link opens empty | Wrong instance or data directory (sessions live beside `GRAPH_FILE`); the session was deleted (one that never held content is removed after 24 hours unopened); or the assistant was given another session ID. Opening the app without a link always starts a new empty session; pick a recent one from the card or ☰ |
 | MCP tool returns no session link | Set `COMMUNITYOVERVIEW_PUBLIC_BASE_URL` |
 | Port 8000 in use | `start-dev.sh` always uses 8000: free it (`lsof -i :8000`) or run uvicorn with `--port`. Docker: `PORT=8080 docker compose up -d` maps host 8080 to the container's 8000 |
 | Startup error naming a variable | Several settings fail at boot on bad values (e.g. `GRAPH_BACKEND`, `MCP_GATEWAY_*` set only partly); fix the named variable |

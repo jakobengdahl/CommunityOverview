@@ -1191,6 +1191,15 @@ described above — no chat history, experts, or open node from the deleted sess
 follow you into it. When other people are connected to a session you delete, the
 confirmation warns you how many are currently in it.
 
+Every new session is saved on the server as soon as it is created, so its link
+works and the assistant can arrange, group, title and remove cards in it from the
+first message. A session that never held anything (no cards, annotations or
+staged changes) is deleted automatically once nobody has opened it for 24 hours;
+opening it through its link or from the session list restarts that clock. A
+session that has ever held content is never deleted automatically, even after
+you empty it. The installation can change the 24 hours
+(`SESSION_EMPTY_RETENTION_HOURS`).
+
 ### 5.1 Collaborating in a session
 
 Several people can work in the same session at the same time — just share the
