@@ -400,6 +400,21 @@ class GraphService:
             "count": len(items),
         }
 
+    def staged_change_counts(self, session_ids: List[str]) -> Dict[str, int]:
+        """How many staged changes wait in each session the caller names, for
+        the sessions that hold any. Each is answered exactly as
+        ``get_staged_changes`` answers it, so whatever the authorization hook
+        decides there (its ``read`` on ``get_staged_changes`` with the
+        ``session_id``) decides the count too. Direct, unknown, refused and
+        empty sessions are left out; a session the caller did not name never
+        is in the answer (§10.1)."""
+        counts: Dict[str, int] = {}
+        for session_id in dict.fromkeys(session_ids):
+            result = self.get_staged_changes(session_id)
+            if result.get("success") and result.get("count"):
+                counts[session_id] = result["count"]
+        return counts
+
     def merge_staged_changes(
         self,
         session_id: str,

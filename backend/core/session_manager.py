@@ -1062,15 +1062,17 @@ class SessionManager:
             self._mcp_rate_limit_key(client_id, rate_limit_label), amount
         )
 
-    def check_lookup_rate(self, client_key: str) -> None:
+    def check_lookup_rate(self, client_key: str, lookups: int = 1) -> None:
         """Throttle unauthenticated session-id lookups by source.
 
-        Consumes one token from ``client_key``'s bucket, raising ``RateLimited``
-        when the source has exhausted its budget. Called by the auth-bypassed
-        ``GET /api/sessions/{id}`` and SSE stream-handshake endpoints so the
-        short session id cannot be brute-forced (see the bucket sizing note).
+        Consumes one token per looked-up id from ``client_key``'s bucket,
+        raising ``RateLimited`` when the source has exhausted its budget.
+        Called by the auth-bypassed ``GET /api/sessions/{id}`` and SSE
+        stream-handshake endpoints, and once per id by the staged-counts batch,
+        so the short session id cannot be brute-forced (see the bucket sizing
+        note).
         """
-        if not self._lookup_bucket.consume(client_key, 1.0):
+        if not self._lookup_bucket.consume(client_key, float(lookups)):
             raise RateLimited()
 
     @property

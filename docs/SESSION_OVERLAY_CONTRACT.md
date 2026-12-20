@@ -706,6 +706,35 @@ merge would delete that edge or judge it against the new type or subtypes. Any
 other entry is answered as if it were not staged: nothing of it, not even its
 number, is shown to that reader.
 
+### 10.1 Pending counts for known sessions
+
+Anyone holding a session's id - who created it, opened its link or visited it
+before - may see that it holds staged changes and merge them. There is no list
+of other people's sessions or proposals: the only way to learn a count is to
+name the session.
+
+`POST /api/sessions/staged-counts` with `{"session_ids": [...]}` (at most 20,
+each costing one session-lookup token, as `GET /api/sessions/{id}` does)
+answers `{"counts": {"<id>": <n>}}` for the named sessions that hold staged
+changes the caller may review. Each count is the `count` the diff of §10 gives
+that caller, so it follows the same view rule. Direct, unknown, refused and
+empty sessions are left out alike, so the answer tells a caller nothing about
+a session beyond what its diff would.
+
+**Policy extension point.** The core decides no visibility or approval policy.
+A hosting layer adds one through the authorization hook (§14), which is asked
+with `session_id` in its context:
+
+- **Visibility:** the count and the diff are both asked as `read` on target
+  `get_staged_changes`. Refusing it hides the session's pending changes from
+  that caller everywhere - recents badge, open notice and review - and drops
+  the session from the counts without an error. A narrowed `graph_access`
+  lowers the count to the entries the caller's view covers.
+- **Approval:** a merge is asked as `mutate` on target `merge_staged_changes`
+  with `graph_operation="merge"`. A host that requires approval refuses it for
+  callers who may not merge (`access_denied`, with the hook's message); a
+  discard is asked the same way with `discard`.
+
 ## 11. Merge
 
 ### 11.1 Conflicts
@@ -1069,6 +1098,7 @@ per-tab event id and the MCP transport session.
 | Operation | REST (indicative) | MCP tool |
 |---|---|---|
 | Read the diff | `GET /api/sessions/{id}/staged` | `get_staged_changes` |
+| Pending counts of named sessions (§10.1) | `POST /api/sessions/staged-counts` | - |
 | Merge | `POST /api/sessions/{id}/staged/merge` | `merge_staged_changes` |
 | Discard | `POST /api/sessions/{id}/staged/discard` | `discard_staged_changes` |
 | Switch to staged | `PATCH /api/sessions/{id}` with `write_mode` | `set_session_write_mode` |
@@ -1110,6 +1140,8 @@ only what the user must be able to see:
 - the session's write mode, where they are editing;
 - which entities on the canvas are staged, and how (`staged_state`);
 - how many changes are pending;
+- which of their known sessions (recents) hold pending changes, and a notice
+  with the count when they open a session's link that holds some (§10.1);
 - a review surface showing the diff of §10;
 - merge and discard with the choices of §11.2.
 
