@@ -338,6 +338,9 @@ def test_mcp_switches_a_session_to_staged_and_never_back(client):
         {"session_merge_record_retention_days": "3 0"},
         {"session_merge_record_retention_days": "9" * 19},
         {"session_merge_record_retention_days": "0" * 17 + "30"},
+        {"session_empty_retention_hours": "-1"},
+        {"session_empty_retention_hours": "1.5"},
+        {"session_empty_retention_hours": "87601"},
         {"graph_staged_sessions": "true", "session_layer_max_entries": "+5"},
         {"graph_staged_sessions": "true", "session_layer_max_entries": "1_000"},
         {"graph_staged_sessions": "true", "session_layer_max_entries": "9" * 19},
@@ -393,6 +396,16 @@ def test_epoch_fencing_is_off_unless_configured_for_postgres_sessions(
 def test_merge_record_retention_defaults_to_90_days(app_config, raw, days):
     config = dataclasses.replace(app_config, session_merge_record_retention_days=raw)
     assert build_session_settings(config).merge_record_retention_days == days
+
+
+@pytest.mark.parametrize(
+    "raw, hours", [(None, 24), ("", 24), (" 48 ", 48), ("0", 0), ("87600", 87600)]
+)
+def test_empty_session_retention_defaults_to_24_hours_and_0_keeps(
+    app_config, raw, hours
+):
+    config = dataclasses.replace(app_config, session_empty_retention_hours=raw)
+    assert build_session_settings(config).empty_session_retention_hours == hours
 
 
 @pytest.mark.parametrize(

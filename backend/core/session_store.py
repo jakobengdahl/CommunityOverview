@@ -190,6 +190,35 @@ def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _has_content(state: Dict[str, Any]) -> bool:
+    return bool(state.get("node_refs") or state.get("annotations"))
+
+
+# Ops recording a staged change, a merge or a discard: the session held
+# staged changes, which count as content for empty-session cleanup.
+_STAGED_CONTENT_OPS = frozenset(
+    {"graph_change_staged", "graph_changes_merged", "graph_changes_discarded"}
+)
+
+
+def unused_before(meta: Dict[str, Any], idle_before: str) -> bool:
+    """Whether a session's listing entry shows one empty-session cleanup may
+    remove: it never held content, and it was last created, changed or
+    opened before ``idle_before`` (an ISO timestamp as ``_now_iso`` writes)."""
+    if meta.get("content_seen") is not False:
+        return False
+    stamps = [
+        value
+        for value in (
+            meta.get("created_at"),
+            meta.get("updated_at"),
+            meta.get("opened_at"),
+        )
+        if isinstance(value, str)
+    ]
+    return bool(stamps) and max(stamps) < idle_before
+
+
 def _empty_state() -> Dict[str, Any]:
     return {
         "shape_overrides": {},
@@ -325,6 +354,14 @@ class Session:
     # inverse; see session_activity.py. Newest entries last; bounded by
     # retention applied on every append.
     activity_log: List[Dict[str, Any]] = field(default_factory=list)
+    # Whether the session has ever held nodes, annotations or staged changes.
+    # Only a session that never has is removed by empty-session cleanup
+    # (session_cleanup.py). Never reset; a document written before the field
+    # existed reads as True, so cleanup never touches an older session.
+    content_seen: bool = True
+    # When the session was last opened (loaded or its stream connected);
+    # with updated_at, the idle clock of empty-session cleanup.
+    opened_at: Optional[str] = None
     # Ephemeral (not persisted, not part of to_dict/from_dict): recently
     # deleted annotation ids, so a create-op retry for an id another
     # collaborator has since deleted is dropped instead of resurrecting it —
@@ -342,6 +379,10 @@ class Session:
     )
 
     def to_dict(self) -> Dict[str, Any]:
+        # Every save serialises here, so content reached by any path (an op,
+        # a full-state replace, a restore) is recorded before it is stored.
+        if not self.content_seen and _has_content(self.state):
+            self.content_seen = True
         return {
             "id": self.id,
             "name": self.name,
@@ -353,6 +394,8 @@ class Session:
             "write_mode_source": self.write_mode_source,
             "state": self.state,
             "activity_log": self.activity_log,
+            "content_seen": self.content_seen,
+            "opened_at": self.opened_at,
         }
 
     def meta(self) -> Dict[str, Any]:
@@ -365,6 +408,8 @@ class Session:
             "seq": self.seq,
             "write_mode": self.write_mode,
             "write_mode_source": self.write_mode_source,
+            "content_seen": self.content_seen,
+            "opened_at": self.opened_at,
         }
 
     @classmethod
@@ -392,6 +437,12 @@ class Session:
                 else "inherited"
             ),
             activity_log=list(activity_log) if isinstance(activity_log, list) else [],
+            content_seen=data.get("content_seen") is not False,
+            opened_at=(
+                data.get("opened_at")
+                if isinstance(data.get("opened_at"), str)
+                else None
+            ),
         )
 
 
@@ -1137,6 +1188,7 @@ class SessionStore:
                 state=state if state is not None else _empty_state(),
                 write_mode=write_mode,
                 write_mode_source=write_mode_source,
+                content_seen=state is not None and _has_content(state),
             )
             # A router cannot know a generated id when it binds an epoch: the
             # one it bound for the session the call creates
@@ -1291,6 +1343,71 @@ class SessionStore:
             self._rings.pop(session_id, None)
             self._meta_cache = None
             return existed
+
+    def mark_opened(self, session_id: str, *, every_seconds: float = 0) -> bool:
+        """Record that ``session_id`` was opened, restarting the idle clock of
+        empty-session cleanup. Only a session cleanup could remove is
+        written, at most once per ``every_seconds``, so opening any other
+        session costs no write. Returns whether the session was written."""
+        session = self.get(session_id)
+        if session is None or session.content_seen or _has_content(session.state):
+            return False
+        threshold = time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - every_seconds)
+        )
+        if session.opened_at is not None and session.opened_at > threshold:
+            return False
+        with self._lock:
+            self._refuse_detached(session)
+            session.opened_at = _now_iso()
+            self._save(session.id, session.to_dict())
+        return True
+
+    def delete_if_unused(
+        self,
+        session_id: str,
+        idle_before: str,
+        before_delete: Optional[Callable[[], None]] = None,
+    ) -> bool:
+        """Delete ``session_id`` only if it is still ``unused_before``
+        ``idle_before`` and holds no content.
+
+        Judged on the stored document inside the backend transaction that
+        deletes it, and on the cached copy, so a write or an open committed
+        first - here or on another instance - keeps the session; one the
+        backend saw after this read refuses the conditional delete, which
+        keeps it too. ``before_delete`` runs in that transaction once the
+        session qualifies; an exception from it keeps the session and
+        propagates. Returns whether the session was deleted.
+        """
+        with self._lock:
+            try:
+                with self._backend.transaction():
+                    raw = self._backend.load(session_id)
+                    if raw is None:
+                        return False
+                    for session in (
+                        Session.from_dict(raw),
+                        self._sessions.get(session_id),
+                    ):
+                        if session is not None and (
+                            _has_content(session.state)
+                            or not unused_before(session.meta(), idle_before)
+                        ):
+                            return False
+                    self._check_epoch(session_id)
+                    if before_delete is not None:
+                        before_delete()
+                    self._backend.delete(session_id)
+            except SessionWriteConflict as exc:
+                self._evict(session_id)
+                if isinstance(exc, SessionEpochRejected):
+                    self._rejected(session_id)
+                return False
+            self._sessions.pop(session_id, None)
+            self._rings.pop(session_id, None)
+            self._meta_cache = None
+            return True
 
     def persist(self, session: Session) -> None:
         with self._lock:
@@ -2468,6 +2585,8 @@ class SessionStore:
 
         session.seq += 1
         session.updated_at = _now_iso()
+        if op_type in _STAGED_CONTENT_OPS:
+            session.content_seen = True
         applied["op"] = op_type
         applied["seq"] = session.seq
         actor = applied.pop("client_id", None)

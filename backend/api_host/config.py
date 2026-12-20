@@ -140,7 +140,9 @@ class AppConfig:
     # without one gets: direct (the default, today's behaviour) or staged.
     # SESSION_LAYER_MAX_ENTRIES caps a layer; unset is 1000.
     # SESSION_MERGE_RECORD_RETENTION_DAYS is how long a deleted session's merge
-    # records are kept; unset is 90.
+    # records are kept; unset is 90. SESSION_EMPTY_RETENTION_HOURS is how long
+    # a session that never held content may sit unopened before it is
+    # deleted; unset is 24, 0 keeps such sessions.
     graph_staged_sessions: Optional[str] = field(
         default_factory=lambda: os.getenv("GRAPH_STAGED_SESSIONS")
     )
@@ -152,6 +154,9 @@ class AppConfig:
     )
     session_merge_record_retention_days: Optional[str] = field(
         default_factory=lambda: os.getenv("SESSION_MERGE_RECORD_RETENTION_DAYS")
+    )
+    session_empty_retention_hours: Optional[str] = field(
+        default_factory=lambda: os.getenv("SESSION_EMPTY_RETENTION_HOURS")
     )
     # Where sessions and templates live: file (the default, under
     # sessions_dir) or postgres (the graph's schema; needs GRAPH_BACKEND=

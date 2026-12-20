@@ -113,6 +113,10 @@ from . import layer_store
 
 logger = logging.getLogger(__name__)
 
+# How often opening a session may rewrite its opened_at: the cleanup clock is
+# hours long, so a finer mark buys nothing and costs a write per open.
+OPENED_MARK_INTERVAL_SECONDS = 300
+
 _deferred_staging = contextvars.ContextVar("deferred_staging", default=None)
 # The pushing request's continuation, in a one-slot list a push executing
 # here takes it from.
@@ -979,6 +983,10 @@ class SessionManager:
 
     def set_event_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
+
+    @property
+    def event_loop(self) -> Optional[asyncio.AbstractEventLoop]:
+        return self._loop
 
     def bind_service(
         self,
@@ -1990,6 +1998,55 @@ class SessionManager:
                 },
             )
         return existed
+
+    @routed(WRITE)
+    def mark_opened(self, session_id: str) -> bool:
+        """Restart the idle clock of empty-session cleanup for ``session_id``
+        (it was loaded or its stream connected). Written at most once per
+        ``OPENED_MARK_INTERVAL_SECONDS``, and only for a session cleanup could
+        remove."""
+        return self.store.mark_opened(
+            session_id, every_seconds=OPENED_MARK_INTERVAL_SECONDS
+        )
+
+    @routed(WRITE)
+    async def delete_if_unused(self, session_id: str, idle_before: str) -> bool:
+        """Delete ``session_id`` if it never held content, holds no staged
+        changes, has no one connected and was neither changed nor opened
+        since ``idle_before``; return whether it was deleted.
+
+        Empty-session cleanup's delete (session_cleanup.py). It takes the
+        lock ``delete_session`` takes, and the store judges the session on
+        its stored document in the transaction that deletes it, so a
+        concurrent write, open or staged change keeps the session.
+        """
+        if not is_valid_session_id(session_id):
+            return False
+        async with self._lock(session_id):
+            if self.presence.count(session_id):
+                return False
+            with self.store.fenced(session_id):
+                retired = []
+
+                def retire() -> None:
+                    retired.append(self._retire_for_delete(session_id, False))
+
+                try:
+                    deleted = self.store.delete_if_unused(
+                        session_id, idle_before, before_delete=retire
+                    )
+                except layer_store.LayerNotEmpty:
+                    return False
+        if deleted:
+            self.bus.publish(
+                session_id,
+                {
+                    "type": "session_deleted",
+                    "deleted_by": None,
+                    "write_mode": retired[0] if retired else WRITE_MODE_DIRECT,
+                },
+            )
+        return deleted
 
     @routed(WRITE)
     def rename_session_sync(

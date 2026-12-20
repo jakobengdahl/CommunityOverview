@@ -1848,6 +1848,14 @@ def _register_session_endpoints(
             ]
         }
 
+    def _mark_opened(session_id: str) -> None:
+        # Opening restarts empty-session cleanup's idle clock. Best effort:
+        # a mark that fails is retried by the next open and never fails it.
+        try:
+            session_manager.mark_opened(session_id)
+        except Exception:
+            logger.warning("could not mark session %s opened", session_id)
+
     @router.get("/sessions/{session_id}")
     async def get_session(
         http_request: Request,
@@ -1862,6 +1870,7 @@ def _register_session_endpoints(
         session = session_manager.get_session(session_id)
         if session is None:
             raise HTTPException(status_code=404, detail="session not found")
+        _mark_opened(session_id)
         return _session_payload(
             session,
             resolve=resolve,
@@ -2432,6 +2441,7 @@ def _register_session_endpoints(
         except SessionNotFound:
             # Retired after the binding middleware looked.
             raise HTTPException(status_code=404, detail="session not found")
+        _mark_opened(session_id)
 
         subscription, _member = session_manager.connect(session_id, client_id, name)
         disconnected = False

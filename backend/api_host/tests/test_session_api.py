@@ -48,9 +48,10 @@ class TestSessionCrud:
         if base is not None:
             assert got.json()["session_url"] == f"/root?session={sid}"
         listed = test_app.get("/api/sessions").json()["sessions"]
-        assert next(item for item in listed if item["id"] == sid)[
-            "session_url"
-        ] == build_session_url(sid)
+        item = next(item for item in listed if item["id"] == sid)
+        assert item["session_url"] == build_session_url(sid)
+        # The GET opened the empty session: empty-session cleanup's clock restarts.
+        assert body["opened_at"] is None and item["opened_at"] is not None
 
     def test_list_sessions(self, test_app: TestClient, monkeypatch):
         a = test_app.post("/api/sessions", json={"name": "a"}).json()["id"]
