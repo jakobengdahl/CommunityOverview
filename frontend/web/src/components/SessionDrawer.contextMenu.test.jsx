@@ -165,18 +165,27 @@ describe('SessionDrawer — staged changes waiting in recent sessions', () => {
       id: `1111-1111-1111-${String(n).padStart(4, '0')}`,
       name: `Session ${n}`,
     }));
+    const pending = { [sessions[1].id]: 2, [sessions[6].id]: 4 };
     resetStagedCountsCache();
-    const counts = api.getStagedCounts.mockResolvedValue({ counts: { [sessions[1].id]: 2 } });
-    const { rerender } = renderDrawer({ sessions, open: false });
+    const counts = api.getStagedCounts.mockImplementation(async (ids) => ({
+      counts: Object.fromEntries(ids.filter((id) => pending[id]).map((id) => [id, pending[id]])),
+    }));
+    // An earlier, smaller ask (the continue card's) answers only its own ids.
+    const few = sessions.slice(0, 5);
+    const { rerender } = renderDrawer({ sessions: few, open: false });
     expect(counts).not.toHaveBeenCalled();
-
-    rerender(<SessionDrawer sessions={sessions} open onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    rerender(<SessionDrawer sessions={few} open onClose={vi.fn()} onOpenSettings={vi.fn()} />);
     const row = (n) => screen.getByText(`Session ${n}`).closest('.session-drawer-session');
     expect(await within(row(1)).findByTestId('staged-count-badge')).toHaveTextContent('2');
+    expect(counts).toHaveBeenLastCalledWith(few.map((s) => s.id));
+
+    rerender(<SessionDrawer sessions={sessions} open onClose={vi.fn()} onOpenSettings={vi.fn()} />);
+    expect(await within(row(6)).findByTestId('staged-count-badge')).toHaveTextContent('4');
+    expect(within(row(1)).getByTestId('staged-count-badge')).toHaveTextContent('2');
     expect(within(row(0)).queryByTestId('staged-count-badge')).toBeNull();
-    expect(counts).toHaveBeenCalledTimes(1);
-    expect(counts).toHaveBeenCalledWith(
-      sessions.slice(0, STAGED_COUNTS_MAX_SESSIONS).map((s) => s.id)
+    expect(counts).toHaveBeenCalledTimes(2);
+    expect(counts).toHaveBeenLastCalledWith(
+      sessions.slice(5, STAGED_COUNTS_MAX_SESSIONS).map((s) => s.id)
     );
 
     // Reopening soon reuses the answer: each read spends the lookup budget
@@ -197,11 +206,14 @@ describe('SessionDrawer — staged changes waiting in recent sessions', () => {
     reopen();
     reopen();
     expect(await within(row(1)).findByTestId('staged-count-badge')).toHaveTextContent('2');
-    expect(counts).toHaveBeenCalledTimes(1);
+    expect(counts).toHaveBeenCalledTimes(2);
     const now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now + STAGED_COUNTS_MIN_INTERVAL_MS);
     reopen();
-    expect(counts).toHaveBeenCalledTimes(2);
+    expect(counts).toHaveBeenCalledTimes(3);
+    expect(counts).toHaveBeenLastCalledWith(
+      sessions.slice(0, STAGED_COUNTS_MAX_SESSIONS).map((s) => s.id)
+    );
     clock.mockRestore();
   });
 });

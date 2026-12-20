@@ -4,41 +4,57 @@ import * as api from '../services/api';
 // The server's cap on one request (STAGED_COUNTS_MAX_SESSIONS in rest_api.py).
 export const STAGED_COUNTS_MAX_SESSIONS = 20;
 // Each id asked costs one token of the per-source lookup bucket that opening a
-// session (GET /api/sessions/{id}, the stream handshake) draws on too: at most
-// one read per interval keeps badges from ever starving a session open.
+// session (GET /api/sessions/{id}, the stream handshake) draws on too: asking
+// about each id at most once per interval keeps badges from ever starving a
+// session open.
 export const STAGED_COUNTS_MIN_INTERVAL_MS = 30_000;
 
 const EMPTY = {};
 
-// The last read, shared by every caller (session menu, continue card).
-let lastRead = null;
+// Per-id answers, shared by every caller (session menu, continue card): id →
+// { at, promise of its count }. Callers ask about different recents, so each
+// read asks only for the ids without a fresh answer.
+let known = new Map();
 
-/** Forget the last read (tests). */
+/** Forget earlier reads (tests). */
 export function resetStagedCountsCache() {
-  lastRead = null;
+  known = new Map();
 }
 
 function readCounts(ids) {
   const now = Date.now();
-  if (lastRead && now - lastRead.at < STAGED_COUNTS_MIN_INTERVAL_MS) return lastRead.promise;
-  const promise = api.getStagedCounts(ids).then(
-    (result) => {
-      const next = result?.counts;
-      return next && typeof next === 'object' ? next : EMPTY;
-    },
-    () => EMPTY
-  );
-  lastRead = { at: now, promise };
-  return promise;
+  const missing = ids.filter((id) => {
+    const entry = known.get(id);
+    return !entry || now - entry.at >= STAGED_COUNTS_MIN_INTERVAL_MS;
+  });
+  if (missing.length) {
+    const read = api.getStagedCounts(missing).then(
+      (result) => {
+        const next = result?.counts;
+        return next && typeof next === 'object' ? next : EMPTY;
+      },
+      () => EMPTY
+    );
+    for (const id of missing) {
+      known.set(id, { at: now, promise: read.then((next) => next[id]) });
+    }
+  }
+  return Promise.all(ids.map((id) => known.get(id).promise)).then((values) => {
+    const counts = {};
+    ids.forEach((id, n) => {
+      if (values[n] > 0) counts[id] = values[n];
+    });
+    return counts;
+  });
 }
 
 /**
  * Pending staged-change counts for sessions this browser already knows (its
  * recents), read while `enabled` (docs/SESSION_OVERLAY_CONTRACT.md §10.1).
  * Only the first STAGED_COUNTS_MAX_SESSIONS ids are asked about; the server
- * never lists other sessions. Read again each time `enabled` turns on, at most
- * once per STAGED_COUNTS_MIN_INTERVAL_MS (sooner reuses the last answer). A
- * failed read shows no badges.
+ * never lists other sessions. Read again each time `enabled` turns on, asking
+ * about each id at most once per STAGED_COUNTS_MIN_INTERVAL_MS (sooner reuses
+ * that id's last answer, from any caller). A failed read shows no badges.
  * @param {string[]} sessionIds - newest first
  * @param {boolean} enabled
  * @returns {Object<string, number>} id → count, for sessions holding changes
