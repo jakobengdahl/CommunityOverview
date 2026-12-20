@@ -1711,6 +1711,19 @@ class ChatProcessor:
                 },
             },
             {
+                "name": "get_type_conventions",
+                "description": "Get a node type's conventions: relationships the schema allows and the graph's common patterns (relationship types per type pair, existing subtypes, name patterns, field completeness). Check it before creating or linking nodes of a type.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "node_type": {
+                            "type": "string",
+                            "description": "Optional: one node type (e.g. 'Actor'); all types if omitted",
+                        }
+                    },
+                },
+            },
+            {
                 "name": "list_visualization_sessions",
                 "description": "List sessions and their server-provided links. Names can collide; offer choices by ID.",
                 "input_schema": {"type": "object", "properties": {}},

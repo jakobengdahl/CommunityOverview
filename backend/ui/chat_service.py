@@ -208,6 +208,7 @@ class ChatService:
             "unarchive_edges": self._graph_service.unarchive_edges,
             "list_node_types": self._graph_service.list_node_types,
             "get_subtypes": self._graph_service.get_subtypes,
+            "get_type_conventions": self._graph_service.get_type_conventions,
             "get_graph_stats": self._graph_service.get_graph_stats,
             "list_visualization_sessions": self._list_visualization_sessions,
             "get_schema": self._graph_service.get_schema,
