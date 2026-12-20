@@ -88,7 +88,7 @@ import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendIns
 import { setCardPlacerRef, settleAssistantCards } from './utils/cardPlacement';
 import { applyTheme } from './utils/theme';
 import { CommandRegistryContext, createCommandRegistry } from './commands/commandRegistry';
-import { buildAppCommands } from './commands/appCommands';
+import { buildAppCommands, getTypeLabel } from './commands/appCommands';
 import './App.css';
 
 // Ceiling on how long one resyncFromServer call may stay in flight before its
@@ -4029,14 +4029,14 @@ function App() {
     [fullscreenCanvasActive, isMobile, chatPanelOpen, drawerOpen, safeArea]
   );
 
-  const stagedCanvasName = useCallback((kind, id) => {
+  const stagedGraphEntity = useCallback((kind, id) => {
     const store = useGraphStore.getState();
-    if (kind === 'node') return store.nodes.find((n) => n.id === id)?.name || null;
-    const edge = store.edges.find((e) => e.id === id);
-    if (!edge) return null;
-    const name = (nid) => store.nodes.find((n) => n.id === nid)?.name || nid;
-    return `${name(edge.source)} → ${name(edge.target)}${edge.type ? ` (${edge.type})` : ''}`;
+    return (kind === 'node' ? store.nodes : store.edges).find((e) => e.id === id) || null;
   }, []);
+  const stagedTypeLabel = useCallback(
+    (type) => getTypeLabel(schema, type, language),
+    [schema, language]
+  );
 
   // Export full graph from backend API
   const handleExportGraph = useCallback(async () => {
@@ -4869,7 +4869,8 @@ function App() {
           onMerged={handleStagedLayerChanged}
           onDiscarded={handleStagedLayerChanged}
           onClose={closeStagedReview}
-          canvasName={stagedCanvasName}
+          graphEntity={stagedGraphEntity}
+          typeLabel={stagedTypeLabel}
         />
       )}
       {stagedOpenNotice.visible && !stagedReviewOpen && (

@@ -2,7 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../i18n', () => ({
-  useI18n: () => ({ t: (key) => key, language: 'en' }),
+  // The summary line is composed from parts; show them so a test can read it.
+  useI18n: () => ({
+    t: (key, params) =>
+      key === 'staged.summary.line' ? `${params.changes}; ${params.decisions}` : key,
+    language: 'en',
+  }),
 }));
 vi.mock('../services/api', () => ({
   mergeStagedChanges: vi.fn(),
@@ -54,7 +59,8 @@ function renderDialog(props = {}) {
       onMerged={onMerged}
       onDiscarded={onDiscarded}
       onClose={vi.fn()}
-      canvasName={() => null}
+      graphEntity={props.graphEntity || (() => null)}
+      typeLabel={(type) => `type:${type}`}
     />
   );
   const { rerender } = render(element(props.items || ITEMS));
@@ -78,6 +84,89 @@ describe('StagedReviewDialog', () => {
     expect(row.textContent).toContain('mine');
     expect(row.textContent).toContain('theirs');
     expect(row.textContent).toContain('staged.status.conflict');
+  });
+
+  it('summarises the changes by group and lists them under those groups by name', () => {
+    const items = [
+      { ...CREATE, fields: { ...CREATE.fields, type: { base: null, staged: 'Actor' } } },
+      {
+        ...EDGE,
+        fields: {
+          source: { base: null, staged: 'n1' },
+          target: { base: null, staged: 'g1' },
+          type: { base: null, staged: 'FUNDS' },
+        },
+      },
+      CONFLICT,
+    ];
+    const graph = { 'node:g1': { name: 'Graph node' }, 'node:n2': { name: 'Old', type: 'Goal' } };
+    renderDialog({ items, graphEntity: (kind, id) => graph[`${kind}:${id}`] || null });
+    expect(screen.getByTestId('staged-summary').textContent).toBe(
+      'staged.summary.new_cards_one, staged.summary.new_connections_one, ' +
+        'staged.summary.changed_cards_one; staged.summary.decisions_one'
+    );
+    const group = (key) => screen.getByTestId(`staged-item-${key}`).closest('section');
+    expect(group('node:n1').querySelector('h4').textContent).toContain('staged.group.new_cards');
+    expect(group('edge:e1').querySelector('h4').textContent).toContain(
+      'staged.group.new_connections'
+    );
+    expect(group('node:n2').querySelector('h4').textContent).toContain(
+      'staged.group.changed_cards'
+    );
+    const title = (key) =>
+      screen.getByTestId(`staged-item-${key}`).querySelector('.staged-review-item-name')
+        .textContent;
+    expect(title('node:n1')).toBe('New nodetype:Actor');
+    expect(title('edge:e1')).toBe('New node — FUNDS → Graph node');
+    expect(title('node:n2')).toBe('Oldtype:Goal');
+    // Once the conflict has an allowed resolution, nothing needs a decision.
+    fireEvent.change(screen.getByTestId('resolution-node:n2'), { target: { value: 'keep_main' } });
+    expect(screen.getByTestId('staged-summary').textContent).toMatch(
+      /; staged\.summary\.decisions_none$/
+    );
+  });
+
+  it('shows a changed field before and after by name, a long value clipped until expanded', () => {
+    const long = 'x'.repeat(400);
+    const update = {
+      ...CONFLICT,
+      status: 'clean',
+      fields: {
+        description: { base: 'short', staged: long, main: 'short', conflict: false },
+        type: { base: 'Goal', staged: 'Actor', main: 'Goal', conflict: false },
+      },
+    };
+    const repoint = {
+      ...EDGE,
+      action: 'update',
+      status: 'conflict',
+      depends_on: [],
+      fields: { source: { base: 'g1', staged: 'n2', main: 'g2', conflict: true } },
+    };
+    const graph = {
+      'node:g1': { name: 'Graph one' },
+      'node:g2': { name: 'Graph two' },
+      'node:n2': { name: 'Old' },
+    };
+    renderDialog({
+      items: [update, repoint],
+      graphEntity: (kind, id) => graph[`${kind}:${id}`] || null,
+    });
+    const values = (key) =>
+      [
+        ...screen.getByTestId(`staged-item-${key}`).querySelectorAll('.staged-review-changes dd'),
+      ].map((dd) => dd.lastChild.textContent);
+    expect(values('edge:e1')).toEqual(['Graph one', 'Old', 'Graph two']);
+    expect(values('node:n2').slice(2)).toEqual(['type:Goal', 'type:Actor']);
+    const row = screen.getByTestId('staged-item-node:n2');
+    expect(row.textContent).toContain('short');
+    expect(row.textContent).not.toContain(long);
+    fireEvent.click(screen.getByText('staged.show_more'));
+    expect(row.textContent).toContain(long);
+    // The base / session / graph table is only behind the technical toggle.
+    expect(row.querySelector('.staged-review-fields')).toBeNull();
+    fireEvent.click(screen.getByText('staged.show_technical'));
+    expect(row.querySelector('.staged-review-fields')).not.toBeNull();
   });
 
   it.each(['merge', 'discard'])('selects a run through the existing %s path', async (action) => {
