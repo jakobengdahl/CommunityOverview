@@ -130,4 +130,39 @@ describe('CreateNodeDialog', () => {
     await waitFor(() => expect(api.getTypeConventions).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('region')).toBeNull();
   });
+
+  it('lists authored rules before generated hints and lets them fill the list', async () => {
+    const generated = { kind: 'subtypes', subtypes: [{ subtype: 'Agency', count: 2 }] };
+    api.getTypeConventions.mockResolvedValueOnce({
+      node_types: [
+        {
+          node_type: 'Actor',
+          authored: { avoid: ['No personal names'], naming: ['Acronym - full name'] },
+          hints: [generated],
+        },
+      ],
+    });
+    const { unmount } = render(
+      <CreateNodeDialog nodeType="Actor" onClose={vi.fn()} onSave={vi.fn()} />
+    );
+
+    const items = within(await screen.findByRole('region')).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Acronym - full name'),
+      expect.stringContaining('No personal names'),
+      expect.stringContaining('Agency'),
+    ]);
+    unmount();
+
+    const rules = Array.from({ length: 7 }, (_, i) => `rule ${i}`);
+    api.getTypeConventions.mockResolvedValueOnce({
+      node_types: [{ node_type: 'Actor', authored: { quality: rules }, hints: [generated] }],
+    });
+    render(<CreateNodeDialog nodeType="Actor" onClose={vi.fn()} onSave={vi.fn()} />);
+
+    const capped = within(await screen.findByRole('region')).getAllByRole('listitem');
+    expect(capped.map((item) => item.textContent)).toEqual(
+      rules.slice(0, 6).map((rule) => expect.stringContaining(rule))
+    );
+  });
 });
