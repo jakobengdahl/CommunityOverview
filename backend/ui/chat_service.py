@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from backend.config.config_loader import build_session_url
 from backend.core import layer_store
 from backend.core.session_annotations import group_member_origins
+from backend.core.session_manager import ASSISTANT_ACTORS
 from backend.core.session_store import is_valid_session_id
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
 from backend.runtime import session_context
@@ -260,6 +261,11 @@ class ChatService:
                     _name in VIEW_SESSION_WRITE_TOOLS
                     and self._materialize_view_session(session_id, _name)
                 )
+                seq_before = (
+                    self._session_seq(session_id)
+                    if _name in VIEW_SESSION_WRITE_TOOLS
+                    else None
+                )
                 try:
                     result = _func(session_id=session_id, **kwargs)
                 except Exception:
@@ -272,6 +278,12 @@ class ChatService:
                     and (result.get("error") or result.get("success") is False)
                 ):
                     self._discard_materialized_session(session_id)
+                if seq_before is not None and isinstance(result, dict):
+                    activity_ids = self._assistant_activity_since(
+                        session_id, seq_before
+                    )
+                    if activity_ids:
+                        result = {**result, "activity_ids": activity_ids}
                 if kept and isinstance(result, dict) and result.get("success"):
                     result = {**result, "kept_in_place": kept, "message": _KEPT_MESSAGE}
                 if (
@@ -305,6 +317,32 @@ class ChatService:
             call.__signature__ = signature.replace(parameters=parameters)
             bound[name] = call
         return bound
+
+    def _session_seq(self, session_id: str) -> int:
+        manager = self._graph_service.session_gate.session_manager
+        session = (
+            manager.get_session(session_id)
+            if manager is not None and is_valid_session_id(session_id)
+            else None
+        )
+        return session.seq if session is not None else 0
+
+    def _assistant_activity_since(self, session_id: str, seq: int) -> List[str]:
+        """Ids of the undoable assistant activity records written after *seq*.
+
+        A bound tool runs whole on the event loop, so every record past the
+        seq read before it is that call's own."""
+        manager = self._graph_service.session_gate.session_manager
+        session = manager.get_session(session_id) if manager is not None else None
+        if session is None:
+            return []
+        ids = []
+        for record in reversed(session.activity_log):
+            if record.get("seq", 0) <= seq:
+                break
+            if record.get("actor") in ASSISTANT_ACTORS and record.get("inverse_op"):
+                ids.append(record["id"])
+        return ids[::-1]
 
     def _cards_in_view(
         self, session_id: str, visible_node_ids: Optional[List[str]]

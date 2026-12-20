@@ -203,19 +203,24 @@ def _note_session_adds(
 
 def _session_adds(turn_session: Dict) -> Dict:
     """``session_nodes_added`` for the tool result when the turn added cards to
-    the session: the browser that asked places, reveals and pulses them."""
+    the session: the browser that asked places, reveals and pulses them. Also
+    ``session_activity_ids``, the turn's undoable activity records."""
+    out = {}
+    if turn_session.get("activity_ids"):
+        out["session_activity_ids"] = list(turn_session["activity_ids"])
     adds = turn_session.get("adds")
     if not adds or not adds["node_ids"]:
-        return {}
+        return out
     added = set(adds["node_ids"])
     return {
+        **out,
         "session_nodes_added": {
             "node_ids": list(adds["node_ids"]),
             "positioned_node_ids": [
                 n for n in adds["positioned_node_ids"] if n in added
             ],
             "revision": adds["revision"],
-        }
+        },
     }
 
 
@@ -2504,6 +2509,10 @@ class ChatProcessor:
             if tool_name in VIEW_SESSION_TOOLS:
                 # Session state, not graph nodes: get_visualization_layout's
                 # "nodes" are positions and must not be drawn as node results.
+                if isinstance(tool_result, dict) and "activity_ids" in tool_result:
+                    turn_session.setdefault("activity_ids", []).extend(
+                        tool_result.pop("activity_ids")
+                    )
                 if tool_name in VIEW_SESSION_WRITE_TOOLS and outcome == "completed":
                     turn_session["view_changed"] = True
                     _note_session_adds(turn_session, tool_name, tool_input, tool_result)

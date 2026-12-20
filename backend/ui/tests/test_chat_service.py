@@ -3248,6 +3248,18 @@ class TestViewSessionTools:
         # Layout rows are positions, not graph nodes for the canvas to draw.
         assert "nodes" not in result["toolResult"]
         assert result["toolResult"]["session_view_changed"] is True
+        # The turn names its own undoable activity entry, recorded as the
+        # assistant's, for the chat's undo link; the model is not shown it.
+        (record,) = manager.list_activity(session.id, actor="mcp-agent")
+        assert result["toolResult"]["session_activity_ids"] == [record["id"]]
+        sent = [
+            json.loads(block["content"])
+            for message in mock_llm.received_messages[-1]
+            if isinstance(message.get("content"), list)
+            for block in message["content"]
+            if block.get("type") == "tool_result"
+        ]
+        assert sent and not any("activity_ids" in payload for payload in sent)
 
     def test_layout_moves_cards_in_view_only_when_asked_to_rearrange(
         self, view_session_chat
@@ -3541,7 +3553,11 @@ class TestViewSessionTools:
             visualization_session_id=session.id,
         )
 
-        assert result["toolResult"] == {"session_view_changed": True}
+        (record,) = manager.list_activity(session.id, actor="mcp-agent")
+        assert result["toolResult"] == {
+            "session_view_changed": True,
+            "session_activity_ids": [record["id"]],
+        }
 
     def test_prompt_names_the_organising_tools(self, chat_service):
         from backend.ui.chat_logic import VIEW_SESSION_TOOLS
