@@ -1289,6 +1289,20 @@ def _register_metadata_endpoints(router: APIRouter, service: GraphService) -> No
         _raise_for_access_denied(result)
         return result
 
+    @router.get("/meta/type-conventions")
+    async def get_type_conventions(
+        request: Request,
+        node_type: Optional[str] = Query(None, description="Limit to one node type"),
+    ) -> Dict[str, Any]:
+        """Get the conventions digest per node type: schema rules and the
+        common patterns of the graph the caller can see."""
+        with use_request_authorization(headers=request.headers):
+            result = service.get_type_conventions(node_type)
+        _raise_for_access_denied(result)
+        if result.get("error") == "unknown_node_type":
+            raise HTTPException(status_code=404, detail=result["message"])
+        return result
+
     @router.get("/schema")
     async def get_schema() -> Dict[str, Any]:
         """Get the complete schema configuration (node types, relationship types)."""
