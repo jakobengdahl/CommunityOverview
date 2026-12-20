@@ -274,17 +274,105 @@ export function nextMergeAttempt(previous, request, newId) {
   return { mergeId: newId(), fingerprint, outcomeUnknown: false };
 }
 
+// The groups the review lists entries under, in the order shown.
+export const REVIEW_GROUPS = [
+  'new_cards',
+  'new_connections',
+  'changed_cards',
+  'changed_connections',
+  'removed',
+];
+
+/** The review group an entry is listed under. */
+export function reviewGroup(item) {
+  if (item.action === 'delete') return 'removed';
+  const edge = item.kind === 'edge';
+  if (item.action === 'create') return edge ? 'new_connections' : 'new_cards';
+  return edge ? 'changed_connections' : 'changed_cards';
+}
+
 /**
- * A display name for an item: its name as staged, else as main or base holds
- * it, else the name of the entity on the canvas, else its id.
- * @param {Object} item
- * @param {(kind: string, id: string) => string|null} [canvasName]
+ * `items` by review group, in REVIEW_GROUPS order, leaving out empty groups.
+ * @returns {Array<[string, Array]>}
  */
-export function itemLabel(item, canvasName) {
-  const name = item?.fields?.name;
-  const fromDiff = name ? (name.staged ?? name.main ?? name.base) : null;
-  if (typeof fromDiff === 'string' && fromDiff) return fromDiff;
-  return canvasName?.(item.kind, item.entity_id) || item.entity_id;
+export function groupItems(items) {
+  const groups = new Map(REVIEW_GROUPS.map((group) => [group, []]));
+  for (const item of items || []) groups.get(reviewGroup(item)).push(item);
+  return [...groups].filter(([, members]) => members.length);
+}
+
+/**
+ * What the review's one-line summary counts: entries per group, and those
+ * that need a decision before they can be merged.
+ */
+export function reviewSummary(items) {
+  const counts = Object.fromEntries(REVIEW_GROUPS.map((group) => [group, 0]));
+  let conflicts = 0;
+  for (const item of items || []) {
+    counts[reviewGroup(item)] += 1;
+    if (item.status !== STATUS_CLEAN) conflicts += 1;
+  }
+  return { counts, conflicts };
+}
+
+// A field's value as the entry stands: as staged, else as the graph or the
+// base holds it (a delete, or an update that leaves the field alone).
+function currentValue(item, field) {
+  const diff = item?.fields?.[field];
+  return diff ? (diff.staged ?? diff.main ?? diff.base) : undefined;
+}
+
+/**
+ * The name of node `id`: as the staged layer holds it, else as the graph
+ * does, else the id itself.
+ * @param {string} id
+ * @param {Array} items
+ * @param {(kind: string, id: string) => Object|null} [graphEntity]
+ */
+export function nodeName(id, items, graphEntity) {
+  const staged = (items || []).find((item) => item.kind === 'node' && item.entity_id === id);
+  const name = currentValue(staged, 'name');
+  if (typeof name === 'string' && name) return name;
+  return graphEntity?.('node', id)?.name || id;
+}
+
+/**
+ * How the readable review names an entry. A card: `{name, type}`. A
+ * connection: `{source, relationship, target}` with the endpoints named per
+ * `nodeName`. Each value is read from the diff first and from the graph's
+ * entity for what the diff leaves out (an update holds only changed fields).
+ * @param {Object} item
+ * @param {Array} items - the whole diff, to name endpoints staged in it
+ * @param {(kind: string, id: string) => Object|null} [graphEntity]
+ */
+export function describeEntry(item, items, graphEntity) {
+  const graph = graphEntity?.(item.kind, item.entity_id) || {};
+  const value = (field) => currentValue(item, field) ?? graph[field];
+  if (item.kind !== 'edge') {
+    const name = value('name');
+    return {
+      name: typeof name === 'string' && name ? name : item.entity_id,
+      type: value('type') || null,
+    };
+  }
+  const source = value('source');
+  const target = value('target');
+  return {
+    source: source ? nodeName(source, items, graphEntity) : '?',
+    relationship: value('label') || value('type') || null,
+    target: target ? nodeName(target, items, graphEntity) : '?',
+  };
+}
+
+/**
+ * An entry as one line of text: a card's name, or a connection as
+ * `Source — relationship → Target`.
+ */
+export function entryLabel(item, items, graphEntity) {
+  const entry = describeEntry(item, items, graphEntity);
+  if (item.kind !== 'edge') return entry.name;
+  const relationship = entry.relationship ? ` — ${entry.relationship}` : '';
+  return `${entry.source}${relationship} → ${entry.target}`;
 }
 
 /**

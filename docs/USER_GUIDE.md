@@ -1482,11 +1482,19 @@ session appear for you as they happen.
 ![Staged session bar and markers](images/staged-session.png)
 *A staged session: the pending count and a node changed in the session.*
 
-**Reviewing.** Select the staged session chip to open the list of staged changes. For each
-one it shows what kind of change it is, its status, and per field the value
-**Before** (when it was first staged), in **This session**, and in the **Graph
-now** — so you can see when someone changed the same thing in the graph
-meanwhile. The status tells you whether it can go in as it is:
+**Reviewing.** Select the staged session chip to open the list of staged changes. A
+summary line at the top counts them, for example *2 new cards, 5 new connections,
+1 changed card; no conflicts*. The changes are grouped under **New cards**, **New
+connections**, **Changed cards**, **Changed connections** and **Removed**. A card
+is shown by its name and type, and a connection as *Source — relationship →
+Target*, using names from the session and the graph. If a name cannot be found,
+the id is shown instead. For a changed card, each changed field shows **Before**
+and **After**. If the graph changed the same field since, it also shows **Graph
+now**. Long values are cut short; select **Show more** to read all of the value.
+**Show technical details** shows the full table instead: every field's value
+**Before** (when it was first staged), in **This session** and in the **Graph
+now**, with what each change depends on and who staged it. Each change has a
+status that tells you whether it can be merged as it is:
 
 | Status | Meaning |
 |---|---|

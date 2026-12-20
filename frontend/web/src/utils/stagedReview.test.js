@@ -4,15 +4,17 @@ import {
   buildMergeRequest,
   dependants,
   dependencyClosure,
+  describeEntry,
+  groupItems,
   heldByDroppedCreate,
   isResolved,
   itemFingerprint,
-  itemLabel,
   mergeOutcomeUnknown,
   nextMergeAttempt,
   parseManualValue,
   refusalText,
   reviewDrift,
+  reviewSummary,
   stagedStatesFromDiff,
   unresolvedKeys,
   withStatuses,
@@ -291,10 +293,63 @@ describe('merge ids', () => {
 });
 
 describe('display helpers', () => {
-  it('labels an entry by its staged name, else the canvas, else its id', () => {
-    expect(itemLabel(nodeCreate)).toBe('New one');
-    expect(itemLabel(edgeCreate, () => 'A → B')).toBe('A → B');
-    expect(itemLabel(edgeCreate, () => null)).toBe('e1');
+  it('names an entry from the diff, then the graph, and an endpoint by its id only when neither knows it', () => {
+    const graph = {
+      'node:n2': { name: 'In graph', type: 'Actor' },
+      'edge:e2': { source: 'n2', target: 'n1', type: 'RELATES_TO', label: 'funds' },
+    };
+    const graphEntity = (kind, id) => graph[`${kind}:${id}`] || null;
+    const edge = (fields) => ({ ...edgeCreate, fields });
+    const items = [nodeCreate, conflictUpdate];
+    expect(describeEntry(nodeCreate, items, graphEntity)).toEqual({ name: 'New one', type: null });
+    expect(describeEntry(conflictUpdate, items, graphEntity)).toEqual({
+      name: 'In graph',
+      type: 'Actor',
+    });
+    const created = edge({
+      source: { base: null, staged: 'n1', main: null, conflict: false },
+      target: { base: null, staged: 'gone', main: null, conflict: false },
+      type: { base: null, staged: 'PRODUCES', main: null, conflict: false },
+    });
+    expect(describeEntry(created, items, graphEntity)).toEqual({
+      source: 'New one',
+      relationship: 'PRODUCES',
+      target: 'gone',
+    });
+    // An update holds only what changed; the rest comes from the graph.
+    const relabelled = {
+      ...edge({ label: { base: 'funds', staged: 'co-funds', main: 'funds', conflict: false } }),
+      entity_id: 'e2',
+      action: 'update',
+    };
+    expect(describeEntry(relabelled, items, graphEntity)).toEqual({
+      source: 'In graph',
+      relationship: 'co-funds',
+      target: 'New one',
+    });
+  });
+
+  it('groups and counts entries by what they do, and counts those needing a decision', () => {
+    const edgeDelete = { ...edgeCreate, entity_id: 'e9', action: 'delete' };
+    const items = [edgeCreate, conflictUpdate, nodeCreate, edgeDelete];
+    expect(
+      groupItems(items).map(([group, members]) => [group, members.map((i) => i.entity_id)])
+    ).toEqual([
+      ['new_cards', ['n1']],
+      ['new_connections', ['e1']],
+      ['changed_cards', ['n2']],
+      ['removed', ['e9']],
+    ]);
+    expect(reviewSummary(items)).toEqual({
+      counts: {
+        new_cards: 1,
+        new_connections: 1,
+        changed_cards: 1,
+        changed_connections: 0,
+        removed: 1,
+      },
+      conflicts: 1,
+    });
   });
 
   it('names a known refusal in the UI language and keeps the server text otherwise', () => {

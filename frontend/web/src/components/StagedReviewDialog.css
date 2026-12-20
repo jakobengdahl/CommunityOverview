@@ -215,3 +215,85 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.staged-review-summary {
+  margin: 10px 20px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.staged-review-technical-toggle {
+  margin-left: auto;
+}
+
+.staged-review-group h4 {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #f0b429;
+}
+
+.staged-review-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.staged-review-group-count {
+  color: #999;
+}
+
+.staged-review-type {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 400;
+  color: #aaa;
+}
+
+.staged-review-relationship {
+  font-weight: 400;
+  color: #bbb;
+}
+
+.staged-review-changes {
+  margin: 6px 0;
+}
+
+.staged-review-changes > div {
+  padding: 4px 6px;
+  border-left: 2px solid #3a3a3a;
+  margin-bottom: 4px;
+}
+
+.staged-review-changes > div.is-conflict {
+  border-left-color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.08);
+}
+
+.staged-review-changes dt {
+  font-weight: 600;
+  color: #ccc;
+}
+
+.staged-review-changes dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.staged-review-change-label {
+  display: inline-block;
+  min-width: 72px;
+  color: #999;
+}
+
+.staged-review-more {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #f0b429;
+  cursor: pointer;
+  font-size: 12px;
+}
