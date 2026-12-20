@@ -1,11 +1,15 @@
 """Tests for the per-type conventions digest."""
 
+import json
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
+from backend.config import config_loader
+from backend.config.config_loader import ConfigLoader, NodeTypeConfig
 from backend.core import Edge, Node
 from backend.runtime.authorization import (
     GraphAccessNarrowing,
@@ -18,6 +22,11 @@ from backend.service import (
     type_conventions,
 )
 
+REPO = Path(__file__).resolve().parents[3]
+AUTHORED = {
+    "naming": ["Acronym - full name"],
+    "quality": ["Link every actor to at least one initiative"],
+}
 HIDDEN = {"origin_graph_id": "graph-hidden", "is_federated_reference": True}
 
 
@@ -234,3 +243,118 @@ async def test_rest_endpoint_serves_the_digest_and_404s_an_unknown_type(service)
     assert ok.status_code == 200
     assert _actor(ok.json())["usage"]["node_count"] == 3
     assert missing.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "conventions",
+    [
+        {"naming": [1]},
+        {"naming": "Acronym - full name"},
+        {"naming": ["   "]},
+        {"naming": ["x" * 301]},
+        {"avoid": ["x"] * 11},
+        {"style": ["x"]},
+    ],
+)
+def test_authored_conventions_reject_wrong_types_unknown_keys_and_oversize(
+    conventions,
+):
+    with pytest.raises(ValueError):
+        NodeTypeConfig(conventions=conventions)
+
+
+def test_an_invalid_conventions_block_is_dropped_at_startup_but_the_type_kept():
+    ok = {"description": "d", "conventions": {"avoid": ["x" * 300] * 10}}
+    raw = {
+        "schema": {
+            "node_types": {
+                "Actor": {"description": "d", "conventions": {"naming": [1]}},
+                "Risk": ok,
+            }
+        }
+    }
+
+    ConfigLoader._sanitize_node_types(raw)
+
+    assert raw["schema"]["node_types"] == {"Actor": {"description": "d"}, "Risk": ok}
+
+
+def test_every_shipped_profile_validates_and_is_unchanged_without_conventions():
+    paths = sorted(REPO.glob("config/*/schema_config.json"))
+    assert paths
+    for path in paths:
+        node_types = json.loads(path.read_text(encoding="utf-8"))["schema"][
+            "node_types"
+        ]
+        for name, entry in node_types.items():
+            dumped = NodeTypeConfig.model_validate(entry).model_dump()
+            assert ("conventions" in dumped) == ("conventions" in entry), (path, name)
+
+
+def test_authored_rules_come_first_and_replace_the_conflicting_generated_hints():
+    usage = {
+        "node_count": 3,
+        "relationships": [
+            {
+                "direction": "outgoing",
+                "relationship_type": "BELONGS_TO",
+                "other_type": "Initiative",
+                "node_count": 2,
+                "node_share": 0.667,
+            }
+        ],
+        "subtypes": [{"subtype": "Agency", "count": 2}],
+        "name_patterns": [
+            {"pattern": "acronym_dash_name", "count": 2, "share": 0.667, "example": "X"}
+        ],
+    }
+    schema = {"node_types": {"Actor": {"conventions": AUTHORED}}}
+
+    plain = type_conventions.conventions_for_type(
+        {"node_types": {"Actor": {}}}, {"Actor": usage}, "Actor"
+    )
+    named = type_conventions.conventions_for_type(schema, {"Actor": usage}, "Actor")
+    linked = type_conventions.conventions_for_type(
+        {"node_types": {"Actor": {"conventions": {"preferred_relationships": ["r"]}}}},
+        {"Actor": usage},
+        "Actor",
+    )
+
+    assert "authored" not in plain
+    assert [h["kind"] for h in plain["hints"]] == [
+        "relationship",
+        "subtypes",
+        "name_pattern",
+    ]
+    assert list(named) == ["node_type", "schema", "usage", "authored", "hints"]
+    assert named["authored"] == AUTHORED
+    assert [h["kind"] for h in named["hints"]] == ["relationship", "subtypes"]
+    assert [h["kind"] for h in linked["hints"]] == ["subtypes", "name_pattern"]
+
+
+@pytest.mark.asyncio
+async def test_tool_and_endpoint_return_authored_rules_beside_generated_hints(
+    service, monkeypatch
+):
+    schema = config_loader.get_schema()
+    schema["node_types"]["Actor"] = {
+        **schema["node_types"]["Actor"],
+        "conventions": AUTHORED,
+    }
+    monkeypatch.setattr(config_loader, "get_schema", lambda: schema)
+    tools = register_mcp_tools(MagicMock(), service)
+    app = FastAPI()
+    app.include_router(create_rest_router(service), prefix="/api")
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        rest = await client.get(
+            "/api/meta/type-conventions", params={"node_type": "Actor"}
+        )
+
+    for entry in (
+        _actor(tools["get_type_conventions"](node_type="Actor")),
+        _actor(rest.json()),
+    ):
+        assert entry["authored"] == AUTHORED
+        assert {h["source"] for h in entry["hints"]} == {"generated"}
+        assert "name_pattern" not in {h["kind"] for h in entry["hints"]}

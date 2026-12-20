@@ -1841,8 +1841,11 @@ def register_mcp_tools(
         target type) pair with shares, existing subtypes with counts, common
         name patterns (e.g. 'acronym_dash_name' for 'SCB - Statistics Sweden')
         and the share of nodes having each field and each relationship.
-        Before creating or linking nodes of a type, check it and follow the
-        common patterns; reuse existing subtypes.
+        A type whose profile authors conventions also has `authored`: rule
+        lists (preferred_relationships, quality, naming, avoid) that take
+        precedence over the generated `hints`. Before creating or linking
+        nodes of a type, check it, follow the authored rules first and then
+        the common patterns; reuse existing subtypes.
 
         Args:
             node_type: Optional node type (e.g. 'Actor'); all types if omitted.
@@ -1853,7 +1856,8 @@ def register_mcp_tools(
                 session's staged changes applied.
 
         Returns:
-            Dict with node_types: a list of {node_type, schema, usage, hints}
+            Dict with node_types: a list of {node_type, schema, usage,
+            authored (only when the profile has rules), hints (generated)}
         """
         return service.get_type_conventions(node_type)
 

@@ -17,13 +17,15 @@ import json
 import logging
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Any, Protocol
+from typing import Annotated, Dict, List, Optional, Any, Protocol
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -136,6 +138,40 @@ SYSTEM_NODE_TYPES = {
 }
 
 
+# Authored conventions reach assistant tool results; the caps keep them small.
+MAX_CONVENTION_RULES = 10
+MAX_CONVENTION_RULE_CHARS = 300
+
+ConventionRule = Annotated[
+    str,
+    StringConstraints(
+        strict=True,
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_CONVENTION_RULE_CHARS,
+    ),
+]
+
+
+class TypeConventionsConfig(BaseModel):
+    """Authored rules for creating and linking nodes of one type."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preferred_relationships: List[ConventionRule] = Field(
+        default_factory=list, max_length=MAX_CONVENTION_RULES
+    )
+    quality: List[ConventionRule] = Field(
+        default_factory=list, max_length=MAX_CONVENTION_RULES
+    )
+    naming: List[ConventionRule] = Field(
+        default_factory=list, max_length=MAX_CONVENTION_RULES
+    )
+    avoid: List[ConventionRule] = Field(
+        default_factory=list, max_length=MAX_CONVENTION_RULES
+    )
+
+
 class NodeTypeConfig(BaseModel):
     """Configuration for a single node type."""
 
@@ -163,6 +199,22 @@ class NodeTypeConfig(BaseModel):
     # (ADR 0008 section 7).
     allows_attachments: bool = False
     shape: Optional[ShapeName] = None
+    conventions: Optional[TypeConventionsConfig] = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_conventions(self, handler):
+        # Dumps of profiles without conventions stay as they were; the
+        # graph-semantics skill digests them.
+        data = handler(self)
+        if self.conventions is None and isinstance(data, dict):
+            data.pop("conventions", None)
+        return data
+
+    def authored_conventions(self) -> Dict[str, List[str]]:
+        """The non-empty authored rule lists, ``{}`` when there are none."""
+        if self.conventions is None:
+            return {}
+        return self.conventions.model_dump(exclude_defaults=True)
 
 
 class RelationshipTypeConfig(BaseModel):
@@ -707,6 +759,17 @@ class ConfigLoader:
             try:
                 NodeTypeConfig.model_validate(entry)
             except ValidationError as exc:
+                if all(err["loc"][:1] == ("conventions",) for err in exc.errors()):
+                    # Optional guidance: a bad rule must not drop the type.
+                    logger.warning(
+                        "Ignoring invalid schema.node_types[%r].conventions: %s",
+                        type_name,
+                        exc,
+                    )
+                    valid[type_name] = {
+                        k: v for k, v in entry.items() if k != "conventions"
+                    }
+                    continue
                 logger.warning(
                     "Skipping invalid schema.node_types[%r]%s: %s",
                     type_name,
@@ -1006,6 +1069,11 @@ def get_schema() -> Dict[str, Any]:
                 "labels": cfg.labels,
                 "context_menu": cfg.context_menu,
                 "allows_attachments": cfg.allows_attachments,
+                **(
+                    {"conventions": conventions}
+                    if (conventions := cfg.authored_conventions())
+                    else {}
+                ),
             }
             for name, cfg in schema.node_types.items()
         },

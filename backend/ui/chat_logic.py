@@ -1717,7 +1717,7 @@ class ChatProcessor:
             },
             {
                 "name": "get_type_conventions",
-                "description": "Get a node type's conventions: relationships the schema allows and the graph's common patterns (relationship types per type pair, existing subtypes, name patterns, field completeness). Check it before creating or linking nodes of a type.",
+                "description": "Get a node type's conventions: relationships the schema allows and the graph's common patterns (relationship types per type pair, existing subtypes, name patterns, field completeness), plus the profile's authored rules ('authored'), which take precedence. Check it before creating or linking nodes of a type.",
                 "input_schema": {
                     "type": "object",
                     "properties": {
