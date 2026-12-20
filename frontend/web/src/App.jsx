@@ -2537,19 +2537,20 @@ function App() {
   const historyQueueRef = useRef(null);
   if (!historyQueueRef.current) historyQueueRef.current = createHistoryReplayQueue();
   const replaySessionAction = useCallback(
-    (redo = false) =>
+    (redo = false, activityId = undefined) =>
       historyQueueRef.current(async () => {
         const targetId = sessionId;
         try {
           annotationSchedulerRef.current.clearPending();
           if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
           autoSaveTimerRef.current = null;
-          await replayCanvasHistory({
+          return await replayCanvasHistory({
             sessionId: targetId,
             snapshot: () => new Promise((resolve) => requestSessionSnapshot(resolve)),
             getSync: () => syncRef.current,
             replay: redo ? api.redoSessionAction : api.undoSessionAction,
             clientId: api.getClientId(),
+            activityId,
           });
         } catch (err) {
           showNotification(
@@ -2563,6 +2564,11 @@ function App() {
   );
   const handleSessionUndo = useCallback(() => replaySessionAction(), [replaySessionAction]);
   const handleSessionRedo = useCallback(() => replaySessionAction(true), [replaySessionAction]);
+  // The chat's undo link: one named activity entry, e.g. the assistant's.
+  const handleUndoActivity = useCallback(
+    (activityId) => replaySessionAction(false, activityId),
+    [replaySessionAction]
+  );
   // Keyboard callbacks are fire-and-forget; the shared path reports failures.
   const shortcutUndo = useCallback(() => {
     handleSessionUndo().catch(() => {});
@@ -4331,6 +4337,7 @@ function App() {
   const shellProps = {
     flushBeforeCapture,
     getCaptureState,
+    onUndoActivity: handleUndoActivity,
     graphName: stats?.federation?.local_graph_name,
     writeModeProps:
       sessionId !== settlingStartId

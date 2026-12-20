@@ -116,6 +116,7 @@ function MobileShell({
   onSaveView,
   flushBeforeCapture,
   getCaptureState,
+  onUndoActivity,
   onCreateGroup,
   onCreateActiveKnowledgeCollection,
   llmAvailable,
@@ -410,6 +411,7 @@ function MobileShell({
             collectionShortName={akcShortName || undefined}
             flushBeforeCapture={flushBeforeCapture}
             getCaptureState={getCaptureState}
+            onUndoActivity={onUndoActivity}
           />
         </BottomSheet>
       )}

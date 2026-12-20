@@ -1035,6 +1035,14 @@ are. Positions, group boxes and notes are part of the session, not the graph,
 and you can move or remove them afterwards like any you made yourself. Unlike marks,
 they stay when you refresh the page.
 
+A reply that moved nodes or created, changed or deleted a group box or note has
+a small **Undo** link under it. It reverts that reply's changes, and only
+those, through the same session undo as the activity panel: everyone with the
+session open sees them reverted. If you or someone else has changed the same
+item since, the link is disabled with the reason instead of overwriting that
+later change. Nodes the assistant added stay in the view; any it placed that
+had no position before go back to the view's origin.
+
 ### 4.6 Document upload
 
 Click the **Upload** button (paperclip icon) in the chat input area to upload a
@@ -1354,7 +1362,9 @@ a layer change, distinct from locking or unlocking it.
 
 - **Undo** appears only on *your own* most recent undoable action — you can
   never undo someone else's change. The same action is also available as
-  **Undo my last action** above the list.
+  **Undo my last action** above the list. The one exception is the AI
+  assistant's changes (marked *via MCP*): the **Undo** link on the assistant's
+  chat reply reverts them.
 - If the item you are trying to undo has changed since (someone else edited it,
   or you did something else to it first), undo fails with a clear conflict
   message instead of silently overwriting that later change.

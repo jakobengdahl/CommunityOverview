@@ -86,6 +86,21 @@ describe('ChatPanel conversation state', () => {
     window.removeEventListener('request-save-view', listener);
   });
 
+  it("offers undo of exactly the reply's session activity entries", async () => {
+    resetStore();
+    const onUndoActivity = vi.fn(async () => ({ revision: 2 }));
+    global.fetch.mockResolvedValueOnce(
+      streamed({
+        content: 'Arranged',
+        toolResult: { session_view_changed: true, session_activity_ids: ['entry-1'] },
+      })
+    );
+    render(<ChatPanel onUndoActivity={onUndoActivity} />);
+    await send('arrange');
+    fireEvent.click(await screen.findByRole('button', { name: en.chat.undo_aria }));
+    await waitFor(() => expect(onUndoActivity).toHaveBeenCalledWith('entry-1'));
+  });
+
   it('sends turn 2 exactly as the checked-in fixture after a selection and a cancelled delete', async () => {
     const agency = { id: 'n1', type: 'Actor', name: 'Agency' };
     resetStore({ nodes: [agency], selectedGraphNodes: [agency] });
