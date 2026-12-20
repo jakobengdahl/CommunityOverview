@@ -155,6 +155,24 @@ def test_relative_path_resolves_against_the_graph_directory():
     assert config.get_embeddings_path() == Path("/data/vectors.bin")
 
 
+@pytest.mark.parametrize(
+    ("graph_file", "base"),
+    [("package.json", ""), ("data/x/graph.json", ""), ("absent.json", "backend")],
+)
+def test_relative_graph_file_resolves_against_the_checkout_not_cwd(
+    tmp_path, monkeypatch, graph_file, base
+):
+    """Repo root when the file exists there or the path holds `data/`, else
+    `backend/`; never the working directory."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "absent.json").touch()
+    repo_root = Path(__file__).resolve().parents[3]
+
+    resolved = AppConfig(graph_file=graph_file).get_graph_path().resolve()
+
+    assert resolved == repo_root / base / graph_file
+
+
 def test_configured_path_reaches_the_graph_storage():
     with tempfile.TemporaryDirectory() as tmpdir:
         graph_file = os.path.join(tmpdir, "graph.json")
