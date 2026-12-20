@@ -2585,7 +2585,9 @@ class SessionStore:
 
         session.seq += 1
         session.updated_at = _now_iso()
-        if op_type in _STAGED_CONTENT_OPS:
+        # Per op, not only at serialisation: a batch that adds and then
+        # removes content before its one persist still held content.
+        if op_type in _STAGED_CONTENT_OPS or _has_content(state):
             session.content_seen = True
         applied["op"] = op_type
         applied["seq"] = session.seq

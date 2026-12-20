@@ -59,8 +59,9 @@ async def test_only_sessions_that_never_held_content_go_once_idle_past_retention
     empty = manager.create_session()
     filled = manager.create_session()
     _add_nodes(manager, filled, ["a"])
+    # Added and removed within one batch, before its single persist.
     emptied = manager.create_session()
-    _add_nodes(manager, emptied, ["a"])
+    manager.store.apply_state_op(emptied, {"op": "nodes_added", "node_ids": ["a"]})
     manager.store.apply_state_op(emptied, {"op": "nodes_removed", "node_ids": ["a"]})
     manager.store.persist(emptied)
     staging = manager.create_session(write_mode="staged")
@@ -80,19 +81,28 @@ async def test_only_sessions_that_never_held_content_go_once_idle_past_retention
 
 
 @pytest.mark.asyncio
-async def test_opening_restarts_the_idle_clock_unless_a_write_holds_the_session():
+@pytest.mark.parametrize("via", ["open", "disconnect"])
+async def test_opening_or_leaving_restarts_the_idle_clock_unless_a_write_holds_it(via):
     manager = SessionManager(SessionStore(InMemorySessionPersistenceBackend()))
     session = manager.create_session()
+
+    def mark():
+        if via == "open":
+            return manager.mark_opened(session.id)
+        manager.presence.join(session.id, "browser-1", None)
+        manager.leave_presence(session.id, "browser-1")
+        return manager.get_session(session.id).opened_at is not None
+
     # A write in flight holds the session: its half-applied state is not saved.
     async with manager._lock(session.id):
-        assert manager.mark_opened(session.id) is False
+        assert mark() is False
     with (
         patch("backend.core.session_store._now_iso", return_value=_iso_in(20)),
         patch(
             "backend.core.session_store.time.time", return_value=time.time() + 20 * HOUR
         ),
     ):
-        assert manager.mark_opened(session.id) is True
+        assert mark() is True
 
     assert await _cleanup(manager, 25) == 0
     assert await _cleanup(manager, 45) == 1

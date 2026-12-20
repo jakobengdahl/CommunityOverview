@@ -2006,11 +2006,12 @@ class SessionManager:
         ``OPENED_MARK_INTERVAL_SECONDS``, and only for a session cleanup could
         remove. Skipped while a write holds the session: saving its
         half-applied state would store a seq nobody was sent."""
+        return self._mark_opened(session_id, OPENED_MARK_INTERVAL_SECONDS)
+
+    def _mark_opened(self, session_id: str, every_seconds: float) -> bool:
         if self._lock(session_id).locked() or self.store.is_writing(session_id):
             return False
-        return self.store.mark_opened(
-            session_id, every_seconds=OPENED_MARK_INTERVAL_SECONDS
-        )
+        return self.store.mark_opened(session_id, every_seconds=every_seconds)
 
     @routed(WRITE)
     async def delete_if_unused(self, session_id: str, idle_before: str) -> bool:
@@ -3803,6 +3804,13 @@ class SessionManager:
             self.bus.publish(
                 session_id, {"type": "presence_left", "client_id": client_id}
             )
+        # Presence protects a session only while someone is connected, so a
+        # viewer leaving restarts the idle clock of empty-session cleanup.
+        # Best effort: a failed mark never fails the disconnect.
+        try:
+            self._mark_opened(session_id, 0)
+        except Exception:
+            logger.warning("could not mark session %s opened", session_id)
 
     def library_revision(self) -> Optional[int]:
         """The shape library revision, or ``None`` when it cannot be read.
