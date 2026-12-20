@@ -477,6 +477,7 @@ function GraphCanvasInner({
   onExpand,
   onEdit,
   onViewNodeHistory,
+  onCopyNodeLink,
   onDelete,
   onHide,
   onHideMultiple,
@@ -535,6 +536,8 @@ function GraphCanvasInner({
   // provenance names another graph; ordinary double-click is unaffected.
   onTeleportToSourceGraph,
   focusNodeId = null,
+  // Also make focusNodeId the sole selection once it is drawn.
+  focusSelect = false,
   onFocusComplete,
   createGroupSignal = 0,
   saveViewSignal = 0,
@@ -686,6 +689,7 @@ function GraphCanvasInner({
     selectSameType: 'Select all nodes of the same type',
     selectRelated: 'Select related nodes',
     viewHistory: 'View change history',
+    copyNodeLink: 'Copy link to this card',
     organize: 'Organize',
     autoTidy: 'Auto-tidy',
     organizeCluster: 'Cluster',
@@ -5655,11 +5659,21 @@ function GraphCanvasInner({
         duration: 800,
       });
     }
+    if (focusSelect && targetNode) {
+      // Only when the selection differs: the change re-runs this effect.
+      const deselects = nodes.filter((n) => n.selected && n.id !== focusNodeId);
+      if (deselects.length || !targetNode.selected) {
+        onNodesChange([
+          ...deselects.map((n) => ({ id: n.id, type: 'select', selected: false })),
+          { id: focusNodeId, type: 'select', selected: true },
+        ]);
+      }
+    }
     const timer = setTimeout(() => {
       onFocusComplete?.();
     }, 900);
     return () => clearTimeout(timer);
-  }, [focusNodeId, nodes, setCenter, onFocusComplete]);
+  }, [focusNodeId, focusSelect, nodes, setCenter, onNodesChange, onFocusComplete]);
 
   // Every annotation type is wrapped; `custom` (a graph node) deliberately is
   // not. A graph node failing to render is a defect that should be loud, and
@@ -6235,6 +6249,7 @@ function GraphCanvasInner({
           selectNodesByType={selectNodesByType}
           onSelectRelated={selectRelatedNodes}
           onViewHistory={onViewNodeHistory}
+          onCopyLink={onCopyNodeLink}
           dimmedNodeIds={dimmedNodeIds}
           dimmedEdgeIds={dimmedEdgeIds}
           graphEdges={inputEdges}

@@ -324,6 +324,7 @@ const useGraphStore = create((set, get) => ({
   // clearVisualization on the line before — so they have already bumped here.
   canvasBaselineEpoch: 0,
   focusNodeId: null, // Node ID to zoom/pan to
+  focusSelect: false, // Whether the canvas also selects focusNodeId
   // Session-scoped, newest-first trail of nodes added to the visualization or
   // navigated to, so the user can jump back through what happened. Distinct from
   // the backend graph-mutation log (ActivityDrawer's Graph tab) and from the canvas
@@ -1048,18 +1049,19 @@ const useGraphStore = create((set, get) => ({
   // choke point (search results, guided steps, and the node-trail panel all use
   // it), so navigating to a node records a visit on the trail. clearFocusNode
   // only lowers the transient signal and is not a navigation, so it records
-  // nothing.
-  setFocusNodeId: (nodeId) =>
+  // nothing. `select` also makes the node the canvas selection (a ?node= link).
+  setFocusNodeId: (nodeId, { select = false } = {}) =>
     set((state) => {
-      if (!nodeId) return { focusNodeId: nodeId };
+      if (!nodeId) return { focusNodeId: nodeId, focusSelect: false };
       const stored = state.nodes.find((n) => n.id === nodeId);
       const entry = { id: nodeId, ...navNameType(stored, nodeId), action: 'visited' };
       return {
         focusNodeId: nodeId,
+        focusSelect: select,
         navHistory: appendNavEntries(state.navHistory, [entry], new Date().toISOString()),
       };
     }),
-  clearFocusNode: () => set({ focusNodeId: null }),
+  clearFocusNode: () => set({ focusNodeId: null, focusSelect: false }),
   clearNavHistory: () => set({ navHistory: [] }),
 
   // Expert agent actions

@@ -8,9 +8,15 @@ import useGraphStore from '../store/graphStore';
  * store's `nodes`, `hiddenNodeIds`, `addNodesToVisualization`,
  * `publishMembership` and `setFocusNodeId` at the pick. `isCurrent()` turns
  * false once a newer pick supersedes this one, whose late edges and focus are
- * then dropped. Resolves when the pick is settled.
+ * then dropped. `focus` also centres a card new to the view once drawn.
+ * Resolves when the pick is settled.
  */
-export async function showNodeOnCanvas(node, state, isCurrent = () => true) {
+export async function showNodeOnCanvas(
+  node,
+  state,
+  isCurrent = () => true,
+  { focus = false } = {}
+) {
   const { nodes, hiddenNodeIds, addNodesToVisualization, publishMembership, setFocusNodeId } =
     state;
   const existsInViz = nodes.some((n) => n.id === node.id);
@@ -27,8 +33,12 @@ export async function showNodeOnCanvas(node, state, isCurrent = () => true) {
   }
   // Add node and fetch edges connecting it to existing visualization nodes.
   // Placed in the middle of the view and revealed there, so no focus move
-  // follows.
-  publishMembership('nodes_added', [node.id], { nodes: [node], placeNear: 'view' });
+  // follows unless asked for.
+  publishMembership('nodes_added', [node.id], {
+    nodes: [node],
+    placeNear: 'view',
+    onDrawn: focus ? () => isCurrent() && setFocusNodeId(node.id) : null,
+  });
   try {
     const related = await api.getRelatedNodes(node.id, { depth: 1 });
     if (!isCurrent()) return;

@@ -48,7 +48,9 @@ import { useViewportMode } from './hooks/useViewportMode';
 import { useFullscreenCanvas } from './hooks/useFullscreenCanvas';
 import FullscreenExitButton from './components/FullscreenExitButton';
 import { decideClearAction } from './utils/clearBoard';
-import { sessionShareUrl } from './utils/sessionShareUrl';
+import { nodeShareUrl, sessionShareUrl } from './utils/sessionShareUrl';
+import { openUrlFocusNode } from './utils/urlFocusNode';
+import { showNodeOnCanvas } from './utils/showNodeOnCanvas';
 import { dropIntoFreshSession, receiveRemoteSessionDeleted } from './utils/sessionLifecycle';
 import {
   agentCreateToCanvas,
@@ -142,6 +144,18 @@ function reflectSessionUrl(id) {
   }
 }
 
+// A consumed ?node= is dropped, so neither a reload nor a later session switch
+// opens the card again.
+function clearUrlFocusNode() {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('node');
+    window.history.replaceState({}, '', url);
+  } catch {
+    // ignore — URL reflection is best-effort
+  }
+}
+
 function App() {
   const akcShortName = _akcShortName;
   const {
@@ -188,6 +202,7 @@ function App() {
     presentation,
     setConfig,
     focusNodeId,
+    focusSelect,
     clearFocusNode,
     setFocusNodeId,
     setGuideSearchInput,
@@ -1746,34 +1761,41 @@ function App() {
     t,
   });
 
-  // Arrive from a teleport: ?node=<id> focuses that node, and ?from_graph
-  // names where the visitor came from. This is the receiving half of the
-  // navigation contract whose outbound half handleTeleportToSourceGraph
-  // builds — the parameter names live in backend/federation/teleport.py, so a
-  // route this app hands out is one it can also consume.
+  // ?node=<id> opens that card: a shared card link (with ?session=, or alone
+  // in a fresh session) or an arrival from a teleport, where ?from_graph names
+  // where the visitor came from. The teleport parameter names live in
+  // backend/federation/teleport.py, so a route this app hands out is one it
+  // can also consume.
   useEffect(() => {
     if (!stats || urlFocusNodeLoadedRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const focusId = params.get('node');
     if (!focusId) return;
     urlFocusNodeLoadedRef.current = true;
+    clearUrlFocusNode();
     const searchContext = params.get('q');
     const fromGraph = params.get('from_graph');
     const startingSession = sessionIdRef.current;
-    (async () => {
-      try {
-        await urlSessionBootstrapRef.current;
-        if (sessionIdRef.current !== startingSession) return;
-        const result = await api.getNodeDetails(focusId);
-        if (!result?.success || !result.node) {
-          showNotification('info', t('federation.teleport_focus_not_found'));
-          return;
-        }
-        publishMembership('nodes_added', [result.node.id], {
-          nodes: [result.node],
-          edges: result.edges || [],
-          onDrawn: () => setFocusNodeId(result.node.id),
-        });
+    const isCurrent = () => sessionIdRef.current === startingSession;
+    openUrlFocusNode({
+      nodeId: focusId,
+      sessionBootstrap: urlSessionBootstrapRef.current,
+      isCurrent,
+      getNodeDetails: api.getNodeDetails,
+      onNotFound: () => showNotification('info', t('node_link.not_found')),
+      showNode: async (node) => {
+        const state = useGraphStore.getState();
+        setDetailNode({ id: node.id, data: node });
+        await showNodeOnCanvas(
+          node,
+          { ...state, setFocusNodeId: (id) => state.setFocusNodeId(id, { select: true }) },
+          isCurrent,
+          { focus: true }
+        );
+      },
+    })
+      .then((node) => {
+        if (!node) return;
         // Carry the sender's search text into the search box so the visitor
         // lands on the node without losing what they were looking for.
         if (searchContext) {
@@ -1782,12 +1804,9 @@ function App() {
         if (fromGraph) {
           showNotification('info', t('federation.teleport_returned_from', { graph: fromGraph }));
         }
-      } catch (err) {
-        console.error('[App] Failed to focus node from URL:', err);
-        showNotification('info', t('federation.teleport_focus_not_found'));
-      }
-    })();
-  }, [stats, publishMembership, setFocusNodeId, setGuideSearchInput, showNotification, t]);
+      })
+      .catch((err) => console.error('[App] Failed to open the linked card:', err));
+  }, [stats, setDetailNode, setGuideSearchInput, showNotification, t]);
 
   useEffect(() => {
     const syncOfflineState = () => setIsOffline(window.navigator?.onLine === false);
@@ -3510,8 +3529,9 @@ function App() {
   );
 
   // `notify: false` lets a caller confirm the copy itself (the header button).
+  // `nodeId` makes it a link to that card in the session.
   const handleCopySessionLink = useCallback(
-    async (targetId, { notify = true } = {}) => {
+    async (targetId, { notify = true, nodeId = null } = {}) => {
       let link;
       try {
         ({ session_url: link } = await api.getSession(targetId));
@@ -3522,6 +3542,7 @@ function App() {
       // The server only knows its public URL when one is configured; otherwise
       // the address this app was opened at is the best shareable link.
       link ||= sessionShareUrl(targetId);
+      if (nodeId) link = nodeShareUrl(link, nodeId);
       try {
         await navigator.clipboard.writeText(link);
       } catch {
@@ -3535,10 +3556,17 @@ function App() {
           document.body.removeChild(el);
         }
       }
-      if (notify) showNotification('success', t('sessions.link_copied'));
+      if (notify) {
+        showNotification('success', t(nodeId ? 'node_link.copied' : 'sessions.link_copied'));
+      }
       return true;
     },
     [showNotification, t]
+  );
+
+  const handleCopyNodeLink = useCallback(
+    (nodeId) => handleCopySessionLink(sessionId, { nodeId }),
+    [handleCopySessionLink, sessionId]
   );
 
   // Mint a pulse-trigger token for the live session and copy the external
@@ -4379,7 +4407,9 @@ function App() {
           onSelectionChange={handleSelectionChange}
           onNodeDoubleClick={fullscreenCanvasActive ? undefined : handleNodeDoubleClick}
           onViewNodeHistory={handleViewNodeHistory}
+          onCopyNodeLink={handleCopyNodeLink}
           focusNodeId={focusNodeId}
+          focusSelect={focusSelect}
           onFocusComplete={clearFocusNode}
           createGroupSignal={createGroupSignal}
           annotationToolRequest={annotationToolRequest}
@@ -4455,6 +4485,7 @@ function App() {
             selectSameType: t('context_menu.select_same_type'),
             selectRelated: t('context_menu.select_related'),
             viewHistory: t('context_menu.view_history'),
+            copyNodeLink: t('context_menu.copy_node_link'),
             organize: t('context_menu.organize'),
             autoTidy: t('context_menu.auto_tidy'),
             organizeCluster: t('context_menu.organize_cluster'),
@@ -4857,6 +4888,7 @@ function App() {
         closeEditingNode={closeEditingNode}
         detailNode={detailNode}
         closeDetailNode={closeDetailNode}
+        onCopyNodeLink={handleCopyNodeLink}
         akcShortName={akcShortName}
         akcConfig={akcConfig}
         akcIntroShown={akcIntroShown}

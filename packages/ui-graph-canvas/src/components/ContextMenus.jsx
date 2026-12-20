@@ -409,6 +409,7 @@ export function NodeContextMenu({
   selectNodesByType,
   onSelectRelated,
   onViewHistory,
+  onCopyLink,
   dimmedNodeIds = [],
   dimmedEdgeIds = [],
   graphEdges = [],
@@ -563,6 +564,18 @@ export function NodeContextMenu({
           }}
         >
           🕘 {cml.viewHistory}
+        </button>
+      )}
+      {onCopyLink && (
+        <button
+          type="button"
+          data-menu-item="root"
+          onClick={() => {
+            onCopyLink(menu.node.id);
+            onClose();
+          }}
+        >
+          🔗 {cml.copyNodeLink}
         </button>
       )}
       {(() => {

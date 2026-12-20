@@ -1,3 +1,4 @@
+// covers: frontend/web/src/store/graphStore.js
 import { describe, it, expect, beforeEach } from 'vitest';
 import useGraphStore, { appendNavEntries } from './graphStore';
 
@@ -219,6 +220,16 @@ describe('graphStore navHistory recording', () => {
       setFocusNodeId('b');
     }
     expect(useGraphStore.getState().navHistory.map((r) => r.id)).toEqual(['b', 'a', 'c']);
+  });
+
+  it('asks the canvas to select a focused node only when told to, until focus clears', () => {
+    const store = useGraphStore.getState();
+    store.setFocusNodeId('a', { select: true });
+    expect(useGraphStore.getState().focusSelect).toBe(true);
+    store.clearFocusNode();
+    expect(useGraphStore.getState().focusSelect).toBe(false);
+    store.setFocusNodeId('a');
+    expect(useGraphStore.getState().focusSelect).toBe(false);
   });
 
   it('does not record anything when focus is cleared via setFocusNodeId(null)', () => {

@@ -27,6 +27,7 @@ function AppDialogs({
   closeEditingNode,
   detailNode,
   closeDetailNode,
+  onCopyNodeLink,
   // AKC intro overlay
   akcShortName,
   akcConfig,
@@ -116,6 +117,7 @@ function AppDialogs({
           node={detailNode}
           initialView={detailNode.view}
           onClose={closeDetailNode}
+          onCopyLink={onCopyNodeLink}
           onEdit={(nodeId, nodeData) => {
             closeDetailNode();
             onEdit(nodeId, nodeData);

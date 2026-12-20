@@ -806,6 +806,20 @@ describe('GraphCanvas', () => {
     );
   });
 
+  it('makes a focused node the sole selection only when focusSelect is set', () => {
+    const { rerender } = render(
+      <GraphCanvas nodes={sampleNodes} edges={sampleEdges} focusNodeId="node-2" />
+    );
+    expect(hoisted.onNodesChange).not.toHaveBeenCalled();
+
+    rerender(
+      <GraphCanvas nodes={sampleNodes} edges={sampleEdges} focusNodeId="node-2" focusSelect />
+    );
+    expect(hoisted.onNodesChange).toHaveBeenCalledWith([
+      { id: 'node-2', type: 'select', selected: true },
+    ]);
+  });
+
   it('selects same-type nodes that were not part of the original selection', () => {
     const nodes = [
       { id: 'node-1', name: 'Actor 1', type: 'Actor' },

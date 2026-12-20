@@ -73,7 +73,7 @@ function renderNodeTypePermissions(perms) {
   );
 }
 
-function NodeDetailDialog({ node, onClose, onEdit, initialView = 'details' }) {
+function NodeDetailDialog({ node, onClose, onEdit, onCopyLink, initialView = 'details' }) {
   const { getNodeColor, schema } = useGraphStore();
   const { t } = useI18n();
   const [view, setView] = useState(initialView === 'history' ? 'history' : 'details');
@@ -301,6 +301,11 @@ function NodeDetailDialog({ node, onClose, onEdit, initialView = 'details' }) {
           <button className="secondary" onClick={onClose}>
             {t('detail.close')}
           </button>
+          {onCopyLink && (
+            <button className="secondary" onClick={() => onCopyLink(node.id)}>
+              {t('detail.copy_link')}
+            </button>
+          )}
           {onEdit && view === 'details' && (
             <button className="primary" onClick={() => onEdit(node.id, data)}>
               {t('detail.edit')}

@@ -8,3 +8,10 @@ export function sessionShareUrl(id, location = window.location) {
   url.searchParams.set('session', id);
   return url.toString();
 }
+
+/** A session link that also opens one card: the `?node=` an app load reads. */
+export function nodeShareUrl(sessionLink, nodeId) {
+  const url = new URL(sessionLink);
+  url.searchParams.set('node', nodeId);
+  return url.toString();
+}
