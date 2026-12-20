@@ -9,9 +9,10 @@ Each entry has three parts:
 - ``hints``: a few compact suggestions derived from ``usage``, each with a
   ``kind``, a ``key`` and ``source: "generated"``.
 
-``conventions_for_type`` is the merge point for authored conventions (from
-the schema): an authored hint replaces the generated hint with the same
-``kind`` and ``key``, so authored wins on conflict.
+A type with authored conventions in the schema also has ``authored``: its
+non-empty rule lists, placed before ``hints``. Authored rules win on
+conflict: authored ``naming`` drops the generated ``name_pattern`` hint and
+authored ``preferred_relationships`` the generated ``relationship`` hints.
 """
 
 import copy
@@ -285,16 +286,30 @@ def generated_hints(usage):
     return hints[:MAX_HINTS]
 
 
+# Generated hint kinds an authored rule list replaces.
+AUTHORED_OVERRIDES = {
+    "naming": "name_pattern",
+    "preferred_relationships": "relationship",
+}
+
+
 def conventions_for_type(schema, usage, node_type):
     entry_usage = usage.get(node_type)
-    return {
+    config = schema.get("node_types", {}).get(node_type, {})
+    authored = copy.deepcopy(config.get("conventions") or {})
+    replaced = {AUTHORED_OVERRIDES[k] for k in authored if k in AUTHORED_OVERRIDES}
+    entry = {
         "node_type": node_type,
         "schema": schema_conventions(schema, node_type),
         # A copy: ``usage`` may be the cache's, shared by every caller.
         "usage": copy.deepcopy(entry_usage) if entry_usage else {"node_count": 0},
-        # Authored conventions merge here (see the module docstring).
-        "hints": generated_hints(entry_usage),
     }
+    if authored:
+        entry["authored"] = authored
+    entry["hints"] = [
+        h for h in generated_hints(entry_usage) if h["kind"] not in replaced
+    ]
+    return entry
 
 
 def digest(schema, usage, node_type=None):

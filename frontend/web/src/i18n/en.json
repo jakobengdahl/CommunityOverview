@@ -1361,6 +1361,10 @@
     "hint_incoming": "{share}% are linked by {relationship} from {other}",
     "hint_subtypes": "Existing subtypes: {subtypes}",
     "hint_name_pattern": "{share}% of names follow “{pattern}”, e.g. “{example}”",
+    "authored_preferred_relationships": "Relationships: {rule}",
+    "authored_naming": "Naming: {rule}",
+    "authored_quality": "Quality: {rule}",
+    "authored_avoid": "Avoid: {rule}",
     "patterns": {
       "acronym_dash_name": "ACRONYM - Name",
       "name_paren_acronym": "Name (ACRONYM)",
