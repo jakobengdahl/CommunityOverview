@@ -1392,10 +1392,8 @@ def adopt_federated_node(
         # hold only references, as on any other create.
         agent_modes.set_default_mode(local_node)
         agent_modes.check_write(None, local_node)
-        with storage.write_lock:
-            system_node_rules.check_write(
-                None, local_node, list(storage.nodes.values())
-            )
+        # The short_name is checked against the graph again where it is written.
+        system_node_rules.check_write(None, local_node)
     except (
         SkillNodeLocked,
         agent_modes.AgentModeError,
@@ -1486,14 +1484,25 @@ def adopt_federated_node(
 
     if before_nodes_added is not None:
         before_nodes_added([node.id for node in nodes_to_add])
-    try:
-        result = storage.add_nodes(
-            nodes_to_add, [lineage_edge], event_context=event_context
-        )
-    except EntityRevisionConflict as e:
-        return _create_conflict_result(e, added_node_ids=[], added_edge_ids=[])
-    except _WRITE_ERRORS as e:
-        return write_error_result(e, added_node_ids=[], added_edge_ids=[])
+    with ExitStack() as held:
+        if local_node.type_str == "ActiveKnowledgeCollection":
+            # Checked and written under one hold, as add_nodes does.
+            held.enter_context(storage.node_lifecycle_lock)
+            held.enter_context(storage.write_lock)
+            try:
+                system_node_rules.check_write(
+                    None, local_node, list(storage.nodes.values())
+                )
+            except system_node_rules.SystemNodeInvalid as e:
+                return write_error_result(e, added_node_ids=[], added_edge_ids=[])
+        try:
+            result = storage.add_nodes(
+                nodes_to_add, [lineage_edge], event_context=event_context
+            )
+        except EntityRevisionConflict as e:
+            return _create_conflict_result(e, added_node_ids=[], added_edge_ids=[])
+        except _WRITE_ERRORS as e:
+            return write_error_result(e, added_node_ids=[], added_edge_ids=[])
 
     if on_nodes_landed is not None:
         on_nodes_landed(

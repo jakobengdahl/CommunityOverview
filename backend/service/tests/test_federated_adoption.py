@@ -757,3 +757,49 @@ def test_adoption_quarantines_attachments_of_reused_reference_id(tmp_path):
     assert store.list(NS, node_id) == []
     (target,) = (store.root / hashed_key(NS) / ".quarantine").iterdir()
     assert (target / "blobs" / orphan.id).read_bytes() == b"hello"
+
+
+def test_adoption_checks_and_writes_a_short_name_in_one_hold(tmp_path, monkeypatch):
+    import threading
+
+    service = _service_with_cached_federated_node(
+        tmp_path,
+        source_node={
+            "id": "r",
+            "type": "ActiveKnowledgeCollection",
+            "name": "R",
+            "metadata": {"short_name": "kiosk"},
+        },
+    )
+    other = {"id": "b", "type": "ActiveKnowledgeCollection", "name": "b"}
+    assert service.add_nodes([{**other, "metadata": {"short_name": "other"}}], [])[
+        "success"
+    ]
+    storage = service.storage
+    original = storage.add_nodes
+    rename = {}
+
+    def add_nodes(*args, **kwargs):
+        # A rename runs while the adoption sits between its check and write.
+        rename["thread"] = threading.Thread(
+            target=lambda: rename.update(
+                result=service.update_node(
+                    "b", {"metadata": {"short_name": "kiosk"}}, metadata_merge=True
+                )
+            )
+        )
+        rename["thread"].start()
+        rename["thread"].join(timeout=0.5)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(storage, "add_nodes", add_nodes)
+    adopted = service.adopt_federated_node("federated::esam-main::r")
+    rename["thread"].join()
+    assert [adopted["success"], rename["result"]["success"]].count(True) == 1
+    names = [
+        n.metadata["short_name"]
+        for n in storage.nodes.values()
+        if n.type_str == "ActiveKnowledgeCollection"
+        and not n.metadata.get("is_federated_reference")
+    ]
+    assert sorted(names) == sorted(set(names))
