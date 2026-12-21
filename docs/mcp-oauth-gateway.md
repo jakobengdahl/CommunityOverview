@@ -75,22 +75,19 @@ The change takes effect within a few seconds (no redeployment needed).
 | `TEST_USERS` | Yes | Comma-separated allowed emails, e.g. `a@gmail.com,b@scb.se` |
 | `UPSTREAM_MCP_BASE_URL` | Yes | URL of the CommunityOverview instance, e.g. `https://communityoverview-esam-prod-xxx.run.app` |
 | `PUBLIC_BASE_URL` | Yes | Public URL of this gateway, e.g. `https://mcp.esam.communityoverview.example.com` |
-| `GATEWAY_REDIRECT_URIS` | Yes¹ | Comma-separated exact redirect URIs the gateway may send authorization codes to, e.g. `https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect`. A ChatGPT connector that shows a per-connector `https://chatgpt.com/connector/oauth/{callback_id}` callback needs that exact URI added. |
-| `ALLOWED_REDIRECT_ORIGINS` | No¹ | **Deprecated**, read only while `GATEWAY_REDIRECT_URIS` is unset: comma-separated `scheme://host[:port]` prefixes, matched on origin rather than on the exact URI. |
-| `GATEWAY_ALLOW_LOOPBACK` | No | `true` allows RFC 8252 loopback redirect URIs (`localhost`, `127.0.0.1`, `::1`, any port) for Claude Code and local tooling. Defaults to `true` while only `ALLOWED_REDIRECT_ORIGINS` is set (unchanged behaviour) and to `false` once `GATEWAY_REDIRECT_URIS` is set. |
+| `GATEWAY_REDIRECT_URIS` | Yes | Comma-separated exact redirect URIs the gateway may send authorization codes to, e.g. `https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect`. Scheme, host, port, path and query are compared character for character. A ChatGPT connector that shows a per-connector `https://chatgpt.com/connector/oauth/{callback_id}` callback needs that exact URI added. Without it the gateway refuses to start. |
+| `GATEWAY_ALLOW_LOOPBACK` | No | `true` lets RFC 8252 loopback redirect URIs for Claude Code and local tooling use any port. Without it a loopback entry of `GATEWAY_REDIRECT_URIS` still matches exactly, port included. With it a loopback URI may use any numeric port but must otherwise equal a loopback entry of `GATEWAY_REDIRECT_URIS`, e.g. `http://localhost/callback` (`127.0.0.1` and `::1` need their own entry). With the flag on and no such entry the gateway refuses to start. Default `false`. |
 | `GATEWAY_ACCEPT_UNKNOWN_CLIENTS` | No | Default `true`: `/authorize` accepts a `client_id` with no registration, checking `redirect_uri` against the operator list only. DCR registrations live in process memory, so a restart forgets them; turning this off makes connectors fail to re-authorize after a restart until registrations move to a shared store. A registered client is always held to its own `redirect_uris`. |
 | `GATEWAY_API_KEY` | No | Optional static bearer token for scripts. Its requests never carry a core assertion, so it cannot be combined with `GATEWAY_CORE_ASSERTION=true` (the gateway refuses to start). |
 | `GATEWAY_CORE_ASSERTION` | No | `true` sends the upstream a signed assertion of the user on every proxied request (see [User identity at the core](#user-identity-at-the-core)). Default `false`. |
 | `GATEWAY_CORE_AUDIENCE` | With assertions | The `aud` of the core assertion; must equal the core's `MCP_GATEWAY_AUDIENCE`. |
 | `GW_SIGNING_KEYS` | With assertions | JSON list of private EC P-256 JWKs, each with a distinct `kid` (Secret Manager): the active key first, optionally one retiring key, both published at `/.well-known/jwks.json`. |
 | `GATEWAY_MAX_PENDING_AUTHORIZATIONS` | No | Cap on authorizations waiting for the Google callback (default `5000`; each lives at most 10 minutes). When full, `/authorize` redirects back with `error=temporarily_unavailable`. |
-| `TRUSTED_PROXY_HOPS` | No | Trusted reverse-proxy hops in front of `/register` and `/authorize` for client-IP extraction from `X-Forwarded-For` (default `1` for direct Cloud Run; set `2` behind an external load balancer) |
+| `TRUSTED_PROXY_HOPS` | No | Number of trusted proxies that each append to `X-Forwarded-For` before the gateway; the rate-limit key on `/register` and `/authorize` is the entry that many places from the right (see [Security notes](#security-notes)). Default `1` for a direct Cloud Run ingress; `2` behind an external load balancer. Must be at least `1`. |
+| `CORS_ALLOWED_ORIGINS` | No | Comma-separated origins allowed to call the gateway from a browser. Default empty: no CORS headers. `*` is refused at startup. Claude, ChatGPT and Claude Code call server-side and need none; only browser-based MCP clients do. |
+| `GATEWAY_ENABLE_API_DOCS` | No | `true` serves FastAPI's `/docs`, `/redoc` and `/openapi.json`. Default `false`: those paths answer `404`. |
 | `ARD_DISCOVERY_PASSTHROUGH` | No | `true` serves `GET`/`HEAD /.well-known/ard.json` without a gateway token by forwarding it to the upstream (see [ARD discovery manifest](#ard-discovery-manifest)). Default `false`: the path answers `404` as before. |
 | `PORT` | No | TCP port (default `8080`) |
-
-¹ One of `GATEWAY_REDIRECT_URIS` or `ALLOWED_REDIRECT_ORIGINS` is required: with
-neither, the gateway refuses to start. It no longer falls back to accepting any
-redirect URI.
 
 ---
 
@@ -98,15 +95,25 @@ redirect URI.
 
 Changes an existing gateway deployment meets with this version:
 
-- **Redirect URIs must be configured.** A gateway with neither
-  `GATEWAY_REDIRECT_URIS` nor `ALLOWED_REDIRECT_ORIGINS` now refuses to start.
-  Set `GATEWAY_REDIRECT_URIS` to the Claude callback
+- **Exact redirect URIs only.** `ALLOWED_REDIRECT_ORIGINS` (prefix match on
+  whole origins) is no longer read, and a gateway without
+  `GATEWAY_REDIRECT_URIS` refuses to start. Set `GATEWAY_REDIRECT_URIS` to the Claude callback
   `https://claude.ai/api/mcp/auth_callback` and the ChatGPT callback(s)
   (`https://chatgpt.com/connector_platform_oauth_redirect`, plus any
   per-connector `https://chatgpt.com/connector/oauth/{callback_id}` a connector
   shows).
+- **Loopback needs a listed path.** `GATEWAY_ALLOW_LOOPBACK` now defaults to
+  `false`, and when on it needs a loopback entry such as
+  `http://localhost/callback` in `GATEWAY_REDIRECT_URIS` (any port, exact path).
 - **DCR is restricted.** `/register` rejects registrations whose redirect URIs
   are not on that list.
+- **No CORS, no API docs by default.** Set `CORS_ALLOWED_ORIGINS` for a
+  browser-based MCP client (`*` refuses to start) and `GATEWAY_ENABLE_API_DOCS=true`
+  to serve `/docs`.
+- **Fewer legacy SSE paths.** `GET|POST /mcp/sse/{anything}` is gone. The gateway
+  serves `GET /mcp/sse/` and `POST /mcp/sse/messages[/]` (forwarded to the
+  upstream's `/mcp/messages/`); any other sub-path, and any request path with a
+  percent-encoding, backslash or `.`/`..` segment, answers `404`.
 - **Protect core in production.** Set `MCP_GATEWAY_REQUIRED=true` on core (or
   restrict core's `/mcp` with invoker IAM). With `MCP_GATEWAY_REQUIRED=false` and
   no core auth, calls without a gateway assertion keep today's anonymous
@@ -186,10 +193,10 @@ With the flag on, the gateway serves one route without a gateway token:
 
 - Only the exact path is forwarded. The gateway compares the undecoded request
   path, so percent-encoded, case or slash variants get `404`; other methods get
-  `405`. A CORS preflight (`OPTIONS` with `Origin` and
-  `Access-Control-Request-Method`) is answered by the gateway's existing CORS
-  middleware before the route runs, as on every other path: it never reaches the
-  upstream and its fixed plain-text body is the middleware's own.
+  `405`. With `CORS_ALLOWED_ORIGINS` set, a CORS preflight (`OPTIONS` with `Origin`
+  and `Access-Control-Request-Method`) is answered by the CORS middleware before
+  the route runs, as on every other path: it never reaches the upstream and its
+  fixed plain-text body is the middleware's own.
 - The upstream receives only the method, the fixed path and the client's
   `If-None-Match`, plus the gateway's own ID token when `UPSTREAM_USE_ID_TOKEN`
   is on. The client's query string, cookies, `Authorization` and other headers are
@@ -235,9 +242,9 @@ gcloud run deploy mcp-gateway-esam-prod \
   **every** proxied request, so removing a user takes effect immediately even for a token
   that has not yet expired.
 - **`redirect_uri` is validated in two places.** At `/authorize` it must be on
-  `GATEWAY_REDIRECT_URIS` exactly (or match the deprecated `ALLOWED_REDIRECT_ORIGINS`),
-  be among a registered client's own redirect URIs, and be a loopback URI only with
-  `GATEWAY_ALLOW_LOOPBACK`; it is then kept server-side until `/callback`. At the token
+  `GATEWAY_REDIRECT_URIS` exactly and among a registered client's own redirect
+  URIs; a loopback URI may differ from its entry only in the port, and only with
+  `GATEWAY_ALLOW_LOOPBACK`. It is then kept server-side until `/callback`. At the token
   endpoint it, `client_id` and `resource` must match the original authorization request
   (RFC 6749 §4.1.3, RFC 8707).
 - **Google ID tokens are cryptographically verified.** The token returned from Google's token
@@ -251,6 +258,24 @@ gcloud run deploy mcp-gateway-esam-prod \
   memory, and both endpoints are rate-limited per client IP
   (token bucket, with the bucket map itself hard-capped) so it cannot be flooded. The
   client IP is read as the `TRUSTED_PROXY_HOPS`-th entry from the right of
-  `X-Forwarded-For` (default 1 for a direct Cloud Run ingress; set 2 behind an external
-  load balancer), so client-supplied entries further left are ignored and the key cannot
-  be spoofed.
+  `X-Forwarded-For`: each trusted proxy appends the address it received the request
+  from, so that entry is the one the outermost trusted proxy wrote, and the
+  client-supplied entries further left are ignored. With fewer entries than hops the
+  left-most is used; without the header, the socket peer.
+  - `1` (default): direct Cloud Run ingress (`client` ← Cloud Run).
+  - `2`: behind a Google external HTTPS load balancer (`client, lb`). Every client
+    behind the load balancer otherwise shares the load balancer's bucket, so one
+    flooding client throttles everyone. With `2`, make the `*.run.app` URL
+    unreachable (ingress `internal-and-cloud-load-balancing`): a direct request has
+    one proxy entry fewer, so its key would be an entry the client chose.
+- **Proxied paths are fixed.** Each authenticated route forwards to one fixed
+  upstream path (`/mcp/`, `/mcp/sse` or `/mcp/messages[/]`); the request path never
+  becomes part of the upstream URL. Request paths with a percent-encoding, a
+  backslash or a `.`/`..` segment answer `404` before routing, since none of the
+  gateway's routes needs one and each can make the path the gateway matches differ
+  from the one an upstream resolves.
+- **Edge headers.** Every response carries `Strict-Transport-Security`,
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer` and `Content-Security-Policy: default-src 'none'`
+  (the `/docs` and `/redoc` pages go without the CSP when `GATEWAY_ENABLE_API_DOCS`
+  serves them). `/token` answers with `Cache-Control: no-store`.

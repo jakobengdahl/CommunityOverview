@@ -111,7 +111,7 @@ this set is `invalid_target`.
 | `POST /register` | RFC 7591 DCR, only when enabled (§2). |
 | `POST /revoke` | RFC 7009, for refresh tokens. |
 | `POST\|GET\|DELETE /mcp` | Proxied MCP, Streamable HTTP, authenticated per §5. Its 401 points to the `/mcp` PRM document. |
-| `GET\|POST /mcp/sse`, `GET\|POST /mcp/sse/{subpath}`, `POST /mcp/messages/`, `GET /sse`, `POST /messages`, `POST /messages/` | Proxied MCP, legacy SSE, as today, authenticated per §5. Their 401 points to the `/mcp/sse` PRM document. |
+| `GET\|POST /mcp/sse`, `GET /mcp/sse/`, `POST /mcp/sse/messages[/]`, `POST /mcp/messages/`, `GET /sse`, `POST /messages`, `POST /messages/` | Proxied MCP, legacy SSE, each to a fixed upstream path, authenticated per §5. Their 401 points to the `/mcp/sse` PRM document. |
 | `POST\|GET\|DELETE /public/mcp` | Mixed mode only (§5): proxied MCP, Streamable HTTP, to the same core `/mcp/` upstream, always anonymous. The gateway drops any inbound `Authorization` and never forwards an assertion, so it never answers 401. 404 in the other modes. `/public/mcp` is not a token resource: a `resource` naming it is `invalid_target`. |
 
 Authorization server metadata adds the following to today's fields: `jwks_uri`,
@@ -179,8 +179,8 @@ callback, which applies because the gateway supports RFC 9207, §1). A
 ChatGPT connector that still shows a per-connector
 `https://chatgpt.com/connector/oauth/{callback_id}` callback needs that exact
 URI added. A client's own redirect URIs must be a subset of this
-list. Loopback URIs (RFC 8252, matched with the port ignored) stay allowed
-only when `GATEWAY_ALLOW_LOOPBACK=true`, for Claude Code and local tooling. If the list is empty, the
+list. Loopback URIs (RFC 8252, matched against a listed loopback entry with
+the port ignored) stay allowed only when `GATEWAY_ALLOW_LOOPBACK=true`, for Claude Code and local tooling. If the list is empty, the
 gateway refuses to start. The current fallback to "any redirect URI" is
 removed (rollout step R1). `/authorize` resolves `client_id` first and checks
 `redirect_uri` against that client. `/token` re-checks `client_id`,

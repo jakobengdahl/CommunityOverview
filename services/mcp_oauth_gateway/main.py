@@ -16,8 +16,9 @@ GET  /callback                               – Google OIDC callback
 POST /token                                  – Exchange auth code for JWT
 POST|GET|DELETE /mcp                         – Proxy: MCP Streamable HTTP (auth required)
 GET  /sse                                    – Proxy: SSE stream (auth required)
-GET  /mcp/sse                                – Proxy: MCP SSE stream (auth required)
-POST /mcp/sse{/subpath}                      – Proxy: MCP POST (auth required)
+GET  /mcp/sse{,/}                            – Proxy: MCP SSE stream (auth required)
+POST /mcp/sse                                – Proxy: MCP POST (auth required)
+POST /mcp/sse/messages{,/}                   – Proxy: MCP message POST (auth required)
 POST /messages                               – Proxy: MCP POST (auth required)
 POST /mcp/messages/                          – Proxy: MCP message POST (auth required)
 GET  /.well-known/ard.json                   – Proxy: ARD discovery manifest (no auth; only
@@ -38,6 +39,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
+from starlette.datastructures import MutableHeaders
 from starlette.routing import Route
 
 import auth
@@ -80,21 +82,102 @@ warnings.filterwarnings(
     "ignore", category=jwt.warnings.InsecureKeyLengthWarning
 )
 
-app = FastAPI(title="MCP OAuth Gateway", version="1.0.0")
+_DOCS_PATHS = ("/docs", "/docs/oauth2-redirect", "/redoc")
 
-# CORS – required for browser-based MCP clients (MCPJam, ChatGPT plugin preview, etc.)
-# Credentials cannot be allowed when wildcard origins are used per the CORS spec;
-# a wildcard+credentials combination is a security risk on token endpoints.
-_cors_origins = config.CORS_ALLOWED_ORIGINS
-_allow_credentials = "*" not in _cors_origins
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors_origins,
-    allow_credentials=_allow_credentials,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["*"],
+app = FastAPI(
+    title="MCP OAuth Gateway",
+    version="1.0.0",
+    docs_url="/docs" if config.GATEWAY_ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if config.GATEWAY_ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if config.GATEWAY_ENABLE_API_DOCS else None,
 )
+
+SECURITY_HEADERS = {
+    "strict-transport-security": "max-age=31536000",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+}
+# The gateway serves no HTML of its own. The docs pages, when enabled, load
+# Swagger/ReDoc from a CDN with inline script, so they are served without a CSP.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
+
+
+def _is_unsafe_path(scope) -> bool:
+    """True for a request path that is percent-encoded, has a backslash or a dot segment.
+
+    No route the gateway serves needs any of these, and each is a way to make the
+    decoded path the router matches differ from the one an upstream resolves.
+    """
+    raw = scope.get("raw_path") or scope.get("path", "").encode("utf-8", "surrogateescape")
+    if b"%" in raw or b"\\" in raw:
+        return True
+    return any(segment in (b".", b"..") for segment in raw.split(b"/"))
+
+
+class EdgeHardeningMiddleware:
+    """Refuse unsafe request paths with 404 and set security headers on every response."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        with_csp = not (config.GATEWAY_ENABLE_API_DOCS and scope.get("path") in _DOCS_PATHS)
+
+        started = False
+
+        async def send_with_headers(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers[name] = value
+                if with_csp:
+                    headers["content-security-policy"] = CONTENT_SECURITY_POLICY
+            await send(message)
+
+        if _is_unsafe_path(scope):
+            logger.warning("Refused request with an unsafe path")
+            response = JSONResponse({"detail": "Not Found"}, status_code=404)
+            await response(scope, receive, send_with_headers)
+            return
+        try:
+            await self.app(scope, receive, send_with_headers)
+        except Exception:
+            # Starlette's ServerErrorMiddleware always sits outside user
+            # middleware, so its own 500 would lack the headers. Answer here
+            # and re-raise so it still logs the error (it sends nothing once
+            # a response has started).
+            if not started:
+                response = JSONResponse({"detail": "Internal Server Error"}, status_code=500)
+                await response(scope, receive, send_with_headers)
+            raise
+
+
+# Browser-based MCP clients need CORS; Claude, ChatGPT and Claude Code call the
+# gateway server-side and do not. Only configured origins are allowed, never
+# with credentials: the gateway authenticates with a bearer header, not cookies.
+if config.CORS_ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.CORS_ALLOWED_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "Mcp-Session-Id",
+                       "Mcp-Protocol-Version", "Last-Event-ID"],
+        expose_headers=["Mcp-Session-Id", "WWW-Authenticate"],
+    )
+# Added last so it is the outermost user middleware: CORS preflights, the
+# router's own errors and unhandled exceptions carry the headers too, and an
+# unsafe path never reaches routing.
+app.add_middleware(EdgeHardeningMiddleware)
 
 # In-memory Dynamic Client Registration store (RFC 7591)
 # Keyed by client_id → registration dict
@@ -189,12 +272,6 @@ def _prune_dcr_clients() -> None:
             del dcr_clients[cid]
 
 
-def _is_loopback_redirect(redirect_uri: str) -> bool:
-    """Return True for RFC 8252 loopback redirect URIs (localhost / 127.0.0.1 / ::1)."""
-    host = urllib.parse.urlparse(redirect_uri).hostname or ""
-    return host in ("127.0.0.1", "::1", "localhost")
-
-
 def _without_port(redirect_uri: str) -> str:
     parsed = urllib.parse.urlparse(redirect_uri)
     host = parsed.hostname or ""
@@ -203,34 +280,40 @@ def _without_port(redirect_uri: str) -> str:
 
 
 def _redirect_uri_matches(redirect_uri: str, registered: list[str]) -> bool:
-    """Exact match, except that a loopback URI matches on any port (RFC 8252 §7.3)."""
+    """Exact match, except that with ``GATEWAY_ALLOW_LOOPBACK`` a loopback URI
+    matches on any port (RFC 8252 §7.3).
+
+    Scheme, host, path and query must still match exactly. A loopback URI
+    carrying userinfo, a backslash or a non-numeric port never matches: browsers
+    read ``\\`` as ``/``, so ``localhost:5\\evil.com`` would change the path.
+    """
     if redirect_uri in registered:
         return True
-    if not _is_loopback_redirect(redirect_uri):
+    if not config.GATEWAY_ALLOW_LOOPBACK:
+        return False
+    if not config.is_loopback_uri(redirect_uri) or "\\" in redirect_uri:
+        return False
+    parsed = urllib.parse.urlparse(redirect_uri)
+    if parsed.username is not None:
+        return False
+    try:
+        parsed.port
+    except ValueError:
         return False
     bare = _without_port(redirect_uri)
-    return any(_is_loopback_redirect(r) and _without_port(r) == bare for r in registered)
+    return any(config.is_loopback_uri(r) and _without_port(r) == bare for r in registered)
 
 
 def _redirect_uri_allowed(redirect_uri: str) -> bool:
     """Return True when the operator lets the gateway send an auth code to *redirect_uri*.
 
-    ``GATEWAY_REDIRECT_URIS`` is matched exactly. While only the deprecated
-    ``ALLOWED_REDIRECT_ORIGINS`` is set, the URI must start with one of its
-    scheme://host[:port] prefixes. Loopback URIs pass only with
-    ``GATEWAY_ALLOW_LOOPBACK``. There is no "accept anything" fallback.
+    The URI must match an entry of ``GATEWAY_REDIRECT_URIS`` exactly; a loopback
+    URI may differ from its entry only in the port, and only with
+    ``GATEWAY_ALLOW_LOOPBACK``. There is no prefix or "accept anything" fallback.
     """
     if not redirect_uri:
         return False
-    if _is_loopback_redirect(redirect_uri):
-        return config.GATEWAY_ALLOW_LOOPBACK
-    if config.GATEWAY_REDIRECT_URIS:
-        return redirect_uri in config.GATEWAY_REDIRECT_URIS
-    normalized = redirect_uri.rstrip("/")
-    return any(
-        normalized == origin or redirect_uri.startswith(origin + "/")
-        for origin in config.ALLOWED_REDIRECT_ORIGINS
-    )
+    return _redirect_uri_matches(redirect_uri, config.GATEWAY_REDIRECT_URIS)
 
 
 def _client_redirect_uri_allowed(client_id: str, redirect_uri: str) -> bool:
@@ -580,7 +663,8 @@ async def token(request: Request) -> JSONResponse:
             "token_type": "Bearer",
             "expires_in": config.ACCESS_TOKEN_TTL_SECONDS,
             "scope": scope,
-        }
+        },
+        headers={"Cache-Control": "no-store"},  # RFC 6749 §5.1
     )
 
 
@@ -695,30 +779,34 @@ async def mcp_sse_get(request: Request):
     return await proxy.proxy_sse(request)
 
 
-# POST /mcp/sse – forward POST (Streamable HTTP or sub-path messages)
+# GET /mcp/sse/ – a connector configured with a trailing slash
+@app.get("/mcp/sse/")
+async def mcp_sse_slash_get(request: Request):
+    """Proxy GET /mcp/sse/ to upstream SSE stream (auth required)."""
+    claims = _require_valid_token(request, MCP_SSE_PRM_URL)
+    logger.info("MCP SSE GET from sub=%s", claims.get("sub"))
+    return await proxy.proxy_sse(request)
+
+
+# POST /mcp/sse – forward POST to the upstream SSE path
 @app.post("/mcp/sse")
 async def mcp_sse_post(request: Request):
     """Proxy POST /mcp/sse to upstream (auth required)."""
     claims = _require_valid_token(request, MCP_SSE_PRM_URL)
-    logger.info("MCP SSE POST from sub=%s path=%s", claims.get("sub"), request.url.path)
-    return await proxy.proxy_post_mcp(request)
+    logger.info("MCP SSE POST from sub=%s", claims.get("sub"))
+    return await proxy.proxy_post_mcp(request, proxy.UPSTREAM_SSE_PATH)
 
 
-# GET|POST /mcp/sse/{subpath} – catch sub-paths like /mcp/sse/messages
-@app.get("/mcp/sse/{subpath:path}")
-async def mcp_sse_subpath_get(request: Request, subpath: str):
-    """Proxy GET /mcp/sse/{subpath} to upstream (auth required)."""
+# POST /mcp/sse/messages{,/} – clients that resolve the message endpoint against
+# the SSE URL. Forwarded to the upstream's message endpoint; no other sub-path
+# of /mcp/sse is served.
+@app.post("/mcp/sse/messages")
+@app.post("/mcp/sse/messages/")
+async def mcp_sse_messages_post(request: Request):
+    """Proxy POST /mcp/sse/messages to the upstream message endpoint (auth required)."""
     claims = _require_valid_token(request, MCP_SSE_PRM_URL)
-    logger.info("MCP SSE subpath GET from sub=%s path=%s", claims.get("sub"), request.url.path)
-    return await proxy.proxy_sse(request)
-
-
-@app.post("/mcp/sse/{subpath:path}")
-async def mcp_sse_subpath_post(request: Request, subpath: str):
-    """Proxy POST /mcp/sse/{subpath} to upstream (auth required)."""
-    claims = _require_valid_token(request, MCP_SSE_PRM_URL)
-    logger.info("MCP SSE subpath POST from sub=%s path=%s", claims.get("sub"), request.url.path)
-    return await proxy.proxy_post_mcp(request)
+    logger.info("MCP SSE messages POST from sub=%s", claims.get("sub"))
+    return await proxy.proxy_post_mcp(request, proxy.UPSTREAM_MESSAGES_PATH)
 
 
 # POST /messages and /messages/ – the upstream SSE app sends endpoint URLs
@@ -743,7 +831,7 @@ async def mcp_messages_proxy(request: Request):
     claims = _require_valid_token(request, MCP_SSE_PRM_URL)
     logger.info("MCP messages POST proxy request from sub=%s session=%s",
                 claims.get("sub"), request.query_params.get("session_id"))
-    return await proxy.proxy_post_mcp(request)
+    return await proxy.proxy_post_mcp(request, proxy.UPSTREAM_MESSAGES_PATH)
 
 
 async def ard_manifest(request: Request):
