@@ -341,6 +341,54 @@ def test_actor_headers_are_kept_only_with_front_layer_trust(
     assert tuple(response.json()) == expected
 
 
+@pytest.mark.parametrize(
+    "path,body,credentials,actor",
+    [
+        # MCP auth off: the direct tool route skips auth but not the stripping.
+        (
+            "/execute_tool",
+            {"tool_name": "add_nodes", "arguments": {"edges": []}},
+            {},
+            "",
+        ),
+        (
+            "/api/nodes",
+            {"edges": []},
+            {**_auth_header("admin", "pw"), "X-Requested-With": "test"},
+            "admin",
+        ),
+    ],
+)
+def test_a_write_is_attributed_to_the_authenticated_actor_never_a_spoofed_header(
+    path, body, credentials, actor
+):
+    config, graph_path = _make_config(
+        auth_enabled=True, auth_password="pw", mcp_auth_enabled=False
+    )
+    spoofed = {
+        "x-communityoverview-actor-id": "bob",
+        "x-communityoverview-actor-type": "user",
+        "x-communityoverview-auth-source": "proxy",
+    }
+    node = {"type": "Actor", "name": "n"}
+    if "arguments" in body:
+        body["arguments"]["nodes"] = [node]
+    else:
+        body["nodes"] = [node]
+    env = {"COMMUNITYOVERVIEW_ACTOR_ID": "", "COMMUNITYOVERVIEW_AUTH_SOURCE": ""}
+    try:
+        with patch.dict(os.environ, env):
+            response = TestClient(create_app(config)).post(
+                path, json=body, headers={**spoofed, **credentials}
+            )
+        assert response.status_code == 200, response.text
+        attributed = response.json().get("attribution", {}).get("actor", {})
+        assert attributed.get("actor_id", "") == actor
+        assert attributed.get("auth_source") != "proxy"
+    finally:
+        os.unlink(graph_path)
+
+
 class TestMcpBasicAuth:
     """Tests for MCP_BASIC_AUTH mode."""
 
