@@ -280,7 +280,8 @@ def _without_port(redirect_uri: str) -> str:
 
 
 def _redirect_uri_matches(redirect_uri: str, registered: list[str]) -> bool:
-    """Exact match, except that a loopback URI matches on any port (RFC 8252 §7.3).
+    """Exact match, except that with ``GATEWAY_ALLOW_LOOPBACK`` a loopback URI
+    matches on any port (RFC 8252 §7.3).
 
     Scheme, host, path and query must still match exactly. A loopback URI
     carrying userinfo, a backslash or a non-numeric port never matches: browsers
@@ -288,6 +289,8 @@ def _redirect_uri_matches(redirect_uri: str, registered: list[str]) -> bool:
     """
     if redirect_uri in registered:
         return True
+    if not config.GATEWAY_ALLOW_LOOPBACK:
+        return False
     if not config.is_loopback_uri(redirect_uri) or "\\" in redirect_uri:
         return False
     parsed = urllib.parse.urlparse(redirect_uri)
@@ -309,8 +312,6 @@ def _redirect_uri_allowed(redirect_uri: str) -> bool:
     ``GATEWAY_ALLOW_LOOPBACK``. There is no prefix or "accept anything" fallback.
     """
     if not redirect_uri:
-        return False
-    if config.is_loopback_uri(redirect_uri) and not config.GATEWAY_ALLOW_LOOPBACK:
         return False
     return _redirect_uri_matches(redirect_uri, config.GATEWAY_REDIRECT_URIS)
 

@@ -335,12 +335,18 @@ class TestAuthorizeEndpoint(unittest.TestCase):
                     "https://chatgpt.com/any/attacker/chosen/path", config.PUBLIC_BASE_URL + "/callback"):
             assert _authorize(redirect_uri=uri).status_code == 400, uri
 
-    def test_loopback_needs_the_flag_and_matches_a_listed_path_on_any_port(self):
+    def test_loopback_matches_exactly_without_the_flag_and_on_any_port_with_it(self):
         import main
 
-        listed = config.GATEWAY_REDIRECT_URIS + ["http://localhost/callback"]
+        listed = config.GATEWAY_REDIRECT_URIS + ["http://localhost/callback", "http://localhost:8765/cb"]
         with patch.object(config, "GATEWAY_REDIRECT_URIS", listed):
             assert _authorize(redirect_uri="http://localhost:8765/callback").status_code == 400
+            assert _authorize(redirect_uri="http://localhost/callback").status_code == 302
+            assert _authorize(redirect_uri="http://localhost:8765/cb").status_code == 302
+            assert _authorize(redirect_uri="http://localhost:8766/cb").status_code == 400
+            main.dcr_clients["exact"] = {"client_id": "exact", "redirect_uris": ["http://localhost/callback"],
+                                         "client_id_expires_at": time.time() + 60}
+            assert _authorize(client_id="exact", redirect_uri="http://localhost:8765/cb").status_code == 400
             with patch.object(config, "GATEWAY_ALLOW_LOOPBACK", True):
                 assert _authorize(redirect_uri="http://localhost:53682/callback").status_code == 302
                 for uri in ("http://localhost:53682/other", "http://localhost:1/x",
