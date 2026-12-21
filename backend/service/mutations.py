@@ -6,6 +6,7 @@ and (where required) the federation manager as explicit parameters.
 """
 
 import uuid
+from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from backend.core import (
@@ -292,16 +293,13 @@ def add_nodes(
                         "added_edge_ids": [],
                     }
             node_objects.append(node)
-        # A collection's short_name must be unique across the graph and batch.
-        others = list(node_objects)
-        if any(n.type_str == "ActiveKnowledgeCollection" for n in node_objects):
-            with storage.write_lock:
-                others += list(storage.nodes.values())
+        # A collection's short_name must be unique within the batch here, and
+        # across the graph it lands in where it is written.
         for node in node_objects:
             skill_lock.check(None, node)
             agent_modes.set_default_mode(node)
             agent_modes.check_write(None, node)
-            system_node_rules.check_write(None, node, others)
+            system_node_rules.check_write(None, node, node_objects)
         edge_objects = []
         for e in edges:
             edge = Edge(
@@ -342,23 +340,43 @@ def add_nodes(
         except EntityRevisionConflict as e:
             return _create_conflict_result(e, added_node_ids=[], added_edge_ids=[])
 
-    try:
-        result = storage.add_nodes(
-            node_objects,
-            edge_objects,
-            event_context=event_context,
-            expect_absent=expect_absent,
-            node_visible=(
-                lambda node: access.is_node_visible(node, decision.graph_access)
+    collections = [n for n in node_objects if n.type_str == "ActiveKnowledgeCollection"]
+    with ExitStack() as held:
+        if collections:
+            # Checked and written under one hold, so a concurrent write cannot
+            # take the short_name in between; lifecycle before write, as
+            # storage.add_nodes takes them.
+            held.enter_context(storage.node_lifecycle_lock)
+            held.enter_context(storage.write_lock)
+            try:
+                for node in collections:
+                    system_node_rules.check_write(
+                        None, node, list(storage.nodes.values())
+                    )
+            except system_node_rules.SystemNodeInvalid as e:
+                return {
+                    "success": False,
+                    "message": f"Error validating input: {str(e)}",
+                    "added_node_ids": [],
+                    "added_edge_ids": [],
+                }
+        try:
+            result = storage.add_nodes(
+                node_objects,
+                edge_objects,
+                event_context=event_context,
+                expect_absent=expect_absent,
+                node_visible=(
+                    lambda node: access.is_node_visible(node, decision.graph_access)
+                )
+                if decision.graph_access.enabled
+                else None,
+                allow_federated_endpoints=allow_federated_endpoints,
             )
-            if decision.graph_access.enabled
-            else None,
-            allow_federated_endpoints=allow_federated_endpoints,
-        )
-    except EntityRevisionConflict as e:
-        return _create_conflict_result(e, added_node_ids=[], added_edge_ids=[])
-    except _WRITE_ERRORS as e:
-        return write_error_result(e, added_node_ids=[], added_edge_ids=[])
+        except EntityRevisionConflict as e:
+            return _create_conflict_result(e, added_node_ids=[], added_edge_ids=[])
+        except _WRITE_ERRORS as e:
+            return write_error_result(e, added_node_ids=[], added_edge_ids=[])
     if on_nodes_landed is not None:
         on_nodes_landed(
             result.added_node_ids if result.success else result.landed_node_ids

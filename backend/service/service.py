@@ -27,7 +27,7 @@ from typing import (
     Union,
 )
 
-from backend.core import GraphStorage, layer_store
+from backend.core import GraphStorage, layer_store, system_node_rules
 from backend.core.session_manager import LayoutBusy
 from backend.core.session_routing import WRITE, call_arguments
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
@@ -484,11 +484,23 @@ class GraphService:
                 merge_id=merge_id,
                 expected=staged_review.expected_versions(entries),
             )
+            # A collection's short_name must be unique in the graph the merge
+            # leaves; the stage judged it against an earlier main.
+            merged = {node.id: node for node in self._storage.nodes.values()}
             for write in plan.writes:
                 if write.kind == "node":
-                    skill_lock.check(
-                        self._storage.get_node(write.entity_id), write.payload
-                    )
+                    if write.payload is None:
+                        merged.pop(write.entity_id, None)
+                    else:
+                        merged[write.entity_id] = write.payload
+            for write in plan.writes:
+                if write.kind == "node":
+                    before = self._storage.get_node(write.entity_id)
+                    skill_lock.check(before, write.payload)
+                    if (write.payload or {}).get("type") == "ActiveKnowledgeCollection":
+                        system_node_rules.check_write(
+                            before, write.payload, merged.values()
+                        )
             planned["results"] = results
             planned["plan"] = plan
             planned["leftovers"] = attachments.leftover_attachments_of_absent_nodes(

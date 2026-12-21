@@ -1,6 +1,8 @@
 # covers: backend/core/system_node_rules.py
 """Generic node writes hold system nodes to the dedicated tools' rules."""
 
+import threading
+
 import pytest
 
 from backend.core import GraphStorage, Node
@@ -23,6 +25,8 @@ INTERNAL_HOOKS = [
     "http://127.0.0.1:8000/export_graph",
     "https://user:pw@93.184.216.34/hook",
     "file:///etc/passwd",
+    # Only the internal:// scheme names in-core agent delivery.
+    "http://agent/agent-1",
 ]
 
 
@@ -111,6 +115,44 @@ def test_no_generic_write_lets_a_collection_take_a_short_name_in_use(world, path
     assert result["success"] is False
     copy = world._storage.nodes.get("copy")
     assert copy is None or copy.metadata["short_name"] == "other"
+
+
+def test_staged_creates_and_their_merge_keep_short_names_unique(world):
+    sid = world.manager.create_session("s", "staged").id
+    with bind_session(sid):
+        assert world.add_nodes([_collection("a", "kiosk")], [])["success"]
+        assert world.add_nodes([_collection("b", "kiosk")], [])["success"] is False
+    # Main takes the short_name after the stage; the merge must not repeat it.
+    assert world.add_nodes([_collection("live", "kiosk")], [])["success"]
+    assert world.merge_staged_changes(sid, "m1")["success"] is False
+    assert "a" not in world._storage.nodes
+
+
+def test_a_create_checks_and_writes_its_short_name_in_one_hold(world, monkeypatch):
+    storage = world._storage
+    assert world.add_nodes([_collection("b", "other")], [])["success"]
+    original = storage.add_nodes
+    rename = {}
+
+    def add_nodes(*args, **kwargs):
+        # A rename runs while the create sits between its check and write.
+        rename["thread"] = threading.Thread(
+            target=lambda: rename.update(
+                result=world.update_node(
+                    "b", {"metadata": {"short_name": "kiosk"}}, metadata_merge=True
+                )
+            )
+        )
+        rename["thread"].start()
+        rename["thread"].join(timeout=0.5)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(storage, "add_nodes", add_nodes)
+    created = world.add_nodes([_collection("a", "kiosk")], [])
+    rename["thread"].join()
+    assert [created["success"], rename["result"]["success"]].count(True) == 1
+    names = [n.metadata["short_name"] for n in storage.nodes.values()]
+    assert sorted(names) == sorted(set(names))
 
 
 def test_only_the_server_writes_a_collection_response(world):

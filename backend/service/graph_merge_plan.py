@@ -265,6 +265,8 @@ class LiveGraphView(Protocol):
 
     def nodes_without_vector(self) -> int: ...
 
+    def nodes_of_type(self, type_name: str) -> List[Node]: ...
+
 
 class StorageGraphView:
     """``LiveGraphView`` over a ``GraphStorage`` and its attachment store."""
@@ -321,6 +323,11 @@ class StorageGraphView:
             for node in self._storage.get_all_nodes()
             if not vector_store.has_embedding(node.id)
         )
+
+    def nodes_of_type(self, type_name: str) -> List[Node]:
+        return [
+            n for n in list(self._storage.nodes.values()) if n.type_str == type_name
+        ]
 
 
 @dataclass
@@ -698,18 +705,47 @@ class _Planner:
         # The write path refuses an invalid Agent mode configuration (an
         # external block carrying more than references) or system node
         # metadata; so must a plan.
-        for d in self.nodes.values():
-            if d.outcome in ("create", "rename"):
-                before = None
-            elif d.outcome == "overwrite":
-                before = d.live
-            else:
-                continue
+        written = [
+            d
+            for d in self.nodes.values()
+            if d.outcome in ("create", "rename", "overwrite")
+        ]
+        # The collections the merged graph holds: live ones the plan does not
+        # overwrite, and those it writes.
+        overwritten = {d.node.id for d in written if d.outcome == "overwrite"}
+        collections = [
+            n
+            for n in self.view.nodes_of_type("ActiveKnowledgeCollection")
+            if n.id not in overwritten
+        ] + [d.node for d in written if d.node.type_str == "ActiveKnowledgeCollection"]
+        short_names = {n.metadata.get("short_name") for n in collections}
+        for d in written:
+            before = d.live if d.outcome == "overwrite" else None
+            # A renamed node gets a fresh id, so it is no longer the live node
+            # its document id collides with.
+            after = (
+                {"id": None, "type": d.node.type_str, "metadata": d.node.metadata}
+                if d.outcome == "rename"
+                else d.node
+            )
             try:
                 agent_modes.check_write(before, d.node)
-                # A merged export carries the responses its graph stored.
+                # A merged export carries the responses its graph stored, each
+                # for a collection the merged graph holds.
                 with system_node_rules.server_written():
-                    system_node_rules.check_write(before, d.node)
+                    system_node_rules.check_write(
+                        before, after, [c for c in collections if c is not d.node]
+                    )
+                collection = (d.node.metadata or {}).get("collection_short_name")
+                if (
+                    d.node.type_str == "CollectionResponse"
+                    and (before is None or before.metadata != d.node.metadata)
+                    and collection not in short_names
+                ):
+                    raise system_node_rules.SystemNodeInvalid(
+                        "CollectionResponse metadata.collection_short_name names "
+                        "no collection in the merged graph"
+                    )
             except (
                 agent_modes.AgentModeError,
                 system_node_rules.SystemNodeInvalid,

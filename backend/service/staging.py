@@ -682,6 +682,18 @@ class StagedWrite:
     ) -> Dict[str, Any]:
         layer = self._load()
         failure = {"added_node_ids": [], "added_edge_ids": []}
+        if any(node.type_str == "ActiveKnowledgeCollection" for node in nodes):
+            # Unique across the session's composed view, as an update is.
+            composed = list(layer.nodes())
+            try:
+                for node in nodes:
+                    system_node_rules.check_write(None, node, composed)
+            except system_node_rules.SystemNodeInvalid as exc:
+                return {
+                    **failure,
+                    "success": False,
+                    "message": f"Error validating input: {exc}",
+                }
         for node in nodes:
             if expect_absent and layer.node(node.id) is not None:
                 raise EntityRevisionConflict("node", node.id, None, None)

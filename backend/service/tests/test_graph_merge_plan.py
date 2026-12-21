@@ -1073,6 +1073,45 @@ class TestAgentModesTheWritePathRefuses:
         assert plan.report["rejected"]["items"][0]["location"] == "nodes[1]"
         assert not plan.committable
 
+    @staticmethod
+    def _kiosk(node_id):
+        return {
+            "id": node_id,
+            "type": "ActiveKnowledgeCollection",
+            "name": node_id,
+            "metadata": {"short_name": "kiosk"},
+        }
+
+    @pytest.mark.parametrize("in_document", [False, True])
+    def test_a_collection_cannot_take_a_short_name_the_merged_graph_holds(
+        self, storage, in_document
+    ):
+        nodes = [self._kiosk("k2")]
+        if in_document:
+            nodes.insert(0, self._kiosk("k1"))
+        else:
+            storage.add_nodes([Node.from_dict(self._kiosk("k1"))], [])
+        plan = _plan(storage, nodes, include_system_types=True)
+        rejected = {issue["location"] for issue in plan.report["rejected"]["items"]}
+        assert f"nodes[{len(nodes) - 1}]" in rejected
+
+    @pytest.mark.parametrize("short_name,committable", [("kiosk", True), ("x", False)])
+    def test_a_response_must_answer_a_collection_the_merged_graph_holds(
+        self, storage, short_name, committable
+    ):
+        response = {
+            "id": "r1",
+            "type": "CollectionResponse",
+            "name": "R",
+            "metadata": {
+                "collection_short_name": short_name,
+                "submitted_at": "2026-01-01T00:00:00Z",
+                "answers": [{"field_id": "a", "value": 1}],
+            },
+        }
+        plan = _plan(storage, [self._kiosk("k1"), response], include_system_types=True)
+        assert plan.committable is committable
+
 
 class TestSavedViewAnnotationsTheWritePathRefuses:
     REMOTE_IMAGE = {
