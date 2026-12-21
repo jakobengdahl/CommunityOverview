@@ -1038,30 +1038,79 @@ class TestSavedViewMetadata:
 
 
 class TestAgentModesTheWritePathRefuses:
+    AGENT = {
+        "id": "ag1",
+        "type": "Agent",
+        "name": "Agent",
+        "metadata": {
+            "external": {
+                "connector_id": "hosted",
+                "secret_ref": "secret://hosted/agent-ref",
+                "token": "placeholder-credential",
+            }
+        },
+    }
+    INWARD_HOOK = {
+        "id": "sub1",
+        "type": "EventSubscription",
+        "name": "Hook",
+        "metadata": {"delivery": {"webhook_url": "http://127.0.0.1:8000/x"}},
+    }
+
+    @pytest.mark.parametrize("node", [AGENT, INWARD_HOOK], ids=["agent", "hook"])
     @pytest.mark.parametrize("live", [False, True])
-    def test_an_agent_external_block_beyond_references_is_rejected(self, storage, live):
+    def test_a_system_node_the_write_path_refuses_is_rejected(
+        self, storage, live, node
+    ):
         if live:
-            storage.add_nodes([Node(id="ag1", type="Agent", name="Agent")], [])
-        agent = {
-            "id": "ag1",
-            "type": "Agent",
-            "name": "Agent",
-            "metadata": {
-                "external": {
-                    "connector_id": "hosted",
-                    "secret_ref": "secret://hosted/agent-ref",
-                    "token": "placeholder-credential",
-                }
-            },
-        }
+            storage.add_nodes([Node(id=node["id"], type=node["type"], name="N")], [])
         plan = _plan(
             storage,
-            [{"id": "a1", "type": "Actor", "name": "A"}, agent],
+            [{"id": "a1", "type": "Actor", "name": "A"}, node],
             policy=MergePolicy(default="overwrite"),
             include_system_types=True,
         )
         assert plan.report["rejected"]["items"][0]["location"] == "nodes[1]"
         assert not plan.committable
+
+    @staticmethod
+    def _kiosk(node_id):
+        return {
+            "id": node_id,
+            "type": "ActiveKnowledgeCollection",
+            "name": node_id,
+            "metadata": {"short_name": "kiosk"},
+        }
+
+    @pytest.mark.parametrize("in_document", [False, True])
+    def test_a_collection_cannot_take_a_short_name_the_merged_graph_holds(
+        self, storage, in_document
+    ):
+        nodes = [self._kiosk("k2")]
+        if in_document:
+            nodes.insert(0, self._kiosk("k1"))
+        else:
+            storage.add_nodes([Node.from_dict(self._kiosk("k1"))], [])
+        plan = _plan(storage, nodes, include_system_types=True)
+        rejected = {issue["location"] for issue in plan.report["rejected"]["items"]}
+        assert f"nodes[{len(nodes) - 1}]" in rejected
+
+    @pytest.mark.parametrize("short_name,committable", [("kiosk", True), ("x", False)])
+    def test_a_response_must_answer_a_collection_the_merged_graph_holds(
+        self, storage, short_name, committable
+    ):
+        response = {
+            "id": "r1",
+            "type": "CollectionResponse",
+            "name": "R",
+            "metadata": {
+                "collection_short_name": short_name,
+                "submitted_at": "2026-01-01T00:00:00Z",
+                "answers": [{"field_id": "a", "value": 1}],
+            },
+        }
+        plan = _plan(storage, [self._kiosk("k1"), response], include_system_types=True)
+        assert plan.committable is committable
 
 
 class TestSavedViewAnnotationsTheWritePathRefuses:

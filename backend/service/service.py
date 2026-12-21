@@ -27,7 +27,7 @@ from typing import (
     Union,
 )
 
-from backend.core import GraphStorage, layer_store
+from backend.core import GraphStorage, layer_store, system_node_rules
 from backend.core.session_manager import LayoutBusy
 from backend.core.session_routing import WRITE, call_arguments
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
@@ -484,11 +484,38 @@ class GraphService:
                 merge_id=merge_id,
                 expected=staged_review.expected_versions(entries),
             )
+            # A collection's short_name must be unique in the graph the merge
+            # leaves; the stage judged it against an earlier main.
+            merged = {node.id: node for node in self._storage.nodes.values()}
             for write in plan.writes:
                 if write.kind == "node":
-                    skill_lock.check(
-                        self._storage.get_node(write.entity_id), write.payload
-                    )
+                    if write.payload is None:
+                        merged.pop(write.entity_id, None)
+                    else:
+                        merged[write.entity_id] = write.payload
+            # A staged response was server-written when staged; a manual
+            # metadata value is the caller's own and judged as a direct write.
+            manual_metadata = {
+                entity_id
+                for (kind, entity_id), resolution in chosen.items()
+                if kind == "node"
+                and resolution.get("choice") == staged_review.MANUAL
+                and any(
+                    field.startswith("metadata.")
+                    for field in resolution.get("values") or {}
+                )
+            }
+            for write in plan.writes:
+                if write.kind == "node":
+                    before = self._storage.get_node(write.entity_id)
+                    skill_lock.check(before, write.payload)
+                    agent_modes.check_write(before, write.payload)
+                    with ExitStack() as rules:
+                        if write.entity_id not in manual_metadata:
+                            rules.enter_context(system_node_rules.server_written())
+                        system_node_rules.check_write(
+                            before, write.payload, merged.values()
+                        )
             planned["results"] = results
             planned["plan"] = plan
             planned["leftovers"] = attachments.leftover_attachments_of_absent_nodes(
@@ -511,7 +538,12 @@ class GraphService:
             manager.check_layer_op(session_id)
             # Checked again inside the merge's own unit, which holds the fence
             # until the graph and layer changes commit.
-            with manager.store.merge_fence(session_id) as fence:
+            with (
+                system_node_rules.webhooks_resolved(
+                    resolutions, manager.write_modes.layer_store.load_layer(session_id)
+                ),
+                manager.store.merge_fence(session_id) as fence,
+            ):
                 landed = self._storage.apply_session_merge(
                     session_id, merge_id, prepare, event_context, fence=fence
                 )
@@ -1066,23 +1098,24 @@ class GraphService:
         """``assign_ids``: the MCP tool and the in-app assistant may
         name a new node with a placeholder id; it gets a server id and the
         result's ``id_mapping`` maps placeholder to real id."""
-        return self._write(
-            "add_nodes",
-            expected_session_seq,
-            partial(
-                self._add_nodes_resolved,
-                nodes=nodes,
-                edges=edges,
-                event_origin=event_origin,
-                event_session_id=event_session_id,
-                event_correlation_id=event_correlation_id,
-                expect_absent=expect_absent,
-                allow_federated_endpoints=allow_federated_endpoints,
-                assign_ids=assign_ids,
-            ),
-            added_node_ids=[],
-            added_edge_ids=[],
-        )
+        with system_node_rules.webhooks_resolved(nodes):
+            return self._write(
+                "add_nodes",
+                expected_session_seq,
+                partial(
+                    self._add_nodes_resolved,
+                    nodes=nodes,
+                    edges=edges,
+                    event_origin=event_origin,
+                    event_session_id=event_session_id,
+                    event_correlation_id=event_correlation_id,
+                    expect_absent=expect_absent,
+                    allow_federated_endpoints=allow_federated_endpoints,
+                    assign_ids=assign_ids,
+                ),
+                added_node_ids=[],
+                added_edge_ids=[],
+            )
 
     def _add_nodes_resolved(
         self,
@@ -1247,13 +1280,19 @@ class GraphService:
                 ),
             )
 
-        return self._write(
-            "adopt_federated_node",
-            expected_session_seq,
-            adopt,
-            added_node_ids=[],
-            added_edge_ids=[],
+        source = (
+            self._federation_manager.get_cached_node(federated_node_id)
+            if self._federation_manager and self._federation_manager.enabled
+            else None
         )
+        with system_node_rules.webhooks_resolved(getattr(source, "metadata", None)):
+            return self._write(
+                "adopt_federated_node",
+                expected_session_seq,
+                adopt,
+                added_node_ids=[],
+                added_edge_ids=[],
+            )
 
     @_session_write
     def update_node(
@@ -1268,23 +1307,24 @@ class GraphService:
         expected_revision: Optional[int] = None,
         expected_session_seq: Optional[int] = None,
     ) -> Dict[str, Any]:
-        return self._write(
-            "update_node",
-            expected_session_seq,
-            lambda staging: mutations.update_node(
-                self._storage,
-                self._authorization_hook,
-                node_id,
-                updates,
-                event_origin=event_origin,
-                event_session_id=event_session_id,
-                event_correlation_id=event_correlation_id,
-                metadata_merge=metadata_merge,
-                expected_updated_at=expected_updated_at,
-                expected_revision=expected_revision,
-                staging=staging,
-            ),
-        )
+        with system_node_rules.webhooks_resolved(updates):
+            return self._write(
+                "update_node",
+                expected_session_seq,
+                lambda staging: mutations.update_node(
+                    self._storage,
+                    self._authorization_hook,
+                    node_id,
+                    updates,
+                    event_origin=event_origin,
+                    event_session_id=event_session_id,
+                    event_correlation_id=event_correlation_id,
+                    metadata_merge=metadata_merge,
+                    expected_updated_at=expected_updated_at,
+                    expected_revision=expected_revision,
+                    staging=staging,
+                ),
+            )
 
     @_session_write
     def batch_update_nodes(
@@ -1295,19 +1335,20 @@ class GraphService:
         event_correlation_id: Optional[str] = None,
         expected_session_seq: Optional[int] = None,
     ) -> Dict[str, Any]:
-        return self._write(
-            "batch_update_nodes",
-            expected_session_seq,
-            lambda staging: mutations.batch_update_nodes(
-                self._storage,
-                self._authorization_hook,
-                updates,
-                event_origin=event_origin,
-                event_session_id=event_session_id,
-                event_correlation_id=event_correlation_id,
-                staging=staging,
-            ),
-        )
+        with system_node_rules.webhooks_resolved(updates):
+            return self._write(
+                "batch_update_nodes",
+                expected_session_seq,
+                lambda staging: mutations.batch_update_nodes(
+                    self._storage,
+                    self._authorization_hook,
+                    updates,
+                    event_origin=event_origin,
+                    event_session_id=event_session_id,
+                    event_correlation_id=event_correlation_id,
+                    staging=staging,
+                ),
+            )
 
     @_session_write
     def delete_nodes(

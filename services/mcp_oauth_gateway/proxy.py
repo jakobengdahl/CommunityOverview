@@ -27,6 +27,27 @@ logger = logging.getLogger(__name__)
 # when the proxied Host doesn't match the upstream's certificate.
 _client = httpx.AsyncClient(timeout=None, http2=False)
 
+# The only upstream paths an authenticated route forwards to. Each route names
+# one of them; the client's request path never becomes part of the upstream URL,
+# so no encoded slash or dot segment can steer a call to another core route
+# carrying the gateway's own upstream credential.
+UPSTREAM_STREAMABLE_PATH = "/mcp/"
+UPSTREAM_SSE_PATH = "/mcp/sse"
+UPSTREAM_MESSAGES_PATH = "/mcp/messages/"
+UPSTREAM_LEGACY_MESSAGES_PATH = "/mcp/messages"
+UPSTREAM_MCP_PATHS = frozenset({
+    UPSTREAM_STREAMABLE_PATH,
+    UPSTREAM_SSE_PATH,
+    UPSTREAM_MESSAGES_PATH,
+    UPSTREAM_LEGACY_MESSAGES_PATH,
+})
+
+
+def _upstream_url(path: str) -> str:
+    if path not in UPSTREAM_MCP_PATHS:
+        raise ValueError("upstream path is not on the gateway's MCP allow-list")
+    return config.UPSTREAM_MCP_BASE_URL + path
+
 
 async def proxy_sse(request: Request) -> StreamingResponse:
     """Forward a GET /sse request to the upstream and stream the response back.
@@ -37,7 +58,7 @@ async def proxy_sse(request: Request) -> StreamingResponse:
     URL would otherwise point at the upstream host.  We rewrite it on the fly
     so that clients always POST back through the gateway.
     """
-    upstream_url = config.UPSTREAM_MCP_BASE_URL + "/mcp/sse"
+    upstream_url = _upstream_url(UPSTREAM_SSE_PATH)
 
     # Forward all incoming query parameters (e.g. sessionId)
     params = request.query_params.multi_items()
@@ -87,13 +108,9 @@ async def proxy_sse(request: Request) -> StreamingResponse:
     )
 
 
-async def proxy_post_mcp(request: Request) -> Response:
-    """Forward a POST to an /mcp/* path to the upstream and return the response.
-
-    Handles both ``/mcp/messages`` and ``/mcp/sse/{subpath}`` paths.
-    """
-    path = request.url.path  # e.g. /mcp/messages or /mcp/sse/messages
-    upstream_url = config.UPSTREAM_MCP_BASE_URL + path
+async def proxy_post_mcp(request: Request, upstream_path: str) -> Response:
+    """Forward a POST to the fixed *upstream_path* and return the response."""
+    upstream_url = _upstream_url(upstream_path)
 
     params = request.query_params.multi_items()
     headers = await _upstream_headers(request)
@@ -117,26 +134,7 @@ async def proxy_post_mcp(request: Request) -> Response:
 
 async def proxy_post(request: Request) -> Response:
     """Forward a POST /messages request to the upstream and return the response."""
-    upstream_url = config.UPSTREAM_MCP_BASE_URL + "/mcp/messages"
-
-    params = request.query_params.multi_items()
-    headers = await _upstream_headers(request)
-    body = await request.body()
-
-    logger.info("Proxying POST to %s", upstream_url)
-
-    resp = await _client.post(
-        upstream_url,
-        params=params,
-        headers=headers,
-        content=body,
-    )
-
-    return Response(
-        content=resp.content,
-        status_code=resp.status_code,
-        headers=_response_headers(resp.headers),
-    )
+    return await proxy_post_mcp(request, UPSTREAM_LEGACY_MESSAGES_PATH)
 
 
 async def proxy_streamable_http(request: Request) -> Response:
@@ -152,7 +150,7 @@ async def proxy_streamable_http(request: Request) -> Response:
     That redirect carries the upstream's own host, which would send the client
     straight past the gateway, so the gateway asks for ``/mcp/`` up front.
     """
-    upstream_url = config.UPSTREAM_MCP_BASE_URL + "/mcp/"
+    upstream_url = _upstream_url(UPSTREAM_STREAMABLE_PATH)
     params = request.query_params.multi_items()
     headers = await _upstream_headers(request)
     body = await request.body()

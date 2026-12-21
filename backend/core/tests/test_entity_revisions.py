@@ -1,3 +1,4 @@
+# covers: backend/core/storage.py, backend/service/mutations.py
 """Entity revisions on a single-writer store (docs/SESSION_OVERLAY_CONTRACT.md §4).
 
 The file backend is the single-writer store: the instance keeps the counter,
@@ -287,22 +288,35 @@ def test_events_carry_the_revision_and_an_edge_update_carries_a_patch(make_stora
     assert "source" not in event.entity.patch
 
 
-def test_a_client_supplied_revision_is_dropped_never_stored_or_folded(make_storage):
+def test_client_supplied_server_owned_fields_are_dropped_never_stored_or_folded(
+    make_storage,
+):
+    """revision, timestamps, archived and authorship names a caller sends are
+    neither stored nor folded into metadata, on create or update."""
     storage = make_storage()
     hook = DefaultGraphAuthorizationHook()
+    forged = {
+        "revision": 999,
+        "created_at": "2000-01-01T00:00:00Z",
+        "updated_at": "2000-01-01T00:00:00Z",
+        "archived": True,
+        "created_by": "mallory",
+        "updated_by": "mallory",
+        "actor": "mallory",
+    }
     result = mutations.add_nodes(
-        storage,
-        hook,
-        [{"id": "a", "type": "Actor", "name": "a", "revision": 999}],
-        [],
+        storage, hook, [{"id": "a", "type": "Actor", "name": "a", **forged}], []
     )
     assert result["success"], result
-    assert storage.nodes["a"].revision != 999
-    assert "revision" not in storage.nodes["a"].metadata
+    node = storage.nodes["a"]
+    assert node.revision != 999
+    assert node.created_at.year > 2000 and node.updated_at.year > 2000
+    assert node.archived is False
+    assert not set(forged) & set(node.metadata)
 
-    mutations.update_node(storage, hook, "a", {"revision": 999, "name": "b"})
+    mutations.update_node(storage, hook, "a", {**forged, "name": "b"})
     assert storage.nodes["a"].revision != 999
-    assert "revision" not in storage.nodes["a"].metadata
+    assert not set(forged) & set(storage.nodes["a"].metadata)
 
     # Below the service layer too: the storage stamps whatever it is handed.
     storage.add_nodes([_node("c", revision=999)], [])

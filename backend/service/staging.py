@@ -27,6 +27,7 @@ from backend.core import layer_store
 from backend.core.events import EventContext
 from backend.core.layer_vectors import LayerVectors
 from backend.core.models import _parse_datetime
+from backend.core import system_node_rules
 from backend.core.session_annotations import saved_view_write_error
 from backend.core.session_store import is_valid_session_id
 from backend.core.session_manager import (
@@ -681,6 +682,18 @@ class StagedWrite:
     ) -> Dict[str, Any]:
         layer = self._load()
         failure = {"added_node_ids": [], "added_edge_ids": []}
+        if any(node.type_str == "ActiveKnowledgeCollection" for node in nodes):
+            # Unique across the session's composed view, as an update is.
+            composed = list(layer.nodes())
+            try:
+                for node in nodes:
+                    system_node_rules.check_write(None, node, composed)
+            except system_node_rules.SystemNodeInvalid as exc:
+                return {
+                    **failure,
+                    "success": False,
+                    "message": f"Error validating input: {exc}",
+                }
         for node in nodes:
             if expect_absent and layer.node(node.id) is not None:
                 raise EntityRevisionConflict("node", node.id, None, None)
@@ -812,6 +825,7 @@ class StagedWrite:
         )
         skill_lock.check(current, updated)
         agent_modes.check_write(current, updated)
+        system_node_rules.check_write(current, updated, layer.nodes())
         # On the metadata the update changes, however it arrived: a key
         # outside `metadata` is folded into it too.
         annotation_error = saved_view_write_error(

@@ -141,9 +141,21 @@ _NODE_UPDATE_FIELDS = frozenset(
 )
 # "archived" is reserved so a generic update can neither set it directly nor
 # fold it into metadata — archiving goes through set_nodes_archived.
-# "revision" is server-owned (§4.1): dropped, never folded into metadata.
+# "revision" is server-owned (§4.1): dropped, never folded into metadata, as
+# are authorship names a reader could take for the server-derived actor.
 _NODE_UPDATE_RESERVED = frozenset(
-    {"id", "type", "embedding", "created_at", "updated_at", "archived", "revision"}
+    {
+        "id",
+        "type",
+        "embedding",
+        "created_at",
+        "updated_at",
+        "archived",
+        "revision",
+        "created_by",
+        "updated_by",
+        "actor",
+    }
 )
 EDGE_UPDATE_FIELDS = frozenset({"type", "label", "metadata"})
 

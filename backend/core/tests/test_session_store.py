@@ -78,14 +78,14 @@ class TestPersistence:
 
     def test_roundtrip_preserves_state(self, tmp_path):
         backend = FileSessionPersistenceBackend(tmp_path)
-        session = Session(id="1111-2222", name="x", seq=5)
+        session = Session(id="1111-2222-0000-0000", name="x", seq=5)
         session.state["node_refs"] = ["a", "b"]
         # A pre-appearance session fixture has no shape keys.
         legacy = session.to_dict()
         legacy["state"].pop("shape_overrides")
         legacy["state"].pop("type_shapes")
         backend.save(legacy)
-        restored = Session.from_dict(backend.load("1111-2222"))
+        restored = Session.from_dict(backend.load("1111-2222-0000-0000"))
         assert restored.state["shape_overrides"] == {}
         assert restored.state["type_shapes"] == {}
         roundtrip = restored.to_dict()
@@ -113,11 +113,11 @@ class TestPersistence:
         """A session file persisted before R14 may still carry the now-removed
         key; loading it must not fail, and the stale key is simply dropped."""
         backend = FileSessionPersistenceBackend(tmp_path)
-        session = Session(id="1111-3333")
+        session = Session(id="1111-3333-0000-0000")
         raw = session.to_dict()
         raw["state"]["manual_edges"] = [{"id": "e1", "source": "a", "target": "b"}]
         backend.save(raw)
-        restored = Session.from_dict(backend.load("1111-3333"))
+        restored = Session.from_dict(backend.load("1111-3333-0000-0000"))
         assert "manual_edges" not in restored.state
 
     def test_list_meta_sorted(self, tmp_path):
@@ -160,10 +160,10 @@ class TestPersistence:
 class TestGetOrCreate:
     def test_creates_with_given_id(self, tmp_path):
         store = _store(tmp_path)
-        session, created = store.get_or_create("4321-8765")
+        session, created = store.get_or_create("4321-8765-0000-1111")
         assert created is True
-        assert session.id == "4321-8765"
-        again, created2 = store.get_or_create("4321-8765")
+        assert session.id == "4321-8765-0000-1111"
+        again, created2 = store.get_or_create("4321-8765-0000-1111")
         assert created2 is False
         assert again.id == session.id
 
@@ -171,6 +171,17 @@ class TestGetOrCreate:
         store = _store(tmp_path)
         with pytest.raises(OpError):
             store.get_or_create("nope")
+
+    def test_a_new_session_needs_the_four_group_id_a_stored_legacy_one_resolves(
+        self, tmp_path
+    ):
+        store = _store(tmp_path)
+        with pytest.raises(OpError):
+            store.get_or_create("4321-8765")
+        assert store.get("4321-8765") is None
+        store._backend.save(Session(id="4321-8765").to_dict())
+        session, created = store.get_or_create("4321-8765")
+        assert (session.id, created) == ("4321-8765", False)
 
 
 class TestStateOps:
@@ -1033,7 +1044,7 @@ class TestTransactionCoversReads:
     )
     def test_read_waits_for_a_transaction_and_sees_its_end_state(self, tmp_path, read):
         writer = FileSessionPersistenceBackend(tmp_path)
-        raw = Session(id="1111-2222", name="before").to_dict()
+        raw = Session(id="1111-2222-0000-0000", name="before").to_dict()
         writer.save(raw)
         store = SessionStore(FileSessionPersistenceBackend(tmp_path))
         with writer.transaction():
@@ -1048,12 +1059,12 @@ class TestTransactionCoversReads:
 
     def test_cache_hit_returns_the_cached_session_without_the_lock(self, tmp_path):
         writer = FileSessionPersistenceBackend(tmp_path)
-        writer.save(Session(id="1111-2222", name="before").to_dict())
+        writer.save(Session(id="1111-2222-0000-0000", name="before").to_dict())
         store = SessionStore(FileSessionPersistenceBackend(tmp_path))
-        cached = store.get("1111-2222")
+        cached = store.get("1111-2222-0000-0000")
         with writer.transaction():
-            writer.save(Session(id="1111-2222", name="after").to_dict())
-            reader, result = _in_thread(lambda: store.get("1111-2222"))
+            writer.save(Session(id="1111-2222-0000-0000", name="after").to_dict())
+            reader, result = _in_thread(lambda: store.get("1111-2222-0000-0000"))
             reader.join(5)
         assert result["value"] is cached
         assert cached.name == "before"
@@ -1066,18 +1077,20 @@ class TestTransactionCoversReads:
             with pytest.raises(OpError):
                 backend.load("../etc")
         elif case == "corrupt":
-            (tmp_path / "1111-2222.json").write_text("{", encoding="utf-8")
+            (tmp_path / "1111-2222-0000-0000.json").write_text("{", encoding="utf-8")
             with pytest.raises(ValueError):
-                store.get("1111-2222")
+                store.get("1111-2222-0000-0000")
         else:
-            assert store.get("1111-2222") is None
+            assert store.get("1111-2222-0000-0000") is None
         other = FileSessionPersistenceBackend(tmp_path)
         writer, _ = _in_thread(
-            lambda: other.save(Session(id="1111-2222", name="later").to_dict())
+            lambda: other.save(
+                Session(id="1111-2222-0000-0000", name="later").to_dict()
+            )
         )
         writer.join(5)
         assert not writer.is_alive()
-        assert store.get("1111-2222").name == "later"
+        assert store.get("1111-2222-0000-0000").name == "later"
 
 
 @pytest.mark.parametrize("module", [session_store, storage_backends])
@@ -1226,7 +1239,7 @@ async def test_implicit_creation_publishes_initial_operation(
     store = _store(tmp_path)
     observer = _store(tmp_path)
     manager = SessionManager(store, max_sessions=1)
-    sid = "1234-5678"
+    sid = "1234-5678-0000-0000"
     saved = store._backend.save
     visible = []
 
@@ -1270,7 +1283,7 @@ async def test_failed_implicit_creation_does_not_publish_or_delete(
 
     store = _store(tmp_path)
     manager = SessionManager(store, max_sessions=1)
-    sid = "1234-5678"
+    sid = "1234-5678-0000-0000"
     deleted = []
     with monkeypatch.context() as patch:
 
@@ -1322,9 +1335,9 @@ def test_implicit_creation_publish_failure_leaves_saved_session(
     monkeypatch.setattr(manager.bus, "publish", fail_publish)
     with pytest.raises(RuntimeError, match="publish failed"):
         manager.get_or_create(
-            "1234-5678",
+            "1234-5678-0000-0000",
             initial_op={"op": "session_renamed", "name": "named", "client_id": "test"},
         )
-    saved = SessionStore(backend).get("1234-5678")
+    saved = SessionStore(backend).get("1234-5678-0000-0000")
     assert saved is not None
     assert saved.name == "named" and saved.seq == 1

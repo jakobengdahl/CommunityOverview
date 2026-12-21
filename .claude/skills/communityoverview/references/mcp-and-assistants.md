@@ -83,10 +83,12 @@ Required gateway settings:
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth client |
 | `GW_JWT_SIGNING_KEY` | Random secret (≥ 32 bytes) for gateway tokens |
 | `TEST_USERS` | Comma-separated allowed email addresses (re-checked on every request) |
-| `GATEWAY_REDIRECT_URIS` | Exact client callback URIs (Claude and ChatGPT, above); the gateway refuses to start without it (or the deprecated `ALLOWED_REDIRECT_ORIGINS`) |
+| `GATEWAY_REDIRECT_URIS` | Exact client callback URIs (Claude and ChatGPT, above); the gateway refuses to start without it |
 
-Optional: `GATEWAY_ALLOW_LOOPBACK=true` allows localhost redirect URIs (Claude Code
-and local tools); `GATEWAY_API_KEY` is a static bearer for scripts; `PORT` defaults
+Optional: `GATEWAY_ALLOW_LOOPBACK=true` allows localhost redirect URIs on any port
+(Claude Code and local tools) whose path matches a loopback entry such as
+`http://localhost/callback` in `GATEWAY_REDIRECT_URIS`; `CORS_ALLOWED_ORIGINS`
+lists origins for browser-based MCP clients (none by default); `GATEWAY_API_KEY` is a static bearer for scripts; `PORT` defaults
 to `8080`.
 
 Connectors then use `<gateway PUBLIC_BASE_URL>/mcp`.

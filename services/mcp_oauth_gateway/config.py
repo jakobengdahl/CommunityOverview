@@ -6,6 +6,7 @@ All configuration is read from environment variables at startup.
 
 import json
 import os
+import urllib.parse
 from typing import List, Optional
 
 import jwt
@@ -84,20 +85,26 @@ PUBLIC_BASE_URL: str = _required("PUBLIC_BASE_URL").rstrip("/")
 # TCP port the server listens on
 PORT: int = int(_optional("PORT", "8080"))
 
-# Number of trusted reverse-proxy hops in front of /register and /authorize,
-# used to pick the real client IP from X-Forwarded-For for rate limiting. 1
-# (default) suits a direct Cloud Run *.run.app ingress, where the real client
-# is the right-most XFF entry. Behind an additional Google external HTTPS load
-# balancer set 2 (the LB appends the client IP, then Cloud Run appends the
-# LB/GFE IP). The key is read as the Nth entry from the right, so
-# client-supplied entries further left are ignored and cannot be spoofed to
-# mint a fresh rate-limit budget.
+# Number of trusted reverse proxies that each append one entry to
+# X-Forwarded-For before the request reaches the gateway. The rate-limit key on
+# /register and /authorize is the Nth entry from the right: the address the
+# outermost trusted proxy saw. Entries further left are client-supplied and
+# ignored. 1 (default) suits a direct Cloud Run *.run.app ingress; set 2 behind
+# a Google external HTTPS load balancer (the LB appends the client, Cloud Run
+# appends the LB). With 2, the *.run.app URL must not be reachable directly
+# (ingress internal-and-cloud-load-balancing): a direct request carries one
+# proxy entry fewer, so its Nth-from-right entry is one the client wrote.
 TRUSTED_PROXY_HOPS: int = int(_optional("TRUSTED_PROXY_HOPS", "1"))
+if TRUSTED_PROXY_HOPS < 1:
+    raise RuntimeError("TRUSTED_PROXY_HOPS must be at least 1")
 
-# Comma-separated list of allowed CORS origins (default: wildcard).
-# When set to specific origins, credentials are allowed; when wildcard, credentials are disabled.
-_raw_cors_origins: str = _optional("CORS_ALLOWED_ORIGINS", "*")
-CORS_ALLOWED_ORIGINS: List[str] = [o.strip() for o in _raw_cors_origins.split(",") if o.strip()]
+# Comma-separated origins allowed to call the gateway from a browser. Empty by
+# default: no CORS headers at all. MCP clients that call server-side need none.
+CORS_ALLOWED_ORIGINS: List[str] = [
+    o.strip() for o in _optional("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()
+]
+if "*" in CORS_ALLOWED_ORIGINS:
+    raise RuntimeError("CORS_ALLOWED_ORIGINS must list origins; the wildcard is not accepted")
 
 # Google OIDC endpoints (public, no secrets)
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -114,36 +121,43 @@ def _csv(name: str) -> List[str]:
     return [v.strip() for v in _optional(name, "").split(",") if v.strip()]
 
 
+# Serve FastAPI's /docs, /redoc and /openapi.json. Off by default so a deployed
+# gateway does not publish its route map.
+GATEWAY_ENABLE_API_DOCS: bool = _flag("GATEWAY_ENABLE_API_DOCS")
+
+
+def is_loopback_uri(uri: str) -> bool:
+    """True for an RFC 8252 loopback URI (localhost / 127.0.0.1 / ::1)."""
+    try:
+        host = urllib.parse.urlparse(uri).hostname or ""
+    except ValueError:
+        return False
+    return host in ("127.0.0.1", "::1", "localhost")
+
+
 # Exact redirect URIs the gateway may send authorization codes to, for example
 # "https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect".
 # Compared character for character; a DCR client's own redirect_uris must be a
-# subset of this list.
+# subset of this list. With no list the gateway refuses to start rather than
+# hand authorization codes to any URL a link names. The prefix-matched
+# ALLOWED_REDIRECT_ORIGINS it once fell back to is no longer read.
 GATEWAY_REDIRECT_URIS: List[str] = _csv("GATEWAY_REDIRECT_URIS")
-
-# Deprecated fallback, read only while GATEWAY_REDIRECT_URIS is unset: a list of
-# scheme://host[:port] prefixes matched on origin rather than on the exact URI.
-ALLOWED_REDIRECT_ORIGINS: List[str] = (
-    []
-    if GATEWAY_REDIRECT_URIS
-    else [o.rstrip("/") for o in _csv("ALLOWED_REDIRECT_ORIGINS")]
-)
-
-# The gateway used to accept any redirect URI when no list was set. That
-# fallback is gone: with no list at all it refuses to start rather than hand
-# authorization codes to any URL a link names.
-if not GATEWAY_REDIRECT_URIS and not ALLOWED_REDIRECT_ORIGINS:
+if not GATEWAY_REDIRECT_URIS:
     raise RuntimeError(
-        "Set GATEWAY_REDIRECT_URIS (exact redirect URIs) or the deprecated "
-        "ALLOWED_REDIRECT_ORIGINS; the gateway no longer accepts any redirect URI"
+        "Set GATEWAY_REDIRECT_URIS to the exact redirect URIs; the prefix-matched "
+        "ALLOWED_REDIRECT_ORIGINS is no longer read"
     )
 
-# RFC 8252 loopback redirect URIs (localhost / 127.0.0.1 / ::1, any port), used
-# by Claude Code and local tooling. Explicit setting wins; otherwise they stay
-# allowed on the deprecated origin list, as they always were, and are off once
-# the operator moves to the exact GATEWAY_REDIRECT_URIS list.
-GATEWAY_ALLOW_LOOPBACK: bool = _flag(
-    "GATEWAY_ALLOW_LOOPBACK", "false" if GATEWAY_REDIRECT_URIS else "true"
-)
+# RFC 8252 loopback redirect URIs for native clients (Claude Code, local
+# tooling). Off by default. When on, a loopback URI is accepted on any port but
+# must otherwise equal a loopback entry of GATEWAY_REDIRECT_URIS, for example
+# "http://localhost/callback"; turning it on without one is refused.
+GATEWAY_ALLOW_LOOPBACK: bool = _flag("GATEWAY_ALLOW_LOOPBACK")
+if GATEWAY_ALLOW_LOOPBACK and not any(is_loopback_uri(u) for u in GATEWAY_REDIRECT_URIS):
+    raise RuntimeError(
+        "GATEWAY_ALLOW_LOOPBACK=true needs a loopback entry such as "
+        "http://localhost/callback in GATEWAY_REDIRECT_URIS"
+    )
 
 # Whether /authorize accepts a client_id the gateway has no registration for,
 # checking redirect_uri against the operator list alone. On by default because

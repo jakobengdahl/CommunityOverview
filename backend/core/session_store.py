@@ -84,8 +84,9 @@ logger = logging.getLogger(__name__)
 # Session IDs use the grouped-digit shape DDDD-DDDD-DDDD-DDDD (four groups,
 # ~10^16 address space) so an unauthenticated caller cannot feasibly enumerate
 # live sessions. The two-group legacy form DDDD-DDDD is still accepted so
-# previously-shared session URLs keep resolving.
+# previously-shared session URLs keep resolving; a new session never gets it.
 SESSION_ID_RE = re.compile(r"^\d{4}-\d{4}(?:-\d{4}-\d{4})?$")
+NEW_SESSION_ID_RE = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{4}$")
 
 _ANNOTATION_TYPES = {
     "group",
@@ -184,6 +185,11 @@ SERVER_ONLY_OPS = frozenset(
 
 def is_valid_session_id(session_id: str) -> bool:
     return bool(isinstance(session_id, str) and SESSION_ID_RE.fullmatch(session_id))
+
+
+def is_valid_new_session_id(session_id: str) -> bool:
+    """Whether a caller may create a session under ``session_id``."""
+    return bool(isinstance(session_id, str) and NEW_SESSION_ID_RE.fullmatch(session_id))
 
 
 def _now_iso() -> str:
@@ -1177,6 +1183,8 @@ class SessionStore:
                 existing = self.get(session_id)
                 if existing is not None:
                     return existing, False
+                if not is_valid_new_session_id(session_id):
+                    raise OpError(f"invalid session id: {session_id!r}")
                 self._refuse_retired(session_id)
                 if self.id_reserved is not None and self.id_reserved(session_id):
                     raise SessionRetired(session_id)

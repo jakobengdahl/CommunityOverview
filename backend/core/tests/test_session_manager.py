@@ -171,7 +171,10 @@ class TestApplyOps:
         mgr = _manager()
         with pytest.raises(SessionNotFound):
             await mgr.apply_ops(
-                "9999-9999", "c1", 0, [{"op": "nodes_added", "node_ids": ["a"]}]
+                "9999-9999-0000-0000",
+                "c1",
+                0,
+                [{"op": "nodes_added", "node_ids": ["a"]}],
             )
 
     async def test_batch_too_large(self):
@@ -2579,7 +2582,7 @@ class TestLifecycle:
 
     async def test_push_command_unknown_session(self):
         mgr = _manager()
-        assert mgr.push_command("9999-9999", {"type": "x"}) is False
+        assert mgr.push_command("9999-9999-0000-0000", {"type": "x"}) is False
 
     async def test_push_command_broadcasts(self):
         mgr = _manager()
@@ -2886,7 +2889,7 @@ class TestRenameSession:
 
     async def test_rename_materialises_a_session_that_was_never_created(self):
         mgr = _manager()
-        sid = "1234-5678"
+        sid = "1234-5678-0000-0000"
         assert mgr.get_session(sid) is None
         session = await mgr.rename_session(sid, "Team map")
         assert session.name == "Team map"
@@ -2920,13 +2923,13 @@ class TestRenameSession:
     async def test_rename_rejects_a_full_session_store(self):
         mgr = _manager(max_sessions=0)
         with pytest.raises(SessionLimitReached):
-            await mgr.rename_session("9999-9999", "x")
+            await mgr.rename_session("9999-9999-0000-0000", "x")
 
     @pytest.mark.parametrize("exists", [False, True])
     async def test_rename_uses_batch_admission_limits(self, exists):
         op = {"op": "session_renamed", "name": "x"}
         mgr = _manager(max_op_batch_bytes=len(json.dumps(op)))
-        sid = "1234-5678"
+        sid = "1234-5678-0000-0000"
         if exists:
             mgr.get_or_create(sid)
         await mgr.rename_session(sid, "x", client_id="long-client-id")
@@ -2954,7 +2957,7 @@ class TestRenameSession:
             assert release.wait(5)
 
         mgr.bus.publish = publish
-        sid = "1234-5678"
+        sid = "1234-5678-0000-0000"
         creator = threading.Thread(target=lambda: mgr.rename_session_sync(sid, "first"))
         creator.start()
         assert entered.wait(5)
@@ -3266,7 +3269,9 @@ class TestRenameDeleteSyncCharges:
         assert bucket.calls == []
         assert mgr.get_session(sid) is None
 
-    @pytest.mark.parametrize("bad_id", ["nope", "../1234-5678", "", "1234-5678-"])
+    @pytest.mark.parametrize(
+        "bad_id", ["nope", "../1234-5678-0000-0000", "", "1234-5678-"]
+    )
     async def test_delete_of_an_invalid_id_is_not_found_and_charges_nothing(
         self, bad_id
     ):
@@ -3450,7 +3455,7 @@ class TestSessionLimitAcrossRestart:
         # stream endpoint's get_or_create relies on to stop growth.
         restarted = SessionManager(SessionStore(backend), max_sessions=2)
         with pytest.raises(SessionLimitReached):
-            restarted.get_or_create("9998-0001")
+            restarted.get_or_create("9998-0001-0000-0000")
 
 
 class TestApplyLayout:
@@ -3567,7 +3572,7 @@ class TestApplyLayout:
         mgr = _manager()
         with pytest.raises(SessionNotFound):
             mgr.apply_layout(
-                "9999-9999", "mcp-agent", positions={"a": {"x": 1, "y": 1}}
+                "9999-9999-0000-0000", "mcp-agent", positions={"a": {"x": 1, "y": 1}}
             )
 
     async def test_invalid_position_rolls_back(self):
@@ -3754,7 +3759,7 @@ class TestAddNodeRefs:
     async def test_unknown_session_raises(self):
         mgr = _manager()
         with pytest.raises(SessionNotFound):
-            mgr.add_node_refs("9999-9999", "mcp-agent", ["a"])
+            mgr.add_node_refs("9999-9999-0000-0000", "mcp-agent", ["a"])
 
     async def test_busy_when_session_lock_held(self):
         mgr = _manager()
@@ -4212,7 +4217,7 @@ class TestMcpUnmeteredCallsSpendNoBucket:
         s = mgr.create_session()
         mgr.connect(s.id, "c1", "A")
         mgr.claims.claim(s.id, "c1", ["n1"])
-        sid = s.id if state == "claimed_with_presence" else "9999-9999"
+        sid = s.id if state == "claimed_with_presence" else "9999-9999-0000-0000"
         buckets = bucket_attrs(mgr)
         before = {
             attr: (dict(getattr(mgr, attr)._tokens), dict(getattr(mgr, attr)._last))
@@ -4330,7 +4335,7 @@ class TestUpsertAnnotation:
     async def test_unknown_session_raises(self):
         mgr = _manager()
         with pytest.raises(SessionNotFound):
-            mgr.upsert_annotation("9999-9999", "mcp-agent", {"type": "note"})
+            mgr.upsert_annotation("9999-9999-0000-0000", "mcp-agent", {"type": "note"})
 
     async def test_invalid_type_rolls_back(self):
         mgr = _manager()
@@ -4718,7 +4723,7 @@ class TestUpsertImageAnnotation:
         mgr = _manager()
         with pytest.raises(SessionNotFound):
             mgr.upsert_image_annotation(
-                "9999-9999",
+                "9999-9999-0000-0000",
                 "mcp-agent",
                 _image_annotation("img-1", data_bytes=100),
                 optimized_image_bytes=100,
@@ -4772,7 +4777,7 @@ class TestUpdateAnnotation:
         mgr = _manager()
         with pytest.raises(SessionNotFound):
             mgr.update_annotation(
-                "9999-9999", "mcp-agent", {"id": "note-1", "type": "note"}
+                "9999-9999-0000-0000", "mcp-agent", {"id": "note-1", "type": "note"}
             )
 
     async def test_rejects_type_change(self):
@@ -4829,7 +4834,7 @@ class TestDeleteAnnotation:
     async def test_unknown_session_raises(self):
         mgr = _manager()
         with pytest.raises(SessionNotFound):
-            mgr.delete_annotation("9999-9999", "mcp-agent", "note-1")
+            mgr.delete_annotation("9999-9999-0000-0000", "mcp-agent", "note-1")
 
 
 class TestSetGroupMembers:
@@ -4886,7 +4891,7 @@ class TestSetGroupMembers:
     async def test_unknown_session_raises(self):
         mgr = _manager()
         with pytest.raises(SessionNotFound):
-            mgr.set_group_members("9999-9999", "mcp-agent", "group-1", ["n1"])
+            mgr.set_group_members("9999-9999-0000-0000", "mcp-agent", "group-1", ["n1"])
 
     async def test_non_string_member_id_raises_op_error(self):
         mgr = _manager()
@@ -5245,7 +5250,7 @@ class TestUndoLastAction:
     async def test_unknown_session_raises(self):
         mgr = _manager()
         with pytest.raises(SessionNotFound):
-            mgr.undo_last_action("9999-9999", "mcp-agent")
+            mgr.undo_last_action("9999-9999-0000-0000", "mcp-agent")
 
     async def test_expected_revision_conflict(self):
         mgr = _manager()
