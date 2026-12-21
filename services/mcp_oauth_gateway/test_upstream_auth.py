@@ -126,7 +126,7 @@ class UpstreamHeaderTests(unittest.TestCase):
         source = open(os.path.join(os.path.dirname(proxy.__file__), "proxy.py")).read()
         body = source[source.index("async def proxy_sse") : source.index("def _forward_headers")]
         self.assertNotIn("_forward_headers(request)", body)
-        self.assertEqual(body.count("await _upstream_headers(request)"), 4)
+        self.assertEqual(body.count("await _upstream_headers(request)"), 3)
 
 
 if __name__ == "__main__":

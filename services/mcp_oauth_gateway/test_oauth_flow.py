@@ -330,26 +330,28 @@ class TestAuthorizeEndpoint(unittest.TestCase):
 
     def test_redirect_uri_must_match_a_listed_uri_exactly(self):
         for uri in ("https://evil.example.com/callback", CLAUDE_CALLBACK + "x",
-                    CLAUDE_CALLBACK + "?a=1", config.PUBLIC_BASE_URL + "/callback"):
+                    CLAUDE_CALLBACK + "?a=1", CLAUDE_CALLBACK + "/", "https://claude.ai/attacker",
+                    "http://claude.ai/api/mcp/auth_callback", "https://claude.ai:444/api/mcp/auth_callback",
+                    "https://chatgpt.com/any/attacker/chosen/path", config.PUBLIC_BASE_URL + "/callback"):
             assert _authorize(redirect_uri=uri).status_code == 400, uri
 
-    def test_deprecated_origin_list_applies_only_without_the_exact_list(self):
-        with patch.object(config, "GATEWAY_REDIRECT_URIS", []), \
-             patch.object(config, "ALLOWED_REDIRECT_ORIGINS", ["https://chatgpt.com"]):
-            assert _authorize(redirect_uri="https://chatgpt.com/aip/p/oauth/callback").status_code == 302
-            assert _authorize(redirect_uri="https://evil.example.com/cb").status_code == 400
-
-    def test_loopback_only_with_the_flag_and_on_any_port_for_a_registered_client(self):
+    def test_loopback_needs_the_flag_and_matches_a_listed_path_on_any_port(self):
         import main
 
-        assert _authorize(redirect_uri="http://127.0.0.1:8765/callback").status_code == 400
-        main.dcr_clients["cc"] = {"client_id": "cc", "redirect_uris": ["http://localhost/callback"],
-                                  "client_id_expires_at": time.time() + 60}
-        with patch.object(config, "GATEWAY_ALLOW_LOOPBACK", True):
-            ok = _authorize(client_id="cc", redirect_uri="http://localhost:53682/callback")
-            other_path = _authorize(client_id="cc", redirect_uri="http://localhost:53682/other")
-        assert ok.status_code == 302
-        assert other_path.status_code == 400
+        listed = config.GATEWAY_REDIRECT_URIS + ["http://localhost/callback"]
+        with patch.object(config, "GATEWAY_REDIRECT_URIS", listed):
+            assert _authorize(redirect_uri="http://localhost:8765/callback").status_code == 400
+            with patch.object(config, "GATEWAY_ALLOW_LOOPBACK", True):
+                assert _authorize(redirect_uri="http://localhost:53682/callback").status_code == 302
+                for uri in ("http://localhost:53682/other", "http://localhost:1/x",
+                            "https://localhost:53682/callback", "http://127.0.0.1:53682/callback",
+                            "http://user@localhost:53682/callback"):
+                    assert _authorize(redirect_uri=uri).status_code == 400, uri
+                resp = client.post("/register", json={"redirect_uris": ["http://localhost:1/x"]})
+                assert resp.status_code == 400
+                main.dcr_clients["cc"] = {"client_id": "cc", "redirect_uris": ["http://localhost/callback"],
+                                          "client_id_expires_at": time.time() + 60}
+                assert _authorize(client_id="cc", redirect_uri="http://localhost:9/callback").status_code == 302
 
     def test_registered_client_is_held_to_its_own_redirect_uris(self):
         import main
@@ -397,6 +399,7 @@ class TestAuthorizationCodeFlow(unittest.TestCase):
             "resource": config.MCP_SSE_RESOURCE,
         })
         assert token_resp.status_code == 200, token_resp.text
+        assert token_resp.headers["cache-control"] == "no-store"
         claims = auth.validate_token(token_resp.json()["access_token"])
         assert claims["aud"] == config.MCP_SSE_RESOURCE
         assert claims["sub"] == "google:1234"
@@ -689,9 +692,13 @@ class TestProxyResponsePassthrough(unittest.TestCase):
         return resp, upstream_post
 
     def test_decoded_body_is_not_labelled_gzip_and_repeats_survive(self):
-        for path in ("/messages", "/mcp/messages/", "/mcp/sse/messages"):
+        upstream = {"/messages": "/mcp/messages", "/mcp/messages/": "/mcp/messages/",
+                    "/mcp/sse/messages": "/mcp/messages/", "/mcp/sse/messages/": "/mcp/messages/",
+                    "/mcp/sse": "/mcp/sse"}
+        for path, upstream_path in upstream.items():
             resp, upstream_post = self._post_through_gateway(path)
             assert resp.status_code == 200, path
+            assert upstream_post.await_args.args[0] == config.UPSTREAM_MCP_BASE_URL + upstream_path
             assert "content-encoding" not in resp.headers, path
             assert resp.json() == {"ok": True}, path
             assert resp.headers.get_list("set-cookie") == ["a=1; Path=/", "b=2; Path=/"], path
@@ -794,6 +801,120 @@ class TestProxyResponsePassthrough(unittest.TestCase):
         assert seen["params"] == [("tag", "x"), ("tag", "y")]
 
 
+def _asgi_request(app_, method, raw_path, headers=()):
+    """Send one request straight to the ASGI app with *raw_path* as uvicorn would.
+
+    HTTP clients normalise dot segments and backslashes before sending, so they
+    cannot produce the paths a hostile client can.
+    """
+    messages = []
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": method, "scheme": "https", "root_path": "", "query_string": b"",
+        "raw_path": raw_path, "path": urllib.parse.unquote(raw_path.decode("latin-1")),
+        "headers": [(b"host", b"gateway.example.com"), *headers],
+        "client": ("203.0.113.9", 4000), "server": ("gateway.example.com", 443),
+    }
+
+    async def receive():
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def send(message):
+        messages.append(message)
+
+    asyncio.run(app_(scope, receive, send))
+    start = messages[0]
+    return start["status"], {k.decode(): v.decode() for k, v in start["headers"]}
+
+
+class TestProxyPathAllowList(unittest.TestCase):
+    """An authenticated request reaches only the fixed upstream MCP paths."""
+
+    AUTH = ((b"authorization", b"Bearer static-test-api-key"),)
+    TRAVERSALS = (
+        b"/mcp/sse/..%2f..%2fapi%2fX", b"/mcp/sse/..%2F..%2Fapi%2FX", b"/mcp/sse/%2e%2e/%2e%2e/api/X",
+        b"/mcp/sse/%2E%2e%2f%2e%2E%2fapi", b"/mcp/sse/..%5c..%5capi%5cX", b"/mcp/sse/..\\..\\api",
+        b"/mcp/sse/%252e%252e%252fapi", b"/mcp/sse/../../api/X", b"/mcp/sse/messages/../../api/X",
+        b"/mcp/sse/./messages", b"/mcp%2fmessages/", b"/mcp/messages/..", b"/mcp/sse/anything",
+        b"/mcp/sse/messages/x",
+    )
+
+    def test_traversal_variants_are_404_and_never_reach_the_upstream(self):
+        import proxy as proxy_module
+
+        calls = {name: AsyncMock() for name in ("post", "send", "stream", "request")}
+        with patch.multiple(proxy_module._client, **calls):
+            for raw_path in self.TRAVERSALS:
+                for method in ("POST", "GET"):
+                    status, headers = _asgi_request(app, method, raw_path, self.AUTH)
+                    assert status in (404, 405), (method, raw_path, status)
+                    assert headers["x-content-type-options"] == "nosniff", raw_path
+            # The exact request from the review, through a real HTTP client.
+            resp = client.post("/mcp/sse/..%2f..%2fapi%2fX", content=b"{}",
+                               headers={"Authorization": "Bearer static-test-api-key"})
+            assert resp.status_code == 404
+        for mock in calls.values():
+            mock.assert_not_called()
+
+    def test_encoded_query_values_still_reach_the_message_endpoint(self):
+        import httpx2 as httpx
+
+        import proxy as proxy_module
+
+        upstream_post = AsyncMock(return_value=httpx.Response(202, content=b""))
+        with patch.object(proxy_module._client, "post", new=upstream_post):
+            resp = client.post("/mcp/messages/?session_id=a%2F..%2Fb", content=b"{}",
+                               headers={"Authorization": "Bearer static-test-api-key"})
+        assert resp.status_code == 202
+        assert upstream_post.await_args.args[0] == config.UPSTREAM_MCP_BASE_URL + "/mcp/messages/"
+        assert list(upstream_post.await_args.kwargs["params"]) == [("session_id", "a/../b")]
+
+    def test_upstream_url_refuses_any_path_off_the_allow_list(self):
+        import proxy as proxy_module
+
+        for path in ("/api/graph", "/mcp/sse/../../api", "/mcp/sse/messages", "/execute_tool"):
+            with self.assertRaises(ValueError):
+                proxy_module._upstream_url(path)
+
+
+class TestEdgeHardening(unittest.TestCase):
+    """API docs are off by default, CORS is limited to configured origins, and
+    every response carries the security headers."""
+
+    def test_security_headers_on_every_kind_of_response(self):
+        import main
+
+        responses = (client.get("/.well-known/oauth-authorization-server"),
+                     client.post("/mcp"), client.get("/no-such-route"))
+        for resp in responses:
+            for name, value in main.SECURITY_HEADERS.items():
+                assert resp.headers[name] == value, (resp.request.url, name)
+            assert resp.headers["content-security-policy"] == main.CONTENT_SECURITY_POLICY
+
+    def test_docs_are_served_only_with_the_flag(self):
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert client.get(path).status_code == 404, path
+        served = TestClient(_load_gateway_app(GATEWAY_ENABLE_API_DOCS=True))
+        with patch.object(config, "GATEWAY_ENABLE_API_DOCS", True):
+            assert served.get("/openapi.json").status_code == 200
+            docs = served.get("/docs")
+        assert docs.status_code == 200
+        assert "content-security-policy" not in docs.headers
+
+    def test_cors_answers_only_configured_origins_and_never_with_credentials(self):
+        preflight = {"Access-Control-Request-Method": "POST",
+                     "Access-Control-Request-Headers": "authorization"}
+        resp = client.options("/mcp", headers={"Origin": "https://app.example.com", **preflight})
+        assert "access-control-allow-origin" not in resp.headers
+        served = TestClient(_load_gateway_app(CORS_ALLOWED_ORIGINS=["https://app.example.com"]))
+        allowed = served.options("/mcp", headers={"Origin": "https://app.example.com", **preflight})
+        assert allowed.status_code == 200
+        assert allowed.headers["access-control-allow-origin"] == "https://app.example.com"
+        assert "access-control-allow-credentials" not in allowed.headers
+        other = served.options("/mcp", headers={"Origin": "https://evil.example.com", **preflight})
+        assert "access-control-allow-origin" not in other.headers
+
+
 # The only application routes a client may call without a gateway credential.
 _PUBLIC_PATHS = frozenset({
     "/register", "/authorize", "/callback", "/token",
@@ -814,9 +935,8 @@ def _proxied_routes(served_app=app, public_paths=_PUBLIC_PATHS):
     for route in served_app.routes:
         if not isinstance(route, APIRoute) or route.path in public_paths:
             continue
-        path = route.path.replace("{subpath:path}", "messages")
         for method in sorted(route.methods - {"HEAD"}):
-            found.append((method, path))
+            found.append((method, route.path))
     return found
 
 
@@ -831,7 +951,7 @@ class TestEveryProxiedRouteRequiresAuth(unittest.TestCase):
         expected = {
             ("POST", "/mcp"), ("GET", "/mcp"), ("DELETE", "/mcp"),
             ("GET", "/sse"), ("GET", "/mcp/sse"), ("POST", "/mcp/sse"),
-            ("GET", "/mcp/sse/messages"), ("POST", "/mcp/sse/messages"),
+            ("GET", "/mcp/sse/"), ("POST", "/mcp/sse/messages"), ("POST", "/mcp/sse/messages/"),
             ("POST", "/messages"), ("POST", "/messages/"), ("POST", "/mcp/messages/"),
         }
         assert expected <= routes, expected - routes
@@ -936,25 +1056,28 @@ class TestEveryProxiedRoutePassthrough(unittest.TestCase):
             assert "accept-encoding" not in headers, (method, path)
 
 
-def _load_gateway_app(ard_passthrough):
-    """A fresh copy of the gateway app built with the ARD pass-through flag set."""
+def _load_gateway_app(**config_overrides):
+    """A fresh copy of the gateway app built with the given config attributes set."""
+    import contextlib
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "main_ard_copy", os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
+        "main_app_copy", os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
     )
     module = importlib.util.module_from_spec(spec)
-    with patch.object(config, "ARD_DISCOVERY_PASSTHROUGH", ard_passthrough):
+    with contextlib.ExitStack() as stack:
+        for name, value in config_overrides.items():
+            stack.enter_context(patch.object(config, name, value))
         spec.loader.exec_module(module)
     return module.app
 
 
-_ARD_APP = _load_gateway_app(ard_passthrough=True)
+_ARD_APP = _load_gateway_app(ARD_DISCOVERY_PASSTHROUGH=True)
 
 
 class TestArdManifestPassthroughOff(unittest.TestCase):
     def test_disabled_gateway_answers_the_path_with_404_and_never_calls_upstream(self):
-        served = TestClient(_load_gateway_app(ard_passthrough=False))
+        served = TestClient(_load_gateway_app(ARD_DISCOVERY_PASSTHROUGH=False))
         for method in ("GET", "HEAD", "POST"):
             with patch("proxy.proxy_ard_manifest", new=AsyncMock()) as relay:
                 resp = served.request(method, "/.well-known/ard.json")
@@ -1066,12 +1189,6 @@ class TestArdManifestPassthrough(unittest.TestCase):
                 assert resp.status_code == 405, method
                 assert resp.headers["allow"] == "GET, HEAD", method
                 assert resp.headers["x-content-type-options"] == "nosniff", method
-            # A CORS preflight is answered by the CORS middleware, not the route.
-            preflight = self.client.options("/.well-known/ard.json", headers={
-                "Origin": "https://crawler.example", "Access-Control-Request-Method": "GET"})
-            assert preflight.status_code == 200
-            assert "access-control-allow-methods" in preflight.headers
-            assert "allow" not in preflight.headers
         relay.assert_not_awaited()
 
 
@@ -1548,44 +1665,13 @@ class TestShortSigningKeyWarning(unittest.TestCase):
         assert auth.validate_token(token) is None
 
 
-class TestCorsConfiguration(unittest.TestCase):
-    """Tests that CORS credentials are disabled when allow_origins is wildcard."""
-
-    def test_wildcard_origins_disables_credentials(self):
-        """When CORS_ALLOWED_ORIGINS is '*', allow_credentials must be False."""
-        with patch.dict(os.environ, {"CORS_ALLOWED_ORIGINS": "*"}):
-            import importlib
-            import config as cfg
-            importlib.reload(cfg)
-            allow_credentials = "*" not in cfg.CORS_ALLOWED_ORIGINS
-        self.assertFalse(allow_credentials)
-
-    def test_specific_origins_enables_credentials(self):
-        """When CORS_ALLOWED_ORIGINS lists specific origins, allow_credentials is True."""
-        with patch.dict(os.environ, {"CORS_ALLOWED_ORIGINS": "https://app.example.com,https://other.example.com"}):
-            import importlib
-            import config as cfg
-            importlib.reload(cfg)
-            allow_credentials = "*" not in cfg.CORS_ALLOWED_ORIGINS
-        self.assertTrue(allow_credentials)
-        self.assertEqual(cfg.CORS_ALLOWED_ORIGINS, ["https://app.example.com", "https://other.example.com"])
-
-    def test_default_cors_origins_is_wildcard(self):
-        """Without CORS_ALLOWED_ORIGINS set, the default is ['*']."""
-        env = {k: v for k, v in os.environ.items() if k != "CORS_ALLOWED_ORIGINS"}
-        with patch.dict(os.environ, env, clear=True):
-            import importlib
-            import config as cfg
-            importlib.reload(cfg)
-        self.assertEqual(cfg.CORS_ALLOWED_ORIGINS, ["*"])
-
-
 class TestStartupGuards(unittest.TestCase):
     """Configurations the gateway refuses to start with."""
 
     def _import_config(self, **env):
         base = {k: v for k, v in os.environ.items()
-                if k not in ("GATEWAY_REDIRECT_URIS", "ALLOWED_REDIRECT_ORIGINS")}
+                if k not in ("GATEWAY_REDIRECT_URIS", "ALLOWED_REDIRECT_ORIGINS",
+                             "CORS_ALLOWED_ORIGINS", "TRUSTED_PROXY_HOPS", "GATEWAY_ALLOW_LOOPBACK")}
         result = subprocess.run(
             [sys.executable, "-c", "import config"],
             cwd=os.path.dirname(os.path.abspath(__file__)),
@@ -1593,9 +1679,22 @@ class TestStartupGuards(unittest.TestCase):
         )
         return result.returncode
 
-    def test_no_redirect_list_at_all_refuses_to_start(self):
+    def test_only_an_exact_redirect_list_lets_it_start(self):
         assert self._import_config() != 0
-        assert self._import_config(ALLOWED_REDIRECT_ORIGINS="https://chatgpt.com") == 0
+        assert self._import_config(ALLOWED_REDIRECT_ORIGINS="https://chatgpt.com") != 0
+        assert self._import_config(GATEWAY_REDIRECT_URIS=CLAUDE_CALLBACK) == 0
+
+    def test_loopback_flag_without_a_listed_loopback_uri_refuses_to_start(self):
+        on = {"GATEWAY_ALLOW_LOOPBACK": "true"}
+        assert self._import_config(GATEWAY_REDIRECT_URIS=CLAUDE_CALLBACK, **on) != 0
+        assert self._import_config(
+            GATEWAY_REDIRECT_URIS=CLAUDE_CALLBACK + ",http://localhost/callback", **on) == 0
+
+    def test_wildcard_cors_or_zero_proxy_hops_refuses_to_start(self):
+        ok = {"GATEWAY_REDIRECT_URIS": CLAUDE_CALLBACK}
+        assert self._import_config(**ok, CORS_ALLOWED_ORIGINS="https://app.example.com") == 0
+        assert self._import_config(**ok, CORS_ALLOWED_ORIGINS="https://app.example.com,*") != 0
+        assert self._import_config(**ok, TRUSTED_PROXY_HOPS="0") != 0
 
     def test_api_key_with_core_assertions_refuses_to_start(self):
         env = {"GATEWAY_REDIRECT_URIS": CLAUDE_CALLBACK, "GATEWAY_CORE_ASSERTION": "true",
@@ -1753,6 +1852,24 @@ class TestRegisterRateLimit(unittest.TestCase):
             headers={"X-Forwarded-For": "9.9.9.9, 203.0.113.9"},
         )
         assert resp.status_code == 429
+
+    def test_client_ip_is_the_entry_the_outermost_trusted_proxy_appended(self):
+        import main
+
+        cases = (
+            (1, "203.0.113.9", "203.0.113.9"),
+            (1, "6.6.6.6, 203.0.113.9", "203.0.113.9"),
+            (2, "203.0.113.9, 10.0.0.1", "203.0.113.9"),
+            (2, "6.6.6.6, 7.7.7.7, 203.0.113.9, 10.0.0.1", "203.0.113.9"),
+            (2, "203.0.113.9", "203.0.113.9"),
+            (1, "", "testclient"),
+        )
+        for hops, forwarded, expected in cases:
+            request = MagicMock()
+            request.headers = {"x-forwarded-for": forwarded} if forwarded else {}
+            request.client.host = "testclient"
+            with patch.object(config, "TRUSTED_PROXY_HOPS", hops):
+                assert main._client_ip(request) == expected, (hops, forwarded)
 
     def test_trusted_proxy_hops_selects_entry_from_the_right(self):
         # With two trusted hops the real client is the 2nd-from-right entry, so a
@@ -1943,7 +2060,7 @@ class TestCoreAssertion(unittest.TestCase):
         header = jwt.get_unverified_header(assertion)
         assert (header["typ"], header["kid"], header["alg"]) == ("co-gw+jwt", "active", "ES256")
         assert client.get("/.well-known/jwks.json").status_code == 404  # built with assertions off
-        served = TestClient(_load_gateway_app(ard_passthrough=False))  # built with them on
+        served = TestClient(_load_gateway_app(ARD_DISCOVERY_PASSTHROUGH=False))  # built with them on
         published = {k["kid"]: k for k in served.get("/.well-known/jwks.json").json()["keys"]}
         assert set(published) == {"active", "retiring"}
         assert all("d" not in k for k in published.values())
