@@ -345,7 +345,8 @@ class TestAuthorizeEndpoint(unittest.TestCase):
                 assert _authorize(redirect_uri="http://localhost:53682/callback").status_code == 302
                 for uri in ("http://localhost:53682/other", "http://localhost:1/x",
                             "https://localhost:53682/callback", "http://127.0.0.1:53682/callback",
-                            "http://user@localhost:53682/callback"):
+                            "http://user@localhost:53682/callback", "http://localhost:5\\evil.com/callback",
+                            "http://localhost:x/callback"):
                     assert _authorize(redirect_uri=uri).status_code == 400, uri
                 resp = client.post("/register", json={"redirect_uris": ["http://localhost:1/x"]})
                 assert resp.status_code == 400
@@ -882,10 +883,17 @@ class TestEdgeHardening(unittest.TestCase):
     every response carries the security headers."""
 
     def test_security_headers_on_every_kind_of_response(self):
+        import httpx
         import main
+        import proxy as proxy_module
 
+        unreachable = AsyncMock(side_effect=httpx.ConnectError("upstream down"))
+        with patch.object(proxy_module._client, "post", new=unreachable):
+            crashed = TestClient(app, raise_server_exceptions=False).post(
+                "/messages", headers={"Authorization": "Bearer static-test-api-key"}, content=b"{}")
+        assert crashed.status_code == 500
         responses = (client.get("/.well-known/oauth-authorization-server"),
-                     client.post("/mcp"), client.get("/no-such-route"))
+                     client.post("/mcp"), client.get("/no-such-route"), crashed)
         for resp in responses:
             for name, value in main.SECURITY_HEADERS.items():
                 assert resp.headers[name] == value, (resp.request.url, name)

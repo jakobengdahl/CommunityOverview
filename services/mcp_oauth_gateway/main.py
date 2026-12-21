@@ -130,8 +130,12 @@ class EdgeHardeningMiddleware:
 
         with_csp = not (config.GATEWAY_ENABLE_API_DOCS and scope.get("path") in _DOCS_PATHS)
 
+        started = False
+
         async def send_with_headers(message):
+            nonlocal started
             if message["type"] == "http.response.start":
+                started = True
                 headers = MutableHeaders(scope=message)
                 for name, value in SECURITY_HEADERS.items():
                     headers[name] = value
@@ -144,7 +148,17 @@ class EdgeHardeningMiddleware:
             response = JSONResponse({"detail": "Not Found"}, status_code=404)
             await response(scope, receive, send_with_headers)
             return
-        await self.app(scope, receive, send_with_headers)
+        try:
+            await self.app(scope, receive, send_with_headers)
+        except Exception:
+            # Starlette's ServerErrorMiddleware always sits outside user
+            # middleware, so its own 500 would lack the headers. Answer here
+            # and re-raise so it still logs the error (it sends nothing once
+            # a response has started).
+            if not started:
+                response = JSONResponse({"detail": "Internal Server Error"}, status_code=500)
+                await response(scope, receive, send_with_headers)
+            raise
 
 
 # Browser-based MCP clients need CORS; Claude, ChatGPT and Claude Code call the
@@ -160,8 +174,9 @@ if config.CORS_ALLOWED_ORIGINS:
                        "Mcp-Protocol-Version", "Last-Event-ID"],
         expose_headers=["Mcp-Session-Id", "WWW-Authenticate"],
     )
-# Added last so it is outermost: CORS preflights and the router's own errors
-# carry the headers too, and an unsafe path never reaches routing.
+# Added last so it is the outermost user middleware: CORS preflights, the
+# router's own errors and unhandled exceptions carry the headers too, and an
+# unsafe path never reaches routing.
 app.add_middleware(EdgeHardeningMiddleware)
 
 # In-memory Dynamic Client Registration store (RFC 7591)
@@ -267,14 +282,20 @@ def _without_port(redirect_uri: str) -> str:
 def _redirect_uri_matches(redirect_uri: str, registered: list[str]) -> bool:
     """Exact match, except that a loopback URI matches on any port (RFC 8252 §7.3).
 
-    Scheme, host, path and query must still match exactly, and a loopback URI
-    carrying userinfo never matches.
+    Scheme, host, path and query must still match exactly. A loopback URI
+    carrying userinfo, a backslash or a non-numeric port never matches: browsers
+    read ``\\`` as ``/``, so ``localhost:5\\evil.com`` would change the path.
     """
     if redirect_uri in registered:
         return True
-    if not config.is_loopback_uri(redirect_uri):
+    if not config.is_loopback_uri(redirect_uri) or "\\" in redirect_uri:
         return False
-    if urllib.parse.urlparse(redirect_uri).username is not None:
+    parsed = urllib.parse.urlparse(redirect_uri)
+    if parsed.username is not None:
+        return False
+    try:
+        parsed.port
+    except ValueError:
         return False
     bare = _without_port(redirect_uri)
     return any(config.is_loopback_uri(r) and _without_port(r) == bare for r in registered)
