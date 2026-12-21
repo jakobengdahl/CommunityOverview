@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Tuple
 
 
 from backend.config import agent_modes, config_loader
+from backend.core import system_node_rules
 from backend.core.models import (
     Edge,
     Node,
@@ -695,7 +696,8 @@ class _Planner:
 
     def _reject_invalid_agents(self) -> None:
         # The write path refuses an invalid Agent mode configuration (an
-        # external block carrying more than references); so must a plan.
+        # external block carrying more than references) or system node
+        # metadata; so must a plan.
         for d in self.nodes.values():
             if d.outcome in ("create", "rename"):
                 before = None
@@ -705,7 +707,13 @@ class _Planner:
                 continue
             try:
                 agent_modes.check_write(before, d.node)
-            except agent_modes.AgentModeError as exc:
+                # A merged export carries the responses its graph stored.
+                with system_node_rules.server_written():
+                    system_node_rules.check_write(before, d.node)
+            except (
+                agent_modes.AgentModeError,
+                system_node_rules.SystemNodeInvalid,
+            ) as exc:
                 self.rejected.append(ImportIssue(f"nodes[{d.index}]", str(exc)))
 
     # -- edges ----------------------------------------------------------------

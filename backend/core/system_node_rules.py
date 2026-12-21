@@ -2,13 +2,17 @@
 
 The dedicated create tools (``system_nodes.py``) validate their whole input;
 the generic node writes (add_nodes, update_node, batch updates, staged writes,
-federated adopts) judge an Agent, EventSubscription, Skill or
-ActiveKnowledgeCollection node's metadata here, so they cannot store a shape
-the runtime would misread, nor a webhook the create tool would refuse.
+federated adopts, imports) judge an Agent, EventSubscription, Skill,
+ActiveKnowledgeCollection or CollectionResponse node's metadata here, so they
+cannot store a shape the runtime would misread, a webhook or a duplicate
+collection short_name the create tool would refuse, nor a response the
+server did not write.
 """
 
 import re
-from typing import Any, Dict, List, Literal, Optional, Union
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Dict, Iterable, List, Literal, Optional, Union
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -128,13 +132,35 @@ class _ActiveKnowledgeCollectionMetadata(_Metadata):
     tool_allowlist: Optional[List[str]] = None
 
 
+class _CollectionResponseMetadata(_Metadata):
+    collection_short_name: str
+    submitted_at: str
+    answers: List[Dict[str, Any]] = Field(min_length=1)
+
+
 _METADATA_MODELS = {
     "Agent": _AgentMetadata,
     "EventSubscription": _EventSubscriptionMetadata,
     "Skill": _SkillMetadata,
     "ActiveKnowledgeCollection": _ActiveKnowledgeCollectionMetadata,
+    "CollectionResponse": _CollectionResponseMetadata,
 }
 SYSTEM_NODE_TYPES = frozenset(_METADATA_MODELS)
+
+# A CollectionResponse's collection and submission time are set by the server
+# when a respondent submits, so only a writer that sets them may store one.
+_server_written: ContextVar[bool] = ContextVar("server_written", default=False)
+
+
+@contextmanager
+def server_written():
+    """Mark writes in this block as server-assembled CollectionResponses (the
+    response tools) or a whole-graph restore that carries stored ones."""
+    token = _server_written.set(True)
+    try:
+        yield
+    finally:
+        _server_written.reset(token)
 
 
 class SystemNodeInvalid(ValueError):
@@ -162,24 +188,49 @@ def metadata_error(node_type: Any, metadata: Any) -> Optional[str]:
     whole; None for a valid one or a type without rules. For readers that
     must not act on a node no write path would have accepted."""
     try:
-        check_write(None, {"type": node_type, "metadata": metadata})
+        _check_metadata(None, {"type": node_type, "metadata": metadata})
     except SystemNodeInvalid as exc:
         return str(exc)
     return None
 
 
-def check_write(before: Any, after: Any) -> None:
+def check_write(before: Any, after: Any, others: Iterable[Any] = ()) -> None:
     """Raise SystemNodeInvalid when a write leaving ``after`` (a Node or its
-    dict; None for a delete) gives a system node invalid metadata.
+    dict; None for a delete) gives a system node invalid metadata, or gives an
+    ActiveKnowledgeCollection a short_name another node in ``others`` (the
+    graph the write lands in) already holds.
 
     Only the top-level metadata keys the write changes are judged, as
     ``agent_modes.check_write`` does, so a node stored before these rules can
     still be edited without first repairing every field.
     """
+    changed = _check_metadata(before, after)
+    if not changed:
+        return
+    node_type = _type(after)
+    if node_type == "CollectionResponse" and not _server_written.get():
+        raise SystemNodeInvalid(
+            "CollectionResponse nodes are written only by create_collection_response"
+        )
+    if node_type == "ActiveKnowledgeCollection" and "short_name" in changed:
+        short_name = _metadata(after).get("short_name")
+        node_id = _field(after, "id")
+        if any(
+            _type(other) == node_type
+            and _field(other, "id") != node_id
+            and _metadata(other).get("short_name") == short_name
+            for other in others
+        ):
+            raise SystemNodeInvalid("short_name is already in use")
+
+
+def _check_metadata(before: Any, after: Any) -> set:
+    """Judge the metadata shape; return the top-level keys the write changes
+    (empty for a type without rules or a write that changes none)."""
     node_type = _type(after)
     model = _METADATA_MODELS.get(node_type)
     if model is None:
-        return
+        return set()
     old = _metadata(before) if _type(before) == node_type else None
     new = _metadata(after)
     if _field(after, "metadata") is not None and not isinstance(
@@ -207,3 +258,4 @@ def check_write(before: Any, after: Any) -> None:
             error = public_webhook_error(url)
             if error:
                 raise SystemNodeInvalid(error)
+    return {key for key in changed if old is None or old.get(key) != new.get(key)}

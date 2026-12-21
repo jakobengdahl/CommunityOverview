@@ -1038,25 +1038,35 @@ class TestSavedViewMetadata:
 
 
 class TestAgentModesTheWritePathRefuses:
+    AGENT = {
+        "id": "ag1",
+        "type": "Agent",
+        "name": "Agent",
+        "metadata": {
+            "external": {
+                "connector_id": "hosted",
+                "secret_ref": "secret://hosted/agent-ref",
+                "token": "placeholder-credential",
+            }
+        },
+    }
+    INWARD_HOOK = {
+        "id": "sub1",
+        "type": "EventSubscription",
+        "name": "Hook",
+        "metadata": {"delivery": {"webhook_url": "http://127.0.0.1:8000/x"}},
+    }
+
+    @pytest.mark.parametrize("node", [AGENT, INWARD_HOOK], ids=["agent", "hook"])
     @pytest.mark.parametrize("live", [False, True])
-    def test_an_agent_external_block_beyond_references_is_rejected(self, storage, live):
+    def test_a_system_node_the_write_path_refuses_is_rejected(
+        self, storage, live, node
+    ):
         if live:
-            storage.add_nodes([Node(id="ag1", type="Agent", name="Agent")], [])
-        agent = {
-            "id": "ag1",
-            "type": "Agent",
-            "name": "Agent",
-            "metadata": {
-                "external": {
-                    "connector_id": "hosted",
-                    "secret_ref": "secret://hosted/agent-ref",
-                    "token": "placeholder-credential",
-                }
-            },
-        }
+            storage.add_nodes([Node(id=node["id"], type=node["type"], name="N")], [])
         plan = _plan(
             storage,
-            [{"id": "a1", "type": "Actor", "name": "A"}, agent],
+            [{"id": "a1", "type": "Actor", "name": "A"}, node],
             policy=MergePolicy(default="overwrite"),
             include_system_types=True,
         )

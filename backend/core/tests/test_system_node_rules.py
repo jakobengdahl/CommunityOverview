@@ -11,6 +11,7 @@ from backend.core.system_node_rules import (
     SystemNodeInvalid,
     check_write,
     metadata_error,
+    server_written,
 )
 from backend.core.write_modes import WriteModes
 from backend.runtime.session_context import bind_session
@@ -83,6 +84,48 @@ def test_every_update_path_refuses_pointing_a_webhook_inward(world, path):
     assert result["success"] is False
     stored = world._storage.nodes["sub"].metadata["delivery"]["webhook_url"]
     assert stored == PUBLIC_HOOK
+
+
+def _collection(node_id, short_name):
+    return {
+        "id": node_id,
+        "type": "ActiveKnowledgeCollection",
+        "name": node_id,
+        "metadata": {"short_name": short_name},
+    }
+
+
+@pytest.mark.parametrize("path", ["create", "rename", "staged"])
+def test_no_generic_write_lets_a_collection_take_a_short_name_in_use(world, path):
+    assert world.add_nodes([_collection("live", "kiosk")], [])["success"]
+    if path == "create":
+        result = world.add_nodes([_collection("copy", "kiosk")], [])
+    else:
+        assert world.add_nodes([_collection("copy", "other")], [])["success"]
+        updates = {"metadata": {"short_name": "kiosk"}}
+        if path == "rename":
+            result = world.update_node("copy", updates, metadata_merge=True)
+        else:
+            with bind_session(world.manager.create_session("s", "staged").id):
+                result = world.update_node("copy", updates, metadata_merge=True)
+    assert result["success"] is False
+    copy = world._storage.nodes.get("copy")
+    assert copy is None or copy.metadata["short_name"] == "other"
+
+
+def test_only_the_server_writes_a_collection_response(world):
+    metadata = {
+        "collection_short_name": "kiosk",
+        "submitted_at": "2026-01-01T00:00:00Z",
+        "answers": [{"field_id": "a", "value": 1}],
+    }
+    response = {"id": "r", "type": "CollectionResponse", "name": "r"}
+    assert world.add_nodes([{**response, "metadata": metadata}], [])["success"] is False
+    with server_written():
+        assert world.add_nodes([{**response, "metadata": metadata}], [])["success"]
+    forged = {"metadata": {"submitted_at": "2020-01-01T00:00:00Z"}}
+    assert world.update_node("r", forged, metadata_merge=True)["success"] is False
+    assert world._storage.nodes["r"].metadata == metadata
 
 
 @pytest.mark.parametrize(

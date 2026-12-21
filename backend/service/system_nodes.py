@@ -26,6 +26,7 @@ from backend.core.system_node_rules import (
     FiltersInput,
     NodePermissions,
     public_webhook_error,
+    server_written,
 )
 
 
@@ -289,22 +290,24 @@ def _create(
                 nodes, edges, node_id = _assemble(
                     parsed, storage, decision.graph_access
                 )
-                if staging is not None:
-                    result = service.add_nodes(
-                        nodes=nodes,
-                        edges=edges,
-                        expect_absent=True,
-                        expected_session_seq=expected_session_seq,
-                        event_origin=event_origin,
-                    )
-                else:
-                    result = service._add_nodes_resolved(
-                        None,
-                        nodes=nodes,
-                        edges=edges,
-                        expect_absent=True,
-                        event_origin=event_origin,
-                    )
+                # The node was assembled here, response metadata included.
+                with server_written():
+                    if staging is not None:
+                        result = service.add_nodes(
+                            nodes=nodes,
+                            edges=edges,
+                            expect_absent=True,
+                            expected_session_seq=expected_session_seq,
+                            event_origin=event_origin,
+                        )
+                    else:
+                        result = service._add_nodes_resolved(
+                            None,
+                            nodes=nodes,
+                            edges=edges,
+                            expect_absent=True,
+                            event_origin=event_origin,
+                        )
                 if result.get("success"):
                     result["created_node_id"] = node_id
                 return result

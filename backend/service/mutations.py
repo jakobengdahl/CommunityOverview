@@ -292,11 +292,16 @@ def add_nodes(
                         "added_edge_ids": [],
                     }
             node_objects.append(node)
+        # A collection's short_name must be unique across the graph and batch.
+        others = list(node_objects)
+        if any(n.type_str == "ActiveKnowledgeCollection" for n in node_objects):
+            with storage.write_lock:
+                others += list(storage.nodes.values())
         for node in node_objects:
             skill_lock.check(None, node)
             agent_modes.set_default_mode(node)
             agent_modes.check_write(None, node)
-            system_node_rules.check_write(None, node)
+            system_node_rules.check_write(None, node, others)
         edge_objects = []
         for e in edges:
             edge = Edge(
@@ -461,7 +466,9 @@ def update_node(
                 validate=lambda before, after: (
                     skill_lock.check(before, after)
                     or agent_modes.check_write(before, after)
-                    or system_node_rules.check_write(before, after)
+                    or system_node_rules.check_write(
+                        before, after, storage.nodes.values()
+                    )
                     or saved_view_write_error(
                         before, after, sent_metadata_keys(updates)
                     )
@@ -1367,7 +1374,10 @@ def adopt_federated_node(
         # hold only references, as on any other create.
         agent_modes.set_default_mode(local_node)
         agent_modes.check_write(None, local_node)
-        system_node_rules.check_write(None, local_node)
+        with storage.write_lock:
+            system_node_rules.check_write(
+                None, local_node, list(storage.nodes.values())
+            )
     except (
         SkillNodeLocked,
         agent_modes.AgentModeError,

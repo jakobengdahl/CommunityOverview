@@ -161,14 +161,9 @@ class TestImportValidationFailure:
         assert [n.id for n in empty_storage.get_all_nodes()] == ["old-1"]
         assert store.list_jobs() == []
 
-    def test_an_agent_external_block_beyond_references_fails_per_node(
-        self, empty_storage: GraphStorage
-    ):
-        empty_storage.add_nodes(
-            [Node(id="old-1", type=NodeType.ACTOR, name="Pre-existing")], []
-        )
-        document = _valid_document()
-        document["nodes"].append(
+    @pytest.mark.parametrize(
+        "node",
+        [
             {
                 "id": "ag1",
                 "type": "Agent",
@@ -180,8 +175,24 @@ class TestImportValidationFailure:
                         "token": "placeholder-credential",
                     }
                 },
-            }
+            },
+            {
+                "id": "sub1",
+                "type": "EventSubscription",
+                "name": "Hook",
+                "metadata": {"delivery": {"webhook_url": "http://127.0.0.1:8000/x"}},
+            },
+        ],
+        ids=["agent-external-block", "inward-webhook"],
+    )
+    def test_a_system_node_the_write_path_refuses_fails_per_node(
+        self, empty_storage: GraphStorage, node
+    ):
+        empty_storage.add_nodes(
+            [Node(id="old-1", type=NodeType.ACTOR, name="Pre-existing")], []
         )
+        document = _valid_document()
+        document["nodes"].append(node)
 
         result = import_service.import_graph(
             empty_storage,

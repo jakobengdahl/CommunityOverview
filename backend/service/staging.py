@@ -813,7 +813,7 @@ class StagedWrite:
         )
         skill_lock.check(current, updated)
         agent_modes.check_write(current, updated)
-        system_node_rules.check_write(current, updated)
+        system_node_rules.check_write(current, updated, layer.nodes())
         # On the metadata the update changes, however it arrived: a key
         # outside `metadata` is folded into it too.
         annotation_error = saved_view_write_error(
