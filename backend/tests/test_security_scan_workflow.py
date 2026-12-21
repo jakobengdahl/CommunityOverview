@@ -833,7 +833,7 @@ def test_bandit_rejects_empty_targets_without_running_a_scanner(tmp_path):
 def test_gitleaks_preserves_event_ranges_and_can_force_full_history():
     steps = _jobs()["gitleaks"]["steps"]
     step = next(s for s in steps if s.get("uses", "").startswith("gitleaks/"))
-    assert step["uses"] == "gitleaks/gitleaks-action@v2"
+    assert re.fullmatch(r"gitleaks/gitleaks-action@[0-9a-f]{40}", step["uses"])
     assert step["env"] == {
         "GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
         "GITLEAKS_LICENSE": "${{ secrets.GITLEAKS_LICENSE }}",

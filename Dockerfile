@@ -8,7 +8,7 @@
 # -----------------------------------------------------------------------------
 # Stage 1: Frontend Builder
 # -----------------------------------------------------------------------------
-FROM node:20-alpine AS builder
+FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS builder
 
 WORKDIR /app
 
@@ -46,7 +46,7 @@ RUN npm ls --all --omit=dev --parseable \
 # -----------------------------------------------------------------------------
 # Stage 2: Python Runtime
 # -----------------------------------------------------------------------------
-FROM python:3.11-slim
+FROM python:3.11-slim@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf
 
 # Labels for container metadata (OCI standard)
 LABEL org.opencontainers.image.title="CommunityOverview"
