@@ -2006,7 +2006,7 @@ def register_mcp_tools(
 
         Args:
             visualization_session_id: The browser session ID shown in the header
-                (e.g. "8244-1742")
+                (e.g. "8244-1742-0913-5527")
             expected_revision: If given, the clear is rejected unless it equals
                 the session's current ``revision``. Omit for fire-and-forget
                 live-canvas clears.
@@ -2109,7 +2109,7 @@ def register_mcp_tools(
 
         Args:
             visualization_session_id: The browser session ID shown in the header
-                (e.g. "8244-1742")
+                (e.g. "8244-1742-0913-5527")
             node_types: Node types to match (e.g. ["Actor"]); empty = any type
             keywords: Case-insensitive substrings matched against a node's
                 name/description/summary/tags; empty = any text
@@ -2238,7 +2238,7 @@ def register_mcp_tools(
 
         Args:
             session_id: The session ID shown in the browser header, or the one
-                returned by create_visualization_session (e.g. "8244-1742")
+                returned by create_visualization_session (e.g. "8244-1742-0913-5527")
 
         Returns:
             Dict with connected status, has_stored_state, connected_clients and
@@ -2406,7 +2406,7 @@ def register_mcp_tools(
 
         Args:
             session_id: The session ID shown in the browser header, or the one
-                returned by create_visualization_session (e.g. "8244-1742")
+                returned by create_visualization_session (e.g. "8244-1742-0913-5527")
 
         Returns:
             Dict with visible_node_ids, selected_node_ids, node_count (every
@@ -2537,7 +2537,7 @@ def register_mcp_tools(
           ``edge_intensity`` baseline and the dimmed edge ids.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
 
         Returns:
             Dict with revision, node_count, nodes (id/x/y/hidden/dimmed/type/status),
@@ -2680,7 +2680,7 @@ def register_mcp_tools(
         ``docs/MCP_VISUALIZATION_LAYOUT_CONTRACT.md`` and ``backend/DEVELOPMENT.md``.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             positions: Absolute targets ``{node_id: {"x": <n>, "y": <n>}}`` in the
                 model space described by ``get_visualization_layout``.
             deltas: Relative moves ``{node_id: {"dx": <n>, "dy": <n>}}`` from each
@@ -2809,7 +2809,7 @@ def register_mcp_tools(
           staged nodes included.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             bounds: Model-space region to frame. Provide this or ``node_ids``.
             node_ids: Nodes to frame. Provide this or ``bounds``.
             display_name: Name shown to the summoned users (max 100 characters).
@@ -3089,7 +3089,7 @@ def register_mcp_tools(
         into the next ``expected_revision``.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             node_ids: Ids of the nodes to add.
             expected_revision: If given, the write is rejected unless it equals
                 the session's current ``revision`` (optimistic concurrency).
@@ -3256,7 +3256,7 @@ def register_mcp_tools(
         budget, charged per distinct id sent, skipped ids included.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             node_ids: Ids of the nodes to remove.
             expected_revision: If given, the write is rejected unless it equals
                 the session's current ``revision`` (optimistic concurrency).
@@ -4229,7 +4229,7 @@ def register_mcp_tools(
         List every sticky note in a visualization session.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
 
         Returns:
             Dict with session_id, revision, notes (id/text/x/y/w/h/color/font_size/
@@ -4292,7 +4292,7 @@ def register_mcp_tools(
         id); omit it to have the server mint one, returned in the result.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             x: Model-space x of the note's top-left corner.
             y: Model-space y of the note's top-left corner.
             text: Note body text.
@@ -4458,7 +4458,7 @@ def register_mcp_tools(
         not check the note's current ``locked`` value before applying a write.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The note's stable id, from ``list_sticky_notes`` or a
                 prior ``create_sticky_note`` result.
             text: New body text, if changing it.
@@ -4639,7 +4639,7 @@ def register_mcp_tools(
         Delete a sticky note by its stable id.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The note's stable id, from ``list_sticky_notes`` or a
                 prior ``create_sticky_note`` result.
             expected_revision: If given, the write is rejected unless it equals
@@ -4822,7 +4822,7 @@ def register_mcp_tools(
         List annotations in a visualization session, across every v1 type.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             types: Optional list of annotation types to include (e.g.
                 ["line", "label"]; "arrow" is accepted as an alias for
                 "line"). Omit to list every type, including notes and groups.
@@ -4980,7 +4980,7 @@ def register_mcp_tools(
         same look a plain `shape` always had.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             type: One of
                 text/label/line/shape/icon/vote_dot/freehand/heatmap/reference
                 ("arrow" accepted as an alias for "line"; "image" is
@@ -5291,7 +5291,7 @@ def register_mcp_tools(
         `x`/`y` = top-left), the same space `list_annotations` reports.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             x: Model-space x of the image's top-left corner.
             y: Model-space y of the image's top-left corner.
             image_data: The image's bytes, as a `data:` URL or bare base64.
@@ -5515,7 +5515,7 @@ def register_mcp_tools(
         (`reorder_annotation`, `set_annotation_lock`).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The annotation's stable id, from `list_annotations`
                 or a prior `create_annotation` result.
             x: New model-space x of the anchor/top-left corner, if moving it.
@@ -5716,7 +5716,7 @@ def register_mcp_tools(
         `note`/`group`).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The annotation's stable id.
             z: The new layer order value.
             expected_revision: If given, the write is rejected unless it
@@ -5851,7 +5851,7 @@ def register_mcp_tools(
         restore it; re-attach manually if that is what you want.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The annotation's stable id.
             locked: True to lock, False to unlock.
             expected_revision: If given, the write is rejected unless it
@@ -5986,7 +5986,7 @@ def register_mcp_tools(
         `note`/`group`).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The stable id of the annotation to duplicate.
             new_annotation_id: Stable id for the copy. Omit to let the
                 server assign one. Rejected if it already names another
@@ -6149,7 +6149,7 @@ def register_mcp_tools(
         `delete_group_annotation` for group boxes).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The annotation's stable id.
             expected_revision: If given, the write is rejected unless it
                 equals the session's current `revision`. Omit for
@@ -6298,7 +6298,7 @@ def register_mcp_tools(
         (including `[]`) to set membership from this call instead.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             x: Model-space x of the group box's top-left corner.
             y: Model-space y of the group box's top-left corner.
             w: Optional width in model-space px (default 320).
@@ -6483,7 +6483,7 @@ def register_mcp_tools(
         annotation writes).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             group_id: The group annotation's stable id (from
                 `create_group_annotation` or `list_annotations`).
             add_member_node_ids: Optional list of graph node ids to add.
@@ -6657,7 +6657,7 @@ def register_mcp_tools(
         for generic types and `delete_sticky_note` for notes.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             group_id: The group annotation's stable id (from
                 `create_group_annotation` or `list_annotations`).
             expected_revision: If given, the write is rejected unless it

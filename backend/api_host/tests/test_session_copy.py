@@ -419,19 +419,23 @@ def test_creation_storage_failure_is_safe(
         elif operation == "copy":
             response = test_app.post(f"/api/sessions/{source.id}/copy")
         elif operation == "rename":
-            response = test_app.patch("/api/sessions/1111-2222", json={"name": "name"})
+            response = test_app.patch(
+                "/api/sessions/1111-2222-0000-0000", json={"name": "name"}
+            )
         elif operation == "stream":
-            response = test_app.get("/api/sessions/1111-2222/stream?client_id=c")
+            response = test_app.get(
+                "/api/sessions/1111-2222-0000-0000/stream?client_id=c"
+            )
         else:
             tools = test_app.app.state.tools_map
             result = {
                 "mcp_create": lambda: tools["create_visualization_session"](),
                 "mcp_copy": lambda: tools["copy_visualization_session"](source.id),
                 "mcp_rename": lambda: tools["rename_visualization_session"](
-                    "1111-2222", "name"
+                    "1111-2222-0000-0000", "name"
                 ),
                 "mcp_describe": lambda: tools["describe_visualization_session"](
-                    "1111-2222", "description"
+                    "1111-2222-0000-0000", "description"
                 ),
             }[operation]()
         if operation.startswith("mcp_"):
@@ -448,7 +452,7 @@ def test_update_storage_failure_is_storage_error(test_app, monkeypatch, operatio
     """A failed op write on an existing session is ``storage_error`` and keeps
     the session."""
     manager = test_app.app.state.session_manager
-    sid = "1111-2222"
+    sid = "1111-2222-0000-0000"
     manager.get_or_create(sid)
 
     def fail(*args, **kwargs):

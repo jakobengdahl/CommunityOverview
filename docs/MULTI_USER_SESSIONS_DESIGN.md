@@ -60,8 +60,8 @@ and readers have since been removed. Use sessions and server-provided links.
 
 Two "session" concepts coexist today, keyed by the same grouped-digit ID
 format. New IDs use four groups (`DDDD-DDDD-DDDD-DDDD`, ~10^16 address space);
-the legacy two-group form `DDDD-DDDD` is still accepted so previously-shared
-URLs keep resolving. The wider space is a deliberate hardening: the session
+the legacy two-group form `DDDD-DDDD` still resolves an existing session so
+previously-shared URLs keep working, but no new session is created under it. The wider space is a deliberate hardening: the session
 CRUD/stream endpoints bypass the auth middleware and are protected only by the
 unguessable ID plus per-source lookup rate limiting (D7 / §3.9), so the ID must
 be large enough that enumeration is infeasible even under that rate limit.
@@ -229,8 +229,9 @@ adds real identity and ACLs behind its own boundary.
   connect stores it server-side as soon as the start settles (D15), not via an
   eager `POST /api/sessions`.
 - **URL sharing:** the active session ID is reflected in the URL
-  (`?session=DDDD-DDDD`); opening such a URL joins that session (creating it
-  server-side if it does not exist, preserving today's connect-by-ID behavior).
+  (`?session=DDDD-DDDD-DDDD-DDDD`); opening such a URL joins that session
+  (creating it server-side if it does not exist and the id has four groups;
+  a legacy two-group id only joins a session that already exists).
 - **Rename / delete:** drawer gains a delete action next to rename. Delete calls
   `DELETE /api/sessions/{id}`; the server broadcasts `session_deleted` before
   removing state.

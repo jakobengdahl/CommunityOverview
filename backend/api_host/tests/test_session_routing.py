@@ -165,7 +165,7 @@ ENTRY_POINTS = {
     ),
     "template_insert": (
         S + "/insert-template",
-        {"template_id": "1234-5678"},
+        {"template_id": "1234-5678-0000-0000"},
         "insert_template",
     ),
     "staging": ("/api/nodes", ACTOR, "add_nodes"),
@@ -273,30 +273,35 @@ def test_default_router_runs_locally_and_passes_the_caller_through():
     manager = SessionManager(store, router=router)
     assert manager.router is router
     with caller_context({"opaque": 1}):
-        session, created = manager.get_or_create("1234-5678")
+        session, created = manager.get_or_create("1234-5678-0000-0000")
         assert current_caller() == {"opaque": 1}
-    assert created and manager.get_session("1234-5678") is session
+    assert created and manager.get_session("1234-5678-0000-0000") is session
     # A nested call is asked again only for another session.
     manager.operations["outer"] = lambda session_id, inner: manager.get_session(inner)
-    for inner in ("1111-2222", "3333-4444"):
+    for inner in ("1111-2222-0000-0000", "3333-4444-0000-0000"):
         manager.route(
-            "outer", READ, "1111-2222", {"session_id": "1111-2222", "inner": inner}
+            "outer",
+            READ,
+            "1111-2222-0000-0000",
+            {"session_id": "1111-2222-0000-0000", "inner": inner},
         )
     assert [(c.operation, c.session_id, c.caller) for c in router.calls] == [
-        ("get_or_create", "1234-5678", {"opaque": 1}),
-        ("get_session", "1234-5678", None),
-        ("outer", "1111-2222", None),
-        ("outer", "1111-2222", None),
-        ("get_session", "3333-4444", None),
+        ("get_or_create", "1234-5678-0000-0000", {"opaque": 1}),
+        ("get_session", "1234-5678-0000-0000", None),
+        ("outer", "1111-2222-0000-0000", None),
+        ("outer", "1111-2222-0000-0000", None),
+        ("get_session", "3333-4444-0000-0000", None),
     ]
     # Another manager's call for the same session asks its own router.
     second = Router()
     manager.operations["across"] = lambda session_id: SessionManager(
         store, router=second
     ).get_session(session_id)
-    manager.route("across", READ, "1111-2222", {"session_id": "1111-2222"})
+    manager.route(
+        "across", READ, "1111-2222-0000-0000", {"session_id": "1111-2222-0000-0000"}
+    )
     assert [(c.operation, c.session_id) for c in second.calls] == [
-        ("get_session", "1111-2222")
+        ("get_session", "1111-2222-0000-0000")
     ]
 
 
@@ -323,7 +328,7 @@ def test_presence_push_continuation_and_passed_checks_follow_the_owner():
     here = SessionManager(
         SessionStore(InMemorySessionPersistenceBackend()), router=router
     )
-    sid = owner.get_or_create("1234-5678")[0].id
+    sid = owner.get_or_create("1234-5678-0000-0000")[0].id
     subscription, member = here.connect(sid, "c", "Ann")
     assert owner.roster(sid) == [member] and here.presence.roster(sid) == []
     published, withheld = [], []
@@ -366,7 +371,7 @@ def test_only_this_instances_own_auto_add_registry_is_pruned_here(
     client.post(f"/sessions/{sid}/auto-add-agents", json={"node_types": ["Actor"]})
     assert [rule.node_types for rule in registry.list_rules(sid)] == [["Actor"]]
     # A rule for a session live only on another instance, then one cleanup.
-    registry.add_rule("9999-0000", ["Actor"])
+    registry.add_rule("9999-0000-0000-0000", ["Actor"])
     cycled, sleeps = threading.Event(), []
 
     class OneCycle:
@@ -407,7 +412,7 @@ def test_a_malformed_session_id_reaches_no_router_call_and_no_registry_write(rou
     bad = "not-a-session"
     service = client.app.state.graph_service
 
-    inserted = templates.insert_template(service, manager, bad, "1234-5678")
+    inserted = templates.insert_template(service, manager, bad, "1234-5678-0000-0000")
     responses = [
         client.post(f"/api/sessions/{bad}/insert-template", json={"template_id": "1"}),
         client.post(f"/api/sessions/{bad}/staged/merge", json={"merge_id": "m"}),

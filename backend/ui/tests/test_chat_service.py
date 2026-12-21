@@ -3366,7 +3366,7 @@ class TestViewSessionTools:
 
         result = service.process_message(
             [{"role": "user", "content": "arrange"}],
-            visualization_session_id="9999-0001",
+            visualization_session_id="9999-0001-0000-0000",
         )
         service.process_message(
             [{"role": "user", "content": "arrange"}],
@@ -3374,7 +3374,7 @@ class TestViewSessionTools:
         )
 
         assert all(r.get("success") is False for r in _tool_result_payloads(mock_llm))
-        assert manager.get_session("9999-0001") is None
+        assert manager.get_session("9999-0001-0000-0000") is None
         stored = manager.get_session(session.id)
         assert stored.state.get("positions", {}) == {}
         assert stored.state.get("annotations", {}) in ({}, [])
@@ -3392,10 +3392,12 @@ class TestViewSessionTools:
 
         service.process_message(
             [{"role": "user", "content": "add it"}],
-            visualization_session_id="9999-0002",
+            visualization_session_id="9999-0002-0000-0000",
         )
 
-        assert manager.get_session("9999-0002").state["node_refs"] == [node_id]
+        assert manager.get_session("9999-0002-0000-0000").state["node_refs"] == [
+            node_id
+        ]
 
     def test_a_failed_write_leaves_no_unsaved_session_stored(self, view_session_chat):
         service, mock_llm, manager = view_session_chat
@@ -3416,13 +3418,13 @@ class TestViewSessionTools:
             mock_llm.mock_tool_calls = [tool]
             service.process_message(
                 [{"role": "user", "content": "go"}],
-                visualization_session_id="9999-0005",
+                visualization_session_id="9999-0005-0000-0000",
             )
             payloads += _tool_result_payloads(mock_llm)
 
         assert len(payloads) == 3
         assert all(p.get("error") or p.get("success") is False for p in payloads)
-        assert manager.get_session("9999-0005") is None
+        assert manager.get_session("9999-0005-0000-0000") is None
 
     def test_chat_groups_titles_and_removes_cards_in_a_fresh_session(
         self, view_session_chat
@@ -3430,7 +3432,7 @@ class TestViewSessionTools:
         """A session the web app stored on create, holding only the cards the
         browser added, can be grouped, titled and pruned from the chat."""
         service, mock_llm, manager = view_session_chat
-        session, _ = manager.get_or_create("9999-0003")
+        session, _ = manager.get_or_create("9999-0003-0000-0000")
         manager.store.apply_state_op(
             session, {"op": "nodes_added", "node_ids": ["a", "b"]}
         )
@@ -3460,7 +3462,7 @@ class TestViewSessionTools:
         existing = _stored_session(manager, ["a"])
         write = {"name": "create_sticky_note", "input": {"x": 0, "y": 0}}
         calls = [
-            ("9999-0004", {"name": "get_visualization_layout", "input": {}}),
+            ("9999-0004-0000-0000", {"name": "get_visualization_layout", "input": {}}),
             ("not a session id", write),
             (existing.id, write),
         ]
@@ -3476,7 +3478,7 @@ class TestViewSessionTools:
                 )
 
         get_or_create.assert_not_called()
-        assert manager.get_session("9999-0004") is None
+        assert manager.get_session("9999-0004-0000-0000") is None
 
     def test_kiosk_chat_gets_no_view_session_tools(self, view_session_chat):
         from backend.ui.chat_logic import VIEW_SESSION_TOOLS
@@ -3496,7 +3498,7 @@ class TestViewSessionTools:
 
         service, mock_llm, manager = view_session_chat
         session = _stored_session(manager, [])
-        with session_context.bind_session("9999-0003"):
+        with session_context.bind_session("9999-0003-0000-0000"):
             result = service.process_message(
                 [{"role": "user", "content": "hi"}],
                 visualization_session_id=session.id,
