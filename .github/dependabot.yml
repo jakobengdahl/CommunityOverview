@@ -1,0 +1,22 @@
+# Keeps the digest- and SHA-pinned dependencies moving: Dependabot bumps the
+# @sha256 digest of each FROM line and the commit SHA (and # vN comment) of each
+# third-party action, so a pin never freezes an image or action on a version
+# with a known fix.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directories:
+      - "/"
+      - "/backend"
+      - "/services/mcp_oauth_gateway"
+      - "/.oss-scanner"
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: "/services/mcp_oauth_gateway"
+    schedule:
+      interval: weekly
