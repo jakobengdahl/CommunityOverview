@@ -329,6 +329,16 @@ It validates operations and delivery before saving; internal subscriptions are
 assembled by `create_agent`. Both tools are also available to the built-in
 assistant and authorize through the same create path as the UI.
 
+The generic node writes (`add_nodes`, `update_node`, `batch_update_nodes`, their
+REST routes, staged writes and federated adopts) hold Agent, EventSubscription,
+Skill and ActiveKnowledgeCollection metadata to the same shapes
+(`backend/core/system_node_rules.py`): each metadata key a write sets or changes
+must have the type the runtime reads, and an EventSubscription's `webhook_url`
+must be a public HTTP(S) URL without credentials or an agent's
+`internal://agent/<id>` delivery. Keys a write leaves unchanged are not judged,
+so an older node stays editable. An Agent whose stored metadata fails these
+rules (stored before them, or imported) runs no worker.
+
 ## Web UI
 
 Right-click on the graph canvas to access:

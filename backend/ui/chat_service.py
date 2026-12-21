@@ -26,7 +26,7 @@ import time
 from datetime import datetime, timezone
 
 from backend.config.config_loader import build_session_url
-from backend.core import layer_store
+from backend.core import layer_store, system_node_rules
 from backend.core.session_annotations import group_member_origins
 from backend.core.session_manager import ASSISTANT_ACTORS
 from backend.core.session_store import is_valid_session_id
@@ -1060,7 +1060,8 @@ class ChatService:
                         }
                     )
 
-            result = self._graph_service.add_nodes(nodes=[node], edges=edges)
+            with system_node_rules.server_written():
+                result = self._graph_service.add_nodes(nodes=[node], edges=edges)
             if result.get("success"):
                 added = result.get("added_node_ids") or []
                 return {
