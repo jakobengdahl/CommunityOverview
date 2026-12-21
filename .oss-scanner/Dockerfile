@@ -11,7 +11,7 @@
 # node:24 matches CI's Node version; bookworm's system Python is 3.11, which is
 # what CI and the production image use.
 # =============================================================================
-FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
