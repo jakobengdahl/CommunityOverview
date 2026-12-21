@@ -201,3 +201,53 @@ def test_only_changed_keys_are_judged_so_an_older_node_stays_editable():
     after.metadata["tool_allowlist"] = "all"
     with pytest.raises(SystemNodeInvalid):
         check_write(before.to_dict(), after.to_dict())
+
+
+def _conflicting_manual_merge(world, node_id, staged, theirs, manual):
+    """Merge a manual resolution of a field the session and main both changed."""
+    sid = world.manager.create_session("s", "staged").id
+    with bind_session(sid), server_written():
+        assert world.update_node(node_id, staged, metadata_merge=True)["success"]
+    with server_written():
+        assert world.update_node(node_id, theirs, metadata_merge=True)["success"]
+    resolution = {"kind": "node", "entity_id": node_id, "choice": "manual"}
+    return world.merge_staged_changes(sid, "m1", resolutions=[{**resolution, **manual}])
+
+
+def test_a_manual_merge_value_cannot_point_a_webhook_inward(world):
+    assert world.add_nodes([_subscription(PUBLIC_HOOK)], [])["success"]
+    theirs = {"metadata": {"delivery": {"webhook_url": "https://93.184.216.35/h"}}}
+    result = _conflicting_manual_merge(
+        world,
+        "sub",
+        {"metadata": {"delivery": {"webhook_url": "https://93.184.216.36/h"}}},
+        theirs,
+        {"values": {"metadata.delivery": {"webhook_url": INTERNAL_HOOKS[0]}}},
+    )
+    assert result["success"] is False
+    assert world._storage.nodes["sub"].metadata["delivery"] == theirs["metadata"][
+        "delivery"
+    ]
+
+
+def test_a_manual_merge_value_cannot_rewrite_a_collection_response(world):
+    metadata = {
+        "collection_short_name": "kiosk",
+        "submitted_at": "2026-01-01T00:00:00Z",
+        "answers": [{"field_id": "a", "value": 1}],
+    }
+    with server_written():
+        response = {"id": "r", "type": "CollectionResponse", "name": "r"}
+        assert world.add_nodes([{**response, "metadata": metadata}], [])["success"]
+    theirs = {"metadata": {"answers": [{"field_id": "a", "value": 3}]}}
+    result = _conflicting_manual_merge(
+        world,
+        "r",
+        {"metadata": {"answers": [{"field_id": "a", "value": 2}]}},
+        theirs,
+        {"values": {"metadata.answers": [{"field_id": "a", "value": "forged"}]}},
+    )
+    assert result["success"] is False
+    assert world._storage.nodes["r"].metadata["answers"] == theirs["metadata"][
+        "answers"
+    ]

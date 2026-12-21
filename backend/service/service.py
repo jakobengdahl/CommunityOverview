@@ -493,11 +493,26 @@ class GraphService:
                         merged.pop(write.entity_id, None)
                     else:
                         merged[write.entity_id] = write.payload
+            # A staged response was server-written when staged; a manual
+            # metadata value is the caller's own and judged as a direct write.
+            manual_metadata = {
+                entity_id
+                for (kind, entity_id), resolution in chosen.items()
+                if kind == "node"
+                and resolution.get("choice") == staged_review.MANUAL
+                and any(
+                    field.startswith("metadata.")
+                    for field in resolution.get("values") or {}
+                )
+            }
             for write in plan.writes:
                 if write.kind == "node":
                     before = self._storage.get_node(write.entity_id)
                     skill_lock.check(before, write.payload)
-                    if (write.payload or {}).get("type") == "ActiveKnowledgeCollection":
+                    agent_modes.check_write(before, write.payload)
+                    with ExitStack() as rules:
+                        if write.entity_id not in manual_metadata:
+                            rules.enter_context(system_node_rules.server_written())
                         system_node_rules.check_write(
                             before, write.payload, merged.values()
                         )
