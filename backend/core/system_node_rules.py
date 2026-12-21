@@ -79,6 +79,50 @@ def public_webhook_error(url: str) -> Optional[str]:
     return None
 
 
+# The answers for webhook URLs resolved before a write took the graph lock, so
+# a check under it never waits on DNS; None outside such a block.
+_resolved: ContextVar[Optional[Dict[str, Optional[str]]]] = ContextVar(
+    "resolved_webhooks", default=None
+)
+
+
+def _webhook_urls(value: Any) -> Iterable[str]:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "webhook_url" and isinstance(item, str):
+                yield item
+            else:
+                yield from _webhook_urls(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _webhook_urls(item)
+
+
+@contextmanager
+def webhooks_resolved(*payloads: Any):
+    """Resolve every webhook_url in ``payloads`` now, before the write takes
+    the graph lock. A check in the block reads these answers and refuses a
+    URL they do not hold, so only a URL resolved here can be written."""
+    resolved = dict(_resolved.get() or {})
+    for url in _webhook_urls(list(payloads)):
+        if url not in resolved and not _INTERNAL_AGENT_URL.fullmatch(url):
+            resolved[url] = public_webhook_error(url)
+    token = _resolved.set(resolved)
+    try:
+        yield
+    finally:
+        _resolved.reset(token)
+
+
+def _webhook_error(url: str) -> Optional[str]:
+    resolved = _resolved.get()
+    if resolved is None:
+        return public_webhook_error(url)
+    if url not in resolved:
+        return "webhook_url was not resolved before the write; send it again"
+    return resolved[url]
+
+
 # Stored metadata keeps keys these models do not name (UI bookkeeping, older
 # nodes); every key they do name must have the shape the runtime reads.
 class _Metadata(BaseModel):
@@ -255,7 +299,7 @@ def _check_metadata(before: Any, after: Any) -> set:
     if node_type == "EventSubscription" and "delivery" in changed:
         url = new["delivery"]["webhook_url"]
         if not _INTERNAL_AGENT_URL.fullmatch(url):
-            error = public_webhook_error(url)
+            error = _webhook_error(url)
             if error:
                 raise SystemNodeInvalid(error)
     return {key for key in changed if old is None or old.get(key) != new.get(key)}

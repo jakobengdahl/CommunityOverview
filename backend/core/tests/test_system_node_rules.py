@@ -225,9 +225,10 @@ def test_a_manual_merge_value_cannot_point_a_webhook_inward(world):
         {"values": {"metadata.delivery": {"webhook_url": INTERNAL_HOOKS[0]}}},
     )
     assert result["success"] is False
-    assert world._storage.nodes["sub"].metadata["delivery"] == theirs["metadata"][
-        "delivery"
-    ]
+    assert (
+        world._storage.nodes["sub"].metadata["delivery"]
+        == theirs["metadata"]["delivery"]
+    )
 
 
 def test_a_manual_merge_value_cannot_rewrite_a_collection_response(world):
@@ -248,6 +249,37 @@ def test_a_manual_merge_value_cannot_rewrite_a_collection_response(world):
         {"values": {"metadata.answers": [{"field_id": "a", "value": "forged"}]}},
     )
     assert result["success"] is False
-    assert world._storage.nodes["r"].metadata["answers"] == theirs["metadata"][
-        "answers"
-    ]
+    assert (
+        world._storage.nodes["r"].metadata["answers"] == theirs["metadata"]["answers"]
+    )
+
+
+@pytest.mark.parametrize("path", ["staged_create", "direct", "staged", "merge"])
+def test_a_webhook_is_resolved_before_the_graph_write_lock(world, path, monkeypatch):
+    from backend.core import system_node_rules
+
+    lock = world._storage.write_lock
+    held = []
+    resolve = system_node_rules.is_safe_url
+    monkeypatch.setattr(
+        system_node_rules,
+        "is_safe_url",
+        lambda url: held.append(lock.held_by_me()) or resolve(url),
+    )
+    moved = {"metadata": {"delivery": {"webhook_url": "https://93.184.216.35/h"}}}
+    sid = world.manager.create_session("s", "staged").id
+    if path == "staged_create":
+        with bind_session(sid):
+            assert world.add_nodes([_subscription(PUBLIC_HOOK)], [])["success"]
+    else:
+        assert world.add_nodes([_subscription(PUBLIC_HOOK)], [])["success"]
+        held.clear()
+    if path == "direct":
+        assert world.update_node("sub", moved, metadata_merge=True)["success"]
+    elif path in ("staged", "merge"):
+        with bind_session(sid):
+            assert world.update_node("sub", moved, metadata_merge=True)["success"]
+        if path == "merge":
+            held.clear()
+            assert world.merge_staged_changes(sid, "m1")["success"]
+    assert held and not any(held)
