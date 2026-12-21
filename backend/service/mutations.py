@@ -20,6 +20,7 @@ from backend.core import (
 )
 from backend.config import agent_modes
 from backend.core.models import metadata_depth_error
+from backend.core import system_node_rules
 from backend.core.session_annotations import (
     saved_view_annotation_error,
     saved_view_write_error,
@@ -286,6 +287,7 @@ def add_nodes(
             skill_lock.check(None, node)
             agent_modes.set_default_mode(node)
             agent_modes.check_write(None, node)
+            system_node_rules.check_write(None, node)
         edge_objects = []
         for e in edges:
             edge = Edge(
@@ -450,6 +452,7 @@ def update_node(
                 validate=lambda before, after: (
                     skill_lock.check(before, after)
                     or agent_modes.check_write(before, after)
+                    or system_node_rules.check_write(before, after)
                     or saved_view_write_error(
                         before, after, sent_metadata_keys(updates)
                     )
@@ -1355,7 +1358,12 @@ def adopt_federated_node(
         # hold only references, as on any other create.
         agent_modes.set_default_mode(local_node)
         agent_modes.check_write(None, local_node)
-    except (SkillNodeLocked, agent_modes.AgentModeError) as e:
+        system_node_rules.check_write(None, local_node)
+    except (
+        SkillNodeLocked,
+        agent_modes.AgentModeError,
+        system_node_rules.SystemNodeInvalid,
+    ) as e:
         return write_error_result(
             e, added_node_ids=[], added_edge_ids=[], **_agent_mode_detail(e)
         )

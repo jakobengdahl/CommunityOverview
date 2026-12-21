@@ -27,6 +27,7 @@ from backend.core import layer_store
 from backend.core.events import EventContext
 from backend.core.layer_vectors import LayerVectors
 from backend.core.models import _parse_datetime
+from backend.core import system_node_rules
 from backend.core.session_annotations import saved_view_write_error
 from backend.core.session_store import is_valid_session_id
 from backend.core.session_manager import (
@@ -812,6 +813,7 @@ class StagedWrite:
         )
         skill_lock.check(current, updated)
         agent_modes.check_write(current, updated)
+        system_node_rules.check_write(current, updated)
         # On the metadata the update changes, however it arrived: a key
         # outside `metadata` is folded into it too.
         annotation_error = saved_view_write_error(

@@ -135,6 +135,17 @@ class TestAgentConfig:
 
         assert config.mcp_integration_ids == ["GRAPH", "WEB", "SEARCH"]
 
+    @pytest.mark.parametrize(
+        "forged",
+        [{"enabled": "false"}, {"tool_allowlist": "x"}, {"autonomy_level": "root"}],
+    )
+    def test_metadata_no_write_path_accepts_never_runs(self, sample_agent_node, forged):
+        """An Agent stored with metadata the write rules refuse runs no worker."""
+        sample_agent_node.metadata.update(forged)
+        config = AgentConfig.from_node(sample_agent_node)
+        assert config.metadata_error is not None
+        assert config.runs_in_core is False
+
 
 class TestAgentsSettings:
     """Tests for AgentsSettings global configuration."""
