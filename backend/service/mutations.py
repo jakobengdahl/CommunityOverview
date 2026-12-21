@@ -73,13 +73,22 @@ _NODE_MODEL_FIELDS = {
     "aliases",
     "metadata",
     "embedding",
-    "created_at",
-    "updated_at",
 }
 
 # Server-owned (docs/SESSION_OVERLAY_CONTRACT.md §4.1): a caller-supplied
 # revision is dropped, never folded into metadata like other unknown keys.
 _SERVER_OWNED_FIELDS = frozenset({"revision"})
+# Also dropped from a created node: the server stamps the timestamps, archiving
+# has its own path, and authorship comes from the request, so a caller's value
+# must not land in metadata where a reader could take it for the real one.
+_SERVER_OWNED_NODE_FIELDS = _SERVER_OWNED_FIELDS | {
+    "created_at",
+    "updated_at",
+    "archived",
+    "created_by",
+    "updated_by",
+    "actor",
+}
 
 # What a direct write can be refused or fail with, beyond validation.
 _WRITE_ERRORS = (
@@ -260,7 +269,7 @@ def add_nodes(
         node_objects = []
         for n in nodes:
             node_dict = {
-                k: v for k, v in dict(n).items() if k not in _SERVER_OWNED_FIELDS
+                k: v for k, v in dict(n).items() if k not in _SERVER_OWNED_NODE_FIELDS
             }
             extra = {k: v for k, v in node_dict.items() if k not in _NODE_MODEL_FIELDS}
             if extra:
