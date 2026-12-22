@@ -1452,6 +1452,11 @@ no activity.
 The settings that previously lived directly in the app menu are now in the
 **Settings** dialog, opened from the bottom of the session menu.
 
+#### Color scheme
+
+Choose **Dark**, **Light**, or **As device** under Appearance. Dark is the default;
+the choice is saved in this browser. As device follows changes to the device setting.
+
 #### Version
 
 The bottom of the dialog shows the running application version, followed by the
