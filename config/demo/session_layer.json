@@ -1,0 +1,48 @@
+{
+  "description": "Example session-layer changes for the demo seed. Not loaded at startup: create a session with write_mode staged and send these writes with its session id (add_nodes, then update_node), and they stay in that session's layer until merged or discarded.",
+  "add_nodes": {
+    "nodes": [
+      {
+        "id": "actor-fishery-cooperative",
+        "type": "Actor",
+        "name": "Fishery Cooperative",
+        "description": "Fictional cooperative of small-boat fishers that runs the island harbours and keeps boats and crews ready to help when a storm is forecast.",
+        "summary": "Runs the small harbours",
+        "tags": ["community-led", "example"],
+        "subtypes": ["Association"]
+      },
+      {
+        "id": "goal-shared-harbour-plan",
+        "type": "Goal",
+        "name": "Shared harbour plan",
+        "description": "One storm plan for all the island harbours, agreed between the cooperative and the municipalities.",
+        "summary": "Our first idea",
+        "tags": ["draft"]
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-actor-fishery-cooperative-relates-to-initiative-neighbour-response-teams",
+        "source": "actor-fishery-cooperative",
+        "target": "initiative-neighbour-response-teams",
+        "type": "RELATES_TO",
+        "label": "Boats and crews on call"
+      },
+      {
+        "id": "edge-actor-fishery-cooperative-aims-for-goal-shared-harbour-plan",
+        "source": "actor-fishery-cooperative",
+        "target": "goal-shared-harbour-plan",
+        "type": "AIMS_FOR",
+        "label": ""
+      }
+    ]
+  },
+  "update_node": [
+    {
+      "node_id": "initiative-living-shorelines",
+      "updates": {
+        "description": "Restores reed belts and dunes along exposed shores so that they slow waves and hold back sediment as natural barriers, instead of building new sea walls."
+      }
+    }
+  ]
+}
