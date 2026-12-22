@@ -4985,6 +4985,7 @@ function App() {
       {firstRunGuide.visible && (
         <FirstRunGuide
           onDismiss={firstRunGuide.dismiss}
+          onEngage={firstRunGuide.engage}
           assistantAvailable={llmAvailable}
           focusOnOpen={firstRunGuide.reopened}
         />

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import {
@@ -19,15 +19,22 @@ const PAN_SETTLE_MS = 900;
 
 /**
  * Where the box for `target` goes, and the rectangle of the node it points at
- * (null for fixed areas). An off-screen node is panned into view first.
+ * (null for fixed areas). An off-screen node is panned into view once per step.
  * `measureKey` changes whenever the target may have moved or appeared.
  */
 export function useGuidePlacement(target, measureKey, active = true) {
   const nodes = useGraphStore((s) => s.nodes);
   const [placement, setPlacement] = useState({ placement: guideBoxPlacement(null), ring: null });
+  const pannedRef = useRef(null);
+  const targetNodeId = guideTargetNodeId(target, nodes);
 
   useEffect(() => {
-    if (!active) return undefined;
+    if (!active) {
+      pannedRef.current = null;
+      return undefined;
+    }
+    let timer;
+    let observer;
     const measure = () => {
       const el = guideTargetElement(target, useGraphStore.getState().nodes);
       const rect = el && isNodeTarget(target) ? el.getBoundingClientRect() : null;
@@ -37,16 +44,36 @@ export function useGuidePlacement(target, measureKey, active = true) {
       });
       return el;
     };
-    const el = measure();
-    if (!el || !isNodeTarget(target) || rectInViewport(el.getBoundingClientRect())) {
-      return undefined;
+    const place = () => {
+      const el = measure();
+      if (!el) return false;
+      // Panning records a visit on the node trail: once per step and node, not
+      // on every later change to the canvas.
+      const panKey = `${measureKey}|${targetNodeId}`;
+      if (
+        isNodeTarget(target) &&
+        pannedRef.current !== panKey &&
+        !rectInViewport(el.getBoundingClientRect())
+      ) {
+        pannedRef.current = panKey;
+        useGraphStore.getState().setFocusNodeId(targetNodeId);
+        timer = setTimeout(measure, PAN_SETTLE_MS);
+      }
+      return true;
+    };
+    // The canvas draws a node a render after it reaches the store: wait for it.
+    if (!place() && targetNodeId) {
+      observer = new MutationObserver(() => {
+        if (place()) observer.disconnect();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
     }
-    const store = useGraphStore.getState();
-    store.setFocusNodeId(guideTargetNodeId(target, store.nodes));
-    const timer = setTimeout(measure, PAN_SETTLE_MS);
-    return () => clearTimeout(timer);
-    // nodes: a node target may only now be on the canvas.
-  }, [target, measureKey, active, nodes]);
+    return () => {
+      clearTimeout(timer);
+      observer?.disconnect();
+    };
+    // nodes: a node target may have moved with the canvas.
+  }, [target, measureKey, active, targetNodeId, nodes]);
 
   return placement;
 }

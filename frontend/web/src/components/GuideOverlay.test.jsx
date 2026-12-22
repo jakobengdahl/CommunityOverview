@@ -212,12 +212,30 @@ describe('GuideOverlay targets and long guides', () => {
     }
   );
 
-  it('pans to a target node that is off screen', () => {
+  it('pans to an off-screen target node once, not again as nodes are added', () => {
     useGraphStore.setState({ nodes: [{ id: 'a1', type: 'Actor' }] });
     canvasNode('a1', { left: 5000, top: 100, width: 200, height: 60 });
     render(<GuideOverlay />);
     start([{ target: 'node:a1', text: 'Here' }]);
     expect(useGraphStore.getState().focusNodeId).toBe('a1');
+    const visits = useGraphStore.getState().navHistory.length;
+
+    act(() => useGraphStore.getState().clearFocusNode());
+    act(() => useGraphStore.setState((s) => ({ nodes: [...s.nodes, { id: 'b1', type: 'Risk' }] })));
+    expect(useGraphStore.getState().focusNodeId).toBeNull();
+    expect(useGraphStore.getState().navHistory).toHaveLength(visits);
+  });
+
+  it('points at a target node the canvas draws only after the step shows', async () => {
+    useGraphStore.setState({ nodes: [{ id: 'a1', type: 'Actor' }] });
+    render(<GuideOverlay />);
+    start([{ target: 'node:a1', text: 'Here' }]);
+    expect(box().style.left).toBe('50%');
+
+    await act(async () => {
+      canvasNode('a1', { left: 600, top: 100, width: 200, height: 60 });
+    });
+    expect(box().style.left).toBe('204px');
   });
 
   it('skips steps that need the assistant when there is none', () => {

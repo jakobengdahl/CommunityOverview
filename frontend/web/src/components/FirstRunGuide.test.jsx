@@ -27,6 +27,7 @@ function Harness({ enabled = true, canvasEmpty: initiallyEmpty = true, assistant
       {guide.visible && (
         <FirstRunGuide
           onDismiss={guide.dismiss}
+          onEngage={guide.engage}
           assistantAvailable={assistant}
           focusOnOpen={guide.reopened}
         />
@@ -68,11 +69,17 @@ describe('FirstRunGuide', () => {
     expect(guideRegion()).not.toBeInTheDocument();
   });
 
-  it('stays while the visitor adds nodes, and can be skipped from every step', () => {
+  it('hides when a loaded session fills the canvas, but stays once the visitor steps on', () => {
+    const loaded = render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'fill' }));
+    expect(guideRegion()).not.toBeInTheDocument();
+    loaded.unmount();
+
     render(<Harness />);
+    fireEvent.click(within(guideRegion()).getByRole('button', { name: g.next }));
     fireEvent.click(screen.getByRole('button', { name: 'fill' }));
     const total = Object.keys(en.first_run_guide.steps).length;
-    for (let i = 1; i < total; i += 1) {
+    for (let i = 2; i < total; i += 1) {
       expect(within(guideRegion()).getByText(counter(i, total))).toBeInTheDocument();
       expect(within(guideRegion()).getByRole('button', { name: g.skip })).toBeEnabled();
       fireEvent.click(within(guideRegion()).getByRole('button', { name: g.next }));

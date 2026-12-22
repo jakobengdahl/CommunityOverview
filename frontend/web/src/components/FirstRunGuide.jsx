@@ -16,14 +16,16 @@ function readDismissed() {
 /**
  * Whether the first-run guide is on screen. It starts over an empty canvas
  * until dismissed once in this browser, and not for a `returning` visitor (who
- * gets the continue panel instead); once started it stays while the visitor
- * adds nodes, so it can point at them. reopen() shows it again on demand,
- * whatever the canvas holds. `enabled` is the installation's switch.
+ * gets the continue panel instead). Nodes arriving before the visitor steps
+ * on (a shared link or restored session loading) hide it; once engage() has
+ * run it stays while the visitor adds nodes, so it can point at them. reopen()
+ * shows it again on demand, whatever the canvas holds. `enabled` is the
+ * installation's switch.
  */
 export function useFirstRunGuide({ enabled, canvasEmpty, returning = false }) {
   const [dismissed, setDismissed] = useState(readDismissed);
   const [reopened, setReopened] = useState(false);
-  const [started, setStarted] = useState(false);
+  const [engaged, setEngaged] = useState(false);
 
   const dismiss = useCallback(() => {
     setDismissed(true);
@@ -36,12 +38,11 @@ export function useFirstRunGuide({ enabled, canvasEmpty, returning = false }) {
   }, []);
 
   const reopen = useCallback(() => setReopened(true), []);
+  const engage = useCallback(() => setEngaged(true), []);
 
-  const firstRun = !dismissed && !returning && (canvasEmpty || started);
-  if (Boolean(enabled) && firstRun && !started) setStarted(true);
-
+  const firstRun = !dismissed && !returning && (canvasEmpty || engaged);
   const visible = Boolean(enabled) && (reopened || firstRun);
-  return { visible, reopened, dismiss, reopen };
+  return { visible, reopened, dismiss, reopen, engage };
 }
 
 // Targets use the configured-guide syntax; `type:*` is the first node on the
@@ -59,7 +60,7 @@ const STEPS = [
  * The first-time guide: one thing at a time in the box configured guides use,
  * pointing at a real node once there is one. Non-modal, and always skippable.
  */
-function FirstRunGuide({ onDismiss, assistantAvailable, focusOnOpen = false }) {
+function FirstRunGuide({ onDismiss, onEngage, assistantAvailable, focusOnOpen = false }) {
   const { t } = useI18n();
   const boxRef = useRef(null);
   const steps = useMemo(() => stepsForAssistant(STEPS, assistantAvailable), [assistantAvailable]);
@@ -75,9 +76,13 @@ function FirstRunGuide({ onDismiss, assistantAvailable, focusOnOpen = false }) {
   }, [focusOnOpen]);
 
   const next = useCallback(() => {
-    if (isLast) onDismiss();
-    else setIndex((i) => i + 1);
-  }, [isLast, onDismiss]);
+    if (isLast) {
+      onDismiss();
+      return;
+    }
+    onEngage?.();
+    setIndex((i) => i + 1);
+  }, [isLast, onDismiss, onEngage]);
 
   const handleKeyDown = useCallback(
     (e) => {
