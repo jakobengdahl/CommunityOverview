@@ -203,40 +203,9 @@ describe('NodeContextMenu', () => {
     expect(screen.queryByRole('button', { name: /select related nodes/i })).toBeNull();
   });
 
-  it('invokes onSelectRelated with the node id', () => {
-    const onSelectRelated = vi.fn();
-    render(
-      <NodeContextMenu
-        menu={{ x: 0, y: 0, node }}
-        labels={labels}
-        onSelectRelated={onSelectRelated}
-        onClose={vi.fn()}
-      />
-    );
-    openSubmenu(/^select$/i);
-    fireEvent.click(screen.getByRole('button', { name: /select related nodes/i }));
-    expect(onSelectRelated).toHaveBeenCalledWith('n1');
-  });
-
   it('omits the view-history button when no handler is given', () => {
     render(<NodeContextMenu menu={{ x: 0, y: 0, node }} labels={labels} onClose={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /view change history/i })).toBeNull();
-  });
-
-  it('invokes onViewHistory with the node id and data then closes', () => {
-    const onViewHistory = vi.fn();
-    const onClose = vi.fn();
-    render(
-      <NodeContextMenu
-        menu={{ x: 0, y: 0, node }}
-        labels={labels}
-        onViewHistory={onViewHistory}
-        onClose={onClose}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: /view change history/i }));
-    expect(onViewHistory).toHaveBeenCalledWith('n1', node.data);
-    expect(onClose).toHaveBeenCalled();
   });
 
   it('offers copying a link to the card only with a handler, passing the node id', () => {
@@ -523,7 +492,12 @@ describe('NodeContextMenu layout', () => {
       if (submenu) openSubmenu(submenu);
       fireEvent.click(screen.getByRole('button', { name }));
       expect(handlers[handler]).toHaveBeenCalledOnce();
+      // Each action is about this node: its id, its type or the node itself.
+      expect([['Actor'], [node], 'n1', ['n1'], ['e1']]).toContainEqual(
+        handlers[handler].mock.calls[0][0]
+      );
     }
+    expect(handlers.onViewHistory).toHaveBeenCalledWith('n1', node.data);
   });
 
   it('shows four common actions as tiles and at most seven rows below them', () => {
@@ -537,41 +511,21 @@ describe('NodeContextMenu layout', () => {
   it('uses no emoji as icons in any canvas menu', () => {
     renderFull();
     openSubmenu(/^select$/i);
+    const stubs = (names) => Object.fromEntries(names.split(' ').map((n) => [n, vi.fn()]));
+    const nodes = [node, { id: 'n2', data: { nodeType: 'Actor' } }];
+    const multi = 'selectNodesByType onShowOnly onOrganize onAlign onDistribute onHide onDelete';
     render(
       <MultiNodeContextMenu
-        menu={{ x: 0, y: 0, nodes: [node, { id: 'n2', data: { nodeType: 'Actor' } }] }}
+        menu={{ x: 0, y: 0, nodes }}
         labels={labels}
-        selectNodesByType={vi.fn()}
-        onShowOnly={vi.fn()}
-        onOrganize={vi.fn()}
-        onAlign={vi.fn()}
-        onDistribute={vi.fn()}
-        onHide={vi.fn()}
-        onDelete={vi.fn()}
-        onDimNodes={vi.fn()}
-        onRestoreNodes={vi.fn()}
-        onClose={vi.fn()}
+        {...stubs(`${multi} onDimNodes onRestoreNodes onClose`)}
       />
     );
-    render(
-      <EdgeContextMenu
-        menu={{ x: 0, y: 0, edge: { id: 'e1', data: { type: 'RELATES_TO' } } }}
-        labels={labels}
-        onEditEdge={vi.fn()}
-        onHideEdge={vi.fn()}
-        onDeleteEdge={vi.fn()}
-        onDimEdges={vi.fn()}
-        onRestoreEdges={vi.fn()}
-        onClose={vi.fn()}
-      />
-    );
-    render(
-      <PaneContextMenu
-        menu={{ x: 0, y: 0, flowPosition: { x: 0, y: 0 } }}
-        labels={labels}
-        createAnnotation={vi.fn()}
-      />
-    );
+    const edge = { id: 'e1', data: { type: 'RELATES_TO' } };
+    const edgeHandlers = stubs('onEditEdge onHideEdge onDeleteEdge onDimEdges onRestoreEdges');
+    render(<EdgeContextMenu menu={{ x: 0, y: 0, edge }} labels={labels} {...edgeHandlers} />);
+    const pane = { x: 0, y: 0, flowPosition: { x: 0, y: 0 } };
+    render(<PaneContextMenu menu={pane} labels={labels} createAnnotation={vi.fn()} />);
     expect(document.body.textContent).not.toMatch(EMOJI);
     expect(document.querySelectorAll('.context-menu-icon').length).toBeGreaterThan(10);
   });
