@@ -272,7 +272,7 @@ describe('FloatingSearch Enter and weak-match hint', () => {
   });
 
   it.each([
-    ['no results', { nodes: [] }, 'floating_search.no_close_matches'],
+    ['no results', { nodes: [] }, 'floating_search.no_close_matches_without_assistant'],
     ['a failed search', new Error('offline'), 'floating_search.search_failed'],
   ])('%s show the matching hint', async (_label, response, key) => {
     const { container } = await typeAndEnter(response);
@@ -289,5 +289,61 @@ describe('FloatingSearch Enter and weak-match hint', () => {
 
     expect(api.searchGraph).not.toHaveBeenCalled();
     expect(store.publishMembership).not.toHaveBeenCalled();
+  });
+});
+
+describe('FloatingSearch actions', () => {
+  it('groups results and lets keyboard users create a node or ask when available', async () => {
+    vi.useFakeTimers();
+    const create = vi.fn();
+    const store = makeStore({
+      nodes: [{ id: 'visible' }],
+      llmAvailable: true,
+      setChatPanelOpen: vi.fn(),
+      setGuideChatInput: vi.fn(),
+    });
+    api.searchGraph.mockResolvedValue({
+      nodes: [
+        { id: 'other', name: 'Query other', type: 'Capability' },
+        { id: 'visible', name: 'Query visible', type: 'Actor' },
+      ],
+    });
+    const { container, getByText } = render(<FloatingSearch onCreateNode={create} />);
+    const input = container.querySelector('input');
+    fireEvent.change(input, { target: { value: 'query' } });
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(
+      [...container.querySelectorAll('.floating-search-group')].map((e) => e.textContent)
+    ).toEqual(['floating_search.on_canvas', 'floating_search.in_graph']);
+    expect(container.querySelector('.floating-search-result-name').textContent).toBe(
+      'Query visible'
+    );
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(create).toHaveBeenCalledWith('Capability', 'query');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'query again' } });
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    fireEvent.click(getByText('floating_search.ask'));
+    expect(store.setGuideChatInput).toHaveBeenCalledWith({
+      text: 'query again',
+      animated: false,
+      auto_send: false,
+    });
+    expect(store.setChatPanelOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('does not offer asking without an assistant', async () => {
+    vi.useFakeTimers();
+    makeStore({ llmAvailable: false });
+    api.searchGraph.mockResolvedValue({ nodes: [] });
+    const { container, queryByText } = render(<FloatingSearch onCreateNode={vi.fn()} />);
+    fireEvent.change(container.querySelector('input'), { target: { value: 'missing' } });
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(queryByText('floating_search.ask')).toBeNull();
+    expect(queryByText('floating_search.create')).not.toBeNull();
   });
 });

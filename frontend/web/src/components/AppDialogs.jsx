@@ -52,6 +52,7 @@ function AppDialogs({
 }) {
   const {
     createNodeType,
+    createNodeName,
     setCreateNodeType,
     editingEdge,
     setEditingEdge,
@@ -99,6 +100,7 @@ function AppDialogs({
       {createNodeType && (
         <CreateNodeDialog
           nodeType={createNodeType}
+          initialName={createNodeName}
           onClose={() => setCreateNodeType(null)}
           onSave={onNodeCreated}
         />

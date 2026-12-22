@@ -107,10 +107,25 @@ describe('ChatComposer', () => {
     expect(onSend).not.toHaveBeenCalled();
 
     type(input, '/zzz');
+    expect(screen.getByRole('button', { name: 'command_box.ask_instead' })).toBeInTheDocument();
     key(input, 'Enter');
-    act(() => composer.current.submit());
-    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(input).toHaveValue('zzz');
+    key(input, 'Enter');
+    expect(onSend).toHaveBeenCalledWith('zzz');
     expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('mode buttons only change the leading slash and leading whitespace cannot run a command', async () => {
+    const input = renderComposer();
+    type(input, ' /alpha');
+    await act(async () => key(input, 'Enter'));
+    expect(registry.get('alpha').execute).not.toHaveBeenCalled();
+    expect(onSend).toHaveBeenCalledWith(' /alpha');
+    fireEvent.click(screen.getByRole('button', { name: 'command_box.command' }));
+    expect(input).toHaveValue('/ /alpha');
+    fireEvent.click(screen.getByRole('button', { name: 'command_box.ask' }));
+    expect(input).toHaveValue(' /alpha');
   });
 
   it('offers nodes and node types only after an @ trigger and only commands in slash mode', async () => {
@@ -142,6 +157,8 @@ describe('ChatComposer', () => {
     // A bare slash lists every command by section, each with its description.
     registry.register({ ...command('settings'), descriptionKey: 'settings_description' });
     type(input, '  /');
+    expect(options()).toHaveLength(0);
+    type(input, '/');
     expect(options().map((o) => o.textContent)).toEqual([
       'command_box.find_commandcommand_box.kind_command',
       'settingssettings_descriptioncommand_box.kind_command',
@@ -248,6 +265,8 @@ describe('ChatComposer', () => {
     type(input, '/zzz');
     expect(document.querySelector('.command-box-empty')).toBeInTheDocument();
     expect(key(input, 'Escape')).toBe(false);
+    expect(input).toHaveValue('/zzz');
+    key(input, 'Escape');
     expect(input).toHaveValue('');
     expect(input).not.toHaveAttribute('data-owns-escape');
     expect(input).toHaveFocus();

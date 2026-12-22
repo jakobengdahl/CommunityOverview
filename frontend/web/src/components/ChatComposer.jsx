@@ -305,7 +305,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   const noCommand = active && !dismissed && mode === 'command' && items.length === 0;
   const popupShown = open || noCommand;
   // Escape closes the list, or keeps pending results from opening one.
-  const ownsEscape = open || (active && !dismissed && status === 'loading');
+  const ownsEscape = popupShown || (active && !dismissed && status === 'loading');
   // A closed list holds no selection to reappear when it reopens. An open one
   // starts at its first item, as the search bar's does.
   if (!open && activeKey !== null) setActiveKey(null);
@@ -572,7 +572,9 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
         setDismissed(false);
         setPendingFind(scope);
       }
-    } else {
+    } else if (noCommand) {
+      setDraft(value.slice(1));
+    } else if (parseCommandInput(value).mode !== 'command') {
       close();
       onSend(expandMentions(value, mentions));
     }
@@ -730,7 +732,14 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
               })}
             </ul>
           )}
-          {noCommand && <div className="command-box-empty">{t('command_box.no_command')}</div>}
+          {noCommand && (
+            <div className="command-box-empty">
+              {t('command_box.no_command')}
+              <button type="button" onClick={() => setDraft(value.slice(1))}>
+                {t('command_box.ask_instead')}
+              </button>
+            </div>
+          )}
           {keysHint && (
             // The help text describes the keys to assistive technology.
             <div className="command-box-footer" aria-hidden="true">
@@ -739,6 +748,24 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
           )}
         </div>
       )}
+      <div className="command-box-modes" role="group" aria-label={t('command_box.mode')}>
+        <button
+          type="button"
+          aria-pressed={!value.startsWith('/')}
+          disabled={disabled}
+          onClick={() => setDraft(value.startsWith('/') ? value.slice(1) : value)}
+        >
+          {t('command_box.ask')}
+        </button>
+        <button
+          type="button"
+          aria-pressed={value.startsWith('/')}
+          disabled={disabled}
+          onClick={() => setDraft(value.startsWith('/') ? value : `/${value}`)}
+        >
+          {t('command_box.command')}
+        </button>
+      </div>
       <div className={`command-box-field${backdrop ? ' has-mentions' : ''}`}>
         {backdrop}
         <textarea

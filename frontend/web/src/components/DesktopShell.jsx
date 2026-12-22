@@ -100,7 +100,7 @@ function DesktopShell({
       />
       {!hideClassicSurfaces && (
         <>
-          <FloatingSearch onTeleport={onTeleportToSourceGraph} />
+          <FloatingSearch onTeleport={onTeleportToSourceGraph} onCreateNode={onCreateNodeForType} />
           <FloatingToolbar
             onCreateNode={onCreateNodeForType}
             onCreateAgent={onCreateAgent}

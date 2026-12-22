@@ -2,13 +2,14 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react
 import { Search, BoxArrowUpRight } from 'react-bootstrap-icons';
 import useGraphStore from '../store/graphStore';
 import { resolveIcon, resolveColor } from './FloatingToolbar';
+import { getSuggestedNodeTypes } from '../commands/appCommands';
 import { searchVisibleNodeMatches } from '../commands/commandSuggestions';
 import { showNodeOnCanvas } from '../utils/showNodeOnCanvas';
 import './FloatingSearch.css';
 import { useI18n } from '../i18n';
 import { isFederatedNode, originGraphName } from '@community-graph/ui-graph-canvas';
 
-function FloatingSearch({ variant = 'floating', onTeleport }) {
+function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
   const { t, language } = useI18n();
   const {
     nodes: vizNodes,
@@ -22,9 +23,13 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
     guideSearchInput,
     clearGuideSearchInput,
     requestCloseMenus,
+    llmAvailable,
+    setChatPanelOpen,
+    setGuideChatInput,
   } = useGraphStore();
 
   const [query, setQuery] = useState('');
+  const [choosingType, setChoosingType] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [results, setResults] = useState([]);
@@ -333,18 +338,89 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
   useEffect(() => {
     if (enterQuery === null || isLoading || resultsQuery !== enterQuery) return;
     setEnterQuery(null);
-    if (results.length > 0 && !weakMatch) selectResult(results[0]);
-  }, [enterQuery, isLoading, resultsQuery, results, weakMatch, selectResult]);
+    if (results.length > 0 && !weakMatch) {
+      const first =
+        results.find(
+          (node) => vizNodes.some((n) => n.id === node.id) && !hiddenNodeIds.includes(node.id)
+        ) || results[0];
+      selectResult(first);
+    }
+  }, [
+    enterQuery,
+    isLoading,
+    resultsQuery,
+    results,
+    weakMatch,
+    selectResult,
+    vizNodes,
+    hiddenNodeIds,
+  ]);
 
+  const orderedResults = [...results].sort((a, b) => {
+    const inView = (node) =>
+      vizNodes.some((n) => n.id === node.id) && !hiddenNodeIds.includes(node.id);
+    return Number(inView(b)) - Number(inView(a));
+  });
+  const types = getSuggestedNodeTypes(schema, language);
+  const actions = [
+    ...(onCreateNode && types.length
+      ? [
+          {
+            id: 'create',
+            run: () => {
+              setChoosingType(true);
+              setSelectedIndex(0);
+            },
+          },
+        ]
+      : []),
+    ...(llmAvailable
+      ? [
+          {
+            id: 'ask',
+            run: () => {
+              setGuideChatInput({
+                text: query.startsWith('/') ? ` ${query}` : query,
+                animated: false,
+                auto_send: false,
+              });
+              setChatPanelOpen(true);
+              setShowDropdown(false);
+            },
+          },
+        ]
+      : []),
+  ];
   const handleKeyDown = (e) => {
+    if (choosingType) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setChoosingType(false);
+        setSelectedIndex(orderedResults.length);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((i) => Math.min(i + 1, types.length - 1));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((i) => Math.max(i - 1, 0));
+      } else if (e.key === 'Enter' && types[selectedIndex]) {
+        e.preventDefault();
+        onCreateNode(types[selectedIndex].id, query);
+        setChoosingType(false);
+        setShowDropdown(false);
+      }
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       if (query.trim().length < 2) return;
       if (resultsQuery !== query || isLoading) {
         setEnterQuery(query);
         runSearchRef.current?.();
-      } else if (showDropdown && results[selectedIndex]) {
-        selectResult(results[selectedIndex]);
+      } else if (showDropdown && orderedResults[selectedIndex]) {
+        selectResult(orderedResults[selectedIndex]);
+      } else if (showDropdown && actions[selectedIndex - orderedResults.length]) {
+        actions[selectedIndex - orderedResults.length].run();
       } else {
         setShowDropdown(true);
       }
@@ -354,7 +430,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex((prev) => Math.min(prev + 1, results.length - 1));
+      setSelectedIndex((prev) => Math.min(prev + 1, orderedResults.length + actions.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setSelectedIndex((prev) => Math.max(prev - 1, 0));
@@ -397,6 +473,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
+            setChoosingType(false);
             setEnterQuery(null);
           }}
           onKeyDown={(e) => {
@@ -419,58 +496,103 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         </div>
       )}
 
-      {showDropdown && (results.length > 0 || showHint) && (
+      {showDropdown && (results.length > 0 || showHint || actions.length > 0) && (
         <div className="floating-search-dropdown">
           {showHint && (
             <div className="floating-search-hint" role="status">
               {t(
-                searchFailed ? 'floating_search.search_failed' : 'floating_search.no_close_matches'
+                searchFailed
+                  ? 'floating_search.search_failed'
+                  : llmAvailable
+                    ? 'floating_search.no_close_matches'
+                    : 'floating_search.no_close_matches_without_assistant'
               )}
             </div>
           )}
-          {results.map((node, index) => {
-            const Icon = resolveIcon(node.type, schema);
-            const color = resolveColor(node.type, schema);
-            const isInViz =
-              vizNodes.some((n) => n.id === node.id) && !hiddenNodeIds.includes(node.id);
+          {!choosingType &&
+            orderedResults.map((node, index) => {
+              const Icon = resolveIcon(node.type, schema);
+              const color = resolveColor(node.type, schema);
+              const isInViz =
+                vizNodes.some((n) => n.id === node.id) && !hiddenNodeIds.includes(node.id);
 
-            // A result owned by another graph gets a second, explicit action
-            // beside the ordinary one, so selecting the result still brings it
-            // onto this canvas and only the teleport button leaves for the
-            // source graph. The row is a wrapper rather than one button
-            // because a button cannot nest inside another button.
-            const canTeleport = Boolean(onTeleport) && isFederatedNode(node);
+              // A result owned by another graph gets a second, explicit action
+              // beside the ordinary one, so selecting the result still brings it
+              // onto this canvas and only the teleport button leaves for the
+              // source graph. The row is a wrapper rather than one button
+              // because a button cannot nest inside another button.
+              const canTeleport = Boolean(onTeleport) && isFederatedNode(node);
 
-            return (
-              <div key={node.id} className="floating-search-result-row">
-                <button
-                  className={`floating-search-result ${index === selectedIndex ? 'selected' : ''}`}
-                  onClick={() => selectResult(node)}
-                  onMouseEnter={() => setSelectedIndex(index)}
-                >
-                  <span className="floating-search-result-dot" style={{ backgroundColor: color }} />
-                  {Icon && <Icon size={14} style={{ color, flexShrink: 0 }} />}
-                  <span className="floating-search-result-name">{getResultLabel(node)}</span>
-                  <span className="floating-search-result-type">{getTypeLabel(node.type)}</span>
-                  {isInViz && (
-                    <span className="floating-search-result-badge">
-                      {t('floating_search.in_view_badge')}
-                    </span>
+              return (
+                <div key={node.id}>
+                  {(index === 0 ||
+                    (vizNodes.some((n) => n.id === orderedResults[index - 1].id) &&
+                      !hiddenNodeIds.includes(orderedResults[index - 1].id)) !== isInViz) && (
+                    <div className="floating-search-group">
+                      {t(isInViz ? 'floating_search.on_canvas' : 'floating_search.in_graph')}
+                    </div>
                   )}
+                  <div className="floating-search-result-row">
+                    <button
+                      className={`floating-search-result ${index === selectedIndex ? 'selected' : ''}`}
+                      onClick={() => selectResult(node)}
+                      onMouseEnter={() => setSelectedIndex(index)}
+                    >
+                      <span
+                        className="floating-search-result-dot"
+                        style={{ backgroundColor: color }}
+                      />
+                      {Icon && <Icon size={14} style={{ color, flexShrink: 0 }} />}
+                      <span className="floating-search-result-name">{getResultLabel(node)}</span>
+                      <span className="floating-search-result-type">{getTypeLabel(node.type)}</span>
+                      {isInViz && (
+                        <span className="floating-search-result-badge">
+                          {t('floating_search.in_view_badge')}
+                        </span>
+                      )}
+                    </button>
+                    {canTeleport && (
+                      <button
+                        className="floating-search-result-teleport"
+                        title={t('federation.teleport_action_tooltip')}
+                        aria-label={t('federation.teleport_action')}
+                        onClick={() => onTeleport(node.id, node, { searchQuery: query })}
+                      >
+                        <BoxArrowUpRight size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          {!choosingType &&
+            actions.map((action, index) => (
+              <button
+                key={action.id}
+                className={`floating-search-result ${orderedResults.length + index === selectedIndex ? 'selected' : ''}`}
+                onMouseEnter={() => setSelectedIndex(orderedResults.length + index)}
+                onClick={action.run}
+              >
+                {t(`floating_search.${action.id}`)}
+              </button>
+            ))}
+          {choosingType && (
+            <div className="floating-search-types" aria-label={t('floating_search.choose_type')}>
+              {types.map((type) => (
+                <button
+                  key={type.id}
+                  className={`floating-search-result ${types.indexOf(type) === selectedIndex ? 'selected' : ''}`}
+                  onMouseEnter={() => setSelectedIndex(types.indexOf(type))}
+                  onClick={() => {
+                    onCreateNode(type.id, query);
+                    setShowDropdown(false);
+                  }}
+                >
+                  {type.label}
                 </button>
-                {canTeleport && (
-                  <button
-                    className="floating-search-result-teleport"
-                    title={t('federation.teleport_action_tooltip')}
-                    aria-label={t('federation.teleport_action')}
-                    onClick={() => onTeleport(node.id, node, { searchQuery: query })}
-                  >
-                    <BoxArrowUpRight size={13} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
