@@ -598,3 +598,48 @@
 .annotation-toolbox--sheet .annotation-toolbox-slot {
   width: 100%;
 }
+
+.annotation-toolbox--bar .annotation-toolbox-item {
+  width: auto;
+  min-width: 62px;
+  height: 64px;
+  flex-direction: column;
+  gap: 5px;
+}
+.annotation-toolbox--bar .annotation-toolbox-item-label {
+  display: inline;
+}
+.annotation-toolbox--bar .annotation-toolbox-item[aria-pressed='true']::after,
+.annotation-toolbox--sheet .annotation-toolbox-item[aria-pressed='true']::after {
+  content: '✓';
+  position: absolute;
+  top: 0;
+  right: 2px;
+  font-weight: bold;
+}
+.annotation-toolbox-item {
+  position: relative;
+}
+
+.annotation-toolbox--bar .annotation-toolbox-slot {
+  width: auto;
+  flex: none;
+}
+.annotation-toolbox-stroke-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  border-radius: 14px;
+  background: var(--co-surface-floating, #123230);
+}
+.annotation-toolbox-stroke-options [aria-pressed='true'] {
+  outline: 2px solid var(--co-text-strong, #ecf7f1);
+  outline-offset: 2px;
+}
+
+.annotation-toolbox-stroke-options .freehand-options-choice {
+  min-width: 44px;
+  min-height: 44px;
+}

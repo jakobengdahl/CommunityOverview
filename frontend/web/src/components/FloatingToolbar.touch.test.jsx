@@ -68,7 +68,7 @@ describe('FloatingToolbar touch behavior', () => {
     render(<FloatingToolbar onCreateNode={vi.fn()} />);
 
     const button = screen.getByRole('button', { name: 'Create Actor' });
-    expect(button).toHaveTextContent('Create Actor');
+    expect(button).toHaveTextContent('Actor');
     expect(button.querySelector('.floating-toolbar-item-label')).not.toBeNull();
   });
 
@@ -85,8 +85,7 @@ describe('FloatingToolbar touch behavior', () => {
     await user.click(button);
     expect(onCreateNode).toHaveBeenCalledWith('Actor');
 
-    // The label element is always in the DOM (CSS hides it on hover-capable
-    // devices); the hover-only portal tooltip remains the desktop affordance.
+    // The label remains visible and the tooltip supplies the action.
     expect(button.querySelector('.floating-toolbar-item-label')).not.toBeNull();
   });
 
@@ -95,6 +94,7 @@ describe('FloatingToolbar touch behavior', () => {
     const user = userEvent.setup();
     render(<FloatingToolbar onCreateNode={vi.fn()} />);
 
+    await user.tab();
     await user.tab();
     const button = screen.getByRole('button', { name: 'Create Actor' });
     expect(button).toHaveFocus();

@@ -405,7 +405,11 @@
   "toolbar": {
     "heading": "Lägg till i grafen",
     "group": "Grupp",
-    "webhook": "Webhook"
+    "webhook": "Webhook",
+    "nodes": "Noder",
+    "markup": "Markera",
+    "fold": "Visa endast former",
+    "expand": "Visa typnamn"
   },
   "continue_panel": {
     "title": "Fortsätt där du slutade",

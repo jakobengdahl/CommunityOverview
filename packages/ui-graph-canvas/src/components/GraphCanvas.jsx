@@ -641,6 +641,8 @@ function GraphCanvasInner({
   // still gets a working annotation toolbox rather than losing it silently.
   // Desktop (isCompact false) never consults this prop.
   annotationToolboxPortalContainer = null,
+  annotationToolboxDesktopPortal = false,
+  annotationToolboxBar = false,
   // The EDIT-time counterpart of annotationToolboxPortalContainer above
   // (task-annotation-responsive-bottom-toolbox): the contextual "Edit"
   // surface for an already-selected annotation portals its property editor
@@ -6132,27 +6134,31 @@ function GraphCanvasInner({
               AnnotationToolbox instance and the same onCreate/onDragCreate
               handlers below; only where its DOM lands, and its variant,
               differ. */}
-          {!readOnly && !activeFocusRootId && !(isCompact && annotationToolboxPortalContainer) && (
-            <AnnotationToolbox
-              onCreate={(kind, options) => createAnnotationAtViewportCenter(kind, options)}
-              onSelectTool={handleSelectTool}
-              onDragCreate={handleAnnotationDragCreate}
-              onFreehandOptionsChange={handleFreehandOptionsChange}
-              labels={atl}
-              compact={isCompact}
-              // Distinct from `compact`, which is a viewport-WIDTH signal
-              // (COMPACT_MEDIA_QUERY) and so captions the wrong people in both
-              // directions. This is the pointer signal, and it covers what the
-              // stylesheet's own `@media (hover: none)` cannot: a hybrid device
-              // that reports hover while being driven by finger, and an
-              // explicit touchMode="on" override.
-              touch={isTouchMode}
-              activeKind={activeTool.kind}
-            />
-          )}
           {!readOnly &&
             !activeFocusRootId &&
-            isCompact &&
+            !((isCompact || annotationToolboxDesktopPortal) && annotationToolboxPortalContainer) &&
+            !annotationToolboxDesktopPortal && (
+              <AnnotationToolbox
+                onCreate={(kind, options) => createAnnotationAtViewportCenter(kind, options)}
+                onSelectTool={handleSelectTool}
+                onDragCreate={handleAnnotationDragCreate}
+                onFreehandOptionsChange={handleFreehandOptionsChange}
+                labels={atl}
+                compact={isCompact}
+                variant={annotationToolboxBar ? 'bar' : 'toolbar'}
+                // Distinct from `compact`, which is a viewport-WIDTH signal
+                // (COMPACT_MEDIA_QUERY) and so captions the wrong people in both
+                // directions. This is the pointer signal, and it covers what the
+                // stylesheet's own `@media (hover: none)` cannot: a hybrid device
+                // that reports hover while being driven by finger, and an
+                // explicit touchMode="on" override.
+                touch={isTouchMode}
+                activeKind={activeTool.kind}
+              />
+            )}
+          {!readOnly &&
+            !activeFocusRootId &&
+            (isCompact || annotationToolboxDesktopPortal) &&
             annotationToolboxPortalContainer &&
             createPortal(
               <AnnotationToolbox

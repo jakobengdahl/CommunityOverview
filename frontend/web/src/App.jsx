@@ -367,7 +367,8 @@ function App() {
   // Independent viewport signals (WAVE 0 mobile-shell enabler) — isMobile is a
   // width breakpoint, isCoarsePointer is an input-type signal; neither implies
   // the other (e.g. a touch-enabled laptop is coarse but not mobile-width).
-  const { isMobile, isCoarsePointer } = useViewportMode();
+  const { isMobile, isCoarsePointer, width } = useViewportMode();
+  const [desktopAnnotationContainer, setDesktopAnnotationContainer] = useState(null);
   // The mobile annotate sheet's content DOM node (MobileShell renders it,
   // GraphCanvas portals AnnotationToolbox into it) — see MobileShell.jsx's
   // component doc comment and GraphCanvas's annotationToolboxPortalContainer
@@ -4713,7 +4714,15 @@ function App() {
             selectHint: t('annotation_toolbox.select_hint'),
             eraserHint: t('annotation_toolbox.eraser_hint'),
           }}
-          annotationToolboxPortalContainer={isMobile ? mobileAnnotationContainer : null}
+          annotationToolboxPortalContainer={
+            isMobile
+              ? mobileAnnotationContainer
+              : width <= 1100 && !hideClassicSurfaces
+                ? desktopAnnotationContainer
+                : null
+          }
+          annotationToolboxDesktopPortal={!isMobile && width <= 1100 && !hideClassicSurfaces}
+          annotationToolboxBar
           annotationEditSheetPortalContainer={isMobile ? mobileAnnotationEditContainer : null}
           onRequestAnnotationEditSheet={isMobile ? (detailSheetController?.open ?? null) : null}
           onCloseAnnotationEditSheet={isMobile ? (detailSheetController?.close ?? null) : null}
@@ -4740,6 +4749,8 @@ function App() {
         />
       ) : (
         <DesktopShell
+          annotationContainerRef={setDesktopAnnotationContainer}
+          showMarkupTab={width <= 1100 && !fullscreenCanvasActive}
           {...shellProps}
           roster={roster}
           currentClientId={api.getClientId()}
