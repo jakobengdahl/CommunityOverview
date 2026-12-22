@@ -440,6 +440,22 @@ describe('MetamodelExplorerDialog', () => {
     // Agent is a system type: it can still connect to Initiative.
     expect(incoming.querySelector('dt')).toHaveTextContent('Agent');
   });
+
+  it('lists a one-sided relationship toward any type on the side it leaves open', () => {
+    const schema = {
+      ...SCHEMA,
+      relationship_types: {
+        FUNDS: { description: 'Funds', source_types: ['Actor'], target_types: [] },
+        CITES: { description: 'Cites', source_types: [], target_types: ['Actor'] },
+      },
+    };
+    render(<MetamodelExplorerDialog schema={schema} stats={STATS} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Actor, 5$/ }));
+    const panel = screen.getByRole('complementary');
+    const [outgoing, incoming] = panel.querySelectorAll('.mme-detail-relation');
+    expect(outgoing.querySelector('dd')).toHaveTextContent('metamodel.any_type');
+    expect(incoming.querySelector('dt')).toHaveTextContent('metamodel.any_type');
+  });
 });
 
 describe('NodeAppearanceDialog', () => {

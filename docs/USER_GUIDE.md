@@ -275,9 +275,8 @@ normal size rather than filling the screen.
 ![Context menu](images/context-menu.png)
 *Context menu on a ProductionSolution node. "Open in SSPCloud" is a custom action defined in the schema's `context_menu` configuration.*
 
-Right-clicking on the **canvas background** offers quick-create options:
-- Create EventSubscription (webhook)
-- Create Agent
+Right-clicking on the **canvas background** offers **Add note** and **Add arrow**, which
+place an annotation where you clicked (see [2.5](#25-groups-and-annotations)).
 
 Right-clicking an **edge** opens: **Change type** (a submenu listing every relationship
 type defined in the schema; the edge's current type is shown checked and cannot be
@@ -724,8 +723,8 @@ Templates supplied by the active profile are available alongside saved templates
 Helper agents work in the background: they listen to graph change events and react
 using LLM-powered reasoning and MCP tools, and leave their suggestions for you to review.
 
-Create a helper agent by right-clicking the canvas background → **Create helper agent**, or by
-dragging the Agent icon from the toolbar.
+Create a helper agent by running **/Create helper agent** from the chat input (see
+[4.1](#41-asking-questions)), or by dragging the Agent icon from the toolbar.
 
 ![New helper agent dialog](images/create-agent.png)
 *The New helper agent dialog. Screenshot note: this image predates the three-step layout.*

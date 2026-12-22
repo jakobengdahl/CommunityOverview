@@ -258,7 +258,7 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
   );
   // What the picked type can do, in plain words: its outgoing connections by
   // verb and target, the types that can connect to it, and the connections any
-  // node may make.
+  // node may make. An empty opposite side reads as "any type", as on the map.
   const { outgoingRelations, incomingRelations } = useMemo(() => {
     const outgoing = [];
     const incoming = [];
@@ -266,12 +266,14 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
     for (const rt of allRelationshipTypes) {
       const verb = relationshipVerb(rt, effectiveSchema, language);
       if (rt.source_types.includes(selectedType)) {
-        for (const target of rt.target_types) {
+        const targets = rt.target_types.length > 0 ? rt.target_types : [ANY_TYPE];
+        for (const target of targets) {
           outgoing.push({ key: `${rt.type}:${target}`, verb, other: target });
         }
       }
       if (rt.target_types.includes(selectedType)) {
-        for (const source of rt.source_types) {
+        const sources = rt.source_types.length > 0 ? rt.source_types : [ANY_TYPE];
+        for (const source of sources) {
           if (source === selectedType) continue;
           incoming.push({ key: `${rt.type}:${source}`, verb, other: source });
         }
@@ -364,6 +366,18 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
   }) scale(${transform.k})`;
 
   const anyLabel = t('metamodel.any_type');
+  const renderRelationOther = (other) =>
+    other === ANY_TYPE ? (
+      anyLabel
+    ) : (
+      <>
+        <span
+          className="mme-table-dot"
+          style={{ backgroundColor: resolveColor(other, effectiveSchema) }}
+        />
+        {getTypeLabel(other, effectiveSchema, language)}
+      </>
+    );
 
   return (
     <div className="mme-overlay" onClick={onClose}>
@@ -628,13 +642,7 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
                         {outgoingRelations.map(({ key, verb, other }) => (
                           <div key={key} className="mme-detail-relation">
                             <dt>{verb}</dt>
-                            <dd>
-                              <span
-                                className="mme-table-dot"
-                                style={{ backgroundColor: resolveColor(other, effectiveSchema) }}
-                              />
-                              {getTypeLabel(other, effectiveSchema, language)}
-                            </dd>
+                            <dd>{renderRelationOther(other)}</dd>
                           </div>
                         ))}
                       </dl>
@@ -648,13 +656,7 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
                       <dl className="mme-detail-relations">
                         {incomingRelations.map(({ key, verb, other }) => (
                           <div key={key} className="mme-detail-relation">
-                            <dt>
-                              <span
-                                className="mme-table-dot"
-                                style={{ backgroundColor: resolveColor(other, effectiveSchema) }}
-                              />
-                              {getTypeLabel(other, effectiveSchema, language)}
-                            </dt>
+                            <dt>{renderRelationOther(other)}</dt>
                             <dd>{verb}</dd>
                           </div>
                         ))}
