@@ -37,6 +37,20 @@ function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim() !== '';
 }
 
+function isAppPath(path) {
+  if (
+    !isNonEmptyString(path) ||
+    !path.startsWith('/') ||
+    path.startsWith('//') ||
+    /[\\\r\n\t]/.test(path)
+  ) return false;
+  try {
+    return new URL(path, 'http://localhost').origin === 'http://localhost';
+  } catch {
+    return false;
+  }
+}
+
 function isViewportPoint(point) {
   return (
     isPlainObject(point) &&
@@ -178,7 +192,7 @@ export function validateScenario(scenario) {
     if (step.waitFor?.point !== undefined) {
       errors.push(`${where}.waitFor must name an element, not a point`);
     }
-    if (step.action === 'open' && !(isNonEmptyString(step.path) && step.path.startsWith('/'))) {
+    if (step.action === 'open' && !isAppPath(step.path)) {
       errors.push(`${where}.path must be an app path starting with "/"`);
     }
     if (step.action === 'type' && !isNonEmptyString(step.text)) {

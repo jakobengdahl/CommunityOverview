@@ -143,9 +143,10 @@ are written escaped, so they show as typed.
 
 ### The stubbed assistant
 
-A scenario with `chatReplies` gets every `POST /ui/chat/stream` answered in
-the browser, in order (the last reply repeats), so no API key is needed and
-nothing reaches a model provider. A reply has `content` (Markdown) and may
+Every `POST /ui/chat/stream` is intercepted in the browser. A scenario with
+`chatReplies` receives them in order (the last reply repeats); without replies,
+the request is blocked. Browser requests to external hosts are also blocked,
+so no API key is needed and nothing reaches a model provider. A reply has `content` (Markdown) and may
 carry `toolUsed` and a `toolResult`; a `toolResult` with `"action":
 "add_to_visualization"` puts its `nodes` and `edges` on the canvas, as a real
 search would. Use the seed graph's ids there, so the nodes behave like stored

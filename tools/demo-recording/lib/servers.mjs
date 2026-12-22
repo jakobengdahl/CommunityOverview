@@ -85,7 +85,7 @@ export function demoBackendEnv(workDir, baseEnv = process.env) {
     GRAPH_BACKEND: 'file',
     SESSION_BACKEND: 'file',
     ATTACHMENT_BACKEND: 'file',
-    GRAPH_FILE: join(workDir, 'graph.json'),
+    GRAPH_FILE: join(workDir, 'graph', 'graph.json'),
     SESSIONS_DIR: join(workDir, 'sessions'),
     ATTACHMENT_DIR: join(workDir, 'attachments'),
     EMBEDDINGS_FILE: join(workDir, 'embeddings.pkl'),
@@ -95,6 +95,8 @@ export function demoBackendEnv(workDir, baseEnv = process.env) {
     // Blank explicit config paths fall back to the tenant config dir, so it
     // must be blank too or a .env could still pick federation and schema.
     COMMUNITYOVERVIEW_TENANT_CONFIG_DIR: '',
+    SCHEMA_FILE: '',
+    GRAPH_SCHEMA_CONFIG: '',
     IMPORT_JOBS_DB: join(workDir, 'import_jobs.db'),
     COMMUNITYOVERVIEW_PRIVATE_STATE_DIR: join(workDir, 'private-state'),
     AGENTS_ENABLED: 'false',
@@ -132,8 +134,8 @@ export async function startServers({ repoRoot, workDir, seedFile, log = console.
       );
     }
   }
-  mkdirSync(workDir, { recursive: true });
-  copyFileSync(seedFile, join(workDir, 'graph.json'));
+  mkdirSync(join(workDir, 'graph'), { recursive: true });
+  copyFileSync(seedFile, join(workDir, 'graph', 'graph.json'));
 
   // Each server logs to a file in the work directory, named in any error.
   const children = [];

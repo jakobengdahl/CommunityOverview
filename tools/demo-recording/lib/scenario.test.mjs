@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildCues, buildWebVtt, formatTimestamp } from './captions.mjs';
 import { scenarioOutputs, writeTake } from './outputs.mjs';
 import { LANGUAGES, loadScenario, validateScenario } from './scenario.mjs';
-import { demoBackendEnv } from './servers.mjs';
+import { APP_URL, demoBackendEnv } from './servers.mjs';
+import { guardRequests } from './runner.mjs';
 
 const TOOL_DIR = fileURLToPath(new URL('..', import.meta.url));
 const SCENARIO_DIR = join(TOOL_DIR, 'scenarios');
@@ -174,4 +175,53 @@ test('the demo seed is a self-consistent graph that stubbed chat replies draw fr
       for (const node of reply.toolResult?.nodes ?? []) assert.ok(ids.has(node.id), node.id);
     }
   }
+});
+
+
+test('open paths cannot resolve to another host', () => {
+  for (const path of ['//external.example/path', '//localhost/path', '/\\external.example/path', '///external.example', '//[']) {
+    const scenario = validScenario();
+    scenario.steps[0].path = path;
+    assert.ok(validateScenario(scenario).some((error) => error.includes('.path')), path);
+  }
+  const scenario = validScenario();
+  scenario.steps[0].path = '/graph?view=1#node';
+  assert.deepEqual(validateScenario(scenario), []);
+});
+
+test('browser requests stay local and chat without replies is blocked', async () => {
+  let handler;
+  const context = { route: async (_pattern, callback) => { handler = callback; } };
+  async function request(url) {
+    let result;
+    await handler({
+      request: () => ({ url: () => url }),
+      abort: () => { result = 'aborted'; },
+      continue: () => { result = 'continued'; },
+      fulfill: (response) => { result = response; },
+    });
+    return result;
+  }
+  await guardRequests(context);
+  assert.equal(await request(`${APP_URL}/ui/chat/stream`), 'aborted');
+  assert.equal(await request('https://external.example/'), 'aborted');
+  assert.equal(await request(`${APP_URL}/graph`), 'continued');
+  await guardRequests(context, [{ content: 'synthetic' }]);
+  const response = await request(`${APP_URL}/ui/chat/stream`);
+  assert.match(response.body, /synthetic/);
+});
+
+test('dotenv cannot select a private schema through either explicit setting', () => {
+  const env = demoBackendEnv('/work', { SCHEMA_FILE: '/private/schema', GRAPH_SCHEMA_CONFIG: '/private/other' });
+  assert.equal(env.SCHEMA_FILE, '');
+  assert.equal(env.GRAPH_SCHEMA_CONFIG, '');
+});
+
+test('private state is isolated from the graph directory within the temporary work directory', () => {
+  const workDir = resolve('/work');
+  const env = demoBackendEnv(workDir, {});
+  const graphDir = dirname(env.GRAPH_FILE);
+  const privateDir = env.COMMUNITYOVERVIEW_PRIVATE_STATE_DIR;
+  assert.ok(relative(workDir, privateDir) && !relative(workDir, privateDir).startsWith('..'));
+  assert.ok(relative(graphDir, privateDir).startsWith('..'));
 });

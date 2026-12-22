@@ -30,10 +30,14 @@ function titleCard(title) {
   );
 }
 
-/** Answers POST /ui/chat/stream with the scenario's replies, in order. */
-async function stubChat(context, replies) {
+/** Keep browser requests local and answer chat with synthetic replies only. */
+export async function guardRequests(context, replies = []) {
   let index = 0;
-  await context.route('**/ui/chat/stream', async (route) => {
+  await context.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== APP_URL) return route.abort();
+    if (url.pathname !== '/ui/chat/stream') return route.continue();
+    if (replies.length === 0) return route.abort();
     const {
       content,
       toolUsed = null,
@@ -162,10 +166,12 @@ export async function recordScenario({ scenario, repoRoot, outputs, log = consol
   try {
     // An unrecorded first load: Vite compiles modules on first request, which
     // would otherwise make the recorded load slow and of varying length.
-    const warmup = await browser.newPage({ viewport: VIEWPORT });
+    const warmupContext = await browser.newContext({ viewport: VIEWPORT });
+    await guardRequests(warmupContext);
+    const warmup = await warmupContext.newPage();
     await warmup.goto(APP_URL, { waitUntil: 'networkidle' });
     await warmup.locator('.react-flow').waitFor({ state: 'visible', timeout: 120_000 });
-    await warmup.close();
+    await warmupContext.close();
 
     const context = await browser.newContext({
       viewport: VIEWPORT,
@@ -190,7 +196,7 @@ export async function recordScenario({ scenario, repoRoot, outputs, log = consol
     // Timestamps the app shows (chat messages, history) read the same in
     // every take; timers still run, so the app behaves as it does live.
     await context.clock.setFixedTime(new Date(FIXED_CLOCK));
-    if (scenario.chatReplies) await stubChat(context, scenario.chatReplies);
+    await guardRequests(context, scenario.chatReplies);
 
     const page = await context.newPage();
     // The timeline starts on the first frame the screencast delivers, which is
