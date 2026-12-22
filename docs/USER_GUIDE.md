@@ -44,7 +44,7 @@ shared knowledge graphs. This guide covers all user-facing features.
 
 ## 1. The main interface
 
-When self-hosted sign-in is enabled, the sign-in page shows an illustrative example graph. It does not show the installation’s graph.
+When self-hosted sign-in is enabled, the sign-in page shows an illustrative example graph if the illustration asset for the current theme is available and the viewport is wider than 700 px. The illustration does not show the installation’s graph.
 
 ![Main interface overview](images/ui-overview.png)
 *The main interface: left toolbar (node types and tools), graph canvas (centre), search bar (top), chat panel (right). Skill nodes and Agent nodes are visible in the graph alongside domain content.*
