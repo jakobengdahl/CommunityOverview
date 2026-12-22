@@ -103,7 +103,10 @@ export function applyBranding(branding, doc = document) {
 
 /** The stem of an exported file name, after the configured product name when it has one. */
 export function exportFileStem(branding) {
+  // Fold accents first so "Örebro" slugs to "orebro", not "rebro".
   const slug = (typeof branding?.name === 'string' ? branding.name : '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');

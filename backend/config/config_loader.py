@@ -14,6 +14,7 @@ defaulting to config/default/schema_config.json.
 import os
 import re
 import json
+import unicodedata
 import logging
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -1198,7 +1199,13 @@ def get_branding_asset(kind: str) -> Optional[str]:
 
 def get_export_file_stem() -> str:
     """``graph-export``, after the configured product name when it has a slug."""
-    slug = re.sub(r"[^a-z0-9]+", "-", get_branding().get("name", "").lower()).strip("-")
+    # Fold accents first so "Örebro" slugs to "orebro", not "rebro".
+    folded = "".join(
+        c
+        for c in unicodedata.normalize("NFKD", get_branding().get("name", ""))
+        if not unicodedata.category(c).startswith("M")
+    )
+    slug = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")
     return f"{slug}-graph-export" if slug else "graph-export"
 
 

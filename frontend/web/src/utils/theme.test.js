@@ -61,5 +61,6 @@ describe('a full theme and branding', () => {
   it('names exported files after the product, keeping the default without a name', () => {
     expect(exportFileStem(undefined)).toBe('graph-export');
     expect(exportFileStem({ name: 'Coastal Atlas!' })).toBe('coastal-atlas-graph-export');
+    expect(exportFileStem({ name: 'Örebro Kustatlas' })).toBe('orebro-kustatlas-graph-export');
   });
 });

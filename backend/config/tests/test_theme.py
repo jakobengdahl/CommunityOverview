@@ -121,6 +121,11 @@ def test_a_full_theme_sets_every_token_the_name_logo_and_favicon(load_theme):
     assert config_loader.get_export_file_stem() == "coastal-atlas-graph-export"
 
 
+def test_the_export_file_stem_folds_accents_in_the_product_name(load_theme):
+    load_theme({"name": "Örebro Kustatlas"})
+    assert config_loader.get_export_file_stem() == "orebro-kustatlas-graph-export"
+
+
 def test_the_three_accent_keys_keep_their_meaning(load_theme):
     theme = {
         "accent": "#0a7f5c",
