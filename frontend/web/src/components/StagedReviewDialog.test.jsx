@@ -6,7 +6,8 @@ vi.mock('../i18n', () => ({
   useI18n: () => ({
     t: (key, params) =>
       key === 'staged.summary.line' ? `${params.changes}; ${params.decisions}` :
-        key === 'staged.staged_by' ? `${key}: ${params.by} ${params.at}` : key,
+        key === 'staged.staged_by' ? `${key}: ${params.by} ${params.at}` :
+          key === 'staged.merge_incomplete' ? `${key}: ${params.names}` : key,
     language: 'en',
   }),
 }));
@@ -167,7 +168,7 @@ describe('StagedReviewDialog', () => {
     };
     const graph = {
       'node:g1': { name: 'Graph one' },
-      'node:g2': { name: 'Graph two' },
+      'node:g2': { name: 'Graph one' },
       'node:n2': { name: 'Old' },
     };
     renderDialog({
@@ -178,7 +179,7 @@ describe('StagedReviewDialog', () => {
       [
         ...screen.getByTestId(`staged-item-${key}`).querySelectorAll('.staged-review-changes dd'),
       ].map((dd) => dd.lastChild.textContent);
-    expect(values('edge:e1')).toEqual(['Graph one', 'Old', 'Graph two', '', '? (missing)']);
+    expect(values('edge:e1')).toEqual(['Graph one', 'Old', 'Graph one', '', '? (missing)']);
     expect(values('node:n2').slice(2)).toEqual(['type:Goal', 'type:Actor']);
     const row = screen.getByTestId('staged-item-node:n2');
     expect(row.textContent).toContain('short');
@@ -192,8 +193,10 @@ describe('StagedReviewDialog', () => {
     expect(row.querySelector('.staged-review-fields')).not.toBeNull();
     expect(row.textContent).toContain('staged.staged_by: Alice 2026-12-22T12:00:00Z');
     const endpointRows = screen.getByTestId('staged-item-edge:e1').querySelectorAll('tbody tr');
+    expect([...endpointRows[0].querySelectorAll('td')].map((cell) => cell.textContent))
+      .toEqual(['g1', 'n2', 'g2']);
     expect([...endpointRows[1].querySelectorAll('td')].map((cell) => cell.textContent))
-      .toEqual(['', '? (missing)', '']);
+      .toEqual(['', 'missing', '']);
   });
 
   it('identifies loaded and unloaded connections in a deletion warning', () => {
@@ -566,7 +569,7 @@ describe('StagedReviewDialog', () => {
       Object.assign(new Error('incomplete'), {
         status: 422,
         code: 'merge_incomplete',
-        data: { missing: [{ kind: 'edge', entity_id: 'e1' }] },
+        data: { missing: [{ kind: 'edge', entity_id: 'e1' }, { kind: 'node', entity_id: 'absent-id' }] },
       })
     );
     renderDialog();
@@ -576,6 +579,7 @@ describe('StagedReviewDialog', () => {
       expect(screen.getByTestId('staged-item-edge:e1').className).toContain('is-blocked')
     );
     expect(checkbox('edge:e1').checked).toBe(false);
+    expect(screen.getByText(/staged\.merge_incomplete:.*absent-id/)).toBeTruthy();
     expect(api.mergeStagedChanges).toHaveBeenCalledTimes(1);
   });
 

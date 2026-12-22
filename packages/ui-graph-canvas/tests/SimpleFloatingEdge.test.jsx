@@ -58,6 +58,21 @@ describe('SimpleFloatingEdge', () => {
     expect(container.querySelector('.session-layer-edge-sheet')).toBeNull();
   });
 
+  it.each([0, 0.25, 1])('applies edge opacity %s to the layer path', (opacity) => {
+    const { container, rerender } = render(
+      <SimpleFloatingEdge id="e" source="a" target="b" data={{ stagedState: 'created' }}
+        style={{ strokeOpacity: opacity }} />
+    );
+    const sheet = container.querySelector('.session-layer-edge-sheet');
+    expect(sheet.style.strokeOpacity).toBe(String(opacity));
+    hoisted.selected = 'a';
+    rerender(
+      <SimpleFloatingEdge id="e" source="a" target="b" data={{ stagedState: 'created' }}
+        style={{ strokeOpacity: opacity }} />
+    );
+    expect(sheet.style.strokeOpacity).toBe('1');
+  });
+
   it('draws its label muted at the middle of the edge', () => {
     hoisted.zoom = 1;
     const edge = renderEdge({ style: { strokeOpacity: 1 } });

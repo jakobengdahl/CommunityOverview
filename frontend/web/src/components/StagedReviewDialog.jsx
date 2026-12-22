@@ -164,7 +164,7 @@ function StagedReviewDialog({
   const labelOfRef = useCallback(
     (ref) => {
       const item = byKey.get(entryKey(ref.kind, ref.entity_id));
-      return item ? labelOf(item) : '?';
+      return item ? labelOf(item) : ref.entity_id;
     },
     [byKey, labelOf]
   );
@@ -488,12 +488,7 @@ function StagedReviewDialog({
               </th>
               {['base', 'staged', 'main'].map((version) => (
                 <td key={version}>
-                  {formatValue(
-                    item.kind === 'edge' && ['source', 'target'].includes(name) &&
-                    typeof diff?.[version] === 'string' && diff[version]
-                      ? nodeName(diff?.[version], items, graphEntity)
-                      : diff?.[version]
-                  )}
+                  {formatValue(diff?.[version])}
                 </td>
               ))}
             </tr>

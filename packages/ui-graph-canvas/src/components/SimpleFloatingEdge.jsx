@@ -103,6 +103,7 @@ function SimpleFloatingEdge({
           d={edgePath}
           transform={`translate(${sheetX} ${sheetY})`}
           fill="none"
+          style={{ strokeOpacity: edgeStyle?.strokeOpacity }}
         />
       )}
       <BaseEdge
