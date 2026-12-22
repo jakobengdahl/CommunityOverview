@@ -413,14 +413,32 @@
   },
   "first_run_guide": {
     "title": "Kom igång",
-    "intro": "Det här är en kunskapsgraf: korten är sakerna i den, och linjerna visar hur de hänger ihop.",
-    "start_assistant": "Börja med att söka efter något du känner till, eller fråga assistenten.",
-    "start_search": "Börja med att söka efter något du känner till.",
-    "expand": "Klicka på + på ett kort för att visa dess grannar.",
-    "toolbar": "Ikonerna till vänster lägger till kort i grafen; ”{annotation}” lägger bara till anteckningar och former i din vy.",
-    "session": "En session är din egen vy: den sparas automatiskt och kan delas med en länk.",
-    "dismiss": "Uppfattat",
-    "close": "Stäng guiden",
+    "steps": {
+      "welcome": {
+        "title": "Kom igång",
+        "text": "Det här är en kunskapsgraf: noderna är sakerna i den, och linjerna visar hur de hänger ihop. Den här korta guiden visar dig runt, en sak i taget."
+      },
+      "assistant": {
+        "title": "Fråga assistenten",
+        "text": "Fråga med egna ord. Assistenten hittar det som passar och visar det på ytan."
+      },
+      "search": {
+        "title": "Sök",
+        "text": "Börja med att söka efter något du känner till."
+      },
+      "node": {
+        "title": "Noder",
+        "text": "Varje sak i grafen är en nod, och linjerna visar vad den hör ihop med. Markera en nod för att se mer, och + för att visa dess grannar."
+      },
+      "toolbar": {
+        "title": "Lägg till i grafen",
+        "text": "Ikonerna lägger till noder i grafen; ”{annotation}” lägger bara till anteckningar och former i din vy."
+      },
+      "session": {
+        "title": "Din session",
+        "text": "En session är din egen vy: den sparas automatiskt och kan delas med en länk."
+      }
+    },
     "menu_item": "Kom igång"
   },
   "node_fields": {
@@ -646,9 +664,10 @@
     "title": "Guide",
     "next": "Nästa",
     "close": "Stäng",
-    "cancel": "Avbryt guide",
     "loading": "Laddar...",
-    "step_counter": "Steg {current} av {total}"
+    "step_counter": "{current} av {total}",
+    "stop": "Avsluta",
+    "skip": "Hoppa över"
   },
   "context_menu": {
     "edit": "Redigera",

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { placeNewCards } from '../utils/cardPlacement';
+import { stepsForAssistant } from '../utils/guideTargets';
 import { clearChatHistory, loadChatHistory, saveChatHistory } from '../services/chatHistory';
 
 const FEDERATION_DEPTH_STORAGE_KEY = 'federation_depth';
@@ -1147,17 +1148,21 @@ const useGraphStore = create((set, get) => ({
       return { chatPanelOpen: configuredChatPanelOpen(state.presentation) };
     }),
 
-  // Guide actions
-  startGuide: (guideDefinition) =>
+  // Guide actions. Without an assistant, steps that need one are dropped up
+  // front so the counter and the last step match what the visitor sees.
+  startGuide: (guideDefinition, { assistantAvailable = true } = {}) => {
+    const steps = stepsForAssistant(guideDefinition.steps, assistantAvailable);
+    if (steps.length === 0) return;
     set({
       guide: {
         isActive: true,
-        activeGuide: guideDefinition,
+        activeGuide: { ...guideDefinition, steps },
         currentStepIndex: 0,
         userInputs: {},
         isExecutingAction: false,
       },
-    }),
+    });
+  },
 
   stopGuide: () =>
     set({

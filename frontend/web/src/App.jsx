@@ -1753,9 +1753,10 @@ function App() {
     const guide = presentation.guides.find((g) => g.id === urlGuideId);
     if (guide) {
       urlGuideStartedRef.current = true;
-      startGuide(guide);
+      // Loaded together with the presentation, so already known here.
+      startGuide(guide, { assistantAvailable: llmAvailable });
     }
-  }, [presentation, startGuide]);
+  }, [presentation, startGuide, llmAvailable]);
 
   const notificationTimeoutRef = useRef(null);
   useEffect(() => () => clearTimeout(notificationTimeoutRef.current), []);
@@ -4984,6 +4985,7 @@ function App() {
       {firstRunGuide.visible && (
         <FirstRunGuide
           onDismiss={firstRunGuide.dismiss}
+          onEngage={firstRunGuide.engage}
           assistantAvailable={llmAvailable}
           focusOnOpen={firstRunGuide.reopened}
         />
