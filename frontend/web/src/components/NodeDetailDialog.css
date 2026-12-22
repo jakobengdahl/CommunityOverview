@@ -1,23 +1,4 @@
-.node-detail-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--co-scrim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 2000;
-}
-
 .node-detail-dialog {
-  background: var(--co-surface-raised);
-  border: var(--co-outline);
-  border-radius: var(--co-radius-dialog);
-  width: 90%;
-  max-width: 520px;
-  max-height: 85vh;
   display: flex;
   flex-direction: column;
 }
