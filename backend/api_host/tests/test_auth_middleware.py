@@ -849,7 +849,39 @@ class TestSessionCookieLogin:
         app = create_app(config)
         return TestClient(app), path
 
-    def test_signin_page_renders_login_form(self):
+    @pytest.mark.parametrize(
+        "target",
+        ["/web/", '/web/__DARK_GRAPH__?x=__LIGHT_GRAPH__&y="__ERROR____NEXT__"'],
+    )
+    def test_signin_page_renders_login_form(self, target):
+        from html.parser import HTMLParser
+
+        from backend.api_host.middleware import render_signin_page
+
+        class Inputs(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.inputs = []
+
+            def handle_starttag(self, tag, attrs):
+                if tag == "input":
+                    self.inputs.append(dict(attrs))
+
+        with patch(
+            "backend.api_host.middleware._signin_graph",
+            side_effect=['url("dark")', 'url("light")'],
+        ):
+            page = render_signin_page(target, error="__DARK_GRAPH__")
+        parsed = Inputs()
+        parsed.feed(page)
+        assert (
+            next(item for item in parsed.inputs if item.get("name") == "next")["value"]
+            == target
+        )
+        assert '<p class="auth-error">__DARK_GRAPH__</p>' in page
+        assert 'background: var(--page) url("dark")' in page
+        assert 'background-image: url("light")' in page
+
         client, path = self._make_client(auth_enabled=True, auth_password="secret")
         try:
             resp = client.get("/web/", headers={"Accept": "text/html"})

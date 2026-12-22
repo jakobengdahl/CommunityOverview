@@ -182,11 +182,16 @@ def _signin_graph(theme: str) -> str:
 def render_signin_page(next_path: str = "/web/", error: str = "") -> str:
     """Render the sign-in page with a safe redirect target and optional error."""
     error_block = f'<p class="auth-error">{html.escape(error)}</p>' if error else ""
-    return (
-        _SIGNIN_TEMPLATE.replace("__NEXT__", html.escape(next_path, quote=True))
-        .replace("__ERROR__", error_block)
-        .replace("__DARK_GRAPH__", _signin_graph("dark"))
-        .replace("__LIGHT_GRAPH__", _signin_graph("light"))
+    replacements = {
+        "__NEXT__": html.escape(next_path, quote=True),
+        "__ERROR__": error_block,
+        "__DARK_GRAPH__": _signin_graph("dark"),
+        "__LIGHT_GRAPH__": _signin_graph("light"),
+    }
+    return re.sub(
+        r"__NEXT__|__ERROR__|__DARK_GRAPH__|__LIGHT_GRAPH__",
+        lambda match: replacements[match.group()],
+        _SIGNIN_TEMPLATE,
     )
 
 
