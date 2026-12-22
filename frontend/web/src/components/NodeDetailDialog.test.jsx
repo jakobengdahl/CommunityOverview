@@ -1,7 +1,10 @@
+// covers: frontend/web/src/components/NodeDetailDialog.jsx, frontend/web/src/components/SidePanel.jsx
 /**
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import NodeDetailDialog from './NodeDetailDialog';
 
@@ -47,13 +50,57 @@ describe('NodeDetailDialog', () => {
   });
 
   it('opens directly on the history tab when initialView is "history"', () => {
-    render(<NodeDetailDialog node={node} onClose={vi.fn()} initialView="history" />);
+    const { rerender } = render(
+      <NodeDetailDialog node={node} onClose={vi.fn()} initialView="history" />
+    );
     const history = screen.getByTestId('entity-history');
     expect(history.getAttribute('data-kind')).toBe('node');
     expect(history.getAttribute('data-id')).toBe('n1');
     expect(
       screen.getByRole('tab', { name: 'history.view_history' }).getAttribute('aria-selected')
     ).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: 'detail.tab_details' }));
+    rerender(<NodeDetailDialog node={{ ...node }} onClose={vi.fn()} initialView="history" />);
+    expect(screen.getByTestId('entity-history')).toHaveAttribute('data-id', 'n1');
+    rerender(<NodeDetailDialog node={{ id: 'n2', data: node.data }} onClose={vi.fn()} />);
+    expect(screen.queryByTestId('entity-history')).toBeNull();
+    rerender(
+      <NodeDetailDialog
+        node={{ id: 'n2', data: node.data }}
+        onClose={vi.fn()}
+        initialView="history"
+      />
+    );
+    expect(screen.getByTestId('entity-history')).toHaveAttribute('data-id', 'n2');
+  });
+
+  it('only closes on Escape when no other modal dialog is open', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <>
+        <NodeDetailDialog node={node} onClose={onClose} />
+        <div role="dialog" aria-modal="true">
+          <button>Dialog control</button>
+        </div>
+      </>
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Dialog control' }), { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    rerender(<NodeDetailDialog node={node} onClose={onClose} />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stacks below the create and edit overlays', () => {
+    const layer = (name) =>
+      Number(
+        readFileSync(join(process.cwd(), `src/components/${name}.css`), 'utf8').match(
+          /z-index:\s*(\d+)/
+        )[1]
+      );
+    expect(layer('SidePanel')).toBeLessThan(layer('CreateNodeDialog'));
+    expect(layer('SidePanel')).toBeLessThan(layer('EditNodeDialog'));
   });
 
   it('passes the schema allows_attachments flag of the node type to the panel', () => {
@@ -94,15 +141,27 @@ describe('NodeDetailDialog', () => {
   });
 });
 
-it('moves focus into the non-modal panel and restores it when closed', () => {
-  const trigger = document.createElement('button');
-  document.body.appendChild(trigger);
-  trigger.focus();
-  const { unmount } = render(<NodeDetailDialog node={node} onClose={vi.fn()} />);
-  const panel = screen.getByRole('complementary');
-  expect(document.activeElement).toBe(panel);
-  expect(panel.hasAttribute('aria-modal')).toBe(false);
-  unmount();
-  expect(document.activeElement).toBe(trigger);
-  trigger.remove();
-});
+it.each([
+  ['panel', true],
+  ['graph control', false],
+  ['another dialog', false],
+])(
+  'moves focus into the non-modal panel and restores it only if focus remains in the %s',
+  (destination, restores) => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+    const { unmount } = render(<NodeDetailDialog node={node} onClose={vi.fn()} />);
+    const panel = screen.getByRole('complementary');
+    expect(document.activeElement).toBe(panel);
+    expect(panel.hasAttribute('aria-modal')).toBe(false);
+    const other = document.createElement('button');
+    if (destination === 'another dialog') other.setAttribute('role', 'dialog');
+    document.body.appendChild(other);
+    if (!restores) other.focus();
+    unmount();
+    expect(document.activeElement).toBe(restores ? trigger : other);
+    trigger.remove();
+    other.remove();
+  }
+);

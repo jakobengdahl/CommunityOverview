@@ -83,6 +83,10 @@ function NodeDetailDialog({ node, onClose, onEdit, onCopyLink, initialView = 'de
   const { t } = useI18n();
   const [view, setView] = useState(initialView === 'history' ? 'history' : 'details');
 
+  useEffect(() => {
+    setView(initialView === 'history' ? 'history' : 'details');
+  }, [node, initialView]);
+
   const data = node?.data || {};
   const nodeType = data.type || data.nodeType || '';
   const color = getNodeColor(nodeType);
@@ -132,7 +136,13 @@ function NodeDetailDialog({ node, onClose, onEdit, onCopyLink, initialView = 'de
 
   useEffect(() => {
     const handleEsc = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !e.target?.closest?.('[role="dialog"], dialog') &&
+        !document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')
+      )
+        onClose();
     };
     document.addEventListener('keydown', handleEsc);
     return () => document.removeEventListener('keydown', handleEsc);

@@ -1,15 +1,21 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import './SidePanel.css';
 
 // A non-modal panel leaves the canvas available to pointer and keyboard users.
 export default function SidePanel({ children, labelledBy, className = '' }) {
   const panelRef = useRef(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = document.activeElement;
-    panelRef.current?.focus();
+    const panel = panelRef.current;
+    panel?.focus();
     return () => {
-      if (previous?.isConnected && typeof previous.focus === 'function') previous.focus();
+      if (
+        panel?.contains(document.activeElement) &&
+        previous?.isConnected &&
+        typeof previous.focus === 'function'
+      )
+        previous.focus();
     };
   }, []);
 
