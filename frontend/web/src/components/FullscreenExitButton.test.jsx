@@ -33,4 +33,26 @@ describe('FullscreenExitButton', () => {
     fireEvent.click(screen.getByRole('button'));
     expect(onExit).toHaveBeenCalledOnce();
   });
+
+  it('a key on the faded, focused control only wakes it and cannot activate it', () => {
+    render(<FullscreenExitButton onExit={() => {}} label="exit" />);
+    const button = screen.getByRole('button');
+    expect(button).toHaveFocus();
+
+    // fireEvent returns false when the handler cancelled the browser's default
+    // activation (Enter on keydown, Space on keyup).
+    act(() => vi.advanceTimersByTime(CONTROLS_IDLE_MS));
+    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(false);
+    expect(button.dataset.idle).toBe('false');
+    expect(fireEvent.keyUp(button, { key: 'Enter' })).toBe(false);
+
+    act(() => vi.advanceTimersByTime(CONTROLS_IDLE_MS));
+    expect(fireEvent.keyDown(button, { key: ' ' })).toBe(false);
+    expect(fireEvent.keyUp(button, { key: ' ' })).toBe(false);
+
+    // Once visible, the keys activate it as usual.
+    expect(fireEvent.keyDown(button, { key: ' ' })).toBe(true);
+    expect(fireEvent.keyUp(button, { key: ' ' })).toBe(true);
+    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+  });
 });

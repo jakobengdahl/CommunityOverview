@@ -40,6 +40,14 @@
   display: none !important;
 }
 
+/* The title and exit control take the bottom corners, where the canvas zoom
+   controls and minimap would otherwise sit underneath them; wheel and pinch
+   still zoom. */
+.app.fullscreen-canvas-mode .react-flow__controls,
+.app.fullscreen-canvas-mode .react-flow__minimap {
+  display: none;
+}
+
 /* The name sits small and toned down in a corner; only the control row (today
    just the exit button) fades once the pointer has been still for a while. */
 .presentation-title {

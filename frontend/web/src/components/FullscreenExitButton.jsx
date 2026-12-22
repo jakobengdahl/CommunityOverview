@@ -4,10 +4,12 @@ import { XLg } from 'react-bootstrap-icons';
 export const CONTROLS_IDLE_MS = 3000;
 
 const WAKE_EVENTS = ['pointermove', 'pointerdown', 'keydown'];
+const ACTIVATION_KEYS = ['Enter', ' '];
 
 function FullscreenExitButton({ onExit, label }) {
   const buttonRef = useRef(null);
   const timerRef = useRef(null);
+  const swallowedKeyRef = useRef(null);
   const [idle, setIdle] = useState(false);
 
   // Any movement, key or focus shows the control row again and restarts the
@@ -28,6 +30,26 @@ function FullscreenExitButton({ onExit, label }) {
     };
   }, [wake]);
 
+  // The button keeps focus while faded, so a key pressed on an apparently
+  // empty screen only wakes it and must not exit. Space activates on keyup,
+  // after its keydown has already woken the control, hence the remembered key.
+  const onKeyDown = useCallback(
+    (event) => {
+      if (idle && ACTIVATION_KEYS.includes(event.key)) {
+        event.preventDefault();
+        swallowedKeyRef.current = event.key;
+      }
+    },
+    [idle]
+  );
+
+  const onKeyUp = useCallback((event) => {
+    if (swallowedKeyRef.current === event.key) {
+      event.preventDefault();
+      swallowedKeyRef.current = null;
+    }
+  }, []);
+
   return (
     <button
       ref={buttonRef}
@@ -36,6 +58,8 @@ function FullscreenExitButton({ onExit, label }) {
       data-idle={idle ? 'true' : 'false'}
       onClick={onExit}
       onFocus={wake}
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
       aria-label={label}
       title={label}
     >
