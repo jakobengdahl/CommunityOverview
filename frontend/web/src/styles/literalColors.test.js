@@ -17,9 +17,13 @@ import {
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const repoRoot = join(webRoot, '..', '..');
 const tokens = readFileSync(join(webRoot, 'src/styles/tokens.css'), 'utf8');
-const declared = new Map(
-  [...tokens.matchAll(/(--co-[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2]])
-);
+const declarations = (css) =>
+  new Map([...css.matchAll(/(--co-[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2]]));
+const declared = declarations(tokens);
+const lightTokens = new Map([
+  ...declared,
+  ...declarations(tokens.match(/:root\[data-appearance='light'\]\s*\{([^}]*)\}/)[1]),
+]);
 
 function sourceFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -138,11 +142,11 @@ function luminance([r, g, b]) {
 }
 
 /** WCAG contrast of text over a background, both drawn over the panel surface when translucent. */
-function contrast(text, background) {
-  const panel = channels(declared.get('--co-surface-raised'));
-  let bg = channels(resolveTokens(background, declared));
+function contrast(text, background, palette = declared) {
+  const panel = channels(palette.get('--co-surface-raised'));
+  let bg = channels(resolveTokens(background, palette));
   if (bg[3] < 1) bg = over(bg, panel);
-  let fg = channels(resolveTokens(text, declared));
+  let fg = channels(resolveTokens(text, palette));
   if (fg[3] < 1) fg = over(fg, bg);
   const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
   return (hi + 0.05) / (lo + 0.05);
@@ -162,6 +166,7 @@ function textRules(file) {
     css = css.slice(0, at) + css.slice(end);
   }
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selector, body]) => {
+    if (selector.includes("[data-appearance='light']")) return [];
     const text = body.match(/(?:^|[;\s])color:\s*([^;]+);/)?.[1];
     const background =
       [...body.matchAll(/(?:^|[;\s])background(?:-color)?:\s*([^;]+);/g)].pop()?.[1] ??
@@ -217,6 +222,39 @@ const PAIRS = [
   ['text-on-bright', 'warning'],
   ['staged-text', 'staged-surface'],
 ];
+
+describe('light theme contrast', () => {
+  it('uses a status foreground independent of deployment accent overrides', () => {
+    const css = readFileSync(join(webRoot, 'src/index.css'), 'utf8');
+    const rule = css.match(
+      /:root\[data-appearance='light'\] \.confirm-dialog-button\.danger,[\s\S]*?\{([^}]*)\}/
+    )[1];
+    expect(rule).toContain('color: var(--co-status-contrast)');
+    expect(rule).not.toContain('--co-accent-contrast');
+  });
+
+  it('pins dark preview surfaces and text to the dark palette', () => {
+    const dark = declarations(tokens.match(/:root\s*\{([^}]*)\}/)[1]);
+    const preview = declarations(tokens.match(/\.graph-card-theme-dark\s*\{([^}]*)\}/)[1]);
+    for (const name of ['--co-surface-app', '--co-surface-raised', '--co-text', '--co-text-dim']) {
+      expect(preview.get(name)).toBe(dark.get(name));
+      expect(preview.get(name)).not.toBe(lightTokens.get(name));
+    }
+  });
+
+  it.each([
+    ...PANELS.flatMap((s) => PANEL_TEXT.map((t) => [t, s])),
+    ...['surface-button', 'surface-button-hover', 'surface-hover'].flatMap((s) =>
+      STRONG_TEXT.map((t) => [t, s])
+    ),
+    ['accent-contrast', 'accent'],
+    ['accent-contrast', 'accent-hover'],
+    ['staged-text', 'staged-surface'],
+    ...FILLS.map((s) => ['status-contrast', s]),
+  ])('%s on %s reaches 4.5:1', (text, surface) => {
+    expect(contrast(v(text), v(surface), lightTokens)).toBeGreaterThanOrEqual(4.5);
+  });
+});
 
 describe('text contrast', () => {
   it.each(PAIRS)('%s on %s reaches 4.5:1', (text, surface) => {

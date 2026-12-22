@@ -129,7 +129,7 @@ describe('CustomNode preview theme tokens', () => {
         list.find((rule) => rule.selectorText?.split(/\s*,\s*/).includes(selector));
       const media = rules.find((rule) => rule.conditionText === '(prefers-color-scheme: light)');
       expect(tokens(ruleFor(rules, '.graph-card-theme-light'))).toEqual(
-        tokens(ruleFor([...media.cssRules], ':root'))
+        tokens(ruleFor([...media.cssRules], ':root:not([data-appearance])'))
       );
       expect(ruleFor(rules, '.graph-card-theme-dark')).toBe(ruleFor(rules, ':root'));
     } finally {
@@ -888,7 +888,7 @@ describe('CustomNode configured shapes', () => {
       ...resolveTokens(customNodeCss, new Map()).matchAll(/--graph-card-boundary: ([^;]+);/g),
     ];
     const [dark, light] = canvas.map((match) => match[1]);
-    expect(boundary.map((match) => match[1])).toHaveLength(3);
+    expect(boundary.map((match) => match[1])).toHaveLength(4);
     const [onDark, ...onLight] = boundary.map((match) => match[1]);
     expect(contrastRatio(onDark, dark)).toBeGreaterThanOrEqual(3);
     for (const color of onLight) expect(contrastRatio(color, light)).toBeGreaterThanOrEqual(3);

@@ -20,11 +20,12 @@
     "test:integration": "python -m pytest backend/service/tests/test_integration_rest_vs_mcp.py -v",
     "test:all": "npm run test:python && npm run test:unit",
     "dev": "npm run dev -w @community-graph/web",
-    "lint": "eslint \"frontend/**/*.{js,jsx}\" \"packages/**/*.{js,jsx}\"",
-    "lint:fix": "eslint --fix \"frontend/**/*.{js,jsx}\" \"packages/**/*.{js,jsx}\"",
-    "format": "prettier --write \"frontend/**/*.{js,jsx,css}\" \"packages/**/*.{js,jsx,css}\"",
-    "format:check": "prettier --check \"frontend/**/*.{js,jsx,css}\" \"packages/**/*.{js,jsx,css}\"",
-    "check:colors": "node scripts/check_literal_colors.mjs"
+    "lint": "eslint \"frontend/**/*.{js,jsx}\" \"packages/**/*.{js,jsx}\" \"tools/**/*.mjs\"",
+    "lint:fix": "eslint --fix \"frontend/**/*.{js,jsx}\" \"packages/**/*.{js,jsx}\" \"tools/**/*.mjs\"",
+    "format": "prettier --write \"frontend/**/*.{js,jsx,css}\" \"packages/**/*.{js,jsx,css}\" \"tools/**/*.mjs\"",
+    "format:check": "prettier --check \"frontend/**/*.{js,jsx,css}\" \"packages/**/*.{js,jsx,css}\" \"tools/**/*.mjs\"",
+    "check:colors": "node scripts/check_literal_colors.mjs",
+    "test:demo-recording": "node --test \"tools/demo-recording/**/*.test.mjs\""
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

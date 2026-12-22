@@ -86,7 +86,8 @@ instance talks to:
   not make reachable.
 - Prompt injection whose only effect is a wrong or odd chat answer, with no
   unauthorized tool call or data exfiltration.
-- `frontend/xr` (WebXR spike), test code, `scripts/`, and example data under
+- `frontend/xr` (WebXR spike), test code, `scripts/`, developer tooling under
+  `tools/` (local-only, never deployed), and example data under
   `config/*/graph.json`.
 
 ## Severity guidance

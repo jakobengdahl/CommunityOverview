@@ -436,6 +436,9 @@ The mobile and chat specs require the backend to report an LLM as available,
 because the chat panel does not mount otherwise. Against a reused backend with no API key
 configured they fail at startup rather than half-passing.
 
+Scripted demo videos (WebM/mp4, poster, en/sv WebVTT captions) are recorded
+with the same Playwright install by `tools/demo-recording/`; see its README.
+
 #### Mobile smoke tests
 
 `mobile-smoke.spec.js` runs under two extra projects, `mobile-iphone`
