@@ -302,7 +302,7 @@ describe('GraphCanvas', () => {
   it('renders edges without visual metadata using the default look', () => {
     render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
     const edge = screen.getByTestId('edge-edge-1');
-    expect(edge).toHaveAttribute('data-stroke', '#666');
+    expect(edge).toHaveAttribute('data-stroke', 'currentColor');
     expect(edge).toHaveAttribute('data-stroke-width', '2');
     expect(edge).toHaveAttribute('data-animated', 'false');
     expect(edge).toHaveAttribute('data-marker-end', '');
@@ -336,6 +336,18 @@ describe('GraphCanvas', () => {
     const edge = screen.getByTestId('edge-edge-1');
     expect(edge).toHaveAttribute('data-stroke-opacity', '0.6');
     expect(edge).toHaveAttribute('data-edge-opacity-var', '0.6');
+  });
+
+  it('forgets the hovered node once it leaves the canvas, so a re-added node is not lit', () => {
+    const { rerender } = render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
+    const hoverStore = () => hoisted.flowProps.edgeTypes.floating({}).props.hoveredNodes;
+    act(() => hoisted.flowProps.onNodeMouseEnter(null, { id: 'node-2' }));
+    expect(hoverStore().get()).toBe('node-2');
+
+    rerender(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} hiddenNodeIds={['node-2']} />);
+    rerender(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
+
+    expect(hoverStore().get()).toBeNull();
   });
 
   // Endpoint-presence contract behind edge recovery on reload: when a load hands

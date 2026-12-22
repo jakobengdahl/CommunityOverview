@@ -1,6 +1,6 @@
 // covers: packages/ui-graph-canvas/src/components/CustomNode.jsx, packages/ui-graph-canvas/src/utils/nodeShapes.js
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import ReactFlow, { ReactFlowProvider } from 'reactflow';
@@ -33,9 +33,9 @@ import {
   nodeShapeTextBox,
 } from '../src/utils/nodeShapes';
 
-describe('CustomNode theme shadow cascade', () => {
-  it.each(['selected', 'highlighted', 'selected highlighted'])(
-    'preserves light hover and dark state shadows for %s nodes',
+describe('CustomNode flat states', () => {
+  it.each(['selected', 'highlighted', 'marked', 'marked selected', 'skill-node selected'])(
+    'rings a %s node without blur, the same in both themes and on hover',
     (state) => {
       // Parse the actual stylesheet: jsdom does not evaluate media queries or :hover.
       const style = document.createElement('style');
@@ -77,18 +77,38 @@ describe('CustomNode theme shadow cascade', () => {
       };
 
       try {
-        const stateShadow = state.includes('selected')
-          ? '0 0 0 3px var(--graph-card-focus), 0 0 16px color-mix(in srgb, var(--co-accent, #ff6d8b) 30%, transparent)'
-          : '0 0 12px color-mix(in srgb, var(--co-accent, #ff6d8b) 40%, transparent)';
-        expect(shadowFor(true, true)).toBe('var(--graph-card-shadow-hover)');
-        expect(shadowFor(false, true)).toBe(stateShadow);
-        expect(shadowFor(true, false)).toBe(stateShadow);
-        expect(shadowFor(false, false)).toBe(stateShadow);
+        const shadow = shadowFor(false, false);
+        // Each layer is a spread ring: no offset and no blur, so nothing
+        // suggests height. Colours (functions included) are dropped first.
+        let flat = shadow;
+        while (/[\w-]*\([^()]*\)/.test(flat)) flat = flat.replace(/[\w-]*\([^()]*\)/g, '');
+        for (const layer of flat.split(',')) {
+          const lengths = layer.split(' ').filter((token) => /^-?[\d.]/.test(token));
+          expect(lengths.slice(0, 3)).toEqual(['0', '0', '0']);
+        }
+        expect(shadowFor(true, true)).toBe(shadow);
+        expect(shadowFor(false, true)).toBe(shadow);
+        expect(shadowFor(true, false)).toBe(shadow);
       } finally {
         style.remove();
       }
     }
   );
+});
+
+describe('CustomNode built-in look', () => {
+  it('shows its type as a glyph and as text, with no colour to go by', () => {
+    const { container } = render(
+      <CustomNode
+        id="node-1"
+        selected={false}
+        data={{ label: 'Floods Directive', nodeType: 'Legislation', typeGlyph: 'shield' }}
+      />
+    );
+    expect(container.querySelector('.graph-node-type-block').dataset.glyph).toBe('shield');
+    const card = screen.getByText('Floods Directive').closest('.graph-custom-node');
+    expect(within(card).getByText('Legislation')).toBeTruthy();
+  });
 });
 
 describe('CustomNode preview theme tokens', () => {

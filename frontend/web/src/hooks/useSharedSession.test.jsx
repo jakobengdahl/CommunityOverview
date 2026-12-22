@@ -146,7 +146,7 @@ describe('useSharedSession.applyServerSession', () => {
     expect(deps.setEdgeIntensity).toHaveBeenCalledWith(0.4);
   });
 
-  it('does not call the dim/intensity setters when the session carries none', () => {
+  it('does not call the dim setters, and draws edges at full strength, when the session carries none', () => {
     const deps = makeDeps();
     const { result } = renderHook(() => useSharedSession(deps));
 
@@ -159,7 +159,8 @@ describe('useSharedSession.applyServerSession', () => {
 
     expect(deps.setDimmedNodeIds).not.toHaveBeenCalled();
     expect(deps.setDimmedEdgeIds).not.toHaveBeenCalled();
-    expect(deps.setEdgeIntensity).not.toHaveBeenCalled();
+    // Saved before edge intensity existed: today's look, not a new session's.
+    expect(deps.setEdgeIntensity).toHaveBeenCalledWith(1);
   });
 
   // Regression (SMALL_FIXES 2026-07-10): a truthy non-array resolved.edges must

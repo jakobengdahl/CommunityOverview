@@ -9,7 +9,14 @@
   --graph-edge-label-text: var(--co-text-dim, #86aa9f);
   --graph-edge-label-bg: var(--co-surface-app, #0b2422);
   --graph-edge-label-staged: var(--co-staged, #f0b429);
+  --graph-edge-stroke: var(--co-border-strong, #5d8f85);
   overflow: hidden;
+}
+
+/* Edges without a colour of their own, and their arrowheads, draw in
+   currentColor (DEFAULT_EDGE_STYLE): flat lines in the theme's edge colour. */
+.graph-canvas-container .react-flow__edges {
+  color: var(--graph-edge-stroke);
 }
 
 /* Read-only (presentation): annotations and groups are part of the picture, not
@@ -501,6 +508,7 @@ body.graph-suppress-selection * {
     --graph-edge-label-text: var(--co-gray-33, #555);
     --graph-edge-label-bg: var(--co-gray-96, #f5f5f5);
     --graph-edge-label-staged: var(--co-orange-25, #805400);
+    --graph-edge-stroke: var(--co-text-on-color, #0b2422);
   }
 
   .graph-lazy-load-info {
@@ -535,6 +543,7 @@ body.graph-suppress-selection * {
   --graph-edge-label-text: var(--co-text-dim, #86aa9f);
   --graph-edge-label-bg: var(--co-surface-app, #0b2422);
   --graph-edge-label-staged: var(--co-staged, #f0b429);
+  --graph-edge-stroke: var(--co-border-strong, #5d8f85);
 }
 
 .graph-canvas-container.graph-card-theme-light {
@@ -542,6 +551,7 @@ body.graph-suppress-selection * {
   --graph-edge-label-text: var(--co-gray-33, #555);
   --graph-edge-label-bg: var(--co-gray-96, #f5f5f5);
   --graph-edge-label-staged: var(--co-orange-25, #805400);
+  --graph-edge-stroke: var(--co-text-on-color, #0b2422);
 }
 
 .federation-depth-control {
