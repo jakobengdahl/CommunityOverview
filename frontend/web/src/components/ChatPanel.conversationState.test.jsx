@@ -68,6 +68,19 @@ describe('ChatPanel conversation state', () => {
     window.sessionStorage.clear();
   });
 
+  it('shows suggestions in a new chat and hides the expert row when no experts exist', () => {
+    resetStore({ availableExperts: [] });
+    const { container } = render(<ChatPanel />);
+    expect(container.querySelector('.expert-row')).toBeNull();
+    const suggestions = container.querySelectorAll('.chat-suggestions button');
+    expect(suggestions).toHaveLength(3);
+    fireEvent.click(suggestions[0]);
+    expect(chatInput().value).toBe(en.chat.suggestion_1);
+    useGraphStore.setState({
+      chatMessages: [welcome, { id: 'sent', role: 'user', content: 'hello' }],
+    });
+  });
+
   it('asks the browser to confirm a capture without writing a graph node', async () => {
     resetStore();
     const listener = vi.fn();
@@ -206,7 +219,7 @@ describe('ChatPanel conversation state', () => {
     }
 
     await waitFor(() => expect(chatInput()).not.toBeDisabled());
-    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+    fireEvent.click(screen.getByRole('button', { name: en.chat.new_conversation }));
     await send('fresh');
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(6));
     expect(sentBody(5).conversation_state).toBeUndefined();
@@ -445,7 +458,7 @@ describe('ChatPanel conversation state', () => {
     await screen.findByText('hello');
     expect(loadChatHistory('s-new').messages).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+    fireEvent.click(screen.getByRole('button', { name: en.chat.new_conversation }));
     expect(loadChatHistory('s-new')).toBeNull();
     reloadInto('s-new');
     expect(useGraphStore.getState().chatMessages).toEqual([welcome]);

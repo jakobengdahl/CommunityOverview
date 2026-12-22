@@ -10,8 +10,8 @@ import AppDialogs from './AppDialogs';
 // right callback" — not each child's internals. Each stub exposes its identity
 // and the props AppDialogs is responsible for wiring.
 vi.mock('./CreateNodeDialog', () => ({
-  default: ({ nodeType, onClose, onSave }) => (
-    <div data-testid="create-node" data-node-type={nodeType}>
+  default: ({ nodeType, initialName, onClose, onSave }) => (
+    <div data-testid="create-node" data-node-type={nodeType} data-initial-name={initialName}>
       <button onClick={() => onSave('made')}>save</button>
       <button onClick={onClose}>close</button>
     </div>
@@ -75,8 +75,8 @@ vi.mock('./CreateSubscriptionDialog', () => ({
   ),
 }));
 vi.mock('./CreateSkillDialog', () => ({
-  default: ({ nodeType, onClose, onSave }) => (
-    <div data-testid="skill" data-node-type={nodeType}>
+  default: ({ nodeType, initialName, onClose, onSave }) => (
+    <div data-testid="skill" data-node-type={nodeType} data-initial-name={initialName}>
       <button onClick={() => onSave({ name: 'k' })}>save</button>
       <button onClick={onClose}>close</button>
     </div>
@@ -189,14 +189,21 @@ describe('AppDialogs registry', () => {
   });
 
   it('renders the create-node dialog and wires save + close', () => {
-    const dialogs = makeDialogs({ createNodeType: 'Actor' });
+    const dialogs = makeDialogs({ createNodeType: 'Actor', createNodeName: 'Water' });
     const { handlers } = renderDialogs(dialogs);
     const el = screen.getByTestId('create-node');
     expect(el.getAttribute('data-node-type')).toBe('Actor');
+    expect(el.getAttribute('data-initial-name')).toBe('Water');
     fireEvent.click(screen.getByText('save'));
     expect(handlers.onNodeCreated).toHaveBeenCalled();
     fireEvent.click(screen.getByText('close'));
     expect(dialogs.setCreateNodeType).toHaveBeenCalledWith(null);
+  });
+
+  it('passes the search name to a skill-type creation dialog', () => {
+    renderDialogs(makeDialogs({ skillDialogType: 'Playbook', createNodeName: 'Water' }));
+    expect(screen.getByTestId('skill')).toHaveAttribute('data-node-type', 'Playbook');
+    expect(screen.getByTestId('skill')).toHaveAttribute('data-initial-name', 'Water');
   });
 
   it('routes the delete-node confirm to onConfirmDelete and cancel to setDeleteDialog', () => {

@@ -1177,3 +1177,45 @@
 :root[data-appearance='light'] .message-skill-tag {
   color: var(--co-warning);
 }
+
+.command-box-modes,
+.expert-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.command-box-modes button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--co-border);
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.command-box-modes button[aria-pressed='true'] {
+  background: var(--co-surface-hover);
+  font-weight: 700;
+}
+.command-box-empty button {
+  margin-left: 8px;
+  min-height: 44px;
+}
+
+.chat-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-suggestions button {
+  min-height: 44px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--co-border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
