@@ -450,7 +450,7 @@ function CustomNode({ data, id, selected }) {
       style={{
         borderColor: data.markColor || data.color,
         boxShadow: data.markColor
-          ? `0 0 0 2px ${data.markColor}66, 0 2px 8px rgba(0,0,0,0.3)`
+          ? `0 0 0 2px ${data.markColor}66, 0 2px 8px var(--co-shade-30, rgba(0,0,0,0.3))`
           : undefined,
         outline: remote ? `2px solid ${remote.color}` : undefined,
         outlineOffset: remote ? '2px' : undefined,

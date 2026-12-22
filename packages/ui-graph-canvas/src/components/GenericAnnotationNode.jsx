@@ -371,7 +371,8 @@ const ICON_NAMES = Object.keys(ANNOTATION_ICONS);
 // clip-path, so a drop shadow on the clipped element itself would be clipped
 // away with it.
 const SELECTED_SHAPE_HALO = Object.freeze({
-  filter: 'drop-shadow(0 0 3px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 1px rgba(0, 0, 0, 0.6))',
+  filter:
+    'drop-shadow(0 0 3px var(--co-tint-90, rgba(255, 255, 255, 0.9))) drop-shadow(0 0 1px var(--co-shade-60, rgba(0, 0, 0, 0.6)))',
 });
 
 /**
@@ -808,7 +809,12 @@ function GenericAnnotationNode({ id, type, data = {}, selected }) {
       keepAspectRatio={lockedAspect}
       isVisible={Boolean(selected) && !locked && !remoteLocked}
       lineStyle={{ stroke: color, strokeWidth: 2 }}
-      handleStyle={{ width: 10, height: 10, background: color, border: '2px solid white' }}
+      handleStyle={{
+        width: 10,
+        height: 10,
+        background: color,
+        border: '2px solid var(--co-gray-100, white)',
+      }}
       onResizeStart={handleResizeStart}
       onResizeEnd={handleResizeEnd}
     />

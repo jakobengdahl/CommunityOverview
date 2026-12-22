@@ -6,6 +6,7 @@ import { contrastRatio, nodeShapeAreaValues } from '../src/utils/nodeShapes';
 import { EDGE_LABEL_OPACITY } from '../src/utils/constants';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
+import { resolveTokens } from '../../../scripts/check_literal_colors.mjs';
 
 vi.mock('../src/utils/nodeShapes', async (importOriginal) => {
   const actual = await importOriginal();
@@ -449,9 +450,10 @@ describe('GraphCanvas', () => {
     expect(stagedEdge.dataset.labelFill).toBe('');
     expect(stagedEdge.classList.contains('staged-edge')).toBe(true);
 
-    const css = readFileSync(
-      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
-      'utf8'
+    // Tokens resolve to their fallbacks, as the package renders on its own.
+    const css = resolveTokens(
+      readFileSync(new NodeURL('../src/components/GraphCanvas.css', import.meta.url), 'utf8'),
+      new Map()
     );
     expect(css).toMatch(
       /\.staged-edge \.react-flow__edge-text \{\s*fill: var\(--graph-edge-label-staged\);/

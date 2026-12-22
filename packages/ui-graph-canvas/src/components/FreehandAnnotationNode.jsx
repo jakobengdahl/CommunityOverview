@@ -260,7 +260,11 @@ function FreehandAnnotationNode({ id, data, selected }) {
         <g
           className="graph-freehand-stroke"
           opacity={opacity}
-          style={selected ? { filter: 'drop-shadow(0 0 3px rgba(255, 255, 255, 0.7))' } : undefined}
+          style={
+            selected
+              ? { filter: 'drop-shadow(0 0 3px var(--co-tint-70, rgba(255, 255, 255, 0.7)))' }
+              : undefined
+          }
         >
           {pressureAware ? (
             segments.map((segment, i) => (

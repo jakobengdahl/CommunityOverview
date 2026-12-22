@@ -4,6 +4,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import ReactFlow, { ReactFlowProvider } from 'reactflow';
+import { resolveTokens } from '../../../scripts/check_literal_colors.mjs';
 
 const customNodeCss = readFileSync(
   new NodeURL('../src/components/CustomNode.css', import.meta.url),
@@ -77,8 +78,8 @@ describe('CustomNode theme shadow cascade', () => {
 
       try {
         const stateShadow = state.includes('selected')
-          ? '0 0 0 3px var(--graph-card-focus), 0 0 16px rgba(100, 108, 255, 0.3)'
-          : '0 0 12px rgba(100, 108, 255, 0.4)';
+          ? '0 0 0 3px var(--graph-card-focus), 0 0 16px color-mix(in srgb, var(--co-accent, #646cff) 30%, transparent)'
+          : '0 0 12px color-mix(in srgb, var(--co-accent, #646cff) 40%, transparent)';
         expect(shadowFor(true, true)).toBe('var(--graph-card-shadow-hover)');
         expect(shadowFor(false, true)).toBe(stateShadow);
         expect(shadowFor(true, false)).toBe(stateShadow);
@@ -856,13 +857,16 @@ describe('CustomNode configured shapes', () => {
   });
 
   it('draws a 3:1 boundary against the canvas in both themes, whatever the type colour', () => {
-    const canvasCss = readFileSync(
-      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
-      'utf8'
+    // Tokens resolve to their fallbacks, as the package renders on its own.
+    const canvasCss = resolveTokens(
+      readFileSync(new NodeURL('../src/components/GraphCanvas.css', import.meta.url), 'utf8'),
+      new Map()
     );
     const canvas = [...canvasCss.matchAll(/\.graph-canvas-container \{[^}]*?background: (#\w+)/g)];
     // Dark block first, then the light media query and the pinned light class.
-    const boundary = [...customNodeCss.matchAll(/--graph-card-boundary: ([^;]+);/g)];
+    const boundary = [
+      ...resolveTokens(customNodeCss, new Map()).matchAll(/--graph-card-boundary: ([^;]+);/g),
+    ];
     const [dark, light] = canvas.map((match) => match[1]);
     expect(boundary.map((match) => match[1])).toHaveLength(3);
     const [onDark, ...onLight] = boundary.map((match) => match[1]);

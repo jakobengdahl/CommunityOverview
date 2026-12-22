@@ -1,5 +1,5 @@
 .graph-generic-annotation-node.selected {
-  outline: 1px dashed rgba(255, 255, 255, 0.6);
+  outline: 1px dashed var(--co-tint-60, rgba(255, 255, 255, 0.6));
   outline-offset: 2px;
 }
 
@@ -23,8 +23,8 @@
    sizes its `<input>` — a `shape`'s inset wrapper below sets the fill rule
    for the one case that does have a box to fill. */
 .graph-generic-annotation-text-input {
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: var(--co-shade-40, rgba(0, 0, 0, 0.4));
+  border: 1px solid var(--co-tint-40, rgba(255, 255, 255, 0.4));
   border-radius: 4px;
   color: inherit;
   font: inherit;
@@ -37,7 +37,7 @@
 
 .graph-generic-annotation-text-input:focus {
   outline: none;
-  border-color: rgba(255, 255, 255, 0.7);
+  border-color: var(--co-tint-70, rgba(255, 255, 255, 0.7));
 }
 
 /* The inset text layer a `shape` draws its caption in (see
@@ -76,13 +76,13 @@
 .graph-generic-annotation-shape-text .graph-generic-annotation-text-input {
   width: 100%;
   height: 100%;
-  color: #e6edf3;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  color: var(--co-slate-93, #e6edf3);
+  text-shadow: 0 1px 2px var(--co-shade-60, rgba(0, 0, 0, 0.6));
   pointer-events: auto;
 }
 
 .graph-generic-annotation-shape-text-content {
-  color: #e6edf3;
+  color: var(--co-slate-93, #e6edf3);
   /* Unlike `text`'s own `color` (a font colour), a shape's `color` is its
      fill — reusing it for the caption would often make it worse, not
      better (a light fill with matching light text is illegible). The
@@ -91,7 +91,7 @@
      full GENERIC_COLORS palette (including light fills like #eab308/#f97316)
      without computing per-fill contrast. font-size/font-family/text-align are
      inline (task-annotation-text-alignment-and-font), not here. */
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 1px 2px var(--co-shade-60, rgba(0, 0, 0, 0.6));
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -106,10 +106,22 @@
    conventional way to depict "no colour" so it is never mistaken for an
    unset/loading swatch, which a bare see-through button would look like. */
 .graph-annotation-context-menu .color-button-transparent {
-  background-color: #2a2a2a;
+  background-color: var(--co-surface-raised, #2a2a2a);
   background-image:
-    linear-gradient(45deg, #55555d 25%, transparent 25%, transparent 75%, #55555d 75%),
-    linear-gradient(45deg, #55555d 25%, transparent 25%, transparent 75%, #55555d 75%);
+    linear-gradient(
+      45deg,
+      var(--co-gray-35, #55555d) 25%,
+      transparent 25%,
+      transparent 75%,
+      var(--co-gray-35, #55555d) 75%
+    ),
+    linear-gradient(
+      45deg,
+      var(--co-gray-35, #55555d) 25%,
+      transparent 25%,
+      transparent 75%,
+      var(--co-gray-35, #55555d) 75%
+    );
   background-size: 8px 8px;
   background-position:
     0 0,
@@ -142,7 +154,8 @@
   color: #e6edf3;
   font-size: 24px;
   line-height: 1;
-  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.95)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 0 2px var(--co-shade-95, rgba(0, 0, 0, 0.95)))
+    drop-shadow(0 1px 2px var(--co-shade-60, rgba(0, 0, 0, 0.6)));
 }
 
 /* An icon name the set has no glyph for falls back to a two-character
@@ -163,8 +176,8 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.85);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--co-shade-85, rgba(0, 0, 0, 0.85));
+  box-shadow: 0 1px 3px var(--co-shade-45, rgba(0, 0, 0, 0.45));
 }
 
 /* Heat-map circle. The node box stays unpainted; the circle inside it is
@@ -194,7 +207,7 @@
    hovered keeps it findable without drawing it the rest of the time. */
 .graph-generic-annotation-node.kind-heatmap.is-empty.selected .graph-heatmap-circle,
 .graph-generic-annotation-node.kind-heatmap.is-empty:hover .graph-heatmap-circle {
-  border: 1px dashed rgba(220, 38, 38, 0.6);
+  border: 1px dashed var(--co-red-51-a60, rgba(220, 38, 38, 0.6));
 }
 
 .graph-heatmap-level {
@@ -205,8 +218,8 @@
   min-width: 20px;
   padding: 1px 6px;
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.85);
-  color: #fff;
+  background: var(--co-blue-11-a85, rgba(15, 23, 42, 0.85));
+  color: var(--co-text-strong, #fff);
   font-size: 12px;
   font-weight: 600;
   text-align: center;
@@ -232,7 +245,7 @@
 .heatmap-level-button {
   min-width: 28px;
   padding: 3px 0;
-  border: 1px solid rgba(148, 163, 184, 0.6);
+  border: 1px solid var(--co-slate-65-a60, rgba(148, 163, 184, 0.6));
   border-radius: 4px;
   background: transparent;
   color: inherit;
@@ -241,8 +254,8 @@
 }
 
 .heatmap-level-button.active {
-  border-color: rgb(220, 38, 38);
-  background: rgba(220, 38, 38, 0.2);
+  border-color: var(--co-danger-hover, rgb(220, 38, 38));
+  background: var(--co-red-51-a20, rgba(220, 38, 38, 0.2));
   font-weight: 600;
 }
 
@@ -256,8 +269,8 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  border: 1px dashed #94a3b8;
-  color: #94a3b8;
+  border: 1px dashed var(--co-slate-65, #94a3b8);
+  color: var(--co-slate-65, #94a3b8);
   font-size: 12px;
   text-align: center;
   padding: 4px;
@@ -280,14 +293,14 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px 6px 6px;
-  background: #1f2937;
-  border: 1px solid rgba(148, 163, 184, 0.55);
+  background: var(--co-slate-17b, #1f2937);
+  border: 1px solid var(--co-slate-65-a55, rgba(148, 163, 184, 0.55));
   /* A graph node is pill-shaped/rounded; a reference is squared off with one
      accented edge, so the two are told apart by silhouette alone and not only
      by colour. */
   border-radius: 3px;
-  border-left: 4px solid #60a5fa;
-  color: #e2e8f0;
+  border-left: 4px solid var(--co-sky-68, #60a5fa);
+  color: var(--co-slate-91b, #e2e8f0);
   overflow: hidden;
   cursor: pointer;
 }
@@ -300,7 +313,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 3px;
-  background: rgba(96, 165, 250, 0.18);
+  background: var(--co-sky-68-a18, rgba(96, 165, 250, 0.18));
   font-size: 14px;
   line-height: 1;
 }
@@ -328,7 +341,7 @@
 .graph-reference-detail {
   font-size: 10px;
   line-height: 1.2;
-  color: rgba(226, 232, 240, 0.7);
+  color: var(--co-slate-91b-a70, rgba(226, 232, 240, 0.7));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -341,8 +354,8 @@
 }
 
 .graph-reference-label-input {
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: var(--co-shade-40, rgba(0, 0, 0, 0.4));
+  border: 1px solid var(--co-tint-40, rgba(255, 255, 255, 0.4));
   border-radius: 3px;
   color: inherit;
   font: inherit;
@@ -356,7 +369,7 @@
 
 .graph-reference-label-input:focus {
   outline: none;
-  border-color: rgba(255, 255, 255, 0.7);
+  border-color: var(--co-tint-70, rgba(255, 255, 255, 0.7));
 }
 
 /* A reference whose target cannot be followed — no target, a url target the
@@ -367,18 +380,18 @@
    that double-clicking it does nothing. */
 .graph-generic-annotation-node.kind-reference.is-broken {
   border-style: dashed;
-  border-left-color: rgba(148, 163, 184, 0.6);
-  background: #272b33;
-  color: rgba(226, 232, 240, 0.75);
+  border-left-color: var(--co-slate-65-a60, rgba(148, 163, 184, 0.6));
+  background: var(--co-slate-18, #272b33);
+  color: var(--co-slate-91b-a75, rgba(226, 232, 240, 0.75));
   cursor: default;
 }
 
 .graph-generic-annotation-node.kind-reference.is-broken .graph-reference-badge {
-  background: rgba(148, 163, 184, 0.16);
+  background: var(--co-slate-65-a16, rgba(148, 163, 184, 0.16));
 }
 
 .graph-generic-annotation-node.kind-reference.is-broken .graph-reference-detail {
-  color: #fca5a5;
+  color: var(--co-red-82, #fca5a5);
 }
 
 /* The keyboard/single-click activation control, shown while selected.
@@ -394,23 +407,23 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 2px solid #fff;
+  border: 2px solid var(--co-gray-100, #fff);
   border-radius: 50%;
-  background: #2a2a2a;
-  color: #fff;
+  background: var(--co-surface-raised, #2a2a2a);
+  color: var(--co-text-strong, #fff);
   font-size: 11px;
   line-height: 1;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 3px var(--co-shade-40, rgba(0, 0, 0, 0.4));
   cursor: pointer;
   z-index: 7;
 }
 
 .graph-reference-open:hover {
-  background: #3a3a3a;
+  background: var(--co-gray-23, #3a3a3a);
 }
 
 .graph-reference-open:focus-visible {
-  outline: 2px solid #60a5fa;
+  outline: 2px solid var(--co-sky-68, #60a5fa);
   outline-offset: 1px;
 }
 
@@ -444,7 +457,7 @@
 
 .context-menu-reference-broken {
   font-size: 10px;
-  color: #fca5a5;
+  color: var(--co-red-82, #fca5a5);
 }
 
 /* Forced-colours: the accent edge and the broken state are both carried by

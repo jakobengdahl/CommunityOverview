@@ -412,7 +412,7 @@ function GroupNode({ id, data, selected }) {
           width: 14,
           height: 14,
           background: fill,
-          border: '2px solid white',
+          border: '2px solid var(--co-gray-100, white)',
           borderRadius: '3px',
         }}
       />
