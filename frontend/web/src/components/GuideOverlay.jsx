@@ -3,63 +3,8 @@ import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import * as api from '../services/api';
 import { positionNewNodes } from '@community-graph/ui-graph-canvas';
+import GuideBox, { useGuidePlacement } from './GuideBox';
 import './GuideOverlay.css';
-
-const TOOLTIP_WIDTH = 340;
-const TOOLTIP_MARGIN = 16;
-const TOOLTIP_MIN_HEIGHT = 180;
-
-function getTooltipPlacement(targetEl) {
-  if (!targetEl)
-    return {
-      style: { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' },
-      arrow: 'none',
-    };
-
-  const rect = targetEl.getBoundingClientRect();
-  const winW = window.innerWidth;
-  const winH = window.innerHeight;
-
-  const spaceRight = winW - rect.right;
-  const spaceLeft = rect.left;
-  const spaceBelow = winH - rect.bottom;
-  const spaceAbove = rect.top;
-
-  const clampTop = (top) =>
-    Math.max(TOOLTIP_MARGIN, Math.min(top, winH - TOOLTIP_MIN_HEIGHT - TOOLTIP_MARGIN));
-  const clampLeft = (left) =>
-    Math.max(TOOLTIP_MARGIN, Math.min(left, winW - TOOLTIP_WIDTH - TOOLTIP_MARGIN));
-
-  if (spaceLeft > TOOLTIP_WIDTH + TOOLTIP_MARGIN) {
-    return {
-      style: { top: clampTop(rect.top), left: rect.left - TOOLTIP_WIDTH - TOOLTIP_MARGIN },
-      arrow: 'right',
-    };
-  }
-  if (spaceRight > TOOLTIP_WIDTH + TOOLTIP_MARGIN) {
-    return { style: { top: clampTop(rect.top), left: rect.right + TOOLTIP_MARGIN }, arrow: 'left' };
-  }
-  if (spaceBelow > TOOLTIP_MIN_HEIGHT + TOOLTIP_MARGIN) {
-    return {
-      style: {
-        top: rect.bottom + TOOLTIP_MARGIN,
-        left: clampLeft(rect.left + rect.width / 2 - TOOLTIP_WIDTH / 2),
-      },
-      arrow: 'top',
-    };
-  }
-  if (spaceAbove > TOOLTIP_MIN_HEIGHT + TOOLTIP_MARGIN) {
-    return {
-      style: {
-        top: rect.top - TOOLTIP_MARGIN - 10,
-        left: clampLeft(rect.left + rect.width / 2 - TOOLTIP_WIDTH / 2),
-        transform: 'translateY(-100%)',
-      },
-      arrow: 'bottom',
-    };
-  }
-  return { style: { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }, arrow: 'none' };
-}
 
 // All step types that trigger an async action before (or instead of) showing a tooltip
 const ACTIONABLE_TYPES = [
@@ -84,7 +29,6 @@ function GuideOverlay() {
   const { guide, advanceGuide, stopGuide, setGuideStepInput } = useGraphStore();
   const { t, language } = useI18n();
 
-  const [placement, setPlacement] = useState({ style: {}, arrow: 'none' });
   const [inputValue, setInputValue] = useState('');
   const [actionError, setActionError] = useState(null);
   const tooltipRef = useRef(null);
@@ -106,20 +50,12 @@ function GuideOverlay() {
       ? currentStep.input_placeholder_sv
       : currentStep?.input_placeholder || '';
 
-  // Reposition tooltip whenever step changes
-  useEffect(() => {
-    if (!isActive || !currentStep) return;
-    const target = currentStep.target || 'center';
-    if (target === 'center') {
-      setPlacement({
-        style: { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' },
-        arrow: 'none',
-      });
-      return;
-    }
-    const el = document.getElementById('guide-target-' + target);
-    setPlacement(getTooltipPlacement(el));
-  }, [isActive, currentStepIndex]);
+  // Re-measured once a step's action has run: it may have put the node there.
+  const { placement, ring } = useGuidePlacement(
+    currentStep?.target || 'center',
+    `${currentStepIndex}:${isExecutingAction}`,
+    isActive && !!currentStep
+  );
 
   // Focus tooltip div on each non-input step for keyboard navigation
   useEffect(() => {
@@ -308,85 +244,48 @@ function GuideOverlay() {
   const guideName =
     language === 'sv' && activeGuide.name_sv ? activeGuide.name_sv : activeGuide.name || '';
 
+  const pick = (en, sv) => (language === 'sv' && sv ? sv : en || '');
+
   return (
     <>
       <div className="guide-backdrop" aria-hidden="true" />
-
-      <div
+      <GuideBox
         ref={tooltipRef}
-        className={`guide-tooltip guide-arrow-${placement.arrow}`}
-        style={{ position: 'fixed', width: TOOLTIP_WIDTH, ...placement.style }}
-        role="dialog"
-        aria-modal="false"
-        aria-label={guideName || t('guide.title')}
-        tabIndex={-1}
+        placement={placement}
+        ring={ring}
+        ariaLabel={guideName || t('guide.title')}
+        title={pick(currentStep.title, currentStep.title_sv)}
+        busy={isExecutingAction}
+        error={actionError}
+        current={currentStepIndex + 1}
+        total={steps.length}
+        nextLabel={isLastStep ? t('guide.close') : t('guide.next')}
+        onNext={handleNext}
+        nextDisabled={isExecutingAction}
+        exitLabel={t('guide.stop')}
+        onExit={stopGuide}
         onKeyDown={handleKeyDown}
       >
-        <div className="guide-header">
-          <span className="guide-name">{guideName}</span>
-          <div className="guide-progress">
-            {steps.map((_, i) => (
-              <span
-                key={i}
-                className={`guide-progress-dot ${i === currentStepIndex ? 'active' : i < currentStepIndex ? 'done' : ''}`}
-              />
-            ))}
+        <p className="guide-text">{stepText}</p>
+        {currentStep.type === 'input' && (
+          <div className="guide-input-wrap">
+            {inputLabel && (
+              <label className="guide-input-label" htmlFor="guide-input">
+                {inputLabel}
+              </label>
+            )}
+            <input
+              id="guide-input"
+              ref={inputRef}
+              className="guide-input"
+              type="text"
+              value={inputValue}
+              placeholder={inputPlaceholder}
+              onChange={(e) => setInputValue(e.target.value)}
+            />
           </div>
-          <button
-            className="guide-close"
-            onClick={stopGuide}
-            title={t('guide.cancel')}
-            aria-label={t('guide.cancel')}
-          >
-            ×
-          </button>
-        </div>
-
-        <div className="guide-body">
-          {isExecutingAction ? (
-            <div className="guide-executing">
-              <span className="guide-spinner" />
-              <span>{t('guide.loading')}</span>
-            </div>
-          ) : (
-            <p className="guide-text">{stepText}</p>
-          )}
-
-          {actionError && <p className="guide-error">{actionError}</p>}
-
-          {currentStep.type === 'input' && (
-            <div className="guide-input-wrap">
-              {inputLabel && <label className="guide-input-label">{inputLabel}</label>}
-              <input
-                ref={inputRef}
-                className="guide-input"
-                type="text"
-                value={inputValue}
-                placeholder={inputPlaceholder}
-                onChange={(e) => setInputValue(e.target.value)}
-              />
-            </div>
-          )}
-        </div>
-
-        <div className="guide-footer">
-          <span className="guide-step-counter">
-            {t('guide.step_counter', { current: currentStepIndex + 1, total: steps.length })}
-          </span>
-          <div className="guide-actions">
-            <button className="guide-btn guide-btn-cancel" onClick={stopGuide}>
-              {t('guide.cancel')}
-            </button>
-            <button
-              className="guide-btn guide-btn-next"
-              onClick={handleNext}
-              disabled={isExecutingAction}
-            >
-              {isLastStep ? t('guide.close') : t('guide.next')}
-            </button>
-          </div>
-        </div>
-      </div>
+        )}
+      </GuideBox>
     </>
   );
 }
