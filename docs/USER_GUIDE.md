@@ -61,12 +61,14 @@ The interface is dark, with flat panels outlined against the canvas, and keeps a
 installation can set its own accent colour (see [THEMING.md](THEMING.md)).
 
 **Getting started guide.** The first time you open the app on an empty canvas, a
-short card explains what the graph is, how to start (search, or ask the assistant),
-that **+** on a card shows its neighbours, and that a session is your own view that
-saves automatically and can be shared by link. Choose **Got it** or **×** to close
-it; your browser remembers that. Reopen it any time from **Getting started** in the
-session menu (☰). An installation can turn the guide off (see
-[PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
+short guide shows you around one thing at a time, in the same box as configured
+guides (see [Interactive guides](#7-interactive-guides)): what the graph is, the
+assistant, search, a node (it points at the first node on the canvas once there
+is one), the toolbox and what a session is. It stays while you add your first
+nodes. Without an assistant, the assistant step is left out. **Skip** or
+**Escape** closes it at any step; your browser remembers that. Reopen it any time
+from **Getting started** in the session menu (☰). An installation can turn the
+guide off (see [PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
 
 **Continue where you left off.** When you open the app without a session link and
 this browser has used sessions before, it still starts a new, empty session, but a
@@ -1660,11 +1662,30 @@ https://your-app/web/?guide=first_intro
 **Start a guide via the assistant:**
 > *"Start the introduction guide."*
 
-Guides display a floating tooltip that walks you through UI elements one step at a time.
-Use **Next** / **Enter** to advance, **Escape** to cancel.
+Guides show one step at a time in a box beside what the step points at, with a
+heading, the text, **Next**, **Stop** and how far along you are ("3 of 8"). A
+guide can have any number of steps. Use **Next** / **Enter** to advance,
+**Stop** / **Escape** to leave.
 
 Available built-in guides are configured in `schema_config.json` under
 `presentation.guides`. Administrators can add custom guides without code changes.
+Each step has a `type` (`tooltip`, `input` or an action such as `search_nodes`,
+`focus_node` or `fill_chat_input`), `text`/`text_sv`, an optional
+`title`/`title_sv` heading, and a `target`:
+
+| `target` | Points at |
+|---|---|
+| `center` (default) | Nothing; the box sits in the middle |
+| `header`, `search`, `toolbar`, `chat`, `canvas` | That part of the app |
+| `node:<id>` | The node with that id, ringed, panned into view if needed |
+| `type:<NodeType>` | The first node of that type on the canvas (`type:*`: of any type) |
+
+A node target only finds nodes on the canvas, so put a `search_nodes` step
+before it when the node may not be shown yet. A node that is not there, or any
+target the app does not know, leaves the box in the centre. Without an assistant,
+steps that need one (target `chat`, or the `fill_chat_input`, `minimize_chat`,
+`maximize_chat` and `toggle_chat` actions) are skipped, and a guide made only of
+such steps does not start. Existing guides work unchanged.
 
 ---
 
