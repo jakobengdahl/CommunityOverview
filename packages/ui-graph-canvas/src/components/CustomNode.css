@@ -19,7 +19,7 @@
 }
 
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-appearance]) {
     --graph-card-surface: var(--co-light-surface-app, white);
     --graph-card-text-primary: var(--co-light-text, #213547);
     --graph-card-text-secondary: var(--co-gray-40, #666);
@@ -31,6 +31,18 @@
     --graph-card-node-surface: var(--co-light-surface-app, white);
     --graph-card-node-outline: var(--co-text-on-color, #0b2422);
   }
+}
+:root[data-appearance='light'] {
+  --graph-card-surface: var(--co-surface-raised, #123230);
+  --graph-card-text-primary: var(--co-text, #ecf7f1);
+  --graph-card-text-secondary: var(--co-text-dim, #86aa9f);
+  --graph-card-shadow: 0 2px 8px var(--co-shade-10, rgba(0, 0, 0, 0.1));
+  --graph-card-shadow-hover: 0 4px 12px var(--co-shade-15, rgba(0, 0, 0, 0.15));
+  --graph-card-shadow-color: var(--co-shade-10, rgba(0, 0, 0, 0.1));
+  --graph-card-control-border: var(--co-surface-raised, #123230);
+  --graph-card-boundary: var(--co-gray-46, #767676);
+  --graph-card-node-surface: var(--co-surface-raised, #123230);
+  --graph-card-node-outline: var(--co-text-on-color, #0b2422);
 }
 
 .graph-card-theme-light {
@@ -429,19 +441,28 @@ body.graph-cards-revealing .graph-node-tooltip {
 
 /* Light mode support */
 @media (prefers-color-scheme: light) {
-  .graph-node-tooltip {
+  :root:not([data-appearance]) .graph-node-tooltip {
     --graph-tooltip-bg: var(--co-light-surface-app, #fff);
     border-color: var(--co-gray-87, #ddd);
     box-shadow: 0 4px 12px var(--co-shade-15, rgba(0, 0, 0, 0.15));
   }
-
-  .graph-node-tooltip .tooltip-header {
+  :root:not([data-appearance]) .graph-node-tooltip .tooltip-header {
     color: var(--co-light-text, #213547);
   }
-
-  .graph-node-tooltip .tooltip-description {
+  :root:not([data-appearance]) .graph-node-tooltip .tooltip-description {
     color: var(--co-gray-40, #666);
   }
+}
+:root[data-appearance='light'] .graph-node-tooltip {
+  --graph-tooltip-bg: var(--co-light-surface-app, #fff);
+  border-color: var(--co-gray-87, #ddd);
+  box-shadow: 0 4px 12px var(--co-shade-15, rgba(0, 0, 0, 0.15));
+}
+:root[data-appearance='light'] .graph-node-tooltip .tooltip-header {
+  color: var(--co-light-text, #213547);
+}
+:root[data-appearance='light'] .graph-node-tooltip .tooltip-description {
+  color: var(--co-gray-40, #666);
 }
 
 /* External pulse-trigger visual reactions (design: external pulse-trigger URLs).
