@@ -16,13 +16,13 @@ import NodeHistoryPanel from './NodeHistoryPanel';
 
 const MAX_VISIBLE_DOTS = 5;
 const LINK_COPIED_MS = 2000;
-// Presence colours come from the server. Above this luminance --co-text-on-color
-// contrasts more with the dot than --co-text-strong does.
-const DARK_INITIAL_ABOVE_LUMINANCE = 0.2;
+// Presence colours come from the server. Black text contrasts more with a dot
+// than white above this luminance, where (L + 0.05) / 0.05 equals 1.05 / (L + 0.05).
+const BLACK_INITIAL_ABOVE_LUMINANCE = Math.sqrt(1.05 * 0.05) - 0.05;
 
 function initialStyle(color) {
-  const dark = relativeLuminance(color) > DARK_INITIAL_ABOVE_LUMINANCE;
-  return { backgroundColor: color, color: dark ? 'var(--co-text-on-color)' : undefined };
+  const black = relativeLuminance(color) > BLACK_INITIAL_ABOVE_LUMINANCE;
+  return { backgroundColor: color, color: black ? 'var(--co-shade-100)' : 'var(--co-gray-100)' };
 }
 
 function initialFor(name) {

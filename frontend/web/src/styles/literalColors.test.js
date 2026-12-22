@@ -175,6 +175,16 @@ function textRules(file) {
   });
 }
 
+/** The value of `property` in the last rule of `file` whose selector list holds `selector`. */
+function lastValue(file, selector, property) {
+  const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, list]) => list.split(',').some((s) => s.trim() === selector))
+    .map(([, , body]) => body.match(new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+);`))?.[1])
+    .filter(Boolean)
+    .pop();
+}
+
 const v = (name) => `var(--co-${name})`;
 const PANELS = ['surface-app', 'surface-raised', 'surface-menu', 'surface-floating']
   .concat(['surface-floating-strong', 'surface-drawer', 'surface-drawer-strong'])
@@ -211,6 +221,33 @@ const PAIRS = [
 describe('text contrast', () => {
   it.each(PAIRS)('%s on %s reaches 4.5:1', (text, surface) => {
     expect(contrast(v(text), v(surface))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Text drawn on a raised or tinted surface set by an enclosing element's own rule.
+  it.each([
+    [
+      'CollectKioskView.css',
+      '.kiosk-message-user .kiosk-message-meta',
+      '.kiosk-message-user .kiosk-message-bubble',
+    ],
+    [
+      'SessionDrawer.css',
+      '.session-drawer-session:hover .session-drawer-session-id',
+      '.session-drawer-session:hover',
+    ],
+    [
+      'SessionDrawer.css',
+      '.session-drawer-session.current .session-drawer-session-id',
+      '.session-drawer-session.current',
+    ],
+  ])('%s %s reaches 4.5:1 on %s', (file, textSelector, surfaceSelector) => {
+    const path = join(webRoot, 'src/components', file);
+    expect(
+      contrast(
+        lastValue(path, textSelector, 'color'),
+        lastValue(path, surfaceSelector, 'background')
+      )
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it('every text colour a stylesheet sets on its own background reaches 4.5:1', () => {

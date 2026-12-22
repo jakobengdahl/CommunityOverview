@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
+import { relativeLuminance } from '@community-graph/ui-graph-canvas';
 import FloatingHeader from '../src/components/FloatingHeader';
 import { I18nProvider, useI18n } from '../src/i18n';
 import en from '../src/i18n/en.json';
@@ -220,11 +221,18 @@ describe('FloatingHeader', () => {
     expect(screen.getByTestId('without-fallback')).toHaveTextContent('nonexistent.key.xyz');
   });
 
-  // Initials take whichever text token contrasts more with the server's presence colour.
-  it.each([
-    ['#e6194b', ''],
-    ['#46f0f0', 'var(--co-text-on-color)'],
-  ])('renders a presence dot per member, initials on %s in "%s"', (color, initialColor) => {
+  // Initials on every colour the server assigns (backend/core/session_hub.py) reach 4.5:1.
+  const hub = readFileSync('../../backend/core/session_hub.py', 'utf8');
+  const presenceColors = hub.match(/_PRESENCE_COLORS = \[([^\]]+)\]/)[1].match(/#[0-9a-f]{6}/gi);
+  const tokens = readFileSync('src/styles/tokens.css', 'utf8');
+  const tokenValue = (ref) =>
+    tokens.match(new RegExp(`${ref.match(/--co-[\w-]+/)[0]}:\\s*(#[0-9a-f]+);`, 'i'))[1];
+
+  it('lists all ten server presence colours', () => {
+    expect(presenceColors).toHaveLength(10);
+  });
+
+  it.each(presenceColors)('renders a presence dot per member, initials on %s at 4.5:1', (color) => {
     const { container } = render(
       <I18nProvider>
         <FloatingHeader
@@ -241,6 +249,9 @@ describe('FloatingHeader', () => {
     expect(dots).toHaveLength(2);
     // Self dot is flagged so it can be visually distinguished.
     expect(container.querySelector('.floating-header-presence-dot.is-self')).not.toBeNull();
-    expect(dots[1].style.color).toBe(initialColor);
+    const [hi, lo] = [color, tokenValue(dots[1].style.color)]
+      .map(relativeLuminance)
+      .sort((a, b) => b - a);
+    expect((hi + 0.05) / (lo + 0.05)).toBeGreaterThanOrEqual(4.5);
   });
 });

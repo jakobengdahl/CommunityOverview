@@ -309,6 +309,10 @@
   gap: 0.25rem;
 }
 
+.kiosk-message-user .kiosk-message-meta {
+  color: var(--co-text-soft);
+}
+
 .kiosk-tool-badge {
   font-size: 0.7rem;
   padding: 0.1rem 0.4rem;

@@ -225,6 +225,11 @@
   letter-spacing: 0.04em;
 }
 
+.session-drawer-session:hover .session-drawer-session-id,
+.session-drawer-session.current .session-drawer-session-id {
+  color: var(--co-text-soft);
+}
+
 .session-drawer-footer {
   border-top: 1px solid var(--co-border-subtle);
   padding: 8px;
