@@ -92,6 +92,9 @@ export function demoBackendEnv(workDir, baseEnv = process.env) {
     GRAPH_POSTGRES_DSN: '',
     FEDERATION_FILE: '',
     GRAPH_FEDERATION_CONFIG: '',
+    // Blank explicit config paths fall back to the tenant config dir, so it
+    // must be blank too or a .env could still pick federation and schema.
+    COMMUNITYOVERVIEW_TENANT_CONFIG_DIR: '',
     IMPORT_JOBS_DB: join(workDir, 'import_jobs.db'),
     COMMUNITYOVERVIEW_PRIVATE_STATE_DIR: join(workDir, 'private-state'),
     AGENTS_ENABLED: 'false',

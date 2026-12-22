@@ -12,7 +12,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scenarioOutputs, writeCaptions, writeTake } from './lib/outputs.mjs';
+import { scenarioOutputs, writeTake } from './lib/outputs.mjs';
 import { LANGUAGES, loadScenario } from './lib/scenario.mjs';
 
 const TOOL_DIR = dirname(fileURLToPath(import.meta.url));
@@ -112,8 +112,10 @@ async function main() {
   if (args.captionsOnly) {
     for (const scenario of scenarios) {
       const outputs = scenarioOutputs(args.out, scenario);
-      writeCaptions(scenario, outputs);
-      console.log(`${scenario.id}: captions written to ${outputs.dir}`);
+      // An empty take: an earlier take's video was timed by the steps as they
+      // were then, so it goes rather than sit beside captions it may not match.
+      await writeTake(scenario, outputs, async () => {});
+      console.log(`${scenario.id}: captions written to ${outputs.dir}; earlier video removed`);
     }
     return;
   }

@@ -45,6 +45,8 @@ a recording at real data, state, a key or a configured integration.
 A take is all or nothing: the scenario's earlier outputs are removed before it
 starts, captions are written only once the video is done, and a failed take
 removes what it wrote, so a scenario directory never mixes takes.
+`--captions-only` counts as a take without video: it removes the scenario's
+earlier video and poster, which were timed by the steps as they were then.
 
 The demo servers use ports 8790 (backend) and 5190 (web), not the dev
 defaults, so a dev server can keep running; set `DEMO_BACKEND_PORT` /

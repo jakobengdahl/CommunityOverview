@@ -16,7 +16,7 @@ export function scenarioOutputs(outDir, scenario) {
   };
 }
 
-export function writeCaptions(scenario, outputs) {
+function writeCaptions(scenario, outputs) {
   for (const lang of LANGUAGES) writeFileSync(outputs.captions(lang), buildWebVtt(scenario, lang));
 }
 

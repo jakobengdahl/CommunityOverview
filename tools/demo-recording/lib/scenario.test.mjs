@@ -129,6 +129,10 @@ test('a take leaves outputs from that take only, or none when it fails', async (
     await writeTake(scenario, outputs, async () => writeFileSync(outputs.webm, 'new take'));
     assert.deepEqual(files.filter(existsSync), [outputs.webm, ...LANGUAGES.map(outputs.captions)]);
     assert.equal(readFileSync(outputs.captions('sv'), 'utf8'), buildWebVtt(scenario, 'sv'));
+
+    // --captions-only: an empty take must not leave the earlier video beside new captions.
+    await writeTake(scenario, outputs, async () => {});
+    assert.deepEqual(files.filter(existsSync), LANGUAGES.map(outputs.captions));
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
@@ -141,6 +145,7 @@ test('the demo backend sees no app setting from the shell and loads no .env', ()
     MCP_INTEGRATIONS: '[{"id":"real"}]',
     IMPORT_JOBS_DB: '/real/import_jobs.db',
     COMMUNITYOVERVIEW_TENANT_ID: 'real',
+    COMMUNITYOVERVIEW_TENANT_CONFIG_DIR: '/real/config',
   };
   const env = demoBackendEnv('/work', shell);
   assert.equal(env.PATH, '/usr/bin');
@@ -149,6 +154,8 @@ test('the demo backend sees no app setting from the shell and loads no .env', ()
   assert.equal(env.MCP_INTEGRATIONS, '');
   assert.equal(env.MCP_AUTH_ENABLED, 'false');
   assert.equal(env.COMMUNITYOVERVIEW_TENANT_ID, undefined);
+  // Set (blank), so a .env cannot fill it in and redirect federation/schema config.
+  assert.equal(env.COMMUNITYOVERVIEW_TENANT_CONFIG_DIR, '');
   for (const key of ['IMPORT_JOBS_DB', 'AGENTS_RUN_HISTORY_DB', 'AGENTS_GOVERNANCE_DB']) {
     assert.ok(env[key].startsWith(join('/work', '')), key);
   }
