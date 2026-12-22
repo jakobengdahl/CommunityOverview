@@ -67,7 +67,7 @@ textarea {
 :root[data-appearance='light'] .cf-submit,
 :root[data-appearance='light'] .kiosk-start-button,
 :root[data-appearance='light'] .kiosk-send-button {
-  color: var(--co-accent-contrast);
+  color: var(--co-status-contrast);
 }
 
 :root[data-appearance='light'] .cf-submit:hover:not(:disabled),

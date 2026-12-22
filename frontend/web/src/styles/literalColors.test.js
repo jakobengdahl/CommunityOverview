@@ -224,6 +224,24 @@ const PAIRS = [
 ];
 
 describe('light theme contrast', () => {
+  it('uses a status foreground independent of deployment accent overrides', () => {
+    const css = readFileSync(join(webRoot, 'src/index.css'), 'utf8');
+    const rule = css.match(
+      /:root\[data-appearance='light'\] \.confirm-dialog-button\.danger,[\s\S]*?\{([^}]*)\}/
+    )[1];
+    expect(rule).toContain('color: var(--co-status-contrast)');
+    expect(rule).not.toContain('--co-accent-contrast');
+  });
+
+  it('pins dark preview surfaces and text to the dark palette', () => {
+    const dark = declarations(tokens.match(/:root\s*\{([^}]*)\}/)[1]);
+    const preview = declarations(tokens.match(/\.graph-card-theme-dark\s*\{([^}]*)\}/)[1]);
+    for (const name of ['--co-surface-app', '--co-surface-raised', '--co-text', '--co-text-dim']) {
+      expect(preview.get(name)).toBe(dark.get(name));
+      expect(preview.get(name)).not.toBe(lightTokens.get(name));
+    }
+  });
+
   it.each([
     ...PANELS.flatMap((s) => PANEL_TEXT.map((t) => [t, s])),
     ...['surface-button', 'surface-button-hover', 'surface-hover'].flatMap((s) =>
@@ -232,7 +250,7 @@ describe('light theme contrast', () => {
     ['accent-contrast', 'accent'],
     ['accent-contrast', 'accent-hover'],
     ['staged-text', 'staged-surface'],
-    ...FILLS.map((s) => ['accent-contrast', s]),
+    ...FILLS.map((s) => ['status-contrast', s]),
   ])('%s on %s reaches 4.5:1', (text, surface) => {
     expect(contrast(v(text), v(surface), lightTokens)).toBeGreaterThanOrEqual(4.5);
   });

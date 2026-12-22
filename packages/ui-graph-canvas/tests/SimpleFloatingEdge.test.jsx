@@ -53,9 +53,31 @@ describe('SimpleFloatingEdge', () => {
   it('never draws the label brighter than a dimmed edge', () => {
     hoisted.zoom = 1;
     const edge = renderEdge({ style: { strokeOpacity: 0.25 } });
-    expect(edge.labelStyle.opacity).toBe(0.25);
+    expect([edge.labelStyle.opacity, edge.labelBgStyle.opacity]).toEqual([0.25, 0.25]);
+    const css = readFileSync(
+      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
+      'utf8'
+    );
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.appendChild(style);
+    try {
+      const container = document.createElement('div');
+      container.className = 'graph-canvas-container';
+      container.innerHTML =
+        '<div class="react-flow__edge"><span class="react-flow__edge-text"></span><span class="react-flow__edge-textbg"></span></div>';
+      const rules = [...style.sheet.cssRules].filter((rule) => rule.selectorText);
+      for (const label of container.querySelectorAll('span')) {
+        expect(
+          rules.filter(
+            (rule) => label.matches(rule.selectorText) && rule.style.getPropertyValue('opacity')
+          )
+        ).toEqual([]);
+      }
+    } finally {
+      style.remove();
+    }
   });
-
   it.each([
     ['its source is selected', 'a', null, 1],
     ['its target is hovered', '', 'b', 1],

@@ -500,9 +500,6 @@ describe('GraphCanvas', () => {
       /:where\(:root\[data-appearance='light'\]\) \.graph-canvas-container \{([^}]*)\}/
     )[1];
     themes[2] = resolveTokens(explicit, palette);
-    expect(css).toMatch(
-      /\.graph-canvas-container \.react-flow__edge-textbg\s*\{\s*opacity:\s*1\s*!important/
-    );
     for (const body of themes) {
       const canvas = value(body, 'background');
       expect(value(body, '--graph-edge-label-bg')).toBe(canvas);

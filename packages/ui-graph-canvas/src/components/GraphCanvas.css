@@ -1325,11 +1325,6 @@ body.graph-suppress-selection * {
   color: var(--co-accent-contrast, #2c0611);
 }
 
-.graph-canvas-container .react-flow__edge-text,
-.graph-canvas-container .react-flow__edge-textbg {
-  opacity: 1 !important;
-}
-
 :root[data-appearance='light'] .graph-annotation-context-menu .context-menu-delete:hover,
 :root[data-appearance='light'] .graph-group-context-menu .context-menu-delete:hover,
 :root[data-appearance='light'] .graph-edit-button {

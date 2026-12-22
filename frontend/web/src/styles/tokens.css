@@ -54,6 +54,7 @@
   --co-accent: #c62650;
   --co-accent-hover: #a51f42;
   --co-accent-contrast: #fff6f8;
+  --co-status-contrast: #fff6f8;
   --co-danger: #a51f31;
   --co-danger-hover: #8d1929;
   --co-danger-soft: #a51f31;
@@ -65,7 +66,16 @@
   --co-staged-text: #593900;
 }
 
+/* Keep the editor's dark preview independent of the page palette. */
+.graph-card-theme-dark {
+  --co-surface-app: #0b2422;
+  --co-surface-raised: #123230;
+  --co-text: #ecf7f1;
+  --co-text-dim: #86aa9f;
+}
+
 :root {
+  --co-status-contrast: #0b2422;
   /* Surfaces, from the page outwards */
   /* Repeated as a literal in index.html (theme-color) and public/manifest.webmanifest. */
   --co-surface-app: #0b2422;
