@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import SettingsDialog from './SettingsDialog';
+import { AppearanceProvider } from '../utils/AppearanceProvider';
 import { getBuildInfo } from '../buildInfo';
 import useGraphStore from '../store/graphStore';
 import useUserPreferencesStore from '../store/userPreferencesStore';
@@ -116,11 +117,29 @@ describe('SettingsDialog Escape', () => {
         <SettingsDialog stats={null} onClose={onClose} />
       </>
     );
-    const box = screen.getByRole('combobox');
+    const box = document.querySelector('textarea[role=combobox]');
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     box.removeAttribute(attr);
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+it('applies and persists the appearance selected in settings', () => {
+  localStorage.removeItem('communityoverview.appearance');
+  getBuildInfo.mockReturnValue({ version: '', sha: '' });
+  const view = render(
+    <AppearanceProvider>
+      <SettingsDialog stats={null} onClose={() => {}} />
+    </AppearanceProvider>
+  );
+  fireEvent.change(screen.getByLabelText('[settings.color_scheme]'), {
+    target: { value: 'light' },
+  });
+  expect(document.documentElement.dataset.appearance).toBe('light');
+  expect(localStorage.getItem('communityoverview.appearance')).toBe('light');
+  view.unmount();
+  localStorage.removeItem('communityoverview.appearance');
+  delete document.documentElement.dataset.appearance;
 });
