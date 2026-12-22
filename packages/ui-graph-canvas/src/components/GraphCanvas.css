@@ -364,8 +364,7 @@ body.graph-suppress-selection * {
   fill-opacity: 0.85;
 }
 
-/* Edge labels rest muted (inline opacity, see SimpleFloatingEdge) and come
-   up to full opacity with the edge they belong to. */
+/* Selected and hovered edges bring their label backgrounds to full opacity. */
 .react-flow__edge.selected .react-flow__edge-text,
 .react-flow__edge.selected .react-flow__edge-textbg,
 .react-flow__edge:hover .react-flow__edge-text,
@@ -503,37 +502,58 @@ body.graph-suppress-selection * {
 
 /* Light mode support */
 @media (prefers-color-scheme: light) {
-  .graph-canvas-container {
+  :where(:root:not([data-appearance])) .graph-canvas-container {
     background: var(--co-gray-96, #f5f5f5);
     --graph-edge-label-text: var(--co-gray-33, #555);
     --graph-edge-label-bg: var(--co-gray-96, #f5f5f5);
     --graph-edge-label-staged: var(--co-orange-25, #805400);
     --graph-edge-stroke: var(--co-text-on-color, #0b2422);
   }
-
-  .graph-lazy-load-info {
+  :root:not([data-appearance]) .graph-lazy-load-info {
     background: var(--co-tint-90, rgba(255, 255, 255, 0.9));
     color: var(--co-gray-20, #333);
   }
-
-  .graph-context-menu {
+  :root:not([data-appearance]) .graph-context-menu {
     background: var(--co-light-surface-app, white);
     border-color: var(--co-gray-87, #ddd);
   }
-
-  .graph-context-menu button {
+  :root:not([data-appearance]) .graph-context-menu button {
     color: var(--co-gray-20, #333);
   }
-
-  .context-menu-header {
+  :root:not([data-appearance]) .context-menu-header {
     color: var(--co-accent, #ff6d8b);
     background: var(--co-gray-96, #f5f5f5);
   }
-
-  .graph-notification {
+  :root:not([data-appearance]) .graph-notification {
     background: var(--co-light-surface-app, white);
     border-color: var(--co-gray-87, #ddd);
   }
+}
+:where(:root[data-appearance='light']) .graph-canvas-container {
+  background: var(--co-surface-app, #0b2422);
+  --graph-edge-label-text: var(--co-text, #ecf7f1);
+  --graph-edge-label-bg: var(--co-surface-app, #0b2422);
+  --graph-edge-label-staged: var(--co-warning, #f59e0b);
+  --graph-edge-stroke: var(--co-text-on-color, #0b2422);
+}
+:root[data-appearance='light'] .graph-lazy-load-info {
+  background: var(--co-tint-90, rgba(255, 255, 255, 0.9));
+  color: var(--co-text, #ecf7f1);
+}
+:root[data-appearance='light'] .graph-context-menu {
+  background: var(--co-surface-menu, #123230);
+  border-color: var(--co-border, #35635c);
+}
+:root[data-appearance='light'] .graph-context-menu button {
+  color: var(--co-text, #ecf7f1);
+}
+:root[data-appearance='light'] .context-menu-header {
+  color: var(--co-accent, #ff6d8b);
+  background: var(--co-surface-app, #0b2422);
+}
+:root[data-appearance='light'] .graph-notification {
+  background: var(--co-surface-menu, #123230);
+  border-color: var(--co-border, #35635c);
 }
 
 /* An editor preview stage pins one theme (graph-card-theme-*, CustomNode.css)
@@ -1033,28 +1053,42 @@ body.graph-suppress-selection * {
 }
 
 @media (prefers-color-scheme: light) {
-  .graph-marks-legend {
+  :root:not([data-appearance]) .graph-marks-legend {
     background: var(--co-tint-97, rgba(255, 255, 255, 0.97));
     border-color: var(--co-shade-15, rgba(0, 0, 0, 0.15));
     color: var(--co-slate-11, #111827);
   }
-
-  .graph-marks-legend-label {
+  :root:not([data-appearance]) .graph-marks-legend-label {
     color: var(--co-slate-17b, #1f2937);
   }
-
-  .graph-marks-legend-dot {
+  :root:not([data-appearance]) .graph-marks-legend-dot {
     border-color: var(--co-shade-20, rgba(0, 0, 0, 0.2));
   }
-
-  .graph-agent-arranging {
+  :root:not([data-appearance]) .graph-agent-arranging {
     background: var(--co-tint-92, rgba(255, 255, 255, 0.92));
     border-color: var(--co-shade-12, rgba(0, 0, 0, 0.12));
   }
-
-  .graph-agent-arranging-label {
+  :root:not([data-appearance]) .graph-agent-arranging-label {
     color: var(--co-slate-27b, #374151);
   }
+}
+:root[data-appearance='light'] .graph-marks-legend {
+  background: var(--co-tint-97, rgba(255, 255, 255, 0.97));
+  border-color: var(--co-shade-15, rgba(0, 0, 0, 0.15));
+  color: var(--co-slate-11, #111827);
+}
+:root[data-appearance='light'] .graph-marks-legend-label {
+  color: var(--co-slate-17b, #1f2937);
+}
+:root[data-appearance='light'] .graph-marks-legend-dot {
+  border-color: var(--co-shade-20, rgba(0, 0, 0, 0.2));
+}
+:root[data-appearance='light'] .graph-agent-arranging {
+  background: var(--co-tint-92, rgba(255, 255, 255, 0.92));
+  border-color: var(--co-shade-12, rgba(0, 0, 0, 0.12));
+}
+:root[data-appearance='light'] .graph-agent-arranging-label {
+  color: var(--co-slate-27b, #374151);
 }
 
 /* The contextual "Edit" surface's visible entry point
@@ -1112,13 +1146,18 @@ body.graph-suppress-selection * {
 }
 
 @media (prefers-color-scheme: light) {
-  .annotation-edit-trigger {
+  :root:not([data-appearance]) .annotation-edit-trigger {
     background: var(--co-slate-17b, #1f2937);
   }
-
-  .annotation-edit-trigger:hover {
+  :root:not([data-appearance]) .annotation-edit-trigger:hover {
     background: var(--co-slate-27b, #374151);
   }
+}
+:root[data-appearance='light'] .annotation-edit-trigger {
+  background: var(--co-slate-17b, #1f2937);
+}
+:root[data-appearance='light'] .annotation-edit-trigger:hover {
+  background: var(--co-slate-27b, #374151);
 }
 
 /* Resize handles must own the whole gesture on a touch/stylus device
@@ -1233,13 +1272,61 @@ body.graph-suppress-selection * {
 }
 
 @media (prefers-color-scheme: light) {
-  .graph-offscreen-hint {
+  :root:not([data-appearance]) .graph-offscreen-hint {
     background: var(--co-tint-92, rgba(255, 255, 255, 0.92));
     border-color: var(--co-shade-12, rgba(0, 0, 0, 0.12));
     color: var(--co-slate-27b, #374151);
   }
-
-  .graph-offscreen-hint button {
+  :root:not([data-appearance]) .graph-offscreen-hint button {
     background: var(--co-shade-6, rgba(0, 0, 0, 0.06));
   }
+}
+:root[data-appearance='light'] .graph-offscreen-hint {
+  background: var(--co-tint-92, rgba(255, 255, 255, 0.92));
+  border-color: var(--co-shade-12, rgba(0, 0, 0, 0.12));
+  color: var(--co-slate-27b, #374151);
+}
+:root[data-appearance='light'] .graph-offscreen-hint button {
+  background: var(--co-shade-6, rgba(0, 0, 0, 0.06));
+}
+
+:root[data-appearance='light'] .federation-depth-control,
+:root[data-appearance='light'] .graph-compact-controls {
+  background: var(--co-surface-floating, #123230);
+  border-color: var(--co-border, #35635c);
+}
+
+:root[data-appearance='light'] .federation-depth-label,
+:root[data-appearance='light'] .context-menu-size-separator {
+  color: var(--co-text-soft, #b3cfc5);
+}
+
+:root[data-appearance='light'] .federation-depth-level,
+:root[data-appearance='light'] .graph-compact-control,
+:root[data-appearance='light'] .context-menu-size-input,
+:root[data-appearance='light'] .context-menu-apply-size,
+:root[data-appearance='light'] .annotation-edit-trigger {
+  background: var(--co-surface-control, #0e2a28);
+  border-color: var(--co-border, #35635c);
+  color: var(--co-text, #ecf7f1);
+}
+
+:root[data-appearance='light'] .federation-depth-level:hover,
+:root[data-appearance='light'] .graph-compact-control:hover,
+:root[data-appearance='light'] .context-menu-apply-size:hover,
+:root[data-appearance='light'] .annotation-edit-trigger:hover {
+  background: var(--co-surface-button-hover, #24524d);
+  color: var(--co-text, #ecf7f1);
+}
+
+:root[data-appearance='light'] .federation-depth-level.active,
+:root[data-appearance='light'] .graph-compact-control.active {
+  background: var(--co-accent, #ff6d8b);
+  color: var(--co-accent-contrast, #2c0611);
+}
+
+:root[data-appearance='light'] .graph-annotation-context-menu .context-menu-delete:hover,
+:root[data-appearance='light'] .graph-group-context-menu .context-menu-delete:hover,
+:root[data-appearance='light'] .graph-edit-button {
+  color: var(--co-status-contrast, #0b2422);
 }
