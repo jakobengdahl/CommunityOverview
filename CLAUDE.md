@@ -192,6 +192,7 @@ a session ends, sweep unlogged notes into the graph. Never add to `SMALL_FIXES.m
 | Federation config or behaviour | `docs/FEDERATED_GRAPH_DESIGN.md` Implementation Status |
 | Agents or event subscriptions | `docs/EVENT_SUBSCRIPTIONS.md` |
 | i18n mechanics, adding a language | `docs/I18N.md` |
+| CI's Node/Python version, dependency files or test commands; auth, unauthenticated routes, untrusted-input paths or SSRF guards | `.oss-scanner/Dockerfile` (offline image mirroring CI's suites); `.oss-scanner/threat_model.md` (entry points, scope, paths) |
 
 Wrong docs are worse than none. Screenshots are captured by the owner: when a
 change invalidates or needs one, add `**Screenshots affected:**
