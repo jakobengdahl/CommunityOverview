@@ -31,6 +31,7 @@ import { DEFAULT_FREEHAND_OPTIONS } from '../utils/freehandOptions';
 import { isFederatedNode } from '../utils/nodeProvenance';
 import { AnnotationContext } from './AnnotationContext';
 import SimpleFloatingEdge from './SimpleFloatingEdge';
+import { createHoveredNodeStore } from '../utils/hoveredNode';
 import {
   NodeContextMenu,
   MultiNodeContextMenu,
@@ -986,6 +987,7 @@ function GraphCanvasInner({
   }
   const paneMenuRef = useRef(null);
   const reactFlowWrapper = useRef(null);
+  const [hoveredNodes] = useState(createHoveredNodeStore);
   // Last createGroupSignal value actually acted on. The host never resets
   // createGroupSignal back to 0 the way it does saveViewSignal (small-fix:
   // createGroupSignal never reset), so the create-group effect below cannot
@@ -5782,11 +5784,15 @@ function GraphCanvasInner({
     return Array.from(seen.values());
   }, [nodeMarks]);
 
+  // Bound to this canvas's hover store, which edges read without re-rendering
+  // the rest of the canvas on every hover.
   const edgeTypes = useMemo(
     () => ({
-      floating: SimpleFloatingEdge,
+      floating: function FloatingEdge(props) {
+        return <SimpleFloatingEdge {...props} hoveredNodes={hoveredNodes} />;
+      },
     }),
-    []
+    [hoveredNodes]
   );
 
   return (
@@ -5869,6 +5875,8 @@ function GraphCanvasInner({
             onSelectionContextMenu={readOnly ? preventContextMenu : onSelectionContextMenu}
             onNodeDoubleClick={handleNodeDoubleClick}
             onNodeClick={onNodeClick}
+            onNodeMouseEnter={(_event, node) => hoveredNodes.set(node.id)}
+            onNodeMouseLeave={() => hoveredNodes.set(null)}
             onPaneClick={handlePaneClick}
             onDragOver={readOnly ? undefined : onDragOver}
             onDrop={readOnly ? undefined : onDrop}

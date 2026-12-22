@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { NEW_SESSION_EDGE_INTENSITY } from '../services/sessionSyncClient';
 import { placeNewCards } from '../utils/cardPlacement';
 import { clearChatHistory, loadChatHistory, saveChatHistory } from '../services/chatHistory';
 
@@ -290,11 +291,12 @@ const useGraphStore = create((set, get) => ({
   // Session-local focus (task-session-focus-dimming-controls): dimmed ids
   // stay on the canvas (unlike hidden*) but render at reduced prominence.
   // edgeIntensity is the session's global baseline opacity for every
-  // non-dimmed edge (1 = full prominence). All three are session-document
-  // state, synced like hidden*Ids — never a per-browser localStorage default.
+  // non-dimmed edge (1 = full prominence); a fresh canvas starts quiet. All
+  // three are session-document state, synced like hidden*Ids — never a
+  // per-browser localStorage default.
   dimmedNodeIds: [],
   dimmedEdgeIds: [],
-  edgeIntensity: 1.0,
+  edgeIntensity: NEW_SESSION_EDGE_INTENSITY,
   nodeMarks: {},
   // Transient per-node pulse state driven by external trigger URLs (design:
   // external pulse-trigger). Maps nodeId -> { style, color, seq }; each entry is
@@ -588,7 +590,7 @@ const useGraphStore = create((set, get) => ({
       hiddenEdgeIds: [],
       dimmedNodeIds: [],
       dimmedEdgeIds: [],
-      edgeIntensity: 1.0,
+      edgeIntensity: NEW_SESSION_EDGE_INTENSITY,
       nodeMarks: {},
       pulsedNodeIds: {},
       pendingGroups: null,

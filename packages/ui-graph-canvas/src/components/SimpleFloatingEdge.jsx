@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useStore, getBezierPath, BaseEdge, Position } from 'reactflow';
 import { getEdgeParams } from '../utils/graphLayout';
 import { EDGE_LABEL_MIN_ZOOM, resolveEdgeLabelOpacity } from '../utils/constants';
+import { useEndHovered } from '../utils/hoveredNode';
 
 const zoomedInEnough = (store) => store.transform[2] >= EDGE_LABEL_MIN_ZOOM;
 
@@ -46,6 +47,7 @@ function SimpleFloatingEdge({
   label,
   labelStyle,
   labelBgStyle,
+  hoveredNodes,
 }) {
   const sourceNode = useStore(useCallback((store) => store.nodeInternals.get(source), [source]));
   const targetNode = useStore(useCallback((store) => store.nodeInternals.get(target), [target]));
@@ -53,10 +55,16 @@ function SimpleFloatingEdge({
   // A boolean selector re-renders the edge only when the threshold is crossed,
   // not on every zoom step.
   const showLabel = useStore(zoomedInEnough) && !!label;
+  const endHovered = useEndHovered(hoveredNodes, source, target);
 
   if (!sourceNode || !targetNode) {
     return null;
   }
+
+  // The connections of a selected or hovered node are drawn at full
+  // strength, whatever the session's edge intensity or a dim.
+  const endActive = endHovered || sourceNode.selected || targetNode.selected;
+  const edgeStyle = endActive ? { ...style, strokeOpacity: 1, '--edge-opacity': 1 } : style;
 
   const { sx, sy, tx, ty, sourcePos, targetPos } = getEdgeParams(
     sourceNode,
@@ -73,7 +81,7 @@ function SimpleFloatingEdge({
     targetY: ty,
   });
 
-  const labelOpacity = resolveEdgeLabelOpacity(style?.strokeOpacity);
+  const labelOpacity = resolveEdgeLabelOpacity(edgeStyle?.strokeOpacity);
   // A label that does not fit rests hidden and comes back on hover or
   // selection (GraphCanvas.css), rather than showing a clipped fragment.
   const labelFits =
@@ -89,7 +97,7 @@ function SimpleFloatingEdge({
         path={edgePath}
         markerStart={markerStart}
         markerEnd={markerEnd}
-        style={style}
+        style={edgeStyle}
         interactionWidth={24}
         label={showLabel ? label : undefined}
         labelX={labelX}

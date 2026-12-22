@@ -302,7 +302,7 @@ describe('GraphCanvas', () => {
   it('renders edges without visual metadata using the default look', () => {
     render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
     const edge = screen.getByTestId('edge-edge-1');
-    expect(edge).toHaveAttribute('data-stroke', '#666');
+    expect(edge).toHaveAttribute('data-stroke', 'currentColor');
     expect(edge).toHaveAttribute('data-stroke-width', '2');
     expect(edge).toHaveAttribute('data-animated', 'false');
     expect(edge).toHaveAttribute('data-marker-end', '');
