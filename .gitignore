@@ -116,3 +116,6 @@ benchmark_search_real.py
 # Runtime state written by the app and its tests
 import_jobs.db
 sessions/**/.sessions.lock
+
+# Local orchestration notes; owner questions go in the PR body or planning graph
+.orch-gated.md
