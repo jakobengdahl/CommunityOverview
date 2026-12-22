@@ -48,6 +48,7 @@ function SimpleFloatingEdge({
   labelStyle,
   labelBgStyle,
   hoveredNodes,
+  data,
 }) {
   const sourceNode = useStore(useCallback((store) => store.nodeInternals.get(source), [source]));
   const targetNode = useStore(useCallback((store) => store.nodeInternals.get(target), [target]));
@@ -92,6 +93,14 @@ function SimpleFloatingEdge({
   // click/right-click without thickening the visible stroke.
   return (
     <g className={labelFits ? undefined : 'edge-label-unfit'}>
+      {data?.stagedState && (
+        <path
+          className="session-layer-edge-sheet"
+          d={edgePath}
+          transform="translate(0 4)"
+          fill="none"
+        />
+      )}
       <BaseEdge
         id={id}
         path={edgePath}

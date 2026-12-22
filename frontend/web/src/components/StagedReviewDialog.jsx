@@ -84,6 +84,7 @@ function StagedReviewDialog({
 }) {
   const { t } = useI18n();
   const [technical, setTechnical] = useState(false);
+  const [discardMenu, setDiscardMenu] = useState(false);
   // Ticked entries, each with the fingerprint of the entry as it was on
   // screen when ticked: what the user reviewed is that, not whatever the
   // live diff later turns it into.
@@ -163,7 +164,7 @@ function StagedReviewDialog({
   const labelOfRef = useCallback(
     (ref) => {
       const item = byKey.get(entryKey(ref.kind, ref.entity_id));
-      return item ? labelOf(item) : ref.entity_id;
+      return item ? labelOf(item) : '?';
     },
     [byKey, labelOf]
   );
@@ -485,9 +486,15 @@ function StagedReviewDialog({
                   <span className="staged-review-conflict-mark">{t('staged.conflict_mark')}</span>
                 )}
               </th>
-              <td>{formatValue(diff?.base)}</td>
-              <td>{formatValue(diff?.staged)}</td>
-              <td>{formatValue(diff?.main)}</td>
+              {['base', 'staged', 'main'].map((version) => (
+                <td key={version}>
+                  {formatValue(
+                    item.kind === 'edge' && ['source', 'target'].includes(name)
+                      ? nodeName(diff?.[version], items, graphEntity)
+                      : diff?.[version]
+                  )}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -596,12 +603,12 @@ function StagedReviewDialog({
       {item.unstaged_edges?.length > 0 && (
         <p className="staged-review-deps">
           {t('staged.unstaged_edges', { count: item.unstaged_edges.length })}{' '}
-          {item.unstaged_edges.join(', ')}
-        </p>
-      )}
-      {(item.staged_by || item.staged_at) && (
-        <p className="staged-review-meta">
-          {t('staged.staged_by', { by: item.staged_by || '?', at: item.staged_at || '' })}
+          {item.unstaged_edges
+            .map((id) => {
+              const edge = graphEntity?.('edge', id);
+              return edge ? entryLabel({ kind: 'edge', entity_id: id }, items, graphEntity) : '?';
+            })
+            .join(', ')}
         </p>
       )}
     </>
@@ -617,7 +624,6 @@ function StagedReviewDialog({
             <span className="staged-review-relationship"> — {entry.relationship}</span>
           )}
           {` → ${entry.target}`}
-          {entry.id && <span className="staged-review-type">{entry.id}</span>}
         </>
       );
     }
@@ -672,12 +678,7 @@ function StagedReviewDialog({
               <p className="staged-review-status-hint">{t(`staged.status_hint.${item.status}`)}</p>
             )}
             {technical ? renderTechnical(item) : item.action === 'update' && renderChanges(item)}
-            {item.function_origin && (
-              <p className="staged-review-meta">
-                {t('staged.function_origin')}: {item.function_origin.function_id}@
-                {item.function_origin.function_version} · {item.function_origin.run_id}
-              </p>
-            )}
+
             {renderResolution(item)}
           </div>
         )}
@@ -708,12 +709,12 @@ function StagedReviewDialog({
 
   return (
     <>
-      <div className="confirm-dialog-overlay" onClick={busy ? undefined : onClose}>
+      <div className="staged-review-overlay" onClick={busy ? undefined : onClose}>
         <div
           ref={dialogRef}
           className="staged-review-dialog"
           role="dialog"
-          aria-modal="true"
+          aria-modal="false"
           aria-labelledby="staged-review-title"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => {
@@ -768,7 +769,7 @@ function StagedReviewDialog({
                   {t(technical ? 'staged.hide_technical' : 'staged.show_technical')}
                 </button>
               </div>
-              {runs.map(([key, { origin, keys }]) => (
+              {runs.map(([key, { keys }], index) => (
                 <label key={key} className="staged-review-select">
                   <input
                     type="checkbox"
@@ -776,39 +777,58 @@ function StagedReviewDialog({
                     onChange={() => toggleRun(keys)}
                     disabled={busy}
                   />
-                  {t('staged.select_run')}: {origin.function_id}@{origin.function_version} ·{' '}
-                  {origin.run_id}
+                  {t('staged.select_run')} {index + 1}
                 </label>
               ))}
               <div className="staged-review-list">
-                {groupItems(judged).map(([group, members]) => (
-                  <section key={group} className="staged-review-group">
-                    <h4>
-                      {t(`staged.group.${group}`)}{' '}
-                      <span className="staged-review-group-count">{members.length}</span>
-                    </h4>
-                    <ul>{members.map(renderItem)}</ul>
-                  </section>
-                ))}
+                {[
+                  ['conflicts', judged.filter((item) => item.status !== 'clean')],
+                  ...groupItems(judged.filter((item) => item.status === 'clean')),
+                ]
+                  .filter(([, members]) => members.length)
+                  .map(([group, members]) => (
+                    <section key={group} className="staged-review-group">
+                      <h4>
+                        {group === 'conflicts' ? t('staged.conflicts') : t(`staged.group.${group}`)}{' '}
+                        <span className="staged-review-group-count">{members.length}</span>
+                      </h4>
+                      <ul>{members.map(renderItem)}</ul>
+                    </section>
+                  ))}
               </div>
             </>
           )}
           <div className="staged-review-actions">
-            <button
-              type="button"
-              className="confirm-dialog-button danger"
-              onClick={requestDiscard}
-              disabled={busy || liveSelected.size === 0}
-            >
-              {t('staged.discard_selected', { count: liveSelected.size })}
-            </button>
+            <div className="staged-review-discard-menu">
+              <button
+                type="button"
+                className="confirm-dialog-button cancel"
+                aria-expanded={discardMenu}
+                onClick={() => setDiscardMenu(!discardMenu)}
+              >
+                {t('staged.more_actions')}
+              </button>
+              {discardMenu && (
+                <button
+                  type="button"
+                  className="confirm-dialog-button danger"
+                  onClick={() => {
+                    setDiscardMenu(false);
+                    requestDiscard();
+                  }}
+                  disabled={busy || liveSelected.size === 0}
+                >
+                  {t('staged.discard_selected', { count: liveSelected.size })}
+                </button>
+              )}
+            </div>
             <button
               type="button"
               className="confirm-dialog-button cancel"
               onClick={onClose}
               disabled={busy}
             >
-              {t('common.close')}
+              {t('staged.keep_here')}
             </button>
             <button
               type="button"

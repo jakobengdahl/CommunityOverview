@@ -50,6 +50,7 @@ function renderDialog(props = {}) {
   const onRefresh = props.onRefresh || vi.fn(async () => props.items || ITEMS);
   const onMerged = vi.fn();
   const onDiscarded = vi.fn();
+  const onClose = vi.fn();
   const element = (items) => (
     <StagedReviewDialog
       sessionId="1111-2222"
@@ -58,13 +59,19 @@ function renderDialog(props = {}) {
       onRefresh={onRefresh}
       onMerged={onMerged}
       onDiscarded={onDiscarded}
-      onClose={vi.fn()}
+      onClose={onClose}
       graphEntity={props.graphEntity || (() => null)}
       typeLabel={(type) => `type:${type}`}
     />
   );
   const { rerender } = render(element(props.items || ITEMS));
-  return { onRefresh, onMerged, onDiscarded, rerender: (items) => rerender(element(items)) };
+  return {
+    onRefresh,
+    onMerged,
+    onDiscarded,
+    onClose,
+    rerender: (items) => rerender(element(items)),
+  };
 }
 
 function checkbox(key) {
@@ -78,6 +85,17 @@ beforeEach(() => {
 });
 
 describe('StagedReviewDialog', () => {
+  it('lists conflicts first without selecting them and keeps everything on close', () => {
+    const { onClose } = renderDialog();
+    const rows = [...document.querySelectorAll('.staged-review-item')];
+    expect(rows[0]).toBe(screen.getByTestId('staged-item-node:n2'));
+    expect(rows.every((row) => !row.querySelector('input[type="checkbox"]').checked)).toBe(true);
+    fireEvent.click(screen.getByText('staged.keep_here'));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(api.discardStagedChanges).not.toHaveBeenCalled();
+    expect(api.mergeStagedChanges).not.toHaveBeenCalled();
+  });
+
   it('shows base, session and graph values and the status of each entry', () => {
     renderDialog();
     const row = screen.getByTestId('staged-item-node:n2');
@@ -110,9 +128,7 @@ describe('StagedReviewDialog', () => {
     expect(group('edge:e1').querySelector('h4').textContent).toContain(
       'staged.group.new_connections'
     );
-    expect(group('node:n2').querySelector('h4').textContent).toContain(
-      'staged.group.changed_cards'
-    );
+    expect(group('node:n2').querySelector('h4').textContent).toContain('staged.conflicts');
     const title = (key) =>
       screen.getByTestId(`staged-item-${key}`).querySelector('.staged-review-item-name')
         .textContent;
@@ -179,8 +195,6 @@ describe('StagedReviewDialog', () => {
     api.mergeStagedChanges.mockResolvedValue({ merged: [] });
     api.discardStagedChanges.mockResolvedValue({ removed_entries: [] });
     renderDialog({ items });
-    expect(screen.getByTestId('staged-item-node:n1').textContent).toContain('fn@4');
-    expect(screen.getByTestId('staged-item-edge:e1').textContent).toContain('run');
     const run = screen.getByRole('checkbox', { name: /staged.select_run/ });
     fireEvent.click(run);
     expect(checkbox('node:n1').checked).toBe(true);
@@ -192,6 +206,7 @@ describe('StagedReviewDialog', () => {
     fireEvent.click(run);
     if (action === 'merge') fireEvent.click(screen.getByTestId('staged-merge'));
     else {
+      fireEvent.click(screen.getByText('staged.more_actions'));
       fireEvent.click(screen.getByText('staged.discard_selected'));
       fireEvent.click(screen.getByText('staged.discard_confirm'));
     }
@@ -248,6 +263,7 @@ describe('StagedReviewDialog', () => {
   it('does not discard an entry that changed since it was ticked', async () => {
     renderDialog({ onRefresh: vi.fn(async () => [{ ...CREATE, session_seq: 9 }, EDGE, CONFLICT]) });
     fireEvent.click(checkbox('node:n1'));
+    fireEvent.click(screen.getByText('staged.more_actions'));
     fireEvent.click(screen.getByText('staged.discard_selected'));
     fireEvent.click(screen.getByText('staged.discard_confirm'));
     await waitFor(() => expect(screen.getByText('staged.review_drift')).toBeTruthy());
@@ -404,6 +420,7 @@ describe('StagedReviewDialog', () => {
     const versioned = [{ ...CREATE, version: 'tok-1' }, EDGE, CONFLICT];
     const { onRefresh, onDiscarded } = renderDialog({ items: versioned });
     fireEvent.click(checkbox('node:n1'));
+    fireEvent.click(screen.getByText('staged.more_actions'));
     fireEvent.click(screen.getByText('staged.discard_selected'));
     fireEvent.click(screen.getByText('staged.discard_confirm'));
     await waitFor(() => expect(screen.getByText('staged.discard_raced')).toBeTruthy());
@@ -420,6 +437,7 @@ describe('StagedReviewDialog', () => {
     const onRefresh = vi.fn().mockResolvedValueOnce(ITEMS).mockResolvedValueOnce([EDGE, CONFLICT]);
     const { onDiscarded } = renderDialog({ onRefresh });
     fireEvent.click(checkbox('node:n1'));
+    fireEvent.click(screen.getByText('staged.more_actions'));
     fireEvent.click(screen.getByText('staged.discard_selected'));
     fireEvent.click(screen.getByText('staged.discard_confirm'));
     await waitFor(() => expect(screen.getByText('staged.discard_gone')).toBeTruthy());
@@ -436,6 +454,7 @@ describe('StagedReviewDialog', () => {
     fireEvent.click(checkbox('node:n2'));
     expect(checkbox('node:n2').checked).toBe(true);
     // The re-read is not handed back as items here, so the row stays to look at.
+    fireEvent.click(screen.getByText('staged.more_actions'));
     fireEvent.click(screen.getByText('staged.discard_selected'));
     fireEvent.click(screen.getByText('staged.discard_confirm'));
     await waitFor(() => expect(screen.getByText('staged.discard_gone')).toBeTruthy());
@@ -451,6 +470,7 @@ describe('StagedReviewDialog', () => {
       .mockResolvedValueOnce([CREATE, CONFLICT]);
     const { onDiscarded } = renderDialog({ onRefresh });
     fireEvent.click(checkbox('edge:e1'));
+    fireEvent.click(screen.getByText('staged.more_actions'));
     fireEvent.click(screen.getByText('staged.discard_selected'));
     fireEvent.click(screen.getByText('staged.discard_confirm'));
     await waitFor(() => expect(screen.getByText('staged.discard_unknown')).toBeTruthy());
@@ -464,6 +484,7 @@ describe('StagedReviewDialog', () => {
     api.discardStagedChanges.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 502 }));
     const { onRefresh, onDiscarded } = renderDialog();
     fireEvent.click(checkbox('node:n1'));
+    fireEvent.click(screen.getByText('staged.more_actions'));
     fireEvent.click(screen.getByText('staged.discard_selected'));
     fireEvent.click(screen.getByText('staged.discard_confirm'));
     await waitFor(() => expect(screen.getByText('staged.discard_failed')).toBeTruthy());
@@ -475,6 +496,7 @@ describe('StagedReviewDialog', () => {
     const onRefresh = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const { onDiscarded } = renderDialog({ onRefresh });
     fireEvent.click(checkbox('node:n1'));
+    fireEvent.click(screen.getByText('staged.more_actions'));
     fireEvent.click(screen.getByText('staged.discard_selected'));
     fireEvent.click(screen.getByText('staged.discard_confirm'));
     await waitFor(() => expect(screen.getByText('staged.discard_failed')).toBeTruthy());
@@ -487,6 +509,7 @@ describe('StagedReviewDialog', () => {
     const onRefresh = vi.fn().mockResolvedValueOnce(ITEMS).mockResolvedValueOnce(null);
     const { onDiscarded } = renderDialog({ onRefresh });
     fireEvent.click(checkbox('node:n1'));
+    fireEvent.click(screen.getByText('staged.more_actions'));
     fireEvent.click(screen.getByText('staged.discard_selected'));
     fireEvent.click(screen.getByText('staged.discard_confirm'));
     await waitFor(() => expect(screen.getByText('staged.discard_unknown')).toBeTruthy());
@@ -652,6 +675,7 @@ describe('StagedReviewDialog', () => {
     api.discardStagedChanges.mockResolvedValue({ removed_entries: [['node', 'n2']] });
     const { onDiscarded } = renderDialog();
     fireEvent.click(checkbox('node:n2'));
+    fireEvent.click(screen.getByText('staged.more_actions'));
     fireEvent.click(screen.getByText('staged.discard_selected'));
     expect(api.discardStagedChanges).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('staged.discard_confirm'));

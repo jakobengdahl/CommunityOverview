@@ -1,10 +1,22 @@
+.staged-review-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+
 .staged-review-dialog {
   background: var(--co-surface-raised);
-  border: 2px dashed var(--co-staged);
+  border: 1px solid var(--co-staged);
   border-radius: var(--co-radius-dialog);
-  width: 760px;
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  pointer-events: auto;
+  width: 620px;
   max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 48px);
+  max-height: calc(100vh - 32px);
   display: flex;
   flex-direction: column;
   outline: none;
@@ -295,4 +307,16 @@
   color: var(--co-staged);
   cursor: pointer;
   font-size: 12px;
+}
+
+.staged-review-discard-menu {
+  position: relative;
+  margin-right: auto;
+}
+
+.staged-review-discard-menu .danger {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  white-space: nowrap;
 }

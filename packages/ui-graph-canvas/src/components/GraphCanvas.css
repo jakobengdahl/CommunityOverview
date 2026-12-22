@@ -1243,3 +1243,9 @@ body.graph-suppress-selection * {
     background: var(--co-shade-6, rgba(0, 0, 0, 0.06));
   }
 }
+
+.session-layer-edge-sheet {
+  stroke: var(--co-staged, #f0b429);
+  stroke-width: 2;
+  pointer-events: none;
+}

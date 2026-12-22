@@ -294,7 +294,7 @@ describe('merge ids', () => {
 });
 
 describe('display helpers', () => {
-  it('names an entry from the diff, then the graph, and an endpoint by its id only when neither knows it', () => {
+  it('names an entry from the diff, then the graph, and uses a placeholder when neither knows an endpoint', () => {
     const graph = {
       'node:n2': { name: 'In graph', type: 'Actor' },
       'edge:e2': { source: 'n2', target: 'n1', type: 'RELATES_TO', label: 'funds' },
@@ -315,7 +315,7 @@ describe('display helpers', () => {
     expect(describeEntry(created, items, graphEntity)).toEqual({
       source: 'New one',
       relationship: 'PRODUCES',
-      target: 'gone',
+      target: '?',
       id: null,
     });
     // An update holds only what changed; the rest comes from the graph.
@@ -331,15 +331,15 @@ describe('display helpers', () => {
       id: null,
     });
     // A clean delete of an edge gone from the graph has an empty diff; it
-    // still names the connection by its id.
+    // still uses placeholders.
     const goneDelete = { ...edge({}), entity_id: 'e7', action: 'delete' };
     expect(describeEntry(goneDelete, items, graphEntity)).toEqual({
       source: '?',
       relationship: null,
       target: '?',
-      id: 'e7',
+      id: null,
     });
-    expect(entryLabel(goneDelete, items, graphEntity)).toBe('? → ? (e7)');
+    expect(entryLabel(goneDelete, items, graphEntity)).toBe('? → ?');
   });
 
   it('groups and counts entries by what they do, and counts every non-clean status as needing a decision', () => {
