@@ -57,7 +57,8 @@ instance talks to:
 - The web app and widget rendering graph content (stored XSS), and the widget
   being embedded on third-party pages.
 - The OAuth gateway: the authorization-code / PKCE flow, redirect-URI checks,
-  issued JWTs, the user allow-list, and header forwarding to the upstream core.
+  including the opt-in constrained ChatGPT connector callback pattern, issued JWTs,
+  the user allow-list, and header forwarding to the upstream core.
 
 ## In scope, by priority
 

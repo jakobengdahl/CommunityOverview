@@ -312,7 +312,14 @@ function MobileShell({
         }
       >
         {surface.isOpen('search') && (
-          <FloatingSearch variant="sheet" onTeleport={onTeleportToSourceGraph} />
+          <FloatingSearch
+            variant="sheet"
+            onTeleport={onTeleportToSourceGraph}
+            onCreateNode={(type, name) => {
+              surface.close();
+              onCreateNodeForType(type, name);
+            }}
+          />
         )}
         {surface.isOpen('create') && (
           <FloatingToolbar

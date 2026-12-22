@@ -254,3 +254,9 @@
   color: var(--co-text);
   cursor: pointer;
 }
+
+.floating-search-group {
+  padding: 8px 12px;
+  color: var(--co-text-muted);
+  font-size: 0.75rem;
+}

@@ -134,7 +134,10 @@
     "pending_action_failed": "Åtgärden misslyckades: {message}",
     "pending_action_failed_no_reason": "Åtgärden misslyckades.",
     "pending_action_view_title": "Ersätta allt i vyn?",
-    "pending_action_view_notice": "Assistenten vill rensa eller ersätta allt i din vy. Inget ändras förrän du bekräftar."
+    "pending_action_view_notice": "Assistenten vill rensa eller ersätta allt i din vy. Inget ändras förrän du bekräftar.",
+    "suggestion_1": "Sammanfatta grafen",
+    "suggestion_2": "Vad kan jag utforska?",
+    "suggestion_3": "Hjälp mig hitta samband"
   },
   "detail": {
     "copy_link": "Kopiera länk till kortet",
@@ -638,7 +641,8 @@
   "experts": {
     "title": "Expert-agenter",
     "toggle_panel": "Lägg till eller ta bort expert-agenter",
-    "close": "Stäng expertpanelen"
+    "close": "Stäng expertpanelen",
+    "add": "Expert"
   },
   "node_link": {
     "not_found": "Kortet hittades inte.",
@@ -1003,7 +1007,13 @@
     "local_graph": "Lokal",
     "in_view_badge": "i vyn",
     "no_close_matches": "Inga nära träffar — prova ett bredare ord eller fråga assistenten",
-    "search_failed": "Sökningen misslyckades — försök igen"
+    "search_failed": "Sökningen misslyckades — försök igen",
+    "on_canvas": "På duken",
+    "in_graph": "I grafen",
+    "create": "Skapa nod",
+    "ask": "Fråga assistenten",
+    "choose_type": "Välj nodtyp",
+    "no_close_matches_without_assistant": "Inga nära träffar — prova en bredare sökning"
   },
   "mobile_nav": {
     "bottom_nav": "Appnavigering",
@@ -1377,7 +1387,12 @@
     "group_annotate": "Anteckna",
     "group_experts": "Expertagenter",
     "group_templates": "Mallar",
-    "group_other": "Övrigt"
+    "group_other": "Övrigt",
+    "mode": "Inmatningsläge",
+    "ask": "Fråga",
+    "command": "Kommando",
+    "run": "Kör",
+    "ask_instead": "Fråga assistenten i stället"
   },
   "template": {
     "insert_command": "Infoga mall: {name}",

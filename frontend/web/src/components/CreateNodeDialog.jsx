@@ -74,7 +74,7 @@ function conventionTexts(t, entry) {
   return [...authored, ...generated].slice(0, MAX_HINTS);
 }
 
-function CreateNodeDialog({ nodeType, onClose, onSave }) {
+function CreateNodeDialog({ nodeType, initialName = '', onClose, onSave }) {
   const { t } = useI18n();
   const { getNodeColor, getNodeTypeConfig } = useGraphStore();
   const color = getNodeColor(nodeType);
@@ -82,7 +82,7 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
   const extraFields = (typeConfig?.fields || []).filter((f) => !BASE_FIELDS.has(f));
 
   const [formData, setFormData] = useState({
-    name: '',
+    name: initialName,
     description: '',
     summary: '',
     tags: '',

@@ -6,6 +6,8 @@ import {
   XCircleFill,
   Robot,
   Mortarboard,
+  ChatSquare,
+  Plus,
 } from 'react-bootstrap-icons';
 import useGraphStore, { isStaleSessionEpoch } from '../store/graphStore';
 import { expectAddedCards } from '../utils/cardPlacement';
@@ -867,6 +869,21 @@ function ChatPanel({
       )}
 
       <div className="chat-messages">
+        {!chatMessages.some(
+          (m) => m.id !== 'welcome' && !m.expertJoinNotification && !m.historyOnly
+        ) && (
+          <div className="chat-suggestions">
+            {[1, 2, 3].map((number) => (
+              <button
+                key={number}
+                type="button"
+                onClick={() => setInputValue(t(`chat.suggestion_${number}`))}
+              >
+                {t(`chat.suggestion_${number}`)}
+              </button>
+            ))}
+          </div>
+        )}
         {chatMessages
           .filter((m) => !m.expertJoinNotification && !m.historyOnly)
           .map((msg, idx) => (
@@ -1163,31 +1180,38 @@ function ChatPanel({
           disabled={isProcessing}
         />
 
-        {activeExperts.length > 0 && (
-          <div className="active-experts-indicator">
-            <Robot size={11} className="active-experts-icon" />
-            <span className="active-experts-label">
-              {activeExperts.map((id) => {
-                const agent = availableExperts.find((a) => a.id === id);
-                if (!agent) return null;
-                const name = language === 'sv' ? agent.name : agent.name_en || agent.name;
-                return (
-                  <span
-                    key={id}
-                    className="active-expert-chip"
-                    style={{ borderColor: agent.color }}
-                  >
-                    <span className="active-expert-dot" style={{ backgroundColor: agent.color }} />
-                    {name}
-                  </span>
-                );
-              })}
-            </span>
+        {availableExperts.length > 0 && (
+          <div className="expert-row">
+            {activeExperts.length > 0 && (
+              <div className="active-experts-indicator">
+                <Robot size={11} className="active-experts-icon" />
+                <span className="active-experts-label">
+                  {activeExperts.map((id) => {
+                    const agent = availableExperts.find((a) => a.id === id);
+                    if (!agent) return null;
+                    const name = language === 'sv' ? agent.name : agent.name_en || agent.name;
+                    return (
+                      <span
+                        key={id}
+                        className="active-expert-chip"
+                        style={{ borderColor: agent.color }}
+                      >
+                        <span
+                          className="active-expert-dot"
+                          style={{ backgroundColor: agent.color }}
+                        />
+                        {name}
+                      </span>
+                    );
+                  })}
+                </span>
+              </div>
+            )}
+
+            <ExpertAgentSelector disabled={isProcessing} />
           </div>
         )}
-
         <div className="button-row">
-          <ExpertAgentSelector disabled={isProcessing} />
           {modelProfiles.length > 0 && (
             <select
               className="model-profile-select"
@@ -1230,7 +1254,8 @@ function ChatPanel({
             disabled={isProcessing}
             title={t('chat.new_conversation_tooltip')}
           >
-            {t('chat.new_conversation')}
+            <ChatSquare size={16} aria-hidden="true" />
+            <Plus size={12} aria-hidden="true" /> {t('chat.new_conversation')}
           </button>
           <button
             className="chat-send-button"
@@ -1239,7 +1264,11 @@ function ChatPanel({
             onClick={() => composerRef.current.submit()}
             disabled={(!inputValue.trim() && !uploadedFile) || isProcessing}
           >
-            {isProcessing ? t('chat.processing') : t('chat.send')}
+            {isProcessing
+              ? t('chat.processing')
+              : inputValue.startsWith('/')
+                ? t('command_box.run')
+                : t('chat.send')}
           </button>
         </div>
       </div>

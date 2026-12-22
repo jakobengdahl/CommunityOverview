@@ -111,7 +111,7 @@
     "selected_nodes": "{count} nodes selected",
     "selected_nodes_one": "{count} node selected",
     "minimize": "Minimize",
-    "new_conversation": "New conversation",
+    "new_conversation": "New chat",
     "new_conversation_tooltip": "Start a new conversation; earlier messages and file content are no longer sent",
     "clear_selection": "Clear selection",
     "placeholder_with_selection": "Ask a question about the selected nodes...",
@@ -134,7 +134,10 @@
     "pending_action_failed": "The action failed: {message}",
     "pending_action_failed_no_reason": "The action failed.",
     "pending_action_view_title": "Replace everything in the view?",
-    "pending_action_view_notice": "The assistant wants to clear or replace everything in your view. Nothing changes until you confirm."
+    "pending_action_view_notice": "The assistant wants to clear or replace everything in your view. Nothing changes until you confirm.",
+    "suggestion_1": "Summarize this graph",
+    "suggestion_2": "What should I explore?",
+    "suggestion_3": "Help me find connections"
   },
   "detail": {
     "copy_link": "Copy link to this card",
@@ -638,7 +641,8 @@
   "experts": {
     "title": "Expert Agents",
     "toggle_panel": "Add or remove expert agents",
-    "close": "Close experts panel"
+    "close": "Close experts panel",
+    "add": "Expert"
   },
   "node_link": {
     "not_found": "Card not found.",
@@ -1003,7 +1007,13 @@
     "local_graph": "Local",
     "in_view_badge": "in view",
     "no_close_matches": "No close matches — try a broader term or ask the assistant",
-    "search_failed": "Search failed — try again"
+    "search_failed": "Search failed — try again",
+    "on_canvas": "On the canvas",
+    "in_graph": "In the graph",
+    "create": "Create node",
+    "ask": "Ask the assistant",
+    "choose_type": "Choose a node type",
+    "no_close_matches_without_assistant": "No close matches — try a broader term"
   },
   "mobile_nav": {
     "bottom_nav": "App navigation",
@@ -1377,7 +1387,12 @@
     "group_annotate": "Annotate",
     "group_experts": "Expert agents",
     "group_templates": "Templates",
-    "group_other": "Other"
+    "group_other": "Other",
+    "mode": "Input mode",
+    "ask": "Ask",
+    "command": "Command",
+    "run": "Run",
+    "ask_instead": "Ask the assistant instead"
   },
   "template": {
     "insert_command": "Insert template: {name}",
