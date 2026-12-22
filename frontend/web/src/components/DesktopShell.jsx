@@ -102,7 +102,7 @@ function DesktopShell({
       />
       {!hideClassicSurfaces && (
         <>
-          <FloatingSearch onTeleport={onTeleportToSourceGraph} />
+          <FloatingSearch onTeleport={onTeleportToSourceGraph} onCreateNode={onCreateNodeForType} />
           <FloatingToolbar
             annotationContainerRef={annotationContainerRef}
             showMarkupTab={showMarkupTab}

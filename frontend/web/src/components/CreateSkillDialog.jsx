@@ -2,12 +2,18 @@ import { useState, useEffect, useId } from 'react';
 import { useI18n } from '../i18n';
 import './CreateSubscriptionDialog.css';
 
-export default function CreateSkillDialog({ nodeType = 'Skill', onClose, onSave, initialData }) {
+export default function CreateSkillDialog({
+  nodeType = 'Skill',
+  onClose,
+  onSave,
+  initialData,
+  initialName = '',
+}) {
   const titleId = useId();
   const { t } = useI18n();
   const isEditing = !!initialData;
 
-  const [name, setName] = useState('');
+  const [name, setName] = useState(initialName);
   const [description, setDescription] = useState('');
   const [aliases, setAliases] = useState('');
   const [whenToUse, setWhenToUse] = useState('');

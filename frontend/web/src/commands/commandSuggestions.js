@@ -24,14 +24,13 @@ const NO_MATCH = -1;
 const KIND_ORDER = { node: 0, nodeType: 1, template: 2, command: 0 };
 
 /**
- * Splits input into the command box's modes: `command` when the first
- * non-whitespace character is `/` (bare `/` lists every command), `find` when
+ * Splits input into the command box's modes: `command` when the first character is `/` (bare `/` lists every command), `find` when
  * that `/` starts one of `findKeywords` followed by whitespace (the node search
  * `/find <text>`), `plain` from two non-whitespace characters, otherwise `idle`.
  */
 export function parseCommandInput(text, findKeywords = []) {
   const value = text || '';
-  const leading = value.trimStart();
+  const leading = value;
   if (leading.startsWith('/')) {
     const find = /^(\S+)\s+([\s\S]*)$/.exec(leading.slice(1));
     if (find && findKeywords.includes(find[1].toLowerCase())) {
