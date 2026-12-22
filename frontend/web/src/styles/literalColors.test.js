@@ -295,6 +295,7 @@ describe('check_literal_colors', () => {
       '<circle fill="lime" stroke={red} />;',
       'const m = `color-mix(in srgb, ${accent} 85%, black)`;',
       "const t = { type: 'field', area: 'canvas' }; d3.color(x);",
+      '<input accept="image/*" style={{ color: \'#abc\' }} />{/* note */}',
     ].join('\n');
     expect(findLiteralColors(js, 'js')).toEqual([
       { line: 2, literal: 'black' },
@@ -302,6 +303,15 @@ describe('check_literal_colors', () => {
       { line: 3, literal: 'red' },
       { line: 4, literal: 'lime' },
       { line: 5, literal: 'black' },
+      { line: 7, literal: '#abc' },
+    ]);
+    const html =
+      '<!-- color: red --><style>\nbody { background: black; outline: 1px solid Canvas }\n</style>' +
+      '<meta name="status-bar" content="black-translucent" /><p style="color: navy">';
+    expect(findLiteralColors(html, 'html')).toEqual([
+      { line: 2, literal: 'black' },
+      { line: 2, literal: 'Canvas' },
+      { line: 3, literal: 'navy' },
     ]);
   });
 

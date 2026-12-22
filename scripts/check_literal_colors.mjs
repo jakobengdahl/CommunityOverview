@@ -110,34 +110,50 @@ const CSS_NAME = nameRegex([...NAMED, ...SYSTEM]);
 // identifiers, never colours, so a colour name counts only inside one.
 const STRING = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
 
-/** Blank out comments, keeping offsets and line numbers. */
+/** Blank out comments, keeping offsets and line numbers; strings are kept whole. */
 function stripComments(text, kind) {
   const blank = (m) => m.replace(/[^\n]/g, ' ');
-  let out = text.replace(/\/\*[\s\S]*?\*\//g, blank);
-  if (kind === 'html') out = out.replace(/<!--[\s\S]*?-->/g, blank);
-  // A // not after a ':' or a quote, so URLs and strings like 'a//b' stay.
-  if (kind === 'js') out = out.replace(/(^|[^:'"`\\/])\/\/.*$/gm, (m, pre) => pre + blank(m.slice(pre.length)));
-  return out;
+  // One left-to-right pass, so a '/*' inside a string (accept="image/*") opens no comment.
+  const comment = ['\\/\\*[\\s\\S]*?\\*\\/'];
+  if (kind === 'html') comment.push('<!--[\\s\\S]*?-->');
+  // A // not after a ':', so a URL outside a string stays.
+  if (kind === 'js') comment.push('(?<![:\\\\/])\\/\\/.*');
+  const token = new RegExp(`(${STRING.source})|${comment.join('|')}`, 'g');
+  return text.replace(token, (m, string) => (string ? m : blank(m)));
+}
+
+/** Colour names in the CSS declaration values of `css`, which starts at `offset`. */
+function cssValues(css, offset) {
+  return [...css.matchAll(CSS_VALUE)].map((m) => ({
+    index: offset + m.index + m[0].length - m[1].length,
+    text: m[1],
+    names: CSS_NAME,
+  }));
 }
 
 /** Literal colours in one file's text: [{ line, literal }]. */
 export function findLiteralColors(text, kind) {
   const code = stripComments(text, kind);
-  const hits = [];
-  const add = (index, literal) => hits.push({ index, literal });
+  const hits = new Map();
+  const add = (index, literal) => hits.set(index, literal);
   for (const m of code.matchAll(HEX)) add(m.index, m[0]);
   for (const m of code.matchAll(COLOR_FUNCTION)) add(m.index, m[0]);
   const values =
     kind === 'css'
-      ? [...code.matchAll(CSS_VALUE)].map((m) => ({ index: m.index + m[0].length - m[1].length, text: m[1] }))
-      : [...code.matchAll(STRING)].map((m) => ({ index: m.index, text: m[0] }));
-  const names = kind === 'css' ? CSS_NAME : NAME_ONLY;
-  for (const v of values) {
-    for (const m of v.text.matchAll(names)) add(v.index + m.index, m[0]);
+      ? cssValues(code, 0)
+      : [...code.matchAll(STRING)].map((m) => ({ index: m.index, text: m[0], names: NAME_ONLY }));
+  // An HTML <style> block is a stylesheet: names count in its declaration values.
+  if (kind === 'html') {
+    for (const m of code.matchAll(/(<style\b[^>]*>)([\s\S]*?)<\/style>/gi)) {
+      values.push(...cssValues(m[2], m.index + m[1].length));
+    }
   }
-  return hits
-    .sort((a, b) => a.index - b.index)
-    .map(({ index, literal }) => ({ line: code.slice(0, index).split('\n').length, literal }));
+  for (const v of values) {
+    for (const m of v.text.matchAll(v.names)) add(v.index + m.index, m[0]);
+  }
+  return [...hits]
+    .sort((a, b) => a[0] - b[0])
+    .map(([index, literal]) => ({ line: code.slice(0, index).split('\n').length, literal }));
 }
 
 function kindOf(file) {
