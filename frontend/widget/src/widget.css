@@ -3,16 +3,16 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: #1a1a2e;
-  color: #eee;
+  background: var(--co-surface-app, #1a1a2e);
+  color: var(--co-text-bright, #eee);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   position: relative;
 }
 
 .widget-header {
   padding: 12px;
-  background: #16213e;
-  border-bottom: 1px solid #0f3460;
+  background: var(--co-surface-raised, #16213e);
+  border-bottom: 1px solid var(--co-border, #0f3460);
 }
 
 .widget-search {
@@ -23,26 +23,26 @@
 .widget-search input {
   flex: 1;
   padding: 8px 12px;
-  background: #0f3460;
-  border: 1px solid #1a4080;
+  background: var(--co-surface-control, #0f3460);
+  border: 1px solid var(--co-border-strong, #1a4080);
   border-radius: 6px;
-  color: #eee;
+  color: var(--co-text-bright, #eee);
   font-size: 14px;
 }
 
 .widget-search input:focus {
   outline: none;
-  border-color: #e94560;
+  border-color: var(--co-accent, #e94560);
 }
 
 .widget-search input::placeholder {
-  color: #666;
+  color: var(--co-text-disabled, #666);
 }
 
 .widget-search button {
   padding: 8px 16px;
-  background: #e94560;
-  color: white;
+  background: var(--co-accent, #e94560);
+  color: var(--co-accent-contrast, white);
   border: none;
   border-radius: 6px;
   font-size: 14px;
@@ -52,7 +52,7 @@
 }
 
 .widget-search button:hover:not(:disabled) {
-  background: #d63850;
+  background: var(--co-accent-hover, #d63850);
 }
 
 .widget-search button:disabled {
@@ -76,17 +76,17 @@
 }
 
 .widget-error h3 {
-  color: #e94560;
+  color: var(--co-danger, #e94560);
   margin-bottom: 16px;
 }
 
 .widget-error p {
-  color: #999;
+  color: var(--co-text-dim, #999);
   margin: 8px 0;
 }
 
 .widget-error code {
-  background: #0f3460;
+  background: var(--co-surface-control, #0f3460);
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 0.9em;
@@ -97,16 +97,16 @@
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
-  background: rgba(233, 69, 96, 0.2);
-  border: 1px solid #e94560;
-  color: #e94560;
+  background: var(--co-danger-a20, rgba(233, 69, 96, 0.2));
+  border: 1px solid var(--co-danger, #e94560);
+  color: var(--co-danger, #e94560);
   font-size: 14px;
 }
 
 .widget-error-banner button {
   background: transparent;
   border: none;
-  color: #e94560;
+  color: var(--co-danger, #e94560);
   font-size: 18px;
   cursor: pointer;
   padding: 0;
@@ -117,7 +117,7 @@
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  background: rgba(22, 33, 62, 0.9);
+  background: var(--co-surface-floating, rgba(22, 33, 62, 0.9));
   padding: 16px 24px;
   border-radius: 8px;
   font-size: 14px;

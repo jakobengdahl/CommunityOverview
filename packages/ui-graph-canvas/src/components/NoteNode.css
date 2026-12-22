@@ -2,11 +2,11 @@
   width: 100%;
   height: 100%;
   border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 8px var(--co-shade-35, rgba(0, 0, 0, 0.35));
   padding: 10px 12px;
   box-sizing: border-box;
   overflow: hidden;
-  color: #1a1a1a;
+  color: var(--co-gray-10, #1a1a1a);
   font-size: 13px;
   line-height: 1.4;
 }
@@ -29,7 +29,7 @@
   border: none;
   background: transparent;
   resize: none;
-  color: #1a1a1a;
+  color: var(--co-gray-10, #1a1a1a);
   font-family: inherit;
   font-size: 13px;
   line-height: 1.4;
@@ -41,11 +41,11 @@
 
 .graph-annotation-context-menu {
   position: fixed;
-  background: #2a2a2a;
-  border: 1px solid #444;
+  background: var(--co-surface-raised, #2a2a2a);
+  border: 1px solid var(--co-border, #444);
   border-radius: 8px;
   padding: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 4px 12px var(--co-shade-50, rgba(0, 0, 0, 0.5));
   z-index: 1000;
   min-width: 150px;
 }
@@ -71,10 +71,10 @@
 
 .graph-annotation-context-menu .context-menu-title {
   font-size: 12px;
-  color: #999;
+  color: var(--co-text-dim, #999);
   margin-bottom: 8px;
   padding-bottom: 4px;
-  border-bottom: 1px solid #444;
+  border-bottom: 1px solid var(--co-border, #444);
 }
 
 .graph-annotation-context-menu .context-menu-colors {
@@ -93,14 +93,14 @@
      '#111827' or the generic annotation's '#0f172a') stays distinguishable
      against this menu's own dark background (#2a2a2a above) instead of
      nearly disappearing until hovered. */
-  border: 2px solid rgba(255, 255, 255, 0.3);
+  border: 2px solid var(--co-tint-30, rgba(255, 255, 255, 0.3));
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .graph-annotation-context-menu .color-button:hover {
   transform: scale(1.1);
-  border-color: white;
+  border-color: var(--co-gray-100, white);
 }
 
 /* Marks which swatch is the annotation's current colour (ArrowNode,
@@ -109,7 +109,7 @@
    mirroring the `.size-button.active`/`.shape-picker-button.active`
    convention those already use. */
 .graph-annotation-context-menu .color-button.active {
-  border-color: white;
+  border-color: var(--co-gray-100, white);
 }
 
 .graph-annotation-context-menu .context-menu-toggle {
@@ -119,8 +119,8 @@
   align-items: center;
   gap: 12px;
   background: transparent;
-  border: 1px solid #444;
-  color: #e6edf3;
+  border: 1px solid var(--co-border, #444);
+  color: var(--co-slate-93, #e6edf3);
   padding: 6px 12px;
   border-radius: 4px;
   cursor: pointer;
@@ -130,8 +130,8 @@
 }
 
 .graph-annotation-context-menu .context-menu-toggle:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
 
 .graph-annotation-context-menu .context-menu-sizes {
@@ -143,8 +143,8 @@
 .graph-annotation-context-menu .size-button {
   flex: 1;
   background: transparent;
-  border: 1px solid #444;
-  color: #e6edf3;
+  border: 1px solid var(--co-border, #444);
+  color: var(--co-slate-93, #e6edf3);
   border-radius: 4px;
   cursor: pointer;
   padding: 4px 0;
@@ -152,20 +152,20 @@
 }
 
 .graph-annotation-context-menu .size-button:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
 
 .graph-annotation-context-menu .size-button.active {
-  border-color: #60a5fa;
-  color: #60a5fa;
+  border-color: var(--co-sky-68, #60a5fa);
+  color: var(--co-sky-68, #60a5fa);
 }
 
 .graph-annotation-context-menu .context-menu-delete {
   width: 100%;
   background: transparent;
-  border: 1px solid #ef4444;
-  color: #ef4444;
+  border: 1px solid var(--co-danger, #ef4444);
+  color: var(--co-danger, #ef4444);
   padding: 6px 12px;
   border-radius: 4px;
   cursor: pointer;
@@ -174,15 +174,15 @@
 }
 
 .graph-annotation-context-menu .context-menu-delete:hover {
-  background: #ef4444;
-  color: white;
+  background: var(--co-danger, #ef4444);
+  color: var(--co-text-strong, white);
 }
 
 .graph-annotation-context-menu .context-menu-unlock {
   width: 100%;
   background: transparent;
-  border: 1px solid #60a5fa;
-  color: #60a5fa;
+  border: 1px solid var(--co-sky-68, #60a5fa);
+  color: var(--co-sky-68, #60a5fa);
   padding: 6px 12px;
   border-radius: 4px;
   cursor: pointer;
@@ -191,8 +191,8 @@
 }
 
 .graph-annotation-context-menu .context-menu-unlock:hover {
-  background: #60a5fa;
-  color: white;
+  background: var(--co-sky-68, #60a5fa);
+  color: var(--co-text-strong, white);
 }
 
 .graph-annotation-context-menu .context-menu-shapes {
@@ -207,7 +207,7 @@
   align-items: center;
   justify-content: center;
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--co-border, #444);
   border-radius: 4px;
   cursor: pointer;
   padding: 6px;
@@ -215,19 +215,19 @@
 }
 
 .graph-annotation-context-menu .shape-picker-button:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
 
 .graph-annotation-context-menu .shape-picker-button.active {
-  border-color: #60a5fa;
+  border-color: var(--co-sky-68, #60a5fa);
 }
 
 .graph-annotation-context-menu .shape-picker-swatch {
   display: block;
   width: 18px;
   height: 18px;
-  background: #94a3b8;
+  background: var(--co-slate-65, #94a3b8);
 }
 
 /* Nine-position alignment picker (task-annotation-text-alignment-and-font) —
@@ -247,7 +247,7 @@
   width: 100%;
   height: 24px;
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--co-border, #444);
   border-radius: 4px;
   cursor: pointer;
   padding: 3px;
@@ -255,12 +255,12 @@
 }
 
 .graph-annotation-context-menu .align-picker-button:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
 
 .graph-annotation-context-menu .align-picker-button.active {
-  border-color: #60a5fa;
+  border-color: var(--co-sky-68, #60a5fa);
 }
 
 /* The compact property bar (task-annotation-compact-property-bar). The menu
@@ -320,7 +320,7 @@
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: #e6edf3;
+  color: var(--co-slate-93, #e6edf3);
   font-size: 21px;
   line-height: 1;
   cursor: pointer;
@@ -328,13 +328,13 @@
 
 .annotation-menu-group-trigger:hover,
 .annotation-menu-group-trigger:focus-visible {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
 
 .annotation-menu-group-trigger.open {
-  border-color: #60a5fa;
-  background: #1e293b;
+  border-color: var(--co-sky-68, #60a5fa);
+  background: var(--co-slate-17, #1e293b);
 }
 
 .annotation-menu-group-glyph {
@@ -353,14 +353,26 @@
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 1px solid rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--co-shade-60, rgba(0, 0, 0, 0.6));
   border-radius: 3px;
 }
 
 .annotation-menu-group-swatch--transparent {
   background-image:
-    linear-gradient(45deg, #666 25%, transparent 25%, transparent 75%, #666 75%),
-    linear-gradient(45deg, #666 25%, transparent 25%, transparent 75%, #666 75%);
+    linear-gradient(
+      45deg,
+      var(--co-gray-40, #666) 25%,
+      transparent 25%,
+      transparent 75%,
+      var(--co-gray-40, #666) 75%
+    ),
+    linear-gradient(
+      45deg,
+      var(--co-gray-40, #666) 25%,
+      transparent 25%,
+      transparent 75%,
+      var(--co-gray-40, #666) 75%
+    );
   background-size: 8px 8px;
   background-position:
     0 0,
@@ -383,10 +395,10 @@
   max-height: 60vh;
   overflow-y: auto;
   padding: 8px;
-  border: 1px solid #444;
+  border: 1px solid var(--co-border, #444);
   border-radius: 8px;
-  background: #2a2a2a;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  background: var(--co-surface-raised, #2a2a2a);
+  box-shadow: 0 4px 12px var(--co-shade-50, rgba(0, 0, 0, 0.5));
 }
 
 /* In the mobile sheet the bar is the first content of a scrolling container,
@@ -434,7 +446,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #e6edf3;
+  background: var(--co-slate-93, #e6edf3);
 }
 
 /* Font-family picker (task-annotation-text-alignment-and-font) — a 2-column
@@ -453,8 +465,8 @@
 
 .graph-annotation-context-menu .font-button {
   background: transparent;
-  border: 1px solid #444;
-  color: #e6edf3;
+  border: 1px solid var(--co-border, #444);
+  color: var(--co-slate-93, #e6edf3);
   border-radius: 4px;
   cursor: pointer;
   padding: 4px 0;
@@ -463,13 +475,13 @@
 }
 
 .graph-annotation-context-menu .font-button:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
 
 .graph-annotation-context-menu .font-button.active {
-  border-color: #60a5fa;
-  color: #60a5fa;
+  border-color: var(--co-sky-68, #60a5fa);
+  color: var(--co-sky-68, #60a5fa);
 }
 
 /* The icon picker's vocabulary is much larger than the shape picker's six
@@ -491,9 +503,9 @@
   width: 26px;
   height: 26px;
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--co-border, #444);
   border-radius: 4px;
-  color: #e6edf3;
+  color: var(--co-slate-93, #e6edf3);
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
@@ -502,13 +514,13 @@
 }
 
 .graph-annotation-context-menu .icon-picker-button:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
 
 .graph-annotation-context-menu .icon-picker-button.active {
-  border-color: #60a5fa;
-  color: #60a5fa;
+  border-color: var(--co-sky-68, #60a5fa);
+  color: var(--co-sky-68, #60a5fa);
 }
 
 .graph-annotation-context-menu .context-menu-rotate {
@@ -520,8 +532,8 @@
 .graph-annotation-context-menu .rotate-button {
   flex: 1;
   background: transparent;
-  border: 1px solid #444;
-  color: #e6edf3;
+  border: 1px solid var(--co-border, #444);
+  color: var(--co-slate-93, #e6edf3);
   border-radius: 4px;
   cursor: pointer;
   padding: 4px 0;
@@ -530,8 +542,8 @@
 }
 
 .graph-annotation-context-menu .rotate-button:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
 
 .graph-annotation-context-menu .rotate-button.rotate-reset {
@@ -557,8 +569,8 @@
 .graph-annotation-context-menu .layer-button {
   flex: 1;
   background: transparent;
-  border: 1px solid #444;
-  color: #e6edf3;
+  border: 1px solid var(--co-border, #444);
+  color: var(--co-slate-93, #e6edf3);
   border-radius: 4px;
   cursor: pointer;
   padding: 4px 0;
@@ -567,8 +579,8 @@
 }
 
 .graph-annotation-context-menu .layer-button:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
 
 /* "Nearby object menu" section (docs/ANNOTATION_CONTRACT.md "Human
@@ -593,10 +605,10 @@
 
 .node-context-menu .context-menu-title {
   font-size: 12px;
-  color: #999;
+  color: var(--co-text-dim, #999);
   margin: 4px 12px 8px;
   padding-bottom: 4px;
-  border-bottom: 1px solid #444;
+  border-bottom: 1px solid var(--co-border, #444);
 }
 
 .graph-annotation-context-menu .context-menu-nearby-button,
@@ -604,8 +616,8 @@
   flex: 1 1 auto;
   width: auto;
   background: transparent;
-  border: 1px solid #444;
-  color: #e6edf3;
+  border: 1px solid var(--co-border, #444);
+  color: var(--co-slate-93, #e6edf3);
   border-radius: 4px;
   cursor: pointer;
   padding: 4px 8px;
@@ -616,6 +628,6 @@
 
 .graph-annotation-context-menu .context-menu-nearby-button:hover,
 .node-context-menu .context-menu-nearby-button:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #666);
+  background: var(--co-surface-control, #333);
 }
