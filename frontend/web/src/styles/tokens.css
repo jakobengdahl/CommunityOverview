@@ -1,7 +1,7 @@
 /*
  * Design tokens for the web UI.
  *
- * The dark palette is the default and the only appearance the UI offers:
+ * The dark palette is the default:
  * flat surfaces, each panel, dialog and menu drawn with an outline instead of
  * a shadow. Tokens are semantic: a component asks for "the text on a raised
  * surface", not for a colour. docs/THEMING.md lists them and explains
@@ -17,10 +17,66 @@
  * are used on (styles/literalColors.test.js); the faint text tokens fall short on
  * --co-surface-button, so text there uses --co-text-soft or stronger.
  *
- * A light system scheme only switches a few base colours in index.css and the
- * canvas package.
  */
+:root[data-appearance='light'] {
+  color-scheme: light;
+  --co-surface-app: #e6f1ec;
+  --co-surface-raised: #fbfefc;
+  --co-surface-menu: #fbfefc;
+  --co-surface-floating: #fbfefc;
+  --co-surface-floating-strong: #fbfefc;
+  --co-surface-drawer: #fbfefc;
+  --co-surface-drawer-strong: #fbfefc;
+  --co-surface-popover: #fbfefc;
+  --co-surface-popover-strong: #fbfefc;
+  --co-surface-dropdown: #fbfefc;
+  --co-surface-dropdown-soft: #fbfefc;
+  --co-surface-control: #f1f8f4;
+  --co-surface-button: #d5e9e0;
+  --co-surface-button-hover: #c4dfd3;
+  --co-surface-hover: rgba(18, 50, 48, 0.1);
+  --co-text-strong: #123230;
+  --co-text-bright: #123230;
+  --co-text: #123230;
+  --co-text-base: #123230;
+  --co-text-soft: #3f6058;
+  --co-text-subtle: #3f6058;
+  --co-text-muted: #3f6058;
+  --co-text-dim: #4f6d65;
+  --co-text-faint: #4f6d65;
+  --co-text-disabled: #718b83;
+  --co-highlight: #3f6058;
+  --co-outline-width: 2px;
+  --co-border: #123230;
+  --co-border-subtle: #78978c;
+  --co-border-strong: #123230;
+  --co-handle: #3f6058;
+  --co-scrollbar: #78978c;
+  --co-accent: #c62650;
+  --co-accent-hover: #a51f42;
+  --co-accent-contrast: #fff6f8;
+  --co-status-contrast: #fff6f8;
+  --co-danger: #a51f31;
+  --co-danger-hover: #8d1929;
+  --co-danger-soft: #a51f31;
+  --co-warning: #805400;
+  --co-success: #16623f;
+  --co-success-hover: #114f32;
+  --co-staged: #805400;
+  --co-staged-surface: #fff1ce;
+  --co-staged-text: #593900;
+}
+
+/* Keep the editor's dark preview independent of the page palette. */
+.graph-card-theme-dark {
+  --co-surface-app: #0b2422;
+  --co-surface-raised: #123230;
+  --co-text: #ecf7f1;
+  --co-text-dim: #86aa9f;
+}
+
 :root {
+  --co-status-contrast: #0b2422;
   /* Surfaces, from the page outwards */
   /* Repeated as a literal in index.html (theme-color) and public/manifest.webmanifest. */
   --co-surface-app: #0b2422;

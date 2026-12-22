@@ -629,3 +629,8 @@
   border-color: var(--co-border-strong, #5d8f85);
   background: var(--co-surface-control, #0e2a28);
 }
+
+:root[data-appearance='light'] .annotation-menu-group-trigger.open {
+  background: var(--co-surface-button, #1b423e);
+  color: var(--co-text, #ecf7f1);
+}

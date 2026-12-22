@@ -475,3 +475,25 @@
     border-left-style: dashed;
   }
 }
+
+:root[data-appearance='light'] .graph-generic-annotation-node.kind-reference,
+:root[data-appearance='light'] .graph-generic-annotation-node.kind-reference.is-broken,
+:root[data-appearance='light'] .graph-heatmap-level {
+  background: var(--co-surface-raised, #123230);
+  border-color: var(--co-border, #35635c);
+  color: var(--co-text, #ecf7f1);
+}
+
+:root[data-appearance='light']
+  .graph-generic-annotation-node.kind-reference.is-broken
+  .graph-reference-detail {
+  color: var(--co-danger, #ff8a8a);
+}
+
+:root[data-appearance='light'] .graph-reference-open:hover {
+  background: var(--co-surface-button-hover, #24524d);
+}
+
+:root[data-appearance='light'] .graph-reference-detail {
+  color: var(--co-text-soft, #b3cfc5);
+}

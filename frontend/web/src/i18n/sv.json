@@ -563,6 +563,10 @@
     "sign_in": "Logga in",
     "hide_classic_surfaces_error": "Inställningen kunde inte sparas. Ditt tidigare val gäller fortfarande.",
     "appearance_section": "Utseende",
+    "color_scheme": "Färgschema",
+    "color_scheme_dark": "Mörkt",
+    "color_scheme_light": "Ljust",
+    "color_scheme_device": "Som enheten",
     "graph_summary": "Grafen har {nodes} noder och {edges} kopplingar",
     "more_types": "och {count} till"
   },
