@@ -763,7 +763,8 @@ describe('GraphCanvas', () => {
     const { rerender } = render(<GraphCanvas {...props} />);
     expect(screen.getByTestId('annotation-toolbox')).toBeInTheDocument();
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
-    const sameType = { name: /select all nodes of the same type/i };
+    // The node menu's Select submenu, always present while the menu is open.
+    const sameType = { name: /^select$/i };
     expect(screen.getByRole('button', sameType)).toBeInTheDocument();
     hoisted.fitView.mockClear();
 
@@ -809,6 +810,7 @@ describe('GraphCanvas', () => {
     render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
 
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
+    fireEvent.click(screen.getByRole('button', { name: /^select$/i }));
     fireEvent.click(screen.getByRole('button', { name: /select all nodes of the same type/i }));
 
     // node-1 is an Actor, so it is selected while the Initiative node-2 is not.
@@ -846,6 +848,7 @@ describe('GraphCanvas', () => {
 
     // Right-clicking the one Actor should still select the other Actor (node-3).
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
+    fireEvent.click(screen.getByRole('button', { name: /^select$/i }));
     fireEvent.click(screen.getByRole('button', { name: /select all nodes of the same type/i }));
 
     expect(hoisted.onNodesChange).toHaveBeenCalledWith(

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { findDateFields } from '../utils/graphLayout';
+import { MenuIcon } from './MenuIcon';
 
 /**
  * Presentational context-menu components for GraphCanvas.
@@ -241,7 +242,7 @@ export function buildContextMenuUrl(urlTemplate, nodeData) {
  * showing the new target's items but never actually opened for it. Collapse
  * whenever the identity changes.
  */
-function Submenu({ label, ariaLabel, items, panelClassName, resetKey }) {
+function Submenu({ label, ariaLabel, icon, items, panelClassName, resetKey }) {
   const [open, setOpen] = useState(false);
   const [flip, setFlip] = useState({ x: false, y: false });
   const triggerRef = useRef(null);
@@ -351,6 +352,7 @@ function Submenu({ label, ariaLabel, items, panelClassName, resetKey }) {
         onClick={() => setOpen((o) => !o)}
         onKeyDown={handleTriggerKeyDown}
       >
+        {icon && <MenuIcon name={icon} />}
         <span>{label}</span>
         <span className="context-submenu-caret" aria-hidden="true">
           ›
@@ -385,8 +387,8 @@ function Submenu({ label, ariaLabel, items, panelClassName, resetKey }) {
                 close();
               }}
             >
-              {item.active ? '✓ ' : ''}
-              {item.label}
+              {item.active && <MenuIcon name="check" />}
+              <span>{item.label}</span>
             </button>
           ))}
         </div>
@@ -395,6 +397,31 @@ function Submenu({ label, ariaLabel, items, panelClassName, resetKey }) {
   );
 }
 
+/**
+ * One quiet row of a menu: an outline icon and a label. `ariaLabel` carries
+ * the full wording when the visible label is the short form.
+ */
+function MenuRow({ icon, label, ariaLabel, title, className, onClick }) {
+  return (
+    <button
+      type="button"
+      data-menu-item="root"
+      className={className}
+      aria-label={ariaLabel}
+      title={title}
+      onClick={onClick}
+    >
+      <MenuIcon name={icon} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+/**
+ * The node menu: up to four common actions as tiles on top, quiet rows below,
+ * Select and Dim folded into submenus, and delete on its own at the bottom, so
+ * the whole menu fits a 720 px high window without scrolling.
+ */
 export function NodeContextMenu({
   onSaveAsTemplate,
   menu,
@@ -427,12 +454,123 @@ export function NodeContextMenu({
 
   if (!menu) return null;
   const nodeId = menu.node.id;
+  const nodeType = menu.node.data?.nodeType || menu.node.data?.type;
   const isNodeDimmed = dimmedNodeIds.includes(nodeId);
   const incidentEdgeIds = graphEdges
     .filter((e) => e.source === nodeId || e.target === nodeId)
     .map((e) => e.id);
   const incidentEdgesDimmed =
     incidentEdgeIds.length > 0 && incidentEdgeIds.every((id) => dimmedEdgeIds.includes(id));
+  const run = (action) => () => {
+    action();
+    onClose();
+  };
+
+  const tiles = [
+    onEdit && {
+      key: 'edit',
+      icon: 'edit',
+      label: cml.edit,
+      onClick: run(() => onEdit(nodeId, menu.node.data)),
+    },
+    onExpand && {
+      key: 'related',
+      icon: 'related',
+      label: cml.related,
+      ariaLabel: cml.expand,
+      onClick: run(() => onExpand(nodeId, menu.node.data)),
+    },
+    onHide && { key: 'hide', icon: 'hide', label: cml.hide, onClick: run(() => onHide(nodeId)) },
+    onCopyLink && {
+      key: 'link',
+      icon: 'link',
+      label: cml.copyLink,
+      ariaLabel: cml.copyNodeLink,
+      onClick: run(() => onCopyLink(nodeId)),
+    },
+  ].filter(Boolean);
+
+  const selectItems = [
+    {
+      key: 'same-type',
+      label: cml.selectSameType,
+      onSelect: () => selectNodesByType([nodeType]),
+    },
+    onSelectRelated && {
+      key: 'related',
+      label: cml.selectRelated,
+      onSelect: () => onSelectRelated(nodeId),
+    },
+  ].filter(Boolean);
+
+  const dimItems = [
+    onDimNodes &&
+      onRestoreNodes && {
+        key: 'node',
+        label: isNodeDimmed ? cml.restoreNode : cml.dimNode,
+        onSelect: run(() => (isNodeDimmed ? onRestoreNodes : onDimNodes)([nodeId])),
+      },
+    onDimEdges &&
+      onRestoreEdges &&
+      incidentEdgeIds.length > 0 && {
+        key: 'edges',
+        label: incidentEdgesDimmed ? cml.restoreIncidentEdges : cml.dimIncidentEdges,
+        onSelect: run(() => (incidentEdgesDimmed ? onRestoreEdges : onDimEdges)(incidentEdgeIds)),
+      },
+  ].filter(Boolean);
+
+  const customItems = (() => {
+    const configured = schema?.node_types?.[nodeType]?.context_menu;
+    if (!Array.isArray(configured) || configured.length === 0) return [];
+    const nodeData = menu.node.data || {};
+    return configured
+      .map((item, idx) => {
+        if (!item?.label || !item?.action) return null;
+        // A configured `icon` is the installation's own choice and is kept;
+        // without one the row uses the menu's outline icons.
+        const content = (fallback) =>
+          item.icon ? (
+            <span className="context-menu-custom-icon" aria-hidden="true">
+              {item.icon}
+            </span>
+          ) : (
+            <MenuIcon name={fallback} />
+          );
+        if (item.action.type === 'open_url') {
+          const url = buildContextMenuUrl(item.action.url, nodeData);
+          if (!url) return null;
+          return (
+            <button
+              key={idx}
+              type="button"
+              data-menu-item="root"
+              onClick={run(() => window.open(url, '_blank', 'noopener,noreferrer'))}
+            >
+              {content('external')}
+              <span>{item.label}</span>
+            </button>
+          );
+        }
+        if (item.action.type === 'callback') {
+          const actionName = item.action.name;
+          if (!actionName || !onContextMenuAction) return null;
+          return (
+            <button
+              key={idx}
+              type="button"
+              data-menu-item="root"
+              onClick={run(() => onContextMenuAction(actionName, nodeId, nodeData))}
+            >
+              {content('action')}
+              <span>{item.label}</span>
+            </button>
+          );
+        }
+        return null;
+      })
+      .filter(Boolean);
+  })();
+
   return (
     <div
       ref={setContainerRef}
@@ -440,213 +578,83 @@ export function NodeContextMenu({
       style={{ left: menu.x, top: menu.y }}
       onKeyDown={handleRootKeyDown}
     >
-      {onSaveAsTemplate && (
-        <button
-          type="button"
-          data-menu-item="root"
-          onClick={() => {
-            onSaveAsTemplate([menu.node]);
-            onClose();
-          }}
-        >
-          {cml.saveAsTemplate}
-        </button>
-      )}
-      {onEdit && (
-        <button
-          type="button"
-          data-menu-item="root"
-          onClick={() => {
-            onEdit(menu.node.id, menu.node.data);
-            onClose();
-          }}
-        >
-          ✏️ {cml.edit}
-        </button>
+      {tiles.length > 0 && (
+        <div className="context-menu-tiles">
+          {tiles.map((tile) => (
+            <button
+              key={tile.key}
+              type="button"
+              data-menu-item="root"
+              className="context-menu-tile"
+              aria-label={tile.ariaLabel}
+              title={tile.ariaLabel}
+              onClick={tile.onClick}
+            >
+              <MenuIcon name={tile.icon} size={18} />
+              <span>{tile.label}</span>
+            </button>
+          ))}
+        </div>
       )}
       {onAppearance && (
-        <button
-          type="button"
-          data-menu-item="root"
-          onClick={() => {
-            onAppearance(menu.node.id);
-            onClose();
-          }}
-        >
-          {cml.appearance}
-        </button>
+        <MenuRow
+          icon="appearance"
+          label={cml.appearance}
+          onClick={run(() => onAppearance(nodeId))}
+        />
       )}
-      {onHide && (
-        <button
-          type="button"
-          data-menu-item="root"
-          onClick={() => {
-            onHide(menu.node.id);
-            onClose();
-          }}
-        >
-          👁️ {cml.hide}
-        </button>
+      {onViewHistory && (
+        <MenuRow
+          icon="history"
+          label={cml.history}
+          ariaLabel={cml.viewHistory}
+          onClick={run(() => onViewHistory(nodeId, menu.node.data))}
+        />
       )}
-      {onDimNodes && onRestoreNodes && (
-        <button
-          type="button"
-          data-menu-item="root"
-          onClick={() => {
-            (isNodeDimmed ? onRestoreNodes : onDimNodes)([nodeId]);
-            onClose();
-          }}
-        >
-          🔅 {isNodeDimmed ? cml.restoreNode : cml.dimNode}
-        </button>
-      )}
-      {onDimEdges && onRestoreEdges && incidentEdgeIds.length > 0 && (
-        <button
-          type="button"
-          data-menu-item="root"
-          onClick={() => {
-            (incidentEdgesDimmed ? onRestoreEdges : onDimEdges)(incidentEdgeIds);
-            onClose();
-          }}
-        >
-          🔅 {incidentEdgesDimmed ? cml.restoreIncidentEdges : cml.dimIncidentEdges}
-        </button>
-      )}
-      {onExpand && (
-        <button
-          type="button"
-          data-menu-item="root"
-          onClick={() => {
-            onExpand(menu.node.id, menu.node.data);
-            onClose();
-          }}
-        >
-          🔍 {cml.expand}
-        </button>
+      {onSaveAsTemplate && (
+        <MenuRow
+          icon="template"
+          label={cml.saveAsTemplate}
+          onClick={run(() => onSaveAsTemplate([menu.node]))}
+        />
       )}
       {/* Offered only for a node another graph owns; the host decides that from
           the node's provenance and passes no handler for a local node. */}
       {onTeleport && (
-        <button
-          type="button"
-          data-menu-item="root"
+        <MenuRow
+          icon="external"
+          label={cml.openInSourceGraph}
           title={cml.openInSourceGraphTooltip}
-          onClick={() => {
-            onTeleport(menu.node.id, menu.node.data);
-            onClose();
-          }}
-        >
-          🛰️ {cml.openInSourceGraph}
-        </button>
+          onClick={run(() => onTeleport(nodeId, menu.node.data))}
+        />
       )}
-      <button
-        type="button"
-        data-menu-item="root"
-        onClick={() => {
-          const nodeType = menu.node.data?.nodeType || menu.node.data?.type;
-          selectNodesByType([nodeType]);
-        }}
-      >
-        🎯 {cml.selectSameType}
-      </button>
-      {onSelectRelated && (
-        <button type="button" data-menu-item="root" onClick={() => onSelectRelated(menu.node.id)}>
-          🕸️ {cml.selectRelated}
-        </button>
+      {customItems}
+      <div className="context-menu-separator"></div>
+      <Submenu
+        label={cml.select}
+        icon="select"
+        items={selectItems}
+        panelClassName="select-list"
+        resetKey={menu}
+      />
+      {dimItems.length > 0 && (
+        <Submenu
+          label={cml.dim}
+          icon="dim"
+          items={dimItems}
+          panelClassName="dim-list"
+          resetKey={menu}
+        />
       )}
-      {onViewHistory && (
-        <button
-          type="button"
-          data-menu-item="root"
-          onClick={() => {
-            onViewHistory(menu.node.id, menu.node.data);
-            onClose();
-          }}
-        >
-          🕘 {cml.viewHistory}
-        </button>
-      )}
-      {onCopyLink && (
-        <button
-          type="button"
-          data-menu-item="root"
-          onClick={() => {
-            onCopyLink(menu.node.id);
-            onClose();
-          }}
-        >
-          🔗 {cml.copyNodeLink}
-        </button>
-      )}
-      {(() => {
-        const nodeType = menu.node.data?.nodeType || menu.node.data?.type;
-        const customItems = schema?.node_types?.[nodeType]?.context_menu;
-        if (!Array.isArray(customItems) || customItems.length === 0) return null;
-        const nodeData = menu.node.data || {};
-        const items = customItems
-          .map((item, idx) => {
-            if (!item?.label || !item?.action) return null;
-            if (item.action.type === 'open_url') {
-              const url = buildContextMenuUrl(item.action.url, nodeData);
-              if (!url) return null;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  data-menu-item="root"
-                  onClick={() => {
-                    window.open(url, '_blank', 'noopener,noreferrer');
-                    onClose();
-                  }}
-                >
-                  {item.icon ? `${item.icon} ` : '🔗 '}
-                  {item.label}
-                </button>
-              );
-            }
-            if (item.action.type === 'callback') {
-              const actionName = item.action.name;
-              if (!actionName || !onContextMenuAction) return null;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  data-menu-item="root"
-                  onClick={() => {
-                    onContextMenuAction(actionName, menu.node.id, nodeData);
-                    onClose();
-                  }}
-                >
-                  {item.icon ? `${item.icon} ` : '⚡ '}
-                  {item.label}
-                </button>
-              );
-            }
-            return null;
-          })
-          .filter(Boolean);
-        if (items.length === 0) return null;
-        return (
-          <>
-            {items}
-            <div className="context-menu-separator"></div>
-          </>
-        );
-      })()}
       {onDelete && (
         <>
           <div className="context-menu-separator"></div>
-          <button
-            type="button"
-            data-menu-item="root"
+          <MenuRow
+            icon="delete"
+            label={cml.deleteFromGraph}
             className="context-menu-danger"
-            onClick={() => {
-              onDelete(menu.node.id);
-              onClose();
-            }}
-          >
-            🗑️ {cml.delete}
-          </button>
+            onClick={run(() => onDelete(nodeId))}
+          />
         </>
       )}
     </div>
@@ -799,7 +807,8 @@ export function MultiNodeContextMenu({
             onClose();
           }}
         >
-          🔍 {cml.showOnly}
+          <MenuIcon name="showOnly" />
+          <span>{cml.showOnly}</span>
         </button>
       )}
       {nodeIds.length > 0 && (
@@ -811,14 +820,16 @@ export function MultiNodeContextMenu({
             selectNodesByType(types);
           }}
         >
-          🎯 {cml.selectSameType}
+          <MenuIcon name="select" />
+          <span>{cml.selectSameType}</span>
         </button>
       )}
       {onOrganize && (
         <>
           <div className="context-menu-separator"></div>
           <Submenu
-            label={`✨ ${cml.organize}`}
+            label={cml.organize}
+            icon="organize"
             ariaLabel={cml.organize}
             items={organizeItems}
             panelClassName="organize-list"
@@ -828,7 +839,8 @@ export function MultiNodeContextMenu({
       )}
       {onAlign && (
         <Submenu
-          label={`📐 ${cml.align}`}
+          label={cml.align}
+          icon="align"
           ariaLabel={cml.align}
           items={alignItems}
           panelClassName="align-list"
@@ -837,7 +849,8 @@ export function MultiNodeContextMenu({
       )}
       {onDistribute && (
         <Submenu
-          label={`↔️ ${cml.distribute}`}
+          label={cml.distribute}
+          icon="distribute"
           ariaLabel={cml.distribute}
           items={distributeItems}
           panelClassName="distribute-list"
@@ -859,7 +872,8 @@ export function MultiNodeContextMenu({
             onClose();
           }}
         >
-          👁️ {cml.hideAll}
+          <MenuIcon name="hide" />
+          <span>{cml.hideAll}</span>
         </button>
       )}
       {onDimNodes && onRestoreNodes && (
@@ -871,7 +885,8 @@ export function MultiNodeContextMenu({
             onClose();
           }}
         >
-          🔅 {allNodesDimmed ? cml.restoreSelected : cml.dimSelected}
+          <MenuIcon name="dim" />
+          <span>{allNodesDimmed ? cml.restoreSelected : cml.dimSelected}</span>
         </button>
       )}
       {onDimEdges && onRestoreEdges && incidentEdgeIds.length > 0 && (
@@ -883,7 +898,8 @@ export function MultiNodeContextMenu({
             onClose();
           }}
         >
-          🔅 {incidentEdgesDimmed ? cml.restoreIncidentEdges : cml.dimIncidentEdges}
+          <MenuIcon name="dim" />
+          <span>{incidentEdgesDimmed ? cml.restoreIncidentEdges : cml.dimIncidentEdges}</span>
         </button>
       )}
       {(onDeleteSelection || onDeleteMultiple || onDelete) && (
@@ -904,7 +920,8 @@ export function MultiNodeContextMenu({
               onClose();
             }}
           >
-            🗑️ {cml.deleteAll}
+            <MenuIcon name="delete" />
+            <span>{cml.deleteAll}</span>
           </button>
         </>
       )}
@@ -1007,7 +1024,8 @@ export function EdgeContextMenu({
             onClose();
           }}
         >
-          ✏️ {cml.edit}
+          <MenuIcon name="edit" />
+          <span>{cml.edit}</span>
         </button>
       )}
       {onHideEdge && (
@@ -1019,7 +1037,8 @@ export function EdgeContextMenu({
             onClose();
           }}
         >
-          👁️ {cml.hide}
+          <MenuIcon name="hide" />
+          <span>{cml.hide}</span>
         </button>
       )}
       {onDimEdges && onRestoreEdges && (
@@ -1031,7 +1050,8 @@ export function EdgeContextMenu({
             onClose();
           }}
         >
-          🔅 {allEdgesDimmed ? cml.restoreEdge : cml.dimEdge}
+          <MenuIcon name="dim" />
+          <span>{allEdgesDimmed ? cml.restoreEdge : cml.dimEdge}</span>
         </button>
       )}
       {onDeleteEdge && (
@@ -1046,7 +1066,8 @@ export function EdgeContextMenu({
               onClose();
             }}
           >
-            🗑️ {cml.delete}
+            <MenuIcon name="delete" />
+            <span>{cml.delete}</span>
           </button>
         </>
       )}
@@ -1073,14 +1094,16 @@ export function PaneContextMenu({ menu, labels: cml, menuRef, createAnnotation }
         data-menu-item="root"
         onClick={() => createAnnotation('note', menu.flowPosition)}
       >
-        📝 {cml.addNote}
+        <MenuIcon name="note" />
+        <span>{cml.addNote}</span>
       </button>
       <button
         type="button"
         data-menu-item="root"
         onClick={() => createAnnotation('arrow', menu.flowPosition)}
       >
-        ➡️ {cml.addArrow}
+        <MenuIcon name="arrow" />
+        <span>{cml.addArrow}</span>
       </button>
     </div>
   );

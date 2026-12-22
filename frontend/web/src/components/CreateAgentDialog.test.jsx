@@ -127,6 +127,10 @@ describe('CreateAgentDialog', () => {
     typeInto(d.mode_label, 'built_in');
     await screen.findByRole('option', { name: 'Helper' });
     expect(global.fetch).toHaveBeenCalledWith('/prefix/agents/modes', expect.anything());
+    const stepNumbers = [...document.querySelectorAll('.agent-step-number')].map(
+      (el) => el.textContent
+    );
+    expect(stepNumbers).toEqual(['1', '2']);
     window.history.replaceState({}, '', '/');
     typeInto(d.built_in_label, 'helper');
     fireEvent.click(screen.getByRole('button', { name: d.submit }));
@@ -279,6 +283,28 @@ describe('CreateAgentDialog', () => {
       />
     );
     expect(screen.getByLabelText(d.secret_ref_label)).toHaveValue('secret://bridge/name');
+  });
+
+  it('shows adding without asking as off, and not switchable, from the start', async () => {
+    render(<CreateAgentDialog onClose={vi.fn()} onSave={vi.fn()} />);
+    await screen.findByRole('checkbox', { name: /GRAPH/ });
+    const autoAdd = screen.getByRole('switch', { name: d.add_without_asking });
+    expect(autoAdd).toHaveAttribute('aria-checked', 'false');
+    expect(autoAdd).toBeDisabled();
+  });
+
+  it('names every helper agent surface a helper agent, in both languages', async () => {
+    const sv = (await import('../i18n/sv.json')).default;
+    for (const [dict, word] of [
+      [en, /helper agent/i],
+      [sv, /hjälpagent/i],
+    ]) {
+      for (const section of ['agent_dialog', 'agent_runs', 'agent_proposals']) {
+        for (const value of Object.values(dict[section])) {
+          if (/\bagent/i.test(value)) expect(value).toMatch(word);
+        }
+      }
+    }
   });
 
   it('titles the dialog for creating, and for editing when given an agent', async () => {

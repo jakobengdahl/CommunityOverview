@@ -7,6 +7,7 @@ import {
   formatValue,
   isUpdate,
 } from '../utils/history';
+import ActivityTimeline from './ActivityTimeline';
 import './HistoryList.css';
 
 /** Map a dotted event type ("node.create") to its i18n key segment. */
@@ -50,70 +51,67 @@ function HistoryDiff({ entry, t }) {
 }
 
 /**
- * One history record: event type, entity, relative + absolute time, origin and
- * an AI badge, plus a diff for updates.
+ * One history record as a timeline item: event type and entity, an AI badge,
+ * relative time (absolute on hover), origin, and a diff for updates. A node
+ * entry the caller can show gets a headline that marks that node.
  */
-function HistoryEntry({ entry, t, language }) {
+function historyItem(entry, { t, language, onSelectNode, canSelectNode }) {
   const eventLabel = t(`history.event.${eventKey(entry.event_type)}`);
   const rel = relativeTime(entry.occurred_at);
   const abs = absoluteTime(entry.occurred_at, language);
   const name = entityName(entry);
+  const selectable =
+    onSelectNode && entry.entity_kind === 'node' && canSelectNode?.(entry.entity_id);
 
-  return (
-    <li className="history-entry">
-      <div className="history-entry-head">
+  return {
+    key: entry.event_id || `${entry.entity_id}-${entry.occurred_at}`,
+    marker: { initial: entry.is_ai_action ? t('history.ai_badge').charAt(0) : '' },
+    headline: (
+      <>
         <span className={`history-event-type history-event-${entry.entity_kind}`}>
           {eventLabel}
-        </span>
+        </span>{' '}
+        {entry.entity_type && <span className="history-entity-type">{entry.entity_type}</span>}{' '}
+        <strong className="history-entity-name" title={entry.entity_id}>
+          {name}
+        </strong>
         {entry.is_ai_action && (
           <span className="history-ai-badge" title={t('history.ai_badge_title')}>
             {t('history.ai_badge')}
           </span>
         )}
-        <time className="history-time" dateTime={entry.occurred_at} title={abs}>
-          {t(rel.key, { count: rel.count })}
-        </time>
-      </div>
-      <div className="history-entry-entity">
-        {entry.entity_type && <span className="history-entity-type">{entry.entity_type}</span>}
-        <span className="history-entity-name" title={entry.entity_id}>
-          {name}
-        </span>
-      </div>
-      {isUpdate(entry) && <HistoryDiff entry={entry} t={t} />}
-      <div className="history-entry-meta">
-        <span className="history-entry-abs">{abs}</span>
+      </>
+    ),
+    time: { iso: entry.occurred_at, rel: t(rel.key, { count: rel.count }), abs },
+    detail: (
+      <>
+        {isUpdate(entry) && <HistoryDiff entry={entry} t={t} />}
         {entry.event_origin && (
           <span className="history-entry-origin">
             {t('history.origin_label', { origin: entry.event_origin })}
           </span>
         )}
-      </div>
-    </li>
-  );
+      </>
+    ),
+    onSelect: selectable ? () => onSelectNode(entry.entity_id) : undefined,
+    selectLabel: selectable ? t('history.mark_node') : undefined,
+  };
 }
 
 /**
- * Read-only list of graph history records. Presentational only — data
- * fetching, pagination and error handling live in the hosting view.
+ * Read-only list of graph history records, on the same timeline as session
+ * activity. Presentational only — data fetching, pagination and error
+ * handling live in the hosting view.
  */
-function HistoryList({ entries }) {
+function HistoryList({ entries, onSelectNode, canSelectNode }) {
   const { t, language } = useI18n();
   if (!entries || entries.length === 0) {
     return <div className="history-empty">{t('history.empty')}</div>;
   }
-  return (
-    <ul className="history-list">
-      {entries.map((entry) => (
-        <HistoryEntry
-          key={entry.event_id || `${entry.entity_id}-${entry.occurred_at}`}
-          entry={entry}
-          t={t}
-          language={language}
-        />
-      ))}
-    </ul>
+  const items = entries.map((entry) =>
+    historyItem(entry, { t, language, onSelectNode, canSelectNode })
   );
+  return <ActivityTimeline items={items} className="history-list" />;
 }
 
 export default HistoryList;
