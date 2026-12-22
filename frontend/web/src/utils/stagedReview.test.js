@@ -315,7 +315,7 @@ describe('display helpers', () => {
     expect(describeEntry(created, items, graphEntity)).toEqual({
       source: 'New one',
       relationship: 'PRODUCES',
-      target: '?',
+      target: '? (gone)',
       id: null,
     });
     // An update holds only what changed; the rest comes from the graph.
@@ -337,9 +337,12 @@ describe('display helpers', () => {
       source: '?',
       relationship: null,
       target: '?',
-      id: null,
+      id: 'e7',
     });
-    expect(entryLabel(goneDelete, items, graphEntity)).toBe('? → ?');
+    expect(entryLabel(goneDelete, items, graphEntity)).toBe('? → ? (e7)');
+    expect(
+      entryLabel({ ...nodeCreate, entity_id: 'missing', fields: {} }, items, graphEntity)
+    ).toBe('? (missing)');
   });
 
   it('groups and counts entries by what they do, and counts every non-clean status as needing a decision', () => {

@@ -190,12 +190,17 @@ describe('StagedReviewDialog', () => {
     const items = [
       { ...CREATE, function_origin: origin },
       { ...EDGE, function_origin: origin },
-      CONFLICT,
+      { ...CONFLICT, function_origin: { ...origin, run_id: 'other' } },
     ];
     api.mergeStagedChanges.mockResolvedValue({ merged: [] });
     api.discardStagedChanges.mockResolvedValue({ removed_entries: [] });
     renderDialog({ items });
-    const run = screen.getByRole('checkbox', { name: /staged.select_run/ });
+    const run = screen.getByRole('checkbox', { name: /staged.select_run: fn · 4 · run/ });
+    expect(
+      screen.getByRole('checkbox', { name: /staged.select_run: fn · 4 · other/ })
+    ).toBeTruthy();
+    expect(screen.getByTestId('staged-item-node:n1').textContent).toContain('fn · 4 · run');
+    expect(screen.getByTestId('staged-item-node:n2').textContent).toContain('fn · 4 · other');
     fireEvent.click(run);
     expect(checkbox('node:n1').checked).toBe(true);
     expect(checkbox('edge:e1').checked).toBe(true);

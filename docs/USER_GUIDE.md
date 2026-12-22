@@ -1517,6 +1517,8 @@ installation uses sign-in.
 
 ---
 
+<a id="53-staged-sessions-review-before-it-reaches-the-graph"></a>
+
 ### 5.3 Session layer
 
 A session layer holds changes in the session, visible to its participants and

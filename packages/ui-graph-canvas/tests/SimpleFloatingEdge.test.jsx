@@ -41,11 +41,18 @@ function renderEdge(props) {
 }
 
 describe('SimpleFloatingEdge', () => {
-  it('draws a second solid path only for a session layer edge', () => {
+  it.each([
+    [HORIZONTAL, 'translate(0 4)'],
+    [{ sx: 0, sy: 0, tx: 0, ty: 100, sourcePos: 'bottom', targetPos: 'top' }, 'translate(-4 0)'],
+  ])('draws a separate second path only for a session layer edge (%j)', (params, transform) => {
+    hoisted.edgeParams = params;
+    hoisted.zoom = EDGE_LABEL_MIN_ZOOM - 0.1;
     const { container, rerender } = render(
       <SimpleFloatingEdge id="e" source="a" target="b" data={{ stagedState: 'created' }} />
     );
-    expect(container.querySelector('.session-layer-edge-sheet')).not.toBeNull();
+    expect(container.querySelector('.session-layer-edge-sheet').getAttribute('transform')).toBe(
+      transform
+    );
     expect(hoisted.baseEdge.style?.strokeDasharray).toBeUndefined();
     rerender(<SimpleFloatingEdge id="e" source="a" target="b" />);
     expect(container.querySelector('.session-layer-edge-sheet')).toBeNull();

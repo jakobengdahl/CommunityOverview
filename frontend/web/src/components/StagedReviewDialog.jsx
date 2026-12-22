@@ -624,6 +624,7 @@ function StagedReviewDialog({
             <span className="staged-review-relationship"> — {entry.relationship}</span>
           )}
           {` → ${entry.target}`}
+          {entry.id && ` (${entry.id})`}
         </>
       );
     }
@@ -660,6 +661,12 @@ function StagedReviewDialog({
           >
             {renderTitle(item)}
           </button>
+          {item.function_origin && (
+            <span className="staged-review-badge">
+              {t('staged.function_origin')}: {item.function_origin.function_id} ·{' '}
+              {item.function_origin.function_version} · {item.function_origin.run_id}
+            </span>
+          )}
           {technical && (
             <>
               <span className="staged-review-badge">{t(`staged.kind.${item.kind}`)}</span>
@@ -769,7 +776,7 @@ function StagedReviewDialog({
                   {t(technical ? 'staged.hide_technical' : 'staged.show_technical')}
                 </button>
               </div>
-              {runs.map(([key, { keys }], index) => (
+              {runs.map(([key, { origin, keys }]) => (
                 <label key={key} className="staged-review-select">
                   <input
                     type="checkbox"
@@ -777,7 +784,8 @@ function StagedReviewDialog({
                     onChange={() => toggleRun(keys)}
                     disabled={busy}
                   />
-                  {t('staged.select_run')} {index + 1}
+                  {t('staged.select_run')}: {origin.function_id} · {origin.function_version} ·{' '}
+                  {origin.run_id}
                 </label>
               ))}
               <div className="staged-review-list">

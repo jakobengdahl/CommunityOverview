@@ -82,6 +82,10 @@ function SimpleFloatingEdge({
     targetY: ty,
   });
 
+  const length = Math.hypot(tx - sx, ty - sy);
+  const sheetX = length ? (-4 * (ty - sy)) / length : 4;
+  const sheetY = length ? (4 * (tx - sx)) / length : 0;
+
   const labelOpacity = resolveEdgeLabelOpacity(edgeStyle?.strokeOpacity);
   // A label that does not fit rests hidden and comes back on hover or
   // selection (GraphCanvas.css), rather than showing a clipped fragment.
@@ -97,7 +101,7 @@ function SimpleFloatingEdge({
         <path
           className="session-layer-edge-sheet"
           d={edgePath}
-          transform="translate(0 4)"
+          transform={`translate(${sheetX} ${sheetY})`}
           fill="none"
         />
       )}
