@@ -8,7 +8,7 @@
 }
 
 .history-empty {
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   font-size: 0.8rem;
   font-style: italic;
   padding: 10px 4px;
@@ -115,7 +115,7 @@
 }
 
 .history-diff-arrow {
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   flex-shrink: 0;
 }
 

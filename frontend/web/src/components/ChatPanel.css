@@ -394,7 +394,7 @@
 .selection-clear-button {
   background: none;
   border: none;
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   cursor: pointer;
   padding: 4px;
   display: flex;

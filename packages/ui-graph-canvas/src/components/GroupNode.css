@@ -55,7 +55,7 @@
 .graph-group-description {
   padding: 8px 12px;
   font-size: 12px;
-  color: var(--co-text-disabled, #5d8f85);
+  color: var(--co-text-faint, #86aa9f);
   line-height: 1.4;
   overflow: auto;
   flex: 1;

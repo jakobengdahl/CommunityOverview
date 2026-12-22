@@ -129,7 +129,7 @@
 .app-notification button {
   background: transparent;
   border: none;
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   font-size: 18px;
   padding: 0;
   line-height: 1;

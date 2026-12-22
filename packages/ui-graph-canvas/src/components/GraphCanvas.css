@@ -439,7 +439,7 @@ body.graph-suppress-selection * {
 .graph-notification button {
   background: transparent;
   border: none;
-  color: var(--co-text-disabled, #5d8f85);
+  color: var(--co-text-faint, #86aa9f);
   cursor: pointer;
   font-size: 18px;
   padding: 0;

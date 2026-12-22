@@ -93,7 +93,7 @@
 .expert-selector-close {
   background: none;
   border: none;
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   cursor: pointer;
   padding: 2px;
   display: flex;

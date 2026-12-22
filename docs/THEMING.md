@@ -92,8 +92,9 @@ Text reaches 4.5:1 on the surface it sits on. `literalColors.test.js` computes
 the WCAG ratio for each text token on each surface it is used on by role, and
 for every stylesheet rule in `frontend/web` and the canvas package that sets a
 text colour, on its own background or on the panel; rules under a light system
-scheme are left out. Disabled text is exempt, as in WCAG; placeholder text is
-not. Initials on a presence dot take `--co-text-on-color` or `--co-text-strong`,
+scheme are left out. Only a disabled control's rule is exempt, as in WCAG;
+`--co-text-disabled` is for those alone, and placeholder, empty-state or
+close-button text takes `--co-text-faint` or stronger. Initials on a presence dot take `--co-text-on-color` or `--co-text-strong`,
 whichever contrasts more with the user's colour. The faint
 text tokens (`--co-text-dim`, `--co-text-faint`) fall short on
 `--co-surface-button` and `--co-surface-hover`; text there uses

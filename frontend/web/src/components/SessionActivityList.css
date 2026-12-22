@@ -1,5 +1,5 @@
 .session-activity-empty {
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   font-size: 0.82rem;
   font-style: italic;
   padding: 10px 4px;

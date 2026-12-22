@@ -173,7 +173,7 @@
 }
 
 .session-drawer-empty {
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   font-size: 0.8rem;
   font-style: italic;
   padding: 8px 10px;

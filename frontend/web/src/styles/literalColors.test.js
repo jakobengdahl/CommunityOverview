@@ -150,8 +150,8 @@ function contrast(text, background) {
 
 /**
  * The rules of a stylesheet that set a token text colour, each with its own
- * background or, without one, the panel surface it sits on. Disabled controls
- * and placeholders are left out, as WCAG exempts them.
+ * background or, without one, the panel surface it sits on. Only disabled
+ * controls are left out, as WCAG exempts them; --co-text-disabled elsewhere is measured.
  */
 function textRules(file) {
   let css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -168,7 +168,6 @@ function textRules(file) {
       'var(--co-surface-raised)';
     const measurable =
       text?.includes('var(--co-') &&
-      (!text.includes('--co-text-disabled') || /placeholder/.test(selector)) &&
       !/disabled/.test(selector) &&
       channels(resolveTokens(text, declared)) &&
       channels(resolveTokens(background, declared));
