@@ -277,6 +277,7 @@ function App() {
   const [showAgentProposalsDialog, setShowAgentProposalsDialog] = useState(false);
   const [agentProposalsAgentId, setAgentProposalsAgentId] = useState(null);
   const [createNodeType, setCreateNodeType] = useState(null);
+  const [createNodeName, setCreateNodeName] = useState('');
   // Flow position of the toolbar drop that opened the current create dialog;
   // null when it was opened any other way. Cleared only once a create
   // succeeds: a failed one leaves the dialog open, and its retry still lands there.
@@ -2792,8 +2793,9 @@ function App() {
 
   // Callback: Create node from toolbar
   const handleCreateNodeForType = useCallback(
-    (nodeType) => {
+    (nodeType, initialName = '') => {
       dropPositionRef.current = null;
+      setCreateNodeName(initialName);
       if (schema?.node_types?.[nodeType]?.ui_form === 'skill') {
         setEditingSkillData(null);
         setSkillDialogType(nodeType);
@@ -4096,9 +4098,11 @@ function App() {
       } else if (nodeType === 'ActiveKnowledgeCollection') {
         handleCreateAKC();
       } else if (schema?.node_types?.[nodeType]?.ui_form === 'skill') {
+        setCreateNodeName('');
         setEditingSkillData(null);
         setSkillDialogType(nodeType);
       } else {
+        setCreateNodeName('');
         setCreateNodeType(nodeType);
       }
       dropPositionRef.current = position || null;
@@ -4133,6 +4137,7 @@ function App() {
   // editingNode/detailNode so a session switch resets them all at once.
   const dialogs = {
     createNodeType,
+    createNodeName,
     setCreateNodeType,
     editingEdge,
     setEditingEdge,

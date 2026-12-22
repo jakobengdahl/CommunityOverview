@@ -27,7 +27,15 @@ describe('CreateSkillDialog', () => {
   it('builds a node of the requested skill type with SKILL.md metadata from the form', () => {
     const onSave = vi.fn();
     const onClose = vi.fn();
-    render(<CreateSkillDialog nodeType="Playbook" onClose={onClose} onSave={onSave} />);
+    render(
+      <CreateSkillDialog
+        nodeType="Playbook"
+        initialName="Search name"
+        onClose={onClose}
+        onSave={onSave}
+      />
+    );
+    expect(screen.getByLabelText(d.name_label)).toHaveValue('Search name');
 
     const whenToUse = `When ${'x'.repeat(130)}`;
     typeInto(d.name_label, ' Analyse ');
@@ -77,6 +85,7 @@ describe('CreateSkillDialog', () => {
       <CreateSkillDialog
         onClose={vi.fn()}
         onSave={onSave}
+        initialName="Stale search"
         initialData={{
           id: 'sk1',
           name: 'Analyse',
@@ -85,6 +94,7 @@ describe('CreateSkillDialog', () => {
         }}
       />
     );
+    expect(screen.getByLabelText(d.name_label)).toHaveValue('Analyse');
     fireEvent.click(screen.getByRole('button', { name: d.submit_edit }));
 
     expect(onSave.mock.calls[0][0]).toEqual({

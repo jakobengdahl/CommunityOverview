@@ -335,6 +335,35 @@ class TestAuthorizeEndpoint(unittest.TestCase):
                     "https://chatgpt.com/any/attacker/chosen/path", config.PUBLIC_BASE_URL + "/callback"):
             assert _authorize(redirect_uri=uri).status_code == 400, uri
 
+    def test_chatgpt_pattern_is_opt_in_and_restricts_callbacks_and_registrations(self):
+        import main
+
+        callback = "https://chatgpt.com/connector/oauth/a7IT7u0lbUCB"
+        assert _authorize(redirect_uri=callback).status_code == 400
+        with patch.object(config, "GATEWAY_REDIRECT_URIS", [config.CHATGPT_REDIRECT_PATTERN]):
+            assert _authorize(redirect_uri=callback).status_code == 302
+            assert client.post("/register", json={"redirect_uris": [callback]}).status_code == 201
+            main.dcr_clients["registered"] = {"redirect_uris": [callback],
+                                               "client_id_expires_at": time.time() + 60}
+            assert _authorize(client_id="registered", redirect_uri=callback).status_code == 302
+            assert _authorize(client_id="registered", redirect_uri=callback + "x").status_code == 400
+            for uri in (
+                config.CHATGPT_REDIRECT_PATTERN,
+                "https://chatgpt.com.evil.com/connector/oauth/abcdef",
+                "https://evil.com/connector/oauth/abcdef",
+                "https://chatgpt.com/connector/oauth/../abcdef",
+                "https://chatgpt.com/connector/oauth/abc%2fdef",
+                callback + "/extra", callback + "?x=1", callback + "#fragment",
+                "HTTPS://chatgpt.com/connector/oauth/abcdef",
+                "https://user@chatgpt.com/connector/oauth/abcdef",
+                "https://chatgpt.com:443/connector/oauth/abcdef",
+                "https://chatgpt.com/connector/oauth/abcde",
+                "https://chatgpt.com/connector/oauth/" + "a" * 65,
+            ):
+                assert not main._redirect_uri_allowed(uri), uri
+            for identifier in ("a" * 6, "a" * 64, "aB_9-x"):
+                assert main._redirect_uri_allowed("https://chatgpt.com/connector/oauth/" + identifier)
+
     def test_loopback_matches_exactly_without_the_flag_and_on_any_port_with_it(self):
         import main
 
@@ -1697,6 +1726,13 @@ class TestStartupGuards(unittest.TestCase):
         assert self._import_config() != 0
         assert self._import_config(ALLOWED_REDIRECT_ORIGINS="https://chatgpt.com") != 0
         assert self._import_config(GATEWAY_REDIRECT_URIS=CLAUDE_CALLBACK) == 0
+
+    def test_only_the_chatgpt_id_pattern_is_accepted_at_startup(self):
+        assert self._import_config(GATEWAY_REDIRECT_URIS=config.CHATGPT_REDIRECT_PATTERN) == 0
+        for uri in ("https://evil.com/connector/oauth/{id}",
+                    "https://chatgpt.com.evil.com/connector/oauth/{id}",
+                    "https://chatgpt.com/other/{id}"):
+            assert self._import_config(GATEWAY_REDIRECT_URIS=uri) != 0
 
     def test_loopback_flag_without_a_listed_loopback_uri_refuses_to_start(self):
         on = {"GATEWAY_ALLOW_LOOPBACK": "true"}
