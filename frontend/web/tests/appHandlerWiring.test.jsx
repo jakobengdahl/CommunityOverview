@@ -1,7 +1,7 @@
 // covers: frontend/web/src/App.jsx
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { echoingOpsFetch } from './fakeSessionServer';
-import { render, waitFor, act, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, waitFor, act, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { useContext } from 'react';
 import { CommandRegistryContext } from '../src/commands/commandRegistry';
 
@@ -427,6 +427,11 @@ describe('App handler wiring', () => {
     act(() => captured.template.onClose());
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.keyDown(document, { key: 'Escape' });
+    // Clearing always asks first; nothing leaves until the user confirms.
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: en.clear_confirm.confirm })
+    );
     expect(send).toHaveBeenCalledWith('nodes_replaced', [], expect.anything());
   });
 

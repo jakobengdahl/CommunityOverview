@@ -57,9 +57,8 @@ The check also covers `packages/ui-graph-canvas/src` and the widget's
 token `tokens.css` declares, and in the canvas package only with that token's
 value. `CANVAS_EXCEPTIONS` lists the canvas colours that stay literal: colours
 a user picks for annotations, groups and notes, node type colours, the
-staged-edge and default edge strokes (edges keep their look until the edge
-redesign), colours reactflow draws as SVG attributes, and system colours
-under forced colours.
+staged-edge stroke, colours reactflow draws as SVG attributes, and system
+colours under forced colours.
 
 The graph canvas package (`packages/ui-graph-canvas`) and the embeddable
 widget (`frontend/widget`) read the same token names, each use with a literal
@@ -70,8 +69,10 @@ The canvas package's fallbacks equal the token values, so it looks the same
 inside the web app and alone; accent tints there are
 `color-mix(in srgb, var(--co-accent, #ff6d8b) N%, transparent)`. Node cards
 read the surface, text and accent tokens too, so their surface, text, focus
-and selection ring and handles follow the palette; node type colours, shapes
-and edge strokes do not. The widget
+and selection ring and handles follow the palette; node type colours and
+shapes do not. An edge without a colour of its own, and its arrowheads, draw
+in `--co-border-strong` on dark canvases and `--co-text-on-color` on light
+ones; an edge's own colour is data and stays as set. The widget
 keeps its own palette as fallbacks under the shared names.
 The widget defines no `--co-*` tokens itself, so it shows its fallbacks in dark
 and light hosts alike.

@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
-import MetamodelExplorerDialog from './MetamodelExplorerDialog';
+import MetamodelExplorerDialog, { layoutTypePositions } from './MetamodelExplorerDialog';
 import NodeAppearanceDialog, {
   appearanceOperation,
   currentAppearance,
@@ -408,6 +408,53 @@ describe('MetamodelExplorerDialog', () => {
     });
 
     expect(capture).not.toHaveBeenCalled();
+  });
+
+  it('keeps 30 node types apart in the map and lists all of them in the list view', () => {
+    const names = Array.from({ length: 30 }, (_, i) => `Type${i}`);
+    const points = layoutTypePositions(names);
+    let closest = Infinity;
+    points.forEach((a, i) =>
+      points.slice(i + 1).forEach((b) => {
+        closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y));
+      })
+    );
+    expect(closest).toBeGreaterThanOrEqual(60);
+
+    const schema = {
+      node_types: Object.fromEntries(names.map((n) => [n, { category: 'domain' }])),
+      relationship_types: {},
+    };
+    render(<MetamodelExplorerDialog schema={schema} stats={STATS} onClose={() => {}} />);
+    expect(screen.getAllByRole('button', { name: /^Type\d+$/ })).toHaveLength(30);
+    fireEvent.click(screen.getByRole('tab', { name: /metamodel.view_table/ }));
+    expect(within(screen.getAllByRole('table')[0]).getAllByRole('row')).toHaveLength(31);
+  });
+
+  it('says what a picked type can connect to and what can connect to it', () => {
+    render(<MetamodelExplorerDialog schema={SCHEMA} stats={STATS} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Initiative, 2$/ }));
+    const panel = screen.getByRole('complementary');
+    const [outgoing, incoming] = panel.querySelectorAll('.mme-detail-relation');
+    expect(outgoing.querySelector('dd')).toHaveTextContent('Legislation');
+    // Agent is a system type: it can still connect to Initiative.
+    expect(incoming.querySelector('dt')).toHaveTextContent('Agent');
+  });
+
+  it('lists a one-sided relationship toward any type on the side it leaves open', () => {
+    const schema = {
+      ...SCHEMA,
+      relationship_types: {
+        FUNDS: { description: 'Funds', source_types: ['Actor'], target_types: [] },
+        CITES: { description: 'Cites', source_types: [], target_types: ['Actor'] },
+      },
+    };
+    render(<MetamodelExplorerDialog schema={schema} stats={STATS} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Actor, 5$/ }));
+    const panel = screen.getByRole('complementary');
+    const [outgoing, incoming] = panel.querySelectorAll('.mme-detail-relation');
+    expect(outgoing.querySelector('dd')).toHaveTextContent('metamodel.any_type');
+    expect(incoming.querySelector('dt')).toHaveTextContent('metamodel.any_type');
   });
 });
 

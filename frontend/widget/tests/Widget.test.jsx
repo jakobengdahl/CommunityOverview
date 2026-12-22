@@ -15,8 +15,8 @@ import * as mcp from '../src/mcpClient';
 
 // Mock GraphCanvas component
 vi.mock('@community-graph/ui-graph-canvas', () => ({
-  GraphCanvas: ({ nodes, edges, onExpand, onEdit, highlightedNodeIds }) => (
-    <div data-testid="graph-canvas">
+  GraphCanvas: ({ nodes, edges, onExpand, onEdit, highlightedNodeIds, edgeIntensity }) => (
+    <div data-testid="graph-canvas" data-edge-intensity={edgeIntensity}>
       <div data-testid="node-count">{nodes?.length || 0} nodes</div>
       <div data-testid="edge-count">{edges?.length || 0} edges</div>
       {nodes?.map((node) => (
@@ -72,6 +72,11 @@ describe('Widget', () => {
 
       expect(screen.queryByText('MCP Not Available')).not.toBeInTheDocument();
       expect(screen.getByTestId('graph-canvas')).toBeInTheDocument();
+    });
+
+    it('draws connections as quietly as a new session in the app', () => {
+      render(<Widget />);
+      expect(screen.getByTestId('graph-canvas').dataset.edgeIntensity).toBe('0.4');
     });
   });
 

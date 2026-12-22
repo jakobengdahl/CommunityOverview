@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { NEW_SESSION_EDGE_INTENSITY } from '../services/sessionSyncClient';
 import useGraphStore from './graphStore';
 import { setCardPlacerRef } from '../utils/cardPlacement';
 
@@ -187,6 +188,15 @@ describe('graphStore.clearVisualization', () => {
     expect(s.editingNode).toBeNull();
     expect(s.editingEdge).toBeNull();
     expect(s.deleteDialog).toBeNull();
+  });
+
+  it('starts the emptied canvas with the quiet edges of a new session', () => {
+    useGraphStore.setState({ edgeIntensity: 1 });
+
+    useGraphStore.getState().clearVisualization();
+
+    expect(useGraphStore.getState().edgeIntensity).toBe(NEW_SESSION_EDGE_INTENSITY);
+    expect(NEW_SESSION_EDGE_INTENSITY).toBeLessThan(1);
   });
 
   // A clear is not a session switch: the assistant conversation and the experts

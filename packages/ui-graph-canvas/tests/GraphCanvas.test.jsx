@@ -302,7 +302,7 @@ describe('GraphCanvas', () => {
   it('renders edges without visual metadata using the default look', () => {
     render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
     const edge = screen.getByTestId('edge-edge-1');
-    expect(edge).toHaveAttribute('data-stroke', '#666');
+    expect(edge).toHaveAttribute('data-stroke', 'currentColor');
     expect(edge).toHaveAttribute('data-stroke-width', '2');
     expect(edge).toHaveAttribute('data-animated', 'false');
     expect(edge).toHaveAttribute('data-marker-end', '');
@@ -336,6 +336,18 @@ describe('GraphCanvas', () => {
     const edge = screen.getByTestId('edge-edge-1');
     expect(edge).toHaveAttribute('data-stroke-opacity', '0.6');
     expect(edge).toHaveAttribute('data-edge-opacity-var', '0.6');
+  });
+
+  it('forgets the hovered node once it leaves the canvas, so a re-added node is not lit', () => {
+    const { rerender } = render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
+    const hoverStore = () => hoisted.flowProps.edgeTypes.floating({}).props.hoveredNodes;
+    act(() => hoisted.flowProps.onNodeMouseEnter(null, { id: 'node-2' }));
+    expect(hoverStore().get()).toBe('node-2');
+
+    rerender(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} hiddenNodeIds={['node-2']} />);
+    rerender(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
+
+    expect(hoverStore().get()).toBeNull();
   });
 
   // Endpoint-presence contract behind edge recovery on reload: when a load hands
@@ -751,7 +763,8 @@ describe('GraphCanvas', () => {
     const { rerender } = render(<GraphCanvas {...props} />);
     expect(screen.getByTestId('annotation-toolbox')).toBeInTheDocument();
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
-    const sameType = { name: /select all nodes of the same type/i };
+    // The node menu's Select submenu, always present while the menu is open.
+    const sameType = { name: /^select$/i };
     expect(screen.getByRole('button', sameType)).toBeInTheDocument();
     hoisted.fitView.mockClear();
 
@@ -797,6 +810,7 @@ describe('GraphCanvas', () => {
     render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
 
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
+    fireEvent.click(screen.getByRole('button', { name: /^select$/i }));
     fireEvent.click(screen.getByRole('button', { name: /select all nodes of the same type/i }));
 
     // node-1 is an Actor, so it is selected while the Initiative node-2 is not.
@@ -834,6 +848,7 @@ describe('GraphCanvas', () => {
 
     // Right-clicking the one Actor should still select the other Actor (node-3).
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
+    fireEvent.click(screen.getByRole('button', { name: /^select$/i }));
     fireEvent.click(screen.getByRole('button', { name: /select all nodes of the same type/i }));
 
     expect(hoisted.onNodesChange).toHaveBeenCalledWith(

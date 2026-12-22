@@ -1,5 +1,7 @@
 import { create } from 'zustand';
+import { NEW_SESSION_EDGE_INTENSITY } from '../services/sessionSyncClient';
 import { placeNewCards } from '../utils/cardPlacement';
+import { stepsForAssistant } from '../utils/guideTargets';
 import { clearChatHistory, loadChatHistory, saveChatHistory } from '../services/chatHistory';
 
 const FEDERATION_DEPTH_STORAGE_KEY = 'federation_depth';
@@ -293,11 +295,12 @@ const useGraphStore = create((set, get) => ({
   // Session-local focus (task-session-focus-dimming-controls): dimmed ids
   // stay on the canvas (unlike hidden*) but render at reduced prominence.
   // edgeIntensity is the session's global baseline opacity for every
-  // non-dimmed edge (1 = full prominence). All three are session-document
-  // state, synced like hidden*Ids — never a per-browser localStorage default.
+  // non-dimmed edge (1 = full prominence); a fresh canvas starts quiet. All
+  // three are session-document state, synced like hidden*Ids — never a
+  // per-browser localStorage default.
   dimmedNodeIds: [],
   dimmedEdgeIds: [],
-  edgeIntensity: 1.0,
+  edgeIntensity: NEW_SESSION_EDGE_INTENSITY,
   nodeMarks: {},
   // Transient per-node pulse state driven by external trigger URLs (design:
   // external pulse-trigger). Maps nodeId -> { style, color, seq }; each entry is
@@ -591,7 +594,7 @@ const useGraphStore = create((set, get) => ({
       hiddenEdgeIds: [],
       dimmedNodeIds: [],
       dimmedEdgeIds: [],
-      edgeIntensity: 1.0,
+      edgeIntensity: NEW_SESSION_EDGE_INTENSITY,
       nodeMarks: {},
       pulsedNodeIds: {},
       pendingGroups: null,
@@ -1150,17 +1153,21 @@ const useGraphStore = create((set, get) => ({
       return { chatPanelOpen: configuredChatPanelOpen(state.presentation) };
     }),
 
-  // Guide actions
-  startGuide: (guideDefinition) =>
+  // Guide actions. Without an assistant, steps that need one are dropped up
+  // front so the counter and the last step match what the visitor sees.
+  startGuide: (guideDefinition, { assistantAvailable = true } = {}) => {
+    const steps = stepsForAssistant(guideDefinition.steps, assistantAvailable);
+    if (steps.length === 0) return;
     set({
       guide: {
         isActive: true,
-        activeGuide: guideDefinition,
+        activeGuide: { ...guideDefinition, steps },
         currentStepIndex: 0,
         userInputs: {},
         isExecutingAction: false,
       },
-    }),
+    });
+  },
 
   stopGuide: () =>
     set({

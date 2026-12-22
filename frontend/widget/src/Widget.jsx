@@ -152,6 +152,9 @@ function Widget({ initialQuery = '', onNodeSelect }) {
           edges={edges}
           highlightedNodeIds={highlightedNodeIds}
           hiddenNodeIds={[]}
+          // Quiet connections, as a new session in the app draws them
+          // (NEW_SESSION_EDGE_INTENSITY in the web app's sessionSyncClient).
+          edgeIntensity={0.4}
           canvasBaselineEpoch={canvasBaselineEpoch}
           onExpand={handleExpand}
           // Inside a chat host nothing can act on an edit: the widget does not

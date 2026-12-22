@@ -52,7 +52,7 @@ describe('SettingsDialog', () => {
       </I18nProvider>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Show minimap/i }));
+    fireEvent.click(screen.getByRole('switch', { name: /Show minimap/i }));
 
     expect(useGraphStore.getState().showMinimap).toBe(true);
   });
@@ -65,7 +65,7 @@ describe('SettingsDialog', () => {
       </I18nProvider>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Assistant panel open/i }));
+    fireEvent.click(screen.getByRole('switch', { name: /Assistant panel open/i }));
 
     expect(useGraphStore.getState().chatPanelOpen).toBe(false);
     expect(window.localStorage.getItem('chat_panel_open')).toBe('false');
@@ -137,7 +137,7 @@ describe('SettingsDialog', () => {
       </I18nProvider>
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    fireEvent.click(screen.getByRole('button', { name: /3 more/ }));
 
     expect(screen.getByText('Relationship types')).toBeInTheDocument();
     expect(screen.getByText('IMPLEMENTS')).toBeInTheDocument();
@@ -160,12 +160,12 @@ describe('SettingsDialog', () => {
         />
       </I18nProvider>
     );
-    fireEvent.click(screen.getByRole('button', { name: /Explore metamodel/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Node types and connections/i }));
     fireEvent.click(screen.getByRole('button', { name: /^Actor/ }));
 
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     expect(screen.getByText('Metamodel explorer error')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Minimap|minimap/ })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /Minimap|minimap/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 

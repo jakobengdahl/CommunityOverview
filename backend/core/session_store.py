@@ -250,6 +250,16 @@ def _empty_state() -> Dict[str, Any]:
     }
 
 
+# A new session draws its connections quiet until their node is selected or
+# hovered. _empty_state keeps 1.0, so a stored document without the key is
+# drawn at the full strength it was saved with.
+NEW_SESSION_EDGE_INTENSITY = 0.4
+
+
+def _new_session_state() -> Dict[str, Any]:
+    return {**_empty_state(), "edge_intensity": NEW_SESSION_EDGE_INTENSITY}
+
+
 class OpError(ValueError):
     """Raised when an op payload fails validation at the boundary."""
 
@@ -1193,7 +1203,7 @@ class SessionStore:
                 id=session_id if session_id is not None else self._new_id(),
                 name=name,
                 description=description,
-                state=state if state is not None else _empty_state(),
+                state=state if state is not None else _new_session_state(),
                 write_mode=write_mode,
                 write_mode_source=write_mode_source,
                 content_seen=state is not None and _has_content(state),

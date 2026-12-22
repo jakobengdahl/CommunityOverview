@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { echoingOpsFetch } from './fakeSessionServer';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import en from '../src/i18n/en.json';
 
 import * as sessionStore from '../src/services/sessionStore';
 
@@ -558,6 +559,9 @@ describe('Server-backed session lifecycle', () => {
     // the server as one explicit replace, not through the debounced autosave,
     // and the nodes leave the canvas on its broadcast.
     fireEvent.click(screen.getByLabelText('Clear canvas'));
+    // Clearing asks first; confirm in the dialog.
+    const confirmClear = screen.getByRole('dialog', { name: en.clear_confirm.title });
+    fireEvent.click(within(confirmClear).getByRole('button', { name: en.clear_confirm.confirm }));
     expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-a']);
     await waitFor(() => {
       expect(opsFrom(global.fetch)).toContainEqual({ op: 'nodes_replaced', node_ids: [] });
@@ -2902,7 +2906,7 @@ describe('Server-backed session lifecycle', () => {
     while (!row.querySelector('[aria-label="Session actions"]')) row = row.parentElement;
     fireEvent.click(row.querySelector('[aria-label="Session actions"]'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete session' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: en.sessions.delete_confirm }));
     await waitFor(() =>
       expect(api.createSession).toHaveBeenCalledWith(null, { writeMode: 'staged' })
     );
@@ -2935,7 +2939,7 @@ describe('Server-backed session lifecycle', () => {
     while (!row.querySelector('[aria-label="Session actions"]')) row = row.parentElement;
     fireEvent.click(row.querySelector('[aria-label="Session actions"]'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete session' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: en.sessions.delete_confirm }));
     await waitFor(() => expect(api.deleteServerSession).toHaveBeenCalled());
     fireEvent.click(screen.getAllByText('7777-8888').find((el) => el.closest('.session-drawer')));
     await waitFor(() =>
@@ -3157,7 +3161,7 @@ describe('Server-backed session lifecycle', () => {
       while (!row.querySelector('[aria-label="Session actions"]')) row = row.parentElement;
       fireEvent.click(row.querySelector('[aria-label="Session actions"]'));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Delete session' }));
-      fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      fireEvent.click(await screen.findByRole('button', { name: en.sessions.delete_confirm }));
       await waitFor(() =>
         expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('9999-0002')
       );
@@ -3412,7 +3416,7 @@ describe('Server-backed session lifecycle', () => {
     }
     async function deleteViaDrawer(id) {
       openSessionAction(id, 'Delete session');
-      fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      fireEvent.click(await screen.findByRole('button', { name: en.sessions.delete_confirm }));
     }
     const STREAM_7777 = 'http://localhost/api/sessions/7777-8888/stream';
     const notFound = () => Object.assign(new Error('session not found'), { status: 404 });

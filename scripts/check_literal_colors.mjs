@@ -212,11 +212,6 @@ export const CANVAS_EXCEPTIONS = [
     // background dots and minimap colours, which reactflow draws as SVG
     // attributes that do not resolve var().
   },
-  {
-    file: 'src/utils/constants.js',
-    literals: { '#666': 1 },
-    // The default edge stroke, kept with the edge look until the edge redesign.
-  },
 ];
 
 const SCANNED = /\.(css|jsx?|html|webmanifest)$/;

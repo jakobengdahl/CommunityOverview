@@ -575,74 +575,15 @@ export default function CreateAgentDialog({
                   : t(`agent_dialog.error_${modeError}`)}
               </p>
             )}
-            {mode === 'manual' && (
-              <div className="form-group">
-                <label htmlFor="agent-task-prompt">{t('agent_dialog.task_prompt_label')}</label>
-                <textarea
-                  id="agent-task-prompt"
-                  value={taskPrompt}
-                  onChange={(e) => setTaskPrompt(e.target.value)}
-                  placeholder={t('agent_dialog.task_prompt_placeholder')}
-                  rows={8}
-                  required
-                  style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}
-                />
-                <small>{t('agent_dialog.task_prompt_help')}</small>
-              </div>
-            )}
           </div>
 
-          {mode === 'manual' && (
-            <div className="form-section">
-              <h3>{t('agent_dialog.section_integrations')}</h3>
-              <p
-                style={{
-                  margin: '0 0 0.75rem 0',
-                  color: 'var(--co-text-faint)',
-                  fontSize: '0.85rem',
-                }}
-              >
-                {t('agent_dialog.integrations_help')}
-              </p>
-
-              {loadingIntegrations ? (
-                <p style={{ color: 'var(--co-text-faint)' }}>
-                  {t('agent_dialog.integrations_loading')}
-                </p>
-              ) : availableIntegrations.length === 0 ? (
-                <p style={{ color: 'var(--co-text-faint)' }}>
-                  {t('agent_dialog.integrations_empty')}
-                </p>
-              ) : (
-                <div className="checkbox-group">
-                  {availableIntegrations.map((integration) => (
-                    <label
-                      key={integration.id}
-                      className="checkbox-label"
-                      style={{ marginBottom: '0.5rem' }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedIntegrations.includes(integration.id)}
-                        onChange={() => handleToggleIntegration(integration.id)}
-                      />
-                      <span>
-                        <strong>{integration.id}</strong>
-                        {integration.description && (
-                          <span style={{ color: 'var(--co-text-faint)', marginLeft: '0.5rem' }}>
-                            - {integration.description}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
           <div className="form-section">
-            <h3>{t('agent_dialog.section_trigger')}</h3>
+            <h3 className="agent-step-title">
+              <span className="agent-step-number" aria-hidden="true">
+                1
+              </span>
+              {t('agent_dialog.step_wake')}
+            </h3>
 
             <div className="form-group">
               <label>{t('agent_dialog.node_types_label')}</label>
@@ -700,6 +641,103 @@ export default function CreateAgentDialog({
                 placeholder={t('agent_dialog.keywords_placeholder')}
               />
               <small>{t('agent_dialog.keywords_help')}</small>
+            </div>
+          </div>
+
+          {mode === 'manual' && (
+            <div className="form-section">
+              <h3 className="agent-step-title">
+                <span className="agent-step-number" aria-hidden="true">
+                  2
+                </span>
+                {t('agent_dialog.step_ask')}
+              </h3>
+              <div className="form-group">
+                <label htmlFor="agent-task-prompt">{t('agent_dialog.task_prompt_label')}</label>
+                <textarea
+                  id="agent-task-prompt"
+                  value={taskPrompt}
+                  onChange={(e) => setTaskPrompt(e.target.value)}
+                  placeholder={t('agent_dialog.task_prompt_placeholder')}
+                  rows={8}
+                  required
+                  style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}
+                />
+                <small>{t('agent_dialog.task_prompt_help')}</small>
+              </div>
+            </div>
+          )}
+
+          <div className="form-section">
+            <h3 className="agent-step-title">
+              <span className="agent-step-number" aria-hidden="true">
+                {mode === 'manual' ? 3 : 2}
+              </span>
+              {t('agent_dialog.step_let')}
+            </h3>
+            {mode === 'manual' && (
+              <>
+                <h4>{t('agent_dialog.section_integrations')}</h4>
+                <p
+                  style={{
+                    margin: '0 0 0.75rem 0',
+                    color: 'var(--co-text-faint)',
+                    fontSize: '0.85rem',
+                  }}
+                >
+                  {t('agent_dialog.integrations_help')}
+                </p>
+
+                {loadingIntegrations ? (
+                  <p style={{ color: 'var(--co-text-faint)' }}>
+                    {t('agent_dialog.integrations_loading')}
+                  </p>
+                ) : availableIntegrations.length === 0 ? (
+                  <p style={{ color: 'var(--co-text-faint)' }}>
+                    {t('agent_dialog.integrations_empty')}
+                  </p>
+                ) : (
+                  <div className="checkbox-group">
+                    {availableIntegrations.map((integration) => (
+                      <label
+                        key={integration.id}
+                        className="checkbox-label"
+                        style={{ marginBottom: '0.5rem' }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedIntegrations.includes(integration.id)}
+                          onChange={() => handleToggleIntegration(integration.id)}
+                        />
+                        <span>
+                          <strong>{integration.id}</strong>
+                          {integration.description && (
+                            <span style={{ color: 'var(--co-text-faint)', marginLeft: '0.5rem' }}>
+                              - {integration.description}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+            {/* Every helper agent's change to the graph waits for review on the
+                server; no setting here lets it add without asking. */}
+            <div className="agent-switch-row">
+              <span className="agent-switch-text">
+                <span id={`${titleId}-auto-add`}>{t('agent_dialog.add_without_asking')}</span>
+                <small>{t('agent_dialog.add_without_asking_off')}</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-labelledby={`${titleId}-auto-add`}
+                className="agent-switch"
+                disabled
+              />
             </div>
           </div>
 

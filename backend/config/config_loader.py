@@ -312,8 +312,13 @@ class GuideStepConfig(BaseModel):
     """A single step in an interactive guide."""
 
     type: str = "tooltip"  # tooltip | input | <action-type>
-    target: str = "center"  # toolbar | chat | search | header | canvas | center
+    # toolbar | chat | search | header | canvas | center, or a node on the
+    # canvas: node:<id>, or type:<NodeType> for the first node of that type.
+    # Any target the canvas cannot show falls back to center.
+    target: str = "center"
     target_position: str = "auto"  # auto | left | right | above | below
+    title: str = ""
+    title_sv: str = ""
     text: str = ""
     text_sv: str = ""
     # For input steps

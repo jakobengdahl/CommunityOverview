@@ -1,15 +1,15 @@
 {
   "agent_runs": {
-    "title": "Agent run history",
-    "description": "Durable history of agent runs — the trigger, status, timing and outcome of each run.",
+    "title": "Helper agent runs",
+    "description": "Durable history of helper agent runs — the trigger, status, timing and outcome of each run.",
     "view_runs": "View run history",
     "refresh": "Refresh",
     "loading": "Loading runs…",
     "load_error": "Could not load runs: {error}",
-    "empty": "No agent runs recorded yet.",
+    "empty": "No helper agent runs recorded yet.",
     "close": "Close",
     "col_status": "Status",
-    "col_agent": "Agent",
+    "col_agent": "Helper agent",
     "col_trigger": "Trigger",
     "col_started": "Started",
     "col_finished": "Finished",
@@ -27,18 +27,18 @@
     "detail_result": "Result"
   },
   "agent_proposals": {
-    "title": "Agent proposals",
-    "description": "Mutating actions agents recorded for approval. Approving an act-after-approval proposal applies the action.",
+    "title": "Helper agent proposals",
+    "description": "Changes helper agents want to make, waiting for approval. Approving an act-after-approval proposal applies the change.",
     "view_proposals": "View proposals",
     "refresh": "Refresh",
     "loading": "Loading proposals…",
     "load_error": "Could not load proposals: {error}",
-    "empty": "No agent proposals yet.",
+    "empty": "No helper agent proposals yet.",
     "close": "Close",
     "approve": "Approve",
     "reject": "Reject",
     "col_status": "Status",
-    "col_agent": "Agent",
+    "col_agent": "Helper agent",
     "col_tool": "Action",
     "col_created": "Created",
     "col_actions": "Decision",
@@ -246,7 +246,8 @@
       "unknown": "unknown"
     },
     "via_mcp": "via MCP",
-    "via_auto_add": "via auto-add agent"
+    "via_auto_add": "via auto-add helper agent",
+    "mark_node": "Mark this node on the canvas"
   },
   "nav_history": {
     "title": "Recent nodes",
@@ -307,26 +308,25 @@
     "webhook_summary": "Listening on {events} events"
   },
   "agent_dialog": {
-    "title": "Create Agent",
-    "title_edit": "Edit Agent",
-    "description": "An agent listens to graph changes and processes events using an LLM with MCP tools.",
-    "section_config": "Agent Configuration",
+    "title": "New helper agent",
+    "title_edit": "Edit helper agent",
+    "description": "Works in the background and leaves its suggestions for you to review.",
+    "section_config": "Helper agent",
     "enabled_label": "Enabled",
-    "enabled_hint": "(agent will start processing events when enabled)",
+    "enabled_hint": "(the helper agent starts working when enabled)",
     "name_label": "Name *",
-    "name_placeholder": "e.g. 'Content Enrichment Agent'",
+    "name_placeholder": "e.g. 'Content enrichment'",
     "description_label": "Description",
-    "description_placeholder": "Optional description of the agent's purpose",
+    "description_placeholder": "Optional description of what the helper agent is for",
     "aliases_label": "Aliases / synonyms (comma-separated)",
     "aliases_placeholder": "alternative name, abbreviation, synonym",
-    "task_prompt_label": "Task Prompt *",
-    "task_prompt_placeholder": "Describe what the agent should do when receiving events. Example:\n\nWhen a new Initiative node is created:\n1. Use web search to find relevant information\n2. Enrich the node description with key facts\n3. Add relevant tags based on the content",
-    "task_prompt_help": "This prompt tells the agent how to process events. The agent receives the base system prompt plus this task-specific prompt.",
+    "task_prompt_label": "What should it do? *",
+    "task_prompt_placeholder": "Describe what the helper agent should do when it wakes. For example: find out who is behind the initiative and suggest actors to connect.",
+    "task_prompt_help": "The helper agent gets these instructions on top of its base instructions.",
     "section_integrations": "MCP Integrations",
-    "integrations_help": "Select which tool integrations this agent can use",
+    "integrations_help": "Tools the helper agent may use",
     "integrations_loading": "Loading integrations...",
     "integrations_empty": "No MCP integrations configured on the server",
-    "section_trigger": "Event Trigger (what events the agent listens to)",
     "node_types_label": "Node Types (empty = all)",
     "operations_label": "Operations",
     "op_create": "Create",
@@ -336,36 +336,41 @@
     "keywords_placeholder": "Leave empty to match all events",
     "keywords_help": "Optional: only trigger for events containing these keywords. Leave empty to match all events matching the node type and operation filters above.",
     "cancel": "Cancel",
-    "submit": "Create Agent",
+    "submit": "Start helper agent",
     "submit_edit": "Save Changes",
-    "name_required": "Agent name is required",
-    "name_too_long": "Agent name can be at most {max} characters",
+    "name_required": "The helper agent needs a name",
+    "name_too_long": "A helper agent name can be at most {max} characters",
     "task_prompt_required": "Task prompt is required",
-    "mode_label": "Agent mode",
+    "mode_label": "Helper agent mode",
     "mode_manual": "Manual",
     "mode_built_in": "Built-in",
     "mode_external": "External",
-    "catalog_error": "Could not load agent modes or availability.",
-    "catalog_loading": "Loading agent modes…",
+    "catalog_error": "Could not load helper agent modes or availability.",
+    "catalog_loading": "Loading helper agent modes…",
     "availability_available": "Available",
     "availability_disabled": "Disabled",
     "availability_unavailable": "Unavailable",
-    "built_in_label": "Built-in agent",
-    "built_in_select": "Select a built-in agent",
-    "built_in_empty": "No built-in agents are configured.",
+    "built_in_label": "Built-in helper agent",
+    "built_in_select": "Select a built-in helper agent",
+    "built_in_empty": "No built-in helper agents are configured.",
     "connector_label": "Connector ID",
     "secret_ref_label": "Secret reference",
     "secret_ref_help": "Use secret://<connector-id>/<name>. Each segment has up to six hyphen-separated words; each word has 1–12 lowercase letters followed by up to two digits. The connector must match the connector ID. Do not enter a credential.",
-    "error_invalid_agent_mode": "The agent mode is invalid.",
-    "error_built_in_id_missing": "Select a built-in agent.",
-    "error_built_in_not_found": "The built-in agent is no longer configured.",
-    "error_built_in_disabled": "The built-in agent is disabled.",
+    "error_invalid_agent_mode": "The helper agent mode is invalid.",
+    "error_built_in_id_missing": "Select a built-in helper agent.",
+    "error_built_in_not_found": "The built-in helper agent is no longer configured.",
+    "error_built_in_disabled": "The built-in helper agent is disabled.",
     "error_external_config_invalid": "Enter a valid secret reference for this connector.",
     "error_connector_not_found": "The connector is not configured.",
     "error_connector_disabled": "The connector is disabled.",
-    "error_unknown": "The agent configuration is unavailable.",
-    "error_save_failed": "Could not save the agent. Please try again.",
-    "error_save_rejected": "The server refused to save the agent: {detail}"
+    "error_unknown": "The helper agent configuration is unavailable.",
+    "error_save_failed": "Could not save the helper agent. Please try again.",
+    "error_save_rejected": "The server refused to save the helper agent: {detail}",
+    "step_wake": "Wake it when",
+    "step_ask": "Ask it to",
+    "step_let": "Let it",
+    "add_without_asking": "Add without asking",
+    "add_without_asking_off": "Off: suggestions wait for review"
   },
   "skill_dialog": {
     "title": "Create {type}",
@@ -414,14 +419,32 @@
   },
   "first_run_guide": {
     "title": "Getting started",
-    "intro": "This is a knowledge graph: cards are the things in it, and lines show how they relate.",
-    "start_assistant": "Start by searching for something you know, or ask the assistant.",
-    "start_search": "Start by searching for something you know.",
-    "expand": "Click + on a card to show its neighbours.",
-    "toolbar": "The icons on the left add cards to the graph; “{annotation}” only adds notes and shapes to your view.",
-    "session": "A session is your own view: it saves automatically and can be shared with a link.",
-    "dismiss": "Got it",
-    "close": "Close guide",
+    "steps": {
+      "welcome": {
+        "title": "Getting started",
+        "text": "This is a knowledge graph: nodes are the things in it, and lines show how they relate. This short guide shows you around, one thing at a time."
+      },
+      "assistant": {
+        "title": "Ask the assistant",
+        "text": "Ask in your own words. The assistant finds what fits and shows it on the canvas."
+      },
+      "search": {
+        "title": "Search",
+        "text": "Start by searching for something you know."
+      },
+      "node": {
+        "title": "Nodes",
+        "text": "Each thing in the graph is a node, and the lines show what it belongs with. Select a node to see more, and + to show its neighbours."
+      },
+      "toolbar": {
+        "title": "Add to the graph",
+        "text": "These icons add nodes to the graph; “{annotation}” only adds notes and shapes to your view."
+      },
+      "session": {
+        "title": "Your session",
+        "text": "A session is your own view: it saves automatically and can be shared with a link."
+      }
+    },
     "menu_item": "Getting started"
   },
   "node_fields": {
@@ -495,7 +518,7 @@
     "delete_session_title": "Delete session",
     "delete_session_message": "Delete this session? Its content is removed for everyone. This cannot be undone.",
     "delete_session_message_multi": "{count} other user(s) are connected to this session. Delete it anyway? Its content is removed for everyone and cannot be undone.",
-    "delete_confirm": "Delete",
+    "delete_confirm": "Delete session",
     "session_deleted": "Session deleted — started a new one",
     "session_deleted_remote": "This session was deleted by another user — started a new one",
     "connect_error": "Could not load session",
@@ -527,7 +550,7 @@
     "display_name": "Display name",
     "display_name_placeholder": "Guest",
     "display_name_hint": "Shown to others collaborating in the same session. Takes effect the next time you open or switch session.",
-    "metamodel_explorer": "Explore metamodel",
+    "metamodel_explorer": "Node types and connections",
     "metamodel_explorer_hint": "Interactive read-only view of node types, relationships and their configured rules.",
     "hide_classic_surfaces": "Command box only",
     "hide_classic_surfaces_hint": "Hides the search bar and the add-node and view buttons; use the assistant's command box instead. Menus stay available.",
@@ -535,7 +558,10 @@
     "hide_classic_surfaces_no_sign_in": "Unavailable here: the setting is saved per signed-in user, and this instance has no sign-in. An administrator can enable sign-in.",
     "hide_classic_surfaces_managed_sign_in": "This setting needs a signed-in user; sign-in is managed by your deployment.",
     "sign_in": "Sign in",
-    "hide_classic_surfaces_error": "The setting could not be saved. Your previous choice still applies."
+    "hide_classic_surfaces_error": "The setting could not be saved. Your previous choice still applies.",
+    "appearance_section": "Appearance",
+    "graph_summary": "This graph has {nodes} nodes and {edges} connections",
+    "more_types": "and {count} more"
   },
   "metamodel": {
     "error_title": "Metamodel explorer error",
@@ -572,8 +598,10 @@
     "no_description": "No description configured.",
     "select_hint": "Select a node type in the diagram to see its details.",
     "detail_panel_aria": "Selected node type details",
-    "related_relationships": "Relationship types",
-    "count_unknown": "—"
+    "count_unknown": "—",
+    "can_title": "{type} can",
+    "reached_by_title": "These can connect to it",
+    "any_can": "Any node can also {verbs} another."
   },
   "presence": {
     "you": "You",
@@ -590,11 +618,22 @@
     "share": "Share"
   },
   "clear_confirm": {
-    "named_title": "Clear this visualization?",
-    "named_message": "This will remove all nodes and edges from the current visualization. Are you sure?",
-    "locked_title": "This visualization is locked",
-    "locked_message": "Warning: this will permanently remove everything you have entered on this locked visualization — all nodes, edges and annotations. This cannot be undone. Are you sure you want to clear it?",
-    "confirm": "Clear visualization"
+    "title": "Clear the canvas?",
+    "message": "Nodes, connections, groups and notes leave the canvas. The nodes stay in the graph.",
+    "locked_title": "Clear this locked canvas?",
+    "locked_message": "Everything entered on this locked canvas leaves it: nodes, connections, groups and notes. The nodes stay in the graph; the groups and notes cannot be brought back.",
+    "confirm": "Clear canvas",
+    "keep": "Keep it"
+  },
+  "delete_node_confirm": {
+    "title_one": "Delete “{name}” from the graph?",
+    "title_many": "Delete {count} nodes from the graph?",
+    "message_one": "The node and its connections are removed from the graph for everyone. This cannot be undone.",
+    "message_many": "These nodes and their connections are removed from the graph for everyone. This cannot be undone.",
+    "more": "and {count} more",
+    "confirm_one": "Delete node",
+    "confirm_many": "Delete nodes",
+    "keep": "Keep"
   },
   "experts": {
     "title": "Expert Agents",
@@ -647,9 +686,10 @@
     "title": "Guide",
     "next": "Next",
     "close": "Close",
-    "cancel": "Cancel guide",
     "loading": "Loading...",
-    "step_counter": "Step {current} of {total}"
+    "step_counter": "{current} of {total}",
+    "stop": "Stop",
+    "skip": "Skip"
   },
   "context_menu": {
     "edit": "Edit",
@@ -661,7 +701,7 @@
     "select_same_type": "Select all nodes of the same type",
     "select_related": "Select related nodes",
     "view_history": "View change history",
-    "copy_node_link": "Copy link to this card",
+    "copy_node_link": "Copy link to this node",
     "organize": "Organize",
     "auto_tidy": "Auto-tidy",
     "organize_cluster": "Cluster",
@@ -788,7 +828,13 @@
     "aria_kind_reference_url": "web page",
     "aria_kind_reference_resource": "supporting material",
     "aria_kind_reference_broken": "broken target",
-    "open_in_source_graph": "Open in source graph"
+    "open_in_source_graph": "Open in source graph",
+    "related": "Related",
+    "copy_link": "Copy link",
+    "history": "History",
+    "select": "Select",
+    "dim": "Dim",
+    "delete_from_graph": "Delete from graph"
   },
   "expand_chooser": {
     "title": "Add {count} cards?",
@@ -1052,7 +1098,7 @@
     "discard_selected": "Discard {count}",
     "discard_title": "Discard staged changes?",
     "discard_message": "{count} staged change(s) will be dropped from this session. The graph does not change. This cannot be undone.",
-    "discard_confirm": "Discard",
+    "discard_confirm": "Discard changes",
     "discarded": "Discarded {count} change(s)",
     "discard_failed": "Could not discard the changes",
     "discard_unknown": "Could not tell whether the changes were discarded. Refresh the list to check.",
@@ -1277,8 +1323,8 @@
   "commands": {
     "create_node": "Create {type}",
     "create_node_description": "Open the form for a new node of this type",
-    "create_agent": "Create agent",
-    "create_agent_description": "Open the form for a new agent",
+    "create_agent": "Create helper agent",
+    "create_agent_description": "Open the form for a new helper agent",
     "create_subscription": "Create subscription",
     "create_subscription_description": "Open the form for a new webhook subscription",
     "create_knowledge_collection": "Create knowledge collection",

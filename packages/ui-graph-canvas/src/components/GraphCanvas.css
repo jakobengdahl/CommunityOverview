@@ -9,7 +9,14 @@
   --graph-edge-label-text: var(--co-text-dim, #86aa9f);
   --graph-edge-label-bg: var(--co-surface-app, #0b2422);
   --graph-edge-label-staged: var(--co-staged, #f0b429);
+  --graph-edge-stroke: var(--co-border-strong, #5d8f85);
   overflow: hidden;
+}
+
+/* Edges without a colour of their own, and their arrowheads, draw in
+   currentColor (DEFAULT_EDGE_STYLE): flat lines in the theme's edge colour. */
+.graph-canvas-container .react-flow__edges {
+  color: var(--graph-edge-stroke);
 }
 
 /* Read-only (presentation): annotations and groups are part of the picture, not
@@ -142,13 +149,16 @@ body.graph-suppress-selection * {
   position: fixed;
   background: var(--co-surface-raised, #123230);
   border: 1px solid var(--co-border, #35635c);
-  border-radius: 8px;
-  padding: 4px;
+  border-radius: var(--co-radius-xl, 12px);
+  padding: 6px;
   z-index: 10000;
   min-width: 140px;
 }
 
 .graph-context-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   background: transparent;
   border: none;
@@ -163,6 +173,43 @@ body.graph-suppress-selection * {
 }
 
 .graph-context-menu button:hover {
+  background: color-mix(in srgb, var(--co-accent, #ff6d8b) 20%, transparent);
+}
+
+/* One outline icon language across the menus; the row's text colour carries
+   through, so danger rows get a danger icon. */
+.context-menu-icon {
+  flex: none;
+  opacity: 0.85;
+}
+
+.context-menu-custom-icon {
+  flex: none;
+  width: 16px;
+  text-align: center;
+}
+
+/* The node menu's four common actions, as tiles above the quiet rows. */
+.context-menu-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(64px, 1fr));
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.graph-context-menu button.context-menu-tile {
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 8px 4px;
+  text-align: center;
+  font-size: 12px;
+  background: var(--co-surface-button, #1b423e);
+  border-radius: var(--co-radius-lg, 8px);
+}
+
+.graph-context-menu button.context-menu-tile:hover {
   background: color-mix(in srgb, var(--co-accent, #ff6d8b) 20%, transparent);
 }
 
@@ -223,6 +270,10 @@ body.graph-suppress-selection * {
 
 .context-submenu-trigger[aria-expanded='true'] {
   background: color-mix(in srgb, var(--co-accent, #ff6d8b) 20%, transparent);
+}
+
+.context-submenu-trigger > span:first-of-type {
+  flex: 1;
 }
 
 .context-submenu-caret {
@@ -457,6 +508,7 @@ body.graph-suppress-selection * {
     --graph-edge-label-text: var(--co-gray-33, #555);
     --graph-edge-label-bg: var(--co-gray-96, #f5f5f5);
     --graph-edge-label-staged: var(--co-orange-25, #805400);
+    --graph-edge-stroke: var(--co-text-on-color, #0b2422);
   }
 
   .graph-lazy-load-info {
@@ -491,6 +543,7 @@ body.graph-suppress-selection * {
   --graph-edge-label-text: var(--co-text-dim, #86aa9f);
   --graph-edge-label-bg: var(--co-surface-app, #0b2422);
   --graph-edge-label-staged: var(--co-staged, #f0b429);
+  --graph-edge-stroke: var(--co-border-strong, #5d8f85);
 }
 
 .graph-canvas-container.graph-card-theme-light {
@@ -498,6 +551,7 @@ body.graph-suppress-selection * {
   --graph-edge-label-text: var(--co-gray-33, #555);
   --graph-edge-label-bg: var(--co-gray-96, #f5f5f5);
   --graph-edge-label-staged: var(--co-orange-25, #805400);
+  --graph-edge-stroke: var(--co-text-on-color, #0b2422);
 }
 
 .federation-depth-control {
