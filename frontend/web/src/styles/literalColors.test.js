@@ -119,6 +119,7 @@ const REPLACED = {
   '--co-shade-55': ['rgba(0,0,0,0.55)'],
   '--co-shade-60': ['rgba(0,0,0,0.6)'],
   '--co-shade-82': ['rgba(0,0,0,0.82)'],
+  '--co-shade-100': ['black'],
   '--co-sky-25': ['#1e3a5f'],
   '--co-slate-15': ['#1e1e2e'],
   '--co-slate-16': ['#1e2533'],
@@ -273,24 +274,32 @@ describe('check_literal_colors', () => {
   });
 
   it('finds colour names used as colours and nothing in comments or other words', () => {
-    const css = '/* #fff */ .a { white-space: nowrap; color: white; background: var(--a, red); }';
-    expect(findLiteralColors(css, 'css').map((h) => h.literal)).toEqual(['white', 'red']);
-    const js =
-      "// PR #423\nconst a = { color: 'black', border: '1px solid tan' }; // #fff\nconst t = 'green';";
+    const css =
+      '/* #fff */ .red:hover { white-space: nowrap; color: white; --x: navy; background: var(--a, red); }';
+    expect(findLiteralColors(css, 'css').map((h) => h.literal)).toEqual(['white', 'navy', 'red']);
+    const js = [
+      "// PR #423 in red\nconst a = { color: 'black', 'border-color': \"tan\" }; // #fff",
+      "const c = props.color || 'red';",
+      '<circle fill="lime" stroke={red} />;',
+      'const m = `color-mix(in srgb, ${accent} 85%, black)`;',
+    ].join('\n');
     expect(findLiteralColors(js, 'js')).toEqual([
       { line: 2, literal: 'black' },
       { line: 2, literal: 'tan' },
+      { line: 3, literal: 'red' },
+      { line: 4, literal: 'lime' },
+      { line: 5, literal: 'black' },
     ]);
   });
 
-  it('allows a listed exception and reports one that no longer occurs', () => {
-    const dir = tree({ 'src/a.js': "const c = '#9CA3AF';" });
+  it('allows a listed exception only as often as listed and reports one used less', () => {
+    const dir = tree({ 'src/a.js': "const c = '#9CA3AF';\nconst s = { color: '#9ca3af' };" });
     const exceptions = [
-      { file: 'src/a.js', literals: ['#9ca3af'] },
-      { file: 'src/b.js', literals: ['#000'] },
+      { file: 'src/a.js', literals: { '#9ca3af': 1 } },
+      { file: 'src/b.js', literals: { '#000': 1 } },
     ];
     expect(checkWebRoot(dir, { exceptions })).toEqual({
-      violations: [],
+      violations: [{ file: 'src/a.js', line: 2, literal: '#9ca3af' }],
       staleExceptions: [{ file: 'src/b.js', literal: '#000' }],
     });
   });

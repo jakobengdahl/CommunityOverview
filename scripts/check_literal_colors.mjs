@@ -14,48 +14,49 @@ import { fileURLToPath } from 'node:url';
 // Files that define colours rather than use them.
 export const TOKEN_FILES = ['src/styles/tokens.css'];
 
-// Literals that cannot be a token, per file. Every entry must still occur, so
-// the list cannot go stale.
+// Literals that cannot be a token, per file, each with the number of times it
+// occurs there. One use more is a violation and one fewer a stale entry, so a
+// listed literal cannot spread to a new styling use and the list cannot go stale.
 export const EXCEPTIONS = [
   {
     file: 'index.html',
-    literals: ['#1a1a1a'],
+    literals: { '#1a1a1a': 1 },
     // <meta name="theme-color"> is read by the browser before any CSS loads
     // and does not resolve var(). Keep it equal to --co-surface-app.
   },
   {
     file: 'src/components/FloatingToolbar.jsx',
-    literals: [
-      '#3B82F6',
-      '#10B981',
-      '#F97316',
-      '#FBBF24',
-      '#EF4444',
-      '#14B8A6',
-      '#6366F1',
-      '#D946EF',
-      '#06B6D4',
-      '#DC2626',
-      '#8B5CF6',
-      '#84CC16',
-      '#F59E0B',
-      '#EC4899',
-      '#6B7280',
-      '#646cff',
-      '#9CA3AF',
-    ],
+    literals: {
+      '#3B82F6': 1,
+      '#10B981': 1,
+      '#F97316': 2,
+      '#FBBF24': 2,
+      '#EF4444': 2,
+      '#14B8A6': 2,
+      '#6366F1': 1,
+      '#D946EF': 1,
+      '#06B6D4': 2,
+      '#DC2626': 1,
+      '#8B5CF6': 2,
+      '#84CC16': 1,
+      '#F59E0B': 1,
+      '#EC4899': 1,
+      '#6B7280': 1,
+      '#646cff': 1,
+      '#9CA3AF': 1,
+    },
     // Node type colours are data: fallbacks for types without a colour in
     // the schema config. They also feed SVG fill attributes, which do not
     // resolve var().
   },
   {
     file: 'src/store/graphStore.js',
-    literals: ['#9CA3AF'],
+    literals: { '#9CA3AF': 1 },
     // The same node type fallback colour, handed to the graph canvas as data.
   },
   {
     file: 'src/components/EditEdgeDialog.jsx',
-    literals: ['#666666'],
+    literals: { '#666666': 2 },
     // Default value of an <input type="color">, which takes only #rrggbb, and
     // is stored on the edge.
   },
@@ -88,13 +89,12 @@ const NAMED = (
   'steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
 ).split(' ');
 const NAME = `(?<![-\\w.#$])(?:${NAMED.join('|')})(?![-\\w(])`;
-// A colour name as a CSS declaration value, or as a value of a style key in JS.
-const CSS_NAMED = new RegExp(`([-\\w]+)\\s*:\\s*([^;{}]*?)\\b(${NAME})`, 'gi');
-const JS_NAMED = new RegExp(
-  `\\b(?:color|fill|stroke|background\\w*|border\\w*|outline\\w*|\\w*Shadow|\\w*Color)\\s*:\\s*` +
-    `['"\`][^'"\`]*?(${NAME})[^'"\`]*['"\`]`,
-  'gi'
-);
+// A colour name in a CSS declaration value, custom properties included.
+const CSS_VALUE = /[-\w]+\s*:([^;{}]*)/g;
+const NAME_ONLY = new RegExp(NAME, 'gi');
+// A string, template or attribute value in JS or HTML. Words in code are
+// identifiers, never colours, so a colour name counts only inside one.
+const STRING = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
 
 /** Blank out comments, keeping offsets and line numbers. */
 function stripComments(text, kind) {
@@ -113,13 +113,12 @@ export function findLiteralColors(text, kind) {
   const add = (index, literal) => hits.push({ index, literal });
   for (const m of code.matchAll(HEX)) add(m.index, m[0]);
   for (const m of code.matchAll(COLOR_FUNCTION)) add(m.index, m[0]);
-  if (kind === 'css') {
-    for (const m of code.matchAll(CSS_NAMED)) {
-      if (m[1].startsWith('--')) continue;
-      add(m.index + m[0].length - m[3].length, m[3]);
-    }
-  } else {
-    for (const m of code.matchAll(JS_NAMED)) add(m.index + m[0].lastIndexOf(m[1]), m[1]);
+  const values =
+    kind === 'css'
+      ? [...code.matchAll(CSS_VALUE)].map((m) => ({ index: m.index + m[0].length - m[1].length, text: m[1] }))
+      : [...code.matchAll(STRING)].map((m) => ({ index: m.index, text: m[0] }));
+  for (const v of values) {
+    for (const m of v.text.matchAll(NAME_ONLY)) add(v.index + m.index, m[0]);
   }
   return hits
     .sort((a, b) => a.index - b.index)
@@ -154,9 +153,10 @@ function listFiles(webRoot) {
  */
 export function checkWebRoot(webRoot, { exceptions = EXCEPTIONS, tokenFiles = TOKEN_FILES } = {}) {
   const violations = [];
-  const seen = new Set();
-  const allowed = new Map(
-    exceptions.map((e) => [e.file, new Set(e.literals.map((l) => l.toLowerCase()))])
+  const key = (file, literal) => `${file}\n${literal.toLowerCase()}`;
+  // Uses of each listed literal still allowed; what is left at the end is stale.
+  const remaining = new Map(
+    exceptions.flatMap((e) => Object.entries(e.literals).map(([l, n]) => [key(e.file, l), n]))
   );
   for (const file of listFiles(webRoot)) {
     if (tokenFiles.includes(file)) continue;
@@ -167,17 +167,17 @@ export function checkWebRoot(webRoot, { exceptions = EXCEPTIONS, tokenFiles = TO
       continue;
     }
     for (const hit of findLiteralColors(text, kindOf(file))) {
-      const literal = hit.literal.toLowerCase();
-      if (allowed.get(file)?.has(literal)) {
-        seen.add(`${file}\n${literal}`);
+      const k = key(file, hit.literal);
+      if (remaining.get(k) > 0) {
+        remaining.set(k, remaining.get(k) - 1);
         continue;
       }
       violations.push({ file, ...hit });
     }
   }
   const staleExceptions = exceptions.flatMap((e) =>
-    e.literals
-      .filter((l) => !seen.has(`${e.file}\n${l.toLowerCase()}`))
+    Object.keys(e.literals)
+      .filter((l) => remaining.get(key(e.file, l)) > 0)
       .map((literal) => ({ file: e.file, literal }))
   );
   return { violations, staleExceptions };
@@ -191,7 +191,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.error(`frontend/web/${v.file}:${v.line}: literal colour ${v.literal}`);
   }
   for (const s of staleExceptions) {
-    console.error(`scripts/check_literal_colors.mjs: exception ${s.literal} no longer occurs in ${s.file}`);
+    console.error(
+      `scripts/check_literal_colors.mjs: exception ${s.literal} occurs fewer times in ${s.file} than listed`
+    );
   }
   if (violations.length || staleExceptions.length) {
     console.error(

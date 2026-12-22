@@ -105,6 +105,7 @@
   --co-shade-55: rgba(0, 0, 0, 0.55);
   --co-shade-60: rgba(0, 0, 0, 0.6);
   --co-shade-82: rgba(0, 0, 0, 0.82);
+  --co-shade-100: #000;
 
   /* Base colours under a light system colour scheme (index.css) */
   --co-light-surface-app: #fff;

@@ -42,8 +42,8 @@ and migrated styles; existing layout still uses literal sizes.
 `Frontend lint` CI job) fails on a literal colour (hex, `rgb()`, `hsl()` and
 related functions, or a CSS colour name) in `frontend/web/index.html` or any
 stylesheet or script under `frontend/web/src`, test files apart. Its
-`EXCEPTIONS` list names the few colours that cannot be a token, each with its
-reason: the `theme-color` meta tag, node type fallback colours (data, also
+`EXCEPTIONS` list names the few colours that cannot be a token, each with the
+number of times it may occur in its file and the reason: the `theme-color` meta tag, node type fallback colours (data, also
 used in SVG `fill` attributes, which do not resolve `var()`), and the default
 value of a colour input.
 
@@ -71,7 +71,7 @@ A profile's `schema_config.json` can set the accent under `presentation.theme`:
 | Key | Token | If left out |
 |---|---|---|
 | `accent` | `--co-accent` | The default accent, `#646cff` |
-| `accent_hover` | `--co-accent-hover` | With `accent` set, a darker shade of it (`color-mix(in srgb, <accent> 85%, black)`); otherwise the default |
+| `accent_hover` | `--co-accent-hover` | With `accent` set, a darker shade of it (`color-mix(in srgb, <accent> 85%, var(--co-shade-100))`); otherwise the default |
 | `accent_contrast` | `--co-accent-contrast` | `#fff` |
 
 Values must be plain CSS colours: hex (`#rgb`, `#rgba`, `#rrggbb`,
