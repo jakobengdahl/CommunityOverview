@@ -2,6 +2,11 @@
 # @sha256 digest of each FROM line and the commit SHA (and # vN comment) of each
 # third-party action, so a pin never freezes an image or action on a version
 # with a known fix.
+#
+# Version updates come as one grouped PR per ecosystem per week, patch and minor
+# only. Major versions (a new Node line, an action's v4 → v5) are not proposed
+# here: they get their own reviewed change. Security updates are not affected by
+# these limits and still open as soon as an advisory lands.
 version: 2
 updates:
   - package-ecosystem: docker
@@ -12,11 +17,28 @@ updates:
       - "/.oss-scanner"
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      base-images:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions:
+        patterns: ["*"]
+  # The gateway's requirements.txt is a hashed lock compiled with
+  # `uv pip compile` from requirements.in (see test_lockfiles.py), which
+  # Dependabot cannot regenerate. Version updates are off (limit 0); security
+  # updates still open, and the lock is recompiled with uv by hand.
   - package-ecosystem: pip
     directory: "/services/mcp_oauth_gateway"
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
