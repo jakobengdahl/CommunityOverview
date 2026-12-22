@@ -781,7 +781,7 @@
 
 .chat-upload-button:hover:not(:disabled),
 .chat-new-conversation-button:hover:not(:disabled) {
-  background-color: var(--co-teal-30);
+  background-color: var(--co-success-hover);
 }
 
 .chat-upload-button:disabled,
@@ -899,7 +899,7 @@
 }
 
 .approve-button:hover:not(:disabled) {
-  background-color: var(--co-teal-30);
+  background-color: var(--co-success-hover);
 }
 
 .reject-button {

@@ -8,6 +8,7 @@ import {
   Link45deg,
   Check2,
 } from 'react-bootstrap-icons';
+import { relativeLuminance } from '@community-graph/ui-graph-canvas';
 import { useI18n } from '../i18n';
 import './FloatingHeader.css';
 import WriteModeBar from './WriteModeBar';
@@ -15,6 +16,14 @@ import NodeHistoryPanel from './NodeHistoryPanel';
 
 const MAX_VISIBLE_DOTS = 5;
 const LINK_COPIED_MS = 2000;
+// Presence colours come from the server. Above this luminance --co-text-on-color
+// contrasts more with the dot than --co-text-strong does.
+const DARK_INITIAL_ABOVE_LUMINANCE = 0.2;
+
+function initialStyle(color) {
+  const dark = relativeLuminance(color) > DARK_INITIAL_ABOVE_LUMINANCE;
+  return { backgroundColor: color, color: dark ? 'var(--co-text-on-color)' : undefined };
+}
 
 function initialFor(name) {
   const trimmed = (name || '').trim();
@@ -45,7 +54,7 @@ function PresenceRoster({ roster, currentClientId, t }) {
           <span
             key={m.client_id}
             className={`floating-header-presence-dot${isSelf ? ' is-self' : ''}`}
-            style={{ backgroundColor: m.color }}
+            style={initialStyle(m.color)}
             title={label}
           >
             {initialFor(m.display_name)}

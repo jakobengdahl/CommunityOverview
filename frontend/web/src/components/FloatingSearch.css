@@ -48,7 +48,7 @@
 }
 
 .floating-search-input::placeholder {
-  color: var(--co-text-disabled);
+  color: var(--co-text-dim);
 }
 
 .floating-search-spinner {

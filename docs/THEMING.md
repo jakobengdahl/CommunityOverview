@@ -18,7 +18,7 @@ colour.
 | Text | `--co-text-strong`, `-bright`, `--co-text`, `-soft`, `-subtle`, `-muted`, `-dim`, `-faint`, `-disabled`, `-base`, `-on-color`, `-on-bright`; `--co-highlight` | From headings down to disabled labels; the base text of the page; dark text on a status or type colour and on a bright background; the quiet highlight of links and active items |
 | Lines | `--co-outline-width`, `--co-outline`, `--co-border`, `--co-border-subtle`, `--co-border-strong`, `--co-handle`, `--co-scrollbar` | The 1.5 px outline of panels, dialogs and menus; dividers; the sheet grab handle; scrollbar thumbs |
 | Accent | `--co-accent`, `--co-accent-hover`, `--co-accent-contrast` | Primary buttons, focus rings, selection; text on an accent background |
-| Status | `--co-danger`, `--co-danger-hover`, `--co-danger-soft`, `--co-warning`, `--co-success`, and tints such as `--co-danger-a10` or `--co-warning-a30` | Destructive actions, warnings, success states; `-aNN` is the colour at NN % opacity |
+| Status | `--co-danger`, `--co-danger-hover`, `--co-danger-soft`, `--co-warning`, `--co-success`, `--co-success-hover`, and tints such as `--co-danger-a10` or `--co-warning-a30` | Destructive actions, warnings, success states; `-aNN` is the colour at NN % opacity |
 | Session layer | `--co-staged`, `--co-staged-surface`, `--co-staged-text` | The dashed outline, badge and notice of work kept in the session |
 | Overlays | `--co-tint-NN`, `--co-shade-NN` | White and black at NN % opacity: quiet highlights and shades |
 | Light scheme | `--co-light-surface-app`, `--co-light-text` | The page background and base text under a light system colour scheme |
@@ -67,7 +67,10 @@ tokens win, so a token changed in `tokens.css` or by `presentation.theme`
 changes the canvas too; on their own, both render their fallbacks.
 The canvas package's fallbacks equal the token values, so it looks the same
 inside the web app and alone; accent tints there are
-`color-mix(in srgb, var(--co-accent, #ff6d8b) N%, transparent)`. The widget
+`color-mix(in srgb, var(--co-accent, #ff6d8b) N%, transparent)`. Node cards
+read the surface, text and accent tokens too, so their surface, text, focus
+and selection ring and handles follow the palette; node type colours, shapes
+and edge strokes do not. The widget
 keeps its own palette as fallbacks under the shared names.
 The widget defines no `--co-*` tokens itself, so it shows its fallbacks in dark
 and light hosts alike.
@@ -87,8 +90,11 @@ back to the system UI fonts.
 
 Text reaches 4.5:1 on the surface it sits on. `literalColors.test.js` computes
 the WCAG ratio for each text token on each surface it is used on by role, and
-for every stylesheet rule in `frontend/web` that sets a text colour, on its own
-background or on the panel. Disabled text is exempt, as in WCAG. The faint
+for every stylesheet rule in `frontend/web` and the canvas package that sets a
+text colour, on its own background or on the panel; rules under a light system
+scheme are left out. Disabled text is exempt, as in WCAG; placeholder text is
+not. Initials on a presence dot take `--co-text-on-color` or `--co-text-strong`,
+whichever contrasts more with the user's colour. The faint
 text tokens (`--co-text-dim`, `--co-text-faint`) fall short on
 `--co-surface-button` and `--co-surface-hover`; text there uses
 `--co-text-soft` or stronger.

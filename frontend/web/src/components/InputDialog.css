@@ -80,7 +80,7 @@
 }
 
 .input-dialog-input::placeholder {
-  color: var(--co-text-disabled);
+  color: var(--co-text-dim);
 }
 
 .input-dialog-actions {

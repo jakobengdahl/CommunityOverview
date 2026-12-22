@@ -220,7 +220,11 @@ describe('FloatingHeader', () => {
     expect(screen.getByTestId('without-fallback')).toHaveTextContent('nonexistent.key.xyz');
   });
 
-  it('renders a presence dot per member once another user is connected', () => {
+  // Initials take whichever text token contrasts more with the server's presence colour.
+  it.each([
+    ['#e6194b', ''],
+    ['#46f0f0', 'var(--co-text-on-color)'],
+  ])('renders a presence dot per member, initials on %s in "%s"', (color, initialColor) => {
     const { container } = render(
       <I18nProvider>
         <FloatingHeader
@@ -228,7 +232,7 @@ describe('FloatingHeader', () => {
           currentClientId="me"
           roster={[
             { client_id: 'me', display_name: 'Me', color: '#111' },
-            { client_id: 'other', display_name: 'Ada', color: '#e6194b' },
+            { client_id: 'other', display_name: 'Ada', color },
           ]}
         />
       </I18nProvider>
@@ -237,5 +241,6 @@ describe('FloatingHeader', () => {
     expect(dots).toHaveLength(2);
     // Self dot is flagged so it can be visually distinguished.
     expect(container.querySelector('.floating-header-presence-dot.is-self')).not.toBeNull();
+    expect(dots[1].style.color).toBe(initialColor);
   });
 });

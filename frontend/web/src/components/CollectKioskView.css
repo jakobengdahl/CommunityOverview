@@ -402,7 +402,7 @@
 }
 
 .kiosk-input::placeholder {
-  color: var(--co-text-on-bright);
+  color: var(--co-text-dim);
 }
 
 .kiosk-input:disabled {

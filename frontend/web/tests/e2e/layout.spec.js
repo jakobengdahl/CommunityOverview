@@ -12,10 +12,13 @@ const PANELS = [
   '.chat-panel-floating',
   '.chat-panel-minimized',
   '.react-flow__controls',
+  '.react-flow__minimap',
 ];
 
 test('panels keep a 16 px margin and do not overlap at 1280 px', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
+  // The minimap is off by default; a user can turn it on in Settings.
+  await page.addInitScript(() => localStorage.setItem('show_minimap', 'true'));
   await page.goto('/');
   await expect(page.locator('.react-flow')).toBeVisible();
   // The search bar is placed by measurement once the header has rendered.
@@ -28,7 +31,12 @@ test('panels keep a 16 px margin and do not overlap at 1280 px', async ({ page }
     }
   }
   expect(boxes.map((b) => b.selector)).toEqual(
-    expect.arrayContaining(['.floating-header-bar', '.floating-search', '.floating-toolbar'])
+    expect.arrayContaining([
+      '.floating-header-bar',
+      '.floating-search',
+      '.floating-toolbar',
+      '.react-flow__minimap',
+    ])
   );
 
   for (const b of boxes) {

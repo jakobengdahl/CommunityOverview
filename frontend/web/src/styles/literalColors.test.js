@@ -154,7 +154,13 @@ function contrast(text, background) {
  * and placeholders are left out, as WCAG exempts them.
  */
 function textRules(file) {
-  const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  let css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // The light-scheme blocks sit on light surfaces, not on the dark panels measured here.
+  for (let at = css.indexOf(LIGHT); at >= 0; at = css.indexOf(LIGHT)) {
+    let end = css.indexOf('{', at) + 1;
+    for (let depth = 1; depth > 0; end++) depth += { '{': 1, '}': -1 }[css[end]] ?? 0;
+    css = css.slice(0, at) + css.slice(end);
+  }
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, selector, body]) => {
     const text = body.match(/(?:^|[;\s])color:\s*([^;]+);/)?.[1];
     const background =
@@ -162,8 +168,8 @@ function textRules(file) {
       'var(--co-surface-raised)';
     const measurable =
       text?.includes('var(--co-') &&
-      !text.includes('--co-text-disabled') &&
-      !/disabled|placeholder/.test(selector) &&
+      (!text.includes('--co-text-disabled') || /placeholder/.test(selector)) &&
+      !/disabled/.test(selector) &&
       channels(resolveTokens(text, declared)) &&
       channels(resolveTokens(background, declared));
     return measurable ? [{ selector: selector.trim(), text, background }] : [];
@@ -186,9 +192,9 @@ const PANEL_TEXT = STRONG_TEXT.concat(['text-dim', 'text-faint', 'accent', 'dang
   'success',
   'staged',
 ]);
-const FILLS = ['danger', 'danger-hover', 'success', 'warning', 'highlight', 'text-faint'].concat([
-  'text-soft',
-]);
+const FILLS = ['danger', 'danger-hover', 'success', 'success-hover', 'warning', 'highlight'].concat(
+  ['text-faint', 'text-soft']
+);
 // Text-on-surface pairs the UI uses by role. Disabled text is left out: WCAG exempts inactive controls.
 const PAIRS = [
   ...PANELS.flatMap((s) => PANEL_TEXT.map((t) => [t, s])),
@@ -209,9 +215,12 @@ describe('text contrast', () => {
   });
 
   it('every text colour a stylesheet sets on its own background reaches 4.5:1', () => {
-    const low = sourceFiles(join(webRoot, 'src'))
+    const low = [webRoot, join(repoRoot, CANVAS)]
+      .flatMap((dir) => sourceFiles(dir === webRoot ? join(dir, 'src') : dir))
       .filter((file) => file.endsWith('.css'))
       .flatMap((file) => textRules(file).map((rule) => ({ file, ...rule })))
+      // A note's background is the colour its author picked, set inline.
+      .filter(({ selector }) => selector !== '.graph-note-node')
       .filter(({ text, background }) => contrast(text, background) < 4.5)
       .map(({ file, selector }) => `${file}: ${selector}`);
     expect(low).toEqual([]);

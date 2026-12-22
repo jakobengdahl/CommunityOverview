@@ -250,7 +250,7 @@
 }
 
 .graph-edit-button:hover {
-  background-color: var(--co-teal-30, #059669);
+  background-color: var(--co-success-hover, #6be3ae);
   transform: scale(1.1);
 }
 

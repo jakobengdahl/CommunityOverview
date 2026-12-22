@@ -75,6 +75,7 @@
   --co-danger-soft: #ff9494;
   --co-warning: #f59e0b;
   --co-success: #3ddc97;
+  --co-success-hover: #6be3ae;
   --co-danger-a10: rgba(255, 138, 138, 0.1);
   --co-danger-a15: rgba(255, 138, 138, 0.15);
   --co-danger-a20: rgba(255, 138, 138, 0.2);
@@ -216,7 +217,6 @@
   --co-sky-68-a18: rgba(96, 165, 250, 0.18);
   --co-sky-98: #f8fafc;
   --co-cyan-74: #7dd3fc;
-  --co-teal-30: #059669;
   --co-green-21: #1f4d2b;
   --co-green-36: #16a34a;
   --co-green-45: #4a9a6a;

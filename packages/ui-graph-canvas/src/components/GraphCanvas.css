@@ -51,6 +51,20 @@ body.graph-suppress-selection * {
   box-shadow: none;
 }
 
+/* The minimap, when a user turns it on, is the same kind of panel. */
+.react-flow__minimap {
+  margin: 16px;
+  overflow: hidden;
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  border-radius: var(--co-radius-lg, 8px);
+  background: var(--co-surface-floating, #123230);
+}
+
+/* CSS fill wins over the mask colour MiniMap sets as an SVG attribute. */
+.react-flow__minimap-mask {
+  fill: var(--co-scrim, rgba(4, 16, 15, 0.7));
+}
+
 .react-flow__controls-button {
   background: transparent;
   border-bottom-color: var(--co-border-subtle, #24524d);
@@ -110,8 +124,8 @@ body.graph-suppress-selection * {
 }
 
 .graph-load-more-button {
-  background: var(--co-blue-60, #3b82f6);
-  color: var(--co-text-strong, #ecf7f1);
+  background: var(--co-accent, #ff6d8b);
+  color: var(--co-accent-contrast, #2c0611);
   border: none;
   padding: 4px 12px;
   border-radius: 4px;
@@ -121,7 +135,7 @@ body.graph-suppress-selection * {
 }
 
 .graph-load-more-button:hover {
-  background: var(--co-blue-53, #2563eb);
+  background: var(--co-accent-hover, #ff8fa6);
 }
 
 .graph-context-menu {
@@ -667,9 +681,9 @@ body.graph-suppress-selection * {
   max-height: min(40%, 320px);
   padding: 4px 8px 8px;
   border-radius: 8px;
-  border: 1px solid var(--co-tint-20, rgba(255, 255, 255, 0.2));
-  background: var(--co-slate-11-a96, rgba(17, 24, 39, 0.96));
-  color: var(--co-slate-96, #f3f4f6);
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  background: var(--co-surface-floating, #123230);
+  color: var(--co-text-strong, #ecf7f1);
 }
 
 .graph-marks-legend.is-collapsed {
@@ -753,7 +767,7 @@ body.graph-suppress-selection * {
 
 .graph-marks-legend-label {
   font-size: 12px;
-  color: var(--co-slate-96, #f3f4f6);
+  color: var(--co-text-strong, #ecf7f1);
   font-weight: 500;
   letter-spacing: 0.02em;
   white-space: nowrap;
