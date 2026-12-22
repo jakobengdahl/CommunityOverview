@@ -204,7 +204,9 @@ describe('AppDialogs registry', () => {
       deleteDialog: { nodeId: 'n1', nodeName: 'Node 1', isMultiple: false },
     });
     const { handlers } = renderDialogs(dialogs);
-    expect(screen.getByTestId('confirm').getAttribute('data-title')).toBe('Delete Node');
+    expect(screen.getByTestId('confirm').getAttribute('data-title')).toBe(
+      'delete_node_confirm.title_one'
+    );
     fireEvent.click(screen.getByText('confirm'));
     expect(handlers.onConfirmDelete).toHaveBeenCalled();
     fireEvent.click(screen.getByText('cancel'));

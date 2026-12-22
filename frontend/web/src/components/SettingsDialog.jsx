@@ -9,6 +9,7 @@ import {
   X,
   Diagram3Fill,
   Terminal,
+  ChevronRight,
 } from 'react-bootstrap-icons';
 import useGraphStore from '../store/graphStore';
 import useUserPreferencesStore from '../store/userPreferencesStore';
@@ -21,12 +22,12 @@ import MetamodelExplorerBoundary from './MetamodelExplorerBoundary';
 import { getBuildInfo } from '../buildInfo';
 import './SettingsDialog.css';
 
-const MAX_INLINE_TYPES = 5;
+const MAX_INLINE_TYPES = 3;
 
 /**
- * SettingsDialog — hosts the settings that previously lived directly in the
- * hamburger dropdown: graph stats, view options, language, admin actions and
- * logout. Opened from the session drawer.
+ * SettingsDialog — appearance first, then presence and language, then what
+ * the graph holds and how its node types connect, admin actions and logout.
+ * Every choice applies and is saved at once. Opened from the session drawer.
  */
 function SettingsDialog({ stats, onExportGraph, onClose }) {
   const { t, language, setLanguage, languageSwitchingEnabled } = useI18n();
@@ -54,6 +55,7 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
   const [metamodelExplorerOpen, setMetamodelExplorerOpen] = useState(false);
   const [displayName, setDisplayNameState] = useState(() => getDisplayName() || '');
   const dialogRef = useRef(null);
+  const typeEntries = Object.entries(stats?.nodes_by_type || {}).sort(([, a], [, b]) => b - a);
 
   // Keyboard users start inside the dialog: Tab reaches its controls and
   // Space toggles a switch, rather than typing into the box that opened it.
@@ -104,77 +106,22 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
         </div>
 
         <div className="settings-dialog-content">
-          {stats && (
-            <>
-              <div className="settings-dialog-stats-summary">
-                <div className="settings-dialog-stat">
-                  <span className="settings-dialog-stat-value">{stats.total_nodes || 0}</span>
-                  <span className="settings-dialog-stat-label">{t('settings.nodes')}</span>
-                </div>
-                <div className="settings-dialog-stat">
-                  <span className="settings-dialog-stat-value">{stats.total_edges || 0}</span>
-                  <span className="settings-dialog-stat-label">{t('settings.edges')}</span>
-                </div>
-              </div>
-
-              {stats.nodes_by_type && Object.keys(stats.nodes_by_type).length > 0 && (
-                <div className="settings-dialog-type-list">
-                  <div className="settings-dialog-type-list-header">
-                    <span className="settings-dialog-section-title">
-                      {t('settings.nodes_by_type')}
-                    </span>
-                    {Object.keys(stats.nodes_by_type).length > MAX_INLINE_TYPES && (
-                      <button
-                        className="settings-dialog-type-details-btn"
-                        aria-haspopup="dialog"
-                        onClick={() => setStatsDialogOpen(true)}
-                      >
-                        {t('settings.details')}
-                      </button>
-                    )}
-                  </div>
-                  {Object.entries(stats.nodes_by_type)
-                    .sort(([, a], [, b]) => b - a)
-                    .slice(0, MAX_INLINE_TYPES)
-                    .map(([type, count]) => (
-                      <div key={type} className="settings-dialog-type-row">
-                        <span
-                          className="settings-dialog-type-dot"
-                          style={{ backgroundColor: resolveColor(type, schema) }}
-                        />
-                        <span className="settings-dialog-type-name">{type}</span>
-                        <span className="settings-dialog-type-count">{count}</span>
-                      </div>
-                    ))}
-                </div>
-              )}
-
-              <button
-                className="settings-dialog-menu-item"
-                aria-haspopup="dialog"
-                onClick={() => setMetamodelExplorerOpen(true)}
-              >
-                <Diagram3Fill size={14} />
-                <span>{t('settings.metamodel_explorer')}</span>
-              </button>
-              <p className="settings-dialog-field-hint">{t('settings.metamodel_explorer_hint')}</p>
-
-              <div className="settings-dialog-section-divider" />
-            </>
-          )}
-
-          {exportRequiresAdmin === false && (
-            <>
-              <button className="settings-dialog-menu-item" onClick={() => onExportGraph?.()}>
-                <Download size={14} />
-                <span>{t('menu.export_graph')}</span>
-              </button>
-              <div className="settings-dialog-section-divider" />
-            </>
-          )}
-
-          <div className="settings-dialog-section-title">{t('menu.view_section')}</div>
+          <div className="settings-dialog-section-title">{t('settings.appearance_section')}</div>
           <button
+            type="button"
+            role="switch"
+            aria-checked={!!nodePreviewEnabled}
+            className="settings-dialog-menu-item"
+            onClick={() => setNodePreviewEnabled(!nodePreviewEnabled)}
+          >
+            <Eye size={14} />
+            <span>{t('menu.show_node_preview')}</span>
+            <span className={`settings-dialog-toggle${nodePreviewEnabled ? ' active' : ''}`} />
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!!showMinimap}
             className="settings-dialog-menu-item"
             onClick={() => setShowMinimap(!showMinimap)}
           >
@@ -183,12 +130,21 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
             <span className={`settings-dialog-toggle${showMinimap ? ' active' : ''}`} />
           </button>
           <button
+            type="button"
+            role="switch"
+            aria-checked={!!chatPanelOpen}
             className="settings-dialog-menu-item"
-            onClick={() => setNodePreviewEnabled(!nodePreviewEnabled)}
+            onClick={() => toggleChatPanel()}
           >
-            <Eye size={14} />
-            <span>{t('menu.show_node_preview')}</span>
-            <span className={`settings-dialog-toggle${nodePreviewEnabled ? ' active' : ''}`} />
+            <ChatDotsFill size={14} />
+            <span>{t('menu.show_assistant_panel')}</span>
+            <span className={`settings-dialog-toggle${chatPanelOpen ? ' active' : ''}`} />
+          </button>
+          <button
+            className="settings-dialog-type-details-btn settings-dialog-reset-btn"
+            onClick={() => resetChatPanelToDefault()}
+          >
+            {t('menu.reset_assistant_panel_default')}
           </button>
           <div className="settings-dialog-field">
             <label className="settings-dialog-field-label" htmlFor="settings-edge-intensity">
@@ -205,17 +161,6 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
             />
             <p className="settings-dialog-field-hint">{t('menu.edge_intensity_hint')}</p>
           </div>
-          <button className="settings-dialog-menu-item" onClick={() => toggleChatPanel()}>
-            <ChatDotsFill size={14} />
-            <span>{t('menu.show_assistant_panel')}</span>
-            <span className={`settings-dialog-toggle${chatPanelOpen ? ' active' : ''}`} />
-          </button>
-          <button
-            className="settings-dialog-type-details-btn settings-dialog-reset-btn"
-            onClick={() => resetChatPanelToDefault()}
-          >
-            {t('menu.reset_assistant_panel_default')}
-          </button>
           {/* The command box lives in the assistant panel; without it there
               would be no input left to replace the hidden surfaces. */}
           {llmAvailable && (
@@ -293,6 +238,78 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
               <button className="settings-dialog-menu-item" onClick={() => setLanguage('sv')}>
                 <span>{t('menu.language_sv')}</span>
                 <span className={`settings-dialog-toggle${language === 'sv' ? ' active' : ''}`} />
+              </button>
+            </>
+          )}
+
+          {stats && (
+            <>
+              <div className="settings-dialog-section-divider" />
+              <p className="settings-dialog-graph-summary">
+                {t('settings.graph_summary', {
+                  nodes: stats.total_nodes || 0,
+                  edges: stats.total_edges || 0,
+                })}
+              </p>
+              {typeEntries.length > 0 && (
+                <>
+                  <div className="settings-dialog-type-bar" aria-hidden="true">
+                    {typeEntries.map(([type, count]) => (
+                      <span
+                        key={type}
+                        style={{ flexGrow: count, backgroundColor: resolveColor(type, schema) }}
+                      />
+                    ))}
+                  </div>
+                  <ul
+                    className="settings-dialog-type-legend"
+                    aria-label={t('settings.nodes_by_type')}
+                  >
+                    {typeEntries.slice(0, MAX_INLINE_TYPES).map(([type, count]) => (
+                      <li key={type} className="settings-dialog-type-row">
+                        <span
+                          className="settings-dialog-type-dot"
+                          style={{ backgroundColor: resolveColor(type, schema) }}
+                        />
+                        <span className="settings-dialog-type-name">{type}</span>
+                        <span className="settings-dialog-type-count">{count}</span>
+                      </li>
+                    ))}
+                    {typeEntries.length > MAX_INLINE_TYPES && (
+                      <li>
+                        <button
+                          type="button"
+                          className="settings-dialog-type-details-btn"
+                          aria-haspopup="dialog"
+                          onClick={() => setStatsDialogOpen(true)}
+                        >
+                          {t('settings.more_types', {
+                            count: typeEntries.length - MAX_INLINE_TYPES,
+                          })}
+                        </button>
+                      </li>
+                    )}
+                  </ul>
+                </>
+              )}
+              <button
+                type="button"
+                className="settings-dialog-menu-item settings-dialog-nav-item"
+                aria-haspopup="dialog"
+                onClick={() => setMetamodelExplorerOpen(true)}
+              >
+                <Diagram3Fill size={14} />
+                <span>{t('settings.metamodel_explorer')}</span>
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
+            </>
+          )}
+
+          {exportRequiresAdmin === false && (
+            <>
+              <button className="settings-dialog-menu-item" onClick={() => onExportGraph?.()}>
+                <Download size={14} />
+                <span>{t('menu.export_graph')}</span>
               </button>
             </>
           )}

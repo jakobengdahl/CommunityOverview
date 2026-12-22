@@ -2,20 +2,38 @@ import { ArrowCounterclockwise } from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import { relativeTime, absoluteTime } from '../utils/history';
 import { describeActivity, isUndoableRecord } from '../utils/sessionActivity';
+import ActivityTimeline from './ActivityTimeline';
 import './SessionActivityList.css';
 
 function actorFor(clientId, roster) {
   return (roster || []).find((m) => m.client_id === clientId);
 }
 
+// The one node a record is about, when there is exactly one; annotation and
+// edge records name no node.
+const SINGLE_NODE_OPS = new Set([
+  'nodes_hidden',
+  'nodes_shown',
+  'nodes_dimmed',
+  'nodes_undimmed',
+  'layout_applied',
+]);
+function recordNodeId(record) {
+  const affected = record.affected || {};
+  if (record.op === 'node_moved') return affected.id || null;
+  if (!SINGLE_NODE_OPS.has(record.op)) return null;
+  const ids = affected.node_ids || affected.ids || [];
+  return ids.length === 1 ? ids[0] : null;
+}
+
 /**
- * One session activity record: actor badge, human description, relative
- * time, and — only on the single record `findLatestUndoable` (see
- * ActivityDrawer.jsx) picked out for the current actor — the Undo action.
- * Presentational only, mirroring HistoryList.jsx's split from its hosting
- * drawer (data fetching/undo-invocation stay in ActivityDrawer.jsx).
+ * One session activity record as a timeline item: who (actor initial and
+ * colour), what (human description), when, and — only on the single record
+ * `findLatestUndoable` (see ActivityDrawer.jsx) picked out for the current
+ * actor — the Undo action. Data fetching and undo invocation stay in
+ * ActivityDrawer.jsx.
  */
-function SessionActivityEntry({
+function sessionActivityItem({
   record,
   isSelf,
   actor,
@@ -23,6 +41,7 @@ function SessionActivityEntry({
   undoing,
   onUndo,
   nodesById,
+  onSelectNode,
   t,
   language,
 }) {
@@ -36,7 +55,6 @@ function SessionActivityEntry({
     type: params.type ? t(params.type) : undefined,
   });
   const rel = relativeTime(record.occurred_at);
-  const abs = absoluteTime(record.occurred_at, language);
   // Prefer the roster's display name, but "You" is knowable from
   // `currentClientId` alone (isSelf) even before presence has echoed this
   // browser's own roster entry back — so self-attribution never regresses to
@@ -56,42 +74,45 @@ function SessionActivityEntry({
         ? `${actor.display_name} (${t('presence.you')})`
         : t('presence.you')
       : (actor?.display_name ?? record.actor));
+  const nodeId = recordNodeId(record);
+  const selectable = onSelectNode && nodeId && nodesById?.[nodeId];
 
-  return (
-    <li className="session-activity-entry">
-      <div className="session-activity-entry-head">
-        <span
-          className="session-activity-actor-dot"
-          style={{ backgroundColor: actor?.color || 'var(--co-gray-40)' }}
-          aria-hidden="true"
-        />
-        <span className="session-activity-actor" title={record.actor}>
-          {actorLabel}
-        </span>
-        <time className="session-activity-time" dateTime={record.occurred_at} title={abs}>
-          {t(rel.key, { count: rel.count })}
-        </time>
-      </div>
-      <div className="session-activity-desc">{description}</div>
-      <div className="session-activity-foot">
-        {record.undone && (
-          <span className="session-activity-undone-badge">{t('history.session_undone_badge')}</span>
-        )}
-        {isLatestUndoable && !record.undone && (
-          <button
-            type="button"
-            className="session-activity-undo-button"
-            onClick={onUndo}
-            disabled={undoing}
-            aria-label={t('history.session_undo_aria')}
-          >
-            <ArrowCounterclockwise size={13} />
-            <span>{undoing ? t('history.session_undoing') : t('history.session_undo')}</span>
-          </button>
-        )}
-      </div>
-    </li>
-  );
+  return {
+    key: record.id,
+    marker: {
+      initial: automatedLabel ? '' : String(actor?.display_name || actorLabel || '').charAt(0),
+      color: actor?.color,
+    },
+    headline: (
+      <>
+        <strong title={record.actor}>{actorLabel}</strong>
+        <span className="session-activity-desc">{description}</span>
+      </>
+    ),
+    time: {
+      iso: record.occurred_at,
+      rel: t(rel.key, { count: rel.count }),
+      abs: absoluteTime(record.occurred_at, language),
+    },
+    detail: record.undone ? (
+      <span className="session-activity-undone-badge">{t('history.session_undone_badge')}</span>
+    ) : null,
+    action:
+      isLatestUndoable && !record.undone ? (
+        <button
+          type="button"
+          className="session-activity-undo-button"
+          onClick={onUndo}
+          disabled={undoing}
+          aria-label={t('history.session_undo_aria')}
+        >
+          <ArrowCounterclockwise size={13} />
+          <span>{undoing ? t('history.session_undoing') : t('history.session_undo')}</span>
+        </button>
+      ) : null,
+    onSelect: selectable ? () => onSelectNode(nodeId) : undefined,
+    selectLabel: selectable ? t('history.mark_node') : undefined,
+  };
 }
 
 /**
@@ -111,6 +132,7 @@ function SessionActivityList({
   undoing,
   onUndo,
   nodesById,
+  onSelectNode,
 }) {
   const { t, language } = useI18n();
 
@@ -118,27 +140,21 @@ function SessionActivityList({
     return <div className="session-activity-empty">{t('history.session_empty')}</div>;
   }
 
-  return (
-    <ul className="session-activity-list">
-      {records.map((record) => {
-        const actor = actorFor(record.actor, roster);
-        return (
-          <SessionActivityEntry
-            key={record.id}
-            record={record}
-            actor={actor}
-            isSelf={record.actor === currentClientId}
-            isLatestUndoable={record.id === latestUndoableId && isUndoableRecord(record)}
-            undoing={undoing}
-            onUndo={onUndo}
-            nodesById={nodesById}
-            t={t}
-            language={language}
-          />
-        );
-      })}
-    </ul>
+  const items = records.map((record) =>
+    sessionActivityItem({
+      record,
+      actor: actorFor(record.actor, roster),
+      isSelf: record.actor === currentClientId,
+      isLatestUndoable: record.id === latestUndoableId && isUndoableRecord(record),
+      undoing,
+      onUndo,
+      nodesById,
+      onSelectNode,
+      t,
+      language,
+    })
   );
+  return <ActivityTimeline items={items} className="session-activity-list" />;
 }
 
 export default SessionActivityList;
