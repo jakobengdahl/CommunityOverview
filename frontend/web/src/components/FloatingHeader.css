@@ -157,3 +157,7 @@
   font: inherit;
   font-weight: 600;
 }
+
+.floating-header-bar .session-context-menu-trigger {
+  opacity: 1;
+}

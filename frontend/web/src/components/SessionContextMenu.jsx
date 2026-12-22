@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ThreeDotsVertical } from 'react-bootstrap-icons';
 import './SessionContextMenu.css';
 
@@ -47,6 +48,7 @@ function SessionContextMenu({
   kebabAnchor,
 }) {
   const rootRef = useRef(null);
+  const menuRef = useRef(null);
 
   // Close on a click anywhere outside the menu. The kebab button lives inside
   // rootRef, so clicking it is "inside" and never triggers this handler —
@@ -54,7 +56,9 @@ function SessionContextMenu({
   useEffect(() => {
     if (!open) return;
     const handlePointerDown = (e) => {
-      if (rootRef.current && !rootRef.current.contains(e.target)) onClose();
+      if (rootRef.current && !rootRef.current.contains(e.target) && !menuRef.current?.contains(e.target)) {
+        onClose();
+      }
     };
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
@@ -63,7 +67,7 @@ function SessionContextMenu({
   // Both opening methods use viewport coordinates, measured before paint.
   useLayoutEffect(() => {
     if (!open) return;
-    const menu = rootRef.current?.querySelector('.session-context-menu-dropdown');
+    const menu = menuRef.current;
     if (!menu) return;
     const updatePosition = () => {
       const button = kebabAnchor || rootRef.current.querySelector('button').getBoundingClientRect();
@@ -108,8 +112,9 @@ function SessionContextMenu({
       >
         <ThreeDotsVertical size={15} />
       </button>
-      {open && (
+      {open && createPortal(
         <div
+          ref={menuRef}
           className={`session-context-menu-dropdown${pointerPosition && !kebabAnchor ? ' pointer-triggered' : ''}`}
           role="menu"
         >
@@ -129,7 +134,8 @@ function SessionContextMenu({
               <span>{item.label}</span>
             </button>
           ))}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -40,6 +40,7 @@ describe('FloatingHeader', () => {
     const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
     expect(css).toMatch(/\.floating-header-title span\s*\{[^}]*text-overflow:\s*ellipsis/);
     expect(css).toMatch(/\.floating-header-title\s*\{[^}]*min-width:\s*0/);
+    expect(css).toMatch(/\.floating-header-bar \.session-context-menu-trigger\s*\{[^}]*opacity:\s*1/);
   });
 
   it('shares the current session and exposes actions in the menu', async () => {

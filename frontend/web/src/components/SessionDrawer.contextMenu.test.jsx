@@ -63,6 +63,9 @@ describe('SessionDrawer — right-click opens the context menu (prevent browser)
 
     const dropdown = await waitFor(() => screen.getByRole('menu', { hidden: true }));
     expect(dropdown).toHaveClass('pointer-triggered');
+    expect(dropdown.parentElement).toBe(document.body);
+    fireEvent.pointerDown(dropdown);
+    expect(screen.getByRole('menu')).toBe(dropdown);
     expect(dropdown.style.left).toBe('100px');
     expect(dropdown.style.top).toBe('200px');
   });

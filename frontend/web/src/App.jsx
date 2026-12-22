@@ -1555,6 +1555,11 @@ function App() {
       if (e.key !== 'Escape') return;
       if (e.repeat) return;
       if (dialogOpenRef.current) return;
+      // An open header surface owns Escape even when focus is elsewhere.
+      if (document.querySelector('[data-header-surface-open]')) {
+        lastEscapeRef.current = 0;
+        return;
+      }
       // The command box's list or draft takes that Escape (data-owns-escape).
       if (e.target instanceof Element && e.target.closest('[data-owns-escape]')) {
         lastEscapeRef.current = 0;

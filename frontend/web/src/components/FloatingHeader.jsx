@@ -127,7 +127,12 @@ function FloatingHeader({
   );
   const titleClass = `floating-header-title${name ? ' is-session-name' : ''}${drawerOpen ? ' is-expanded' : ''}`;
   return (
-    <div className="floating-header" id="guide-target-header" ref={headerRef}>
+    <div
+      className="floating-header"
+      id="guide-target-header"
+      ref={headerRef}
+      data-header-surface-open={shareOpen || menuOpen ? 'true' : undefined}
+    >
       <div
         className={`floating-header-bar${writeModeProps?.writeMode === 'staged' ? ' is-staged' : ''}`}
       >
