@@ -320,3 +320,24 @@
   left: 0;
   white-space: nowrap;
 }
+
+:root[data-appearance='light'] .staged-review-message.kind-error,
+:root[data-appearance='light'] .staged-review-conflict-mark {
+  color: var(--co-danger);
+}
+
+:root[data-appearance='light'] .staged-review-message.kind-warning {
+  color: var(--co-warning);
+}
+
+:root[data-appearance='light'] .staged-review-message.kind-success {
+  color: var(--co-success);
+}
+
+:root[data-appearance='light'] .staged-review-badge.status-badge-clean,
+:root[data-appearance='light'] .staged-review-badge.status-badge-orphaned,
+:root[data-appearance='light'] .staged-review-badge.status-badge-id_taken,
+:root[data-appearance='light'] .staged-review-badge.status-badge-dangling {
+  background: var(--co-surface-button);
+  color: var(--co-text);
+}

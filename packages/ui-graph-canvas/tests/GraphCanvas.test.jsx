@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
 import { contrastRatio, nodeShapeAreaValues } from '../src/utils/nodeShapes';
-import { EDGE_LABEL_OPACITY } from '../src/utils/constants';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import { resolveTokens } from '../../../scripts/check_literal_colors.mjs';
@@ -482,13 +481,60 @@ describe('GraphCanvas', () => {
         .map((c) => c.toString(16).padStart(2, '0'))
         .join('')}`;
     // Dark default, the light media query and both pinned themes.
-    expect(themes).toHaveLength(4);
+    expect(themes).toHaveLength(5);
+    // The explicit app theme is used with the web token palette, while the
+    // other themes also work with the standalone package's fallbacks.
+    const tokenCss = readFileSync(
+      new NodeURL('../../../frontend/web/src/styles/tokens.css', import.meta.url),
+      'utf8'
+    );
+    const lightBlock = tokenCss.match(/:root\[data-appearance='light'\]\s*\{([^}]*)\}/)[1];
+    const palette = new Map(
+      [...lightBlock.matchAll(/(--co-[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value])
+    );
+    const original = readFileSync(
+      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
+      'utf8'
+    );
+    const explicit = original.match(
+      /:where\(:root\[data-appearance='light'\]\) \.graph-canvas-container \{([^}]*)\}/
+    )[1];
+    themes[2] = resolveTokens(explicit, palette);
+    // Status controls must not inherit a deployment's accent foreground.
+    const statusRule = original.match(
+      /:root\[data-appearance='light'\] \.graph-annotation-context-menu \.context-menu-delete:hover,\s*:root\[data-appearance='light'\] \.graph-group-context-menu \.context-menu-delete:hover,\s*:root\[data-appearance='light'\] \.graph-edit-button \{([^}]*)\}/
+    )[1];
+    const statusColors = [
+      [
+        'NoteNode.css',
+        /\.graph-annotation-context-menu \.context-menu-delete:hover \{([^}]*)\}/,
+        'background',
+      ],
+      [
+        'GroupNode.css',
+        /\.graph-group-context-menu \.context-menu-delete:hover \{([^}]*)\}/,
+        'background',
+      ],
+      ['CustomNode.css', /\.graph-edit-button \{([^}]*)\}/, 'background-color'],
+      ['CustomNode.css', /\.graph-edit-button:hover \{([^}]*)\}/, 'background-color'],
+    ];
+    for (const colors of [new Map(), new Map([...palette, ['--co-accent-contrast', '#000000']])]) {
+      const foreground = value(resolveTokens(statusRule, colors), 'color');
+      for (const [file, selector, property] of statusColors) {
+        const source = readFileSync(
+          new NodeURL(`../src/components/${file}`, import.meta.url),
+          'utf8'
+        );
+        const background = value(resolveTokens(source.match(selector)[1], colors), property);
+        expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
     for (const body of themes) {
       const canvas = value(body, 'background');
       expect(value(body, '--graph-edge-label-bg')).toBe(canvas);
       for (const prop of ['--graph-edge-label-text', '--graph-edge-label-staged']) {
-        const text = blend(value(body, prop), canvas, EDGE_LABEL_OPACITY);
-        expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(2.5);
+        const text = blend(value(body, prop), canvas, 1);
+        expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
