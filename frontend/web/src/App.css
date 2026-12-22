@@ -77,6 +77,8 @@
 
 .fullscreen-canvas-exit[data-idle='true'] {
   opacity: 0;
+  /* An invisible control must not take the tap that wakes it. */
+  pointer-events: none;
 }
 
 .fullscreen-canvas-exit:focus-visible {

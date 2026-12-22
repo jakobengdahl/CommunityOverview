@@ -24,4 +24,12 @@ describe('fullscreen canvas mode', () => {
     expect(exempt).toEqual(['app-canvas', 'app-summon-notice', 'fullscreen-canvas-exit']);
     expect(rule[2]).toMatch(/display:\s*none/);
   });
+
+  it('lets a tap pass through the faded exit control instead of exiting', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(join(here, '../src/App.css'), 'utf8');
+    const rule = css.match(/\.fullscreen-canvas-exit\[data-idle='true'\]\s*\{([^}]*)\}/);
+    expect(rule[1]).toMatch(/opacity:\s*0/);
+    expect(rule[1]).toMatch(/pointer-events:\s*none/);
+  });
 });
