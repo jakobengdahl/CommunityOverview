@@ -127,6 +127,10 @@ describe('CreateAgentDialog', () => {
     typeInto(d.mode_label, 'built_in');
     await screen.findByRole('option', { name: 'Helper' });
     expect(global.fetch).toHaveBeenCalledWith('/prefix/agents/modes', expect.anything());
+    const stepNumbers = [...document.querySelectorAll('.agent-step-number')].map(
+      (el) => el.textContent
+    );
+    expect(stepNumbers).toEqual(['1', '2']);
     window.history.replaceState({}, '', '/');
     typeInto(d.built_in_label, 'helper');
     fireEvent.click(screen.getByRole('button', { name: d.submit }));

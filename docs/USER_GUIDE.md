@@ -744,10 +744,10 @@ The dialog names the helper agent and then asks three things, in order:
 |-------|---------|
 | **Enabled** | When checked, the agent begins listening to events immediately |
 | **Name / Description** | Identification — the agent appears as a node in the graph |
-| **Task Prompt** | Instructions added to the agent's base system prompt to define its behaviour |
+| **What should it do?** | Instructions added to the agent's base system prompt to define its behaviour |
 
-Choose a **Helper agent mode** when creating or editing a helper agent. **Manual** uses the task
-prompt and MCP integrations entered in the dialog. **Built-in** uses an enabled
+Choose a **Helper agent mode** when creating or editing a helper agent. **Manual** uses the
+instructions under **What should it do?** and MCP integrations entered in the dialog. **Built-in** uses an enabled
 agent definition configured by the operator. **External** runs outside the core
 and requires a configured connector ID and a secret reference, not a credential.
 Use `secret://<connector-id>/<name>`: each segment has one to six hyphen-separated

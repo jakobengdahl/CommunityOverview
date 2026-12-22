@@ -671,7 +671,7 @@ export default function CreateAgentDialog({
           <div className="form-section">
             <h3 className="agent-step-title">
               <span className="agent-step-number" aria-hidden="true">
-                3
+                {mode === 'manual' ? 3 : 2}
               </span>
               {t('agent_dialog.step_let')}
             </h3>
