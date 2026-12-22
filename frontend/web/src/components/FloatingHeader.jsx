@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  List,
+  ChevronDown,
   Feather,
   XCircle,
   BroadcastPin,
@@ -13,6 +13,7 @@ import { useI18n } from '../i18n';
 import './FloatingHeader.css';
 import WriteModeBar from './WriteModeBar';
 import NodeHistoryPanel from './NodeHistoryPanel';
+import SessionContextMenu from './SessionContextMenu';
 
 const MAX_VISIBLE_DOTS = 5;
 const LINK_COPIED_MS = 2000;
@@ -85,16 +86,39 @@ function FloatingHeader({
   onEnterPresentation,
   onCopyLink,
   onRename,
+  children,
 }) {
   const { t } = useI18n();
   const [linkCopied, setLinkCopied] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef(null);
+  useEffect(() => {
+    if (!shareOpen && !menuOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setShareOpen(false);
+        setMenuOpen(false);
+      }
+    };
+    const onPointerDown = (event) => {
+      if (!headerRef.current?.contains(event.target)) setShareOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [shareOpen, menuOpen]);
   useEffect(() => {
     if (!linkCopied) return undefined;
     const timer = setTimeout(() => setLinkCopied(false), LINK_COPIED_MS);
     return () => clearTimeout(timer);
   }, [linkCopied]);
   // A named session is shown by its name so users can tell views apart; the
-  // id chip stays beside it for copying.
+  // id remains available in the share panel.
   const name = sessionName?.trim();
   const heading = name || graphName?.trim() || title || t('header.title');
   // Summoning only makes sense with someone else to bring along.
@@ -103,89 +127,100 @@ function FloatingHeader({
   );
   const titleClass = `floating-header-title${name ? ' is-session-name' : ''}${drawerOpen ? ' is-expanded' : ''}`;
   return (
-    <div className="floating-header" id="guide-target-header">
+    <div className="floating-header" id="guide-target-header" ref={headerRef}>
       <div
         className={`floating-header-bar${writeModeProps?.writeMode === 'staged' ? ' is-staged' : ''}`}
       >
         <Feather size={18} className="floating-header-app-icon" />
         <button
-          className="floating-header-hamburger"
-          onClick={() => onToggleDrawer?.()}
-          title={t('header.menu')}
-          aria-label={t('header.menu')}
+          className={titleClass}
+          onClick={() => {
+            setShareOpen(false);
+            onToggleDrawer?.();
+          }}
+          title={heading}
+          aria-expanded={!!drawerOpen}
         >
-          <List size={20} />
+          <span>{heading}</span>
+          <ChevronDown size={14} />
         </button>
-        {sessionId && onRename ? (
-          <button
-            className={`${titleClass} floating-header-title-rename`}
-            onClick={() => onRename(sessionId)}
-            title={heading}
-          >
-            {heading}
-          </button>
-        ) : (
-          <span className={titleClass} title={heading}>
-            {heading}
-          </span>
-        )}
-        {sessionId && (
-          <span className="floating-header-session-id" title={t('header.session_id_tooltip')}>
-            {sessionId}
-          </span>
-        )}
-        {sessionId && onCopyLink && (
-          <span className="floating-header-copy-link-wrap">
-            <button
-              className="floating-header-copy-link"
-              onClick={async () => setLinkCopied(!!(await onCopyLink(sessionId)))}
-              title={t('header.copy_link')}
-              aria-label={t('header.share')}
-            >
-              {linkCopied ? <Check2 size={15} /> : <Link45deg size={15} />}
-              {/* Hidden by CSS at narrow widths; aria-label keeps the name. */}
-              <span className="floating-header-share-label">{t('header.share')}</span>
-            </button>
-            {/* Floats below the bar so it never widens the row at narrow widths. */}
-            {linkCopied && (
-              <span className="floating-header-link-copied" role="status">
-                {t('header.link_copied')}
-              </span>
-            )}
-          </span>
-        )}
         {writeModeProps && <WriteModeBar {...writeModeProps} />}
         <NodeHistoryPanel />
         <PresenceRoster roster={roster} currentClientId={currentClientId} t={t} />
+        {sessionId && onCopyLink && (
+          <button
+            className="floating-header-copy-link"
+            onClick={() => {
+              if (drawerOpen) onToggleDrawer?.();
+              setShareOpen(!shareOpen);
+            }}
+            aria-expanded={shareOpen}
+          >
+            {t('header.share')}
+          </button>
+        )}
         {hasOthers && onSummonEveryone && (
           <button
             className="floating-header-summon"
-            onClick={() => onSummonEveryone()}
+            onClick={onSummonEveryone}
             title={t('summon.bring_everyone_tooltip')}
             aria-label={t('summon.bring_everyone')}
           >
             <BroadcastPin size={15} />
           </button>
         )}
-        {onEnterPresentation && (
-          <button
-            className="floating-header-present"
-            onClick={() => onEnterPresentation()}
-            title={t('presentation.enter_tooltip')}
-            aria-label={t('presentation.enter')}
-          >
-            <Easel size={15} />
-          </button>
-        )}
-        <button
-          className="floating-header-clear"
-          onClick={() => onClear?.()}
-          title={t('header.clear_canvas_tooltip')}
-          aria-label={t('header.clear_canvas_aria')}
-        >
-          <XCircle size={15} />
-        </button>
+        <SessionContextMenu
+          open={menuOpen}
+          onToggle={() => setMenuOpen(!menuOpen)}
+          onClose={() => setMenuOpen(false)}
+          triggerLabel={t('header.menu')}
+          items={[
+            ...(sessionId && onRename
+              ? [
+                  {
+                    key: 'rename',
+                    label: t('sessions.rename_session'),
+                    onClick: () => onRename(sessionId),
+                  },
+                ]
+              : []),
+            ...(onEnterPresentation
+              ? [
+                  {
+                    key: 'present',
+                    label: t('presentation.enter'),
+                    icon: <Easel size={15} />,
+                    onClick: onEnterPresentation,
+                  },
+                ]
+              : []),
+            ...(onClear
+              ? [
+                  {
+                    key: 'clear',
+                    label: t('header.clear_canvas_aria'),
+                    icon: <XCircle size={15} />,
+                    onClick: onClear,
+                  },
+                ]
+              : []),
+          ]}
+        />
       </div>
+      {shareOpen && !drawerOpen && sessionId && (
+        <div className="floating-header-share-panel">
+          <strong>{t('header.share_session')}</strong>
+          <p>{t('header.share_edit')}</p>
+          <button onClick={async () => setLinkCopied(!!(await onCopyLink(sessionId)))}>
+            {linkCopied ? <Check2 size={15} /> : <Link45deg size={15} />} {t('header.copy_link')}
+          </button>
+          {linkCopied && <span role="status">{t('header.link_copied')}</span>}
+          <div className="floating-header-session-id" title={t('header.session_id_tooltip')}>
+            {sessionId}
+          </div>
+        </div>
+      )}
+      {children}
     </div>
   );
 }

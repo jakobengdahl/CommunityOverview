@@ -140,6 +140,37 @@ function SessionRow({ children, onOpenMenu, ...props }) {
   );
 }
 
+function SessionPreview({ preview }) {
+  const nodes = (preview?.nodes || []).filter(
+    (node) => Number.isFinite(node.position?.x) && Number.isFinite(node.position?.y)
+  );
+  if (!nodes.length) return null;
+  const xs = nodes.map((node) => node.position.x);
+  const ys = nodes.map((node) => node.position.y);
+  const minX = Math.min(...xs),
+    minY = Math.min(...ys);
+  const scale = Math.min(120 / (Math.max(...xs) - minX || 1), 56 / (Math.max(...ys) - minY || 1));
+  const points = new Map(
+    nodes.map((node) => [
+      node.id,
+      { x: 10 + (node.position.x - minX) * scale, y: 10 + (node.position.y - minY) * scale },
+    ])
+  );
+  return (
+    <svg className="session-drawer-preview" viewBox="0 0 140 76" aria-hidden="true">
+      {(preview.edges || []).map((edge, index) => {
+        const a = points.get(edge.source),
+          b = points.get(edge.target);
+        return a && b ? <line key={edge.id || index} x1={a.x} y1={a.y} x2={b.x} y2={b.y} /> : null;
+      })}
+      {nodes.map((node) => {
+        const point = points.get(node.id);
+        return <circle key={node.id} cx={point.x} cy={point.y} r="4" />;
+      })}
+    </svg>
+  );
+}
+
 /**
  * SessionDrawer — full-height panel opened from the hamburger button (desktop)
  * or the Menu slot (mobile). Hosts session navigation (new / search / connect
@@ -151,6 +182,7 @@ function SessionRow({ children, onOpenMenu, ...props }) {
  */
 function SessionDrawer({
   graphName,
+  preview,
   open,
   onClose,
   sessions,
@@ -266,8 +298,17 @@ function SessionDrawer({
   }, [open, suspendEscape, openMenuId, closeDrawer, isMobile, trapTabKey]);
 
   useEffect(() => {
-    if (searchOpen) searchInputRef.current?.focus();
-  }, [searchOpen]);
+    if (!open || isMobile) return undefined;
+    const closeOnCanvas = (event) => {
+      if (event.target.closest('.app-canvas')) closeDrawer();
+    };
+    document.addEventListener('click', closeOnCanvas);
+    return () => document.removeEventListener('click', closeOnCanvas);
+  }, [open, isMobile, closeDrawer]);
+
+  useEffect(() => {
+    if (isMobile && searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen, isMobile]);
 
   const filteredSessions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -308,41 +349,48 @@ function SessionDrawer({
         // today, but defensively handled) drawer with no focusable descendants.
         tabIndex={-1}
       >
-        <div className="session-drawer-header">
-          <Feather size={18} className="session-drawer-app-icon" />
-          <span className="session-drawer-title">{t('sessions.title')}</span>
-          <button
-            className="session-drawer-close"
-            onClick={closeDrawer}
-            title={t('sessions.close')}
-            aria-label={t('sessions.close')}
-          >
-            <X size={20} />
-          </button>
-        </div>
+        {isMobile && (
+          <div className="session-drawer-header">
+            <Feather size={18} className="session-drawer-app-icon" />
+            <span className="session-drawer-title">{t('sessions.title')}</span>
+            <button
+              className="session-drawer-close"
+              onClick={closeDrawer}
+              title={t('sessions.close')}
+              aria-label={t('sessions.close')}
+            >
+              <X size={20} />
+            </button>
+          </div>
+        )}
 
-        {graphName?.trim() && <div className="session-drawer-graph-name">{graphName.trim()}</div>}
+        {isMobile && graphName?.trim() && (
+          <div className="session-drawer-graph-name">{graphName.trim()}</div>
+        )}
 
         <div className="session-drawer-actions">
           <button className="session-drawer-item" onClick={onNewSession}>
             <PlusCircle size={15} />
             <span>{t('sessions.new_session')}</span>
           </button>
-          <button
-            className={`session-drawer-item${searchOpen ? ' active' : ''}`}
-            onClick={() => {
-              setSearchOpen(!searchOpen);
-              if (searchOpen) setQuery('');
-            }}
-          >
-            <Search size={15} />
-            <span>{t('sessions.search_sessions')}</span>
-          </button>
-          {searchOpen && (
+          {isMobile && (
+            <button
+              className={`session-drawer-item${searchOpen ? ' active' : ''}`}
+              onClick={() => {
+                setSearchOpen(!searchOpen);
+                if (searchOpen) setQuery('');
+              }}
+            >
+              <Search size={15} />
+              <span>{t('sessions.search_sessions')}</span>
+            </button>
+          )}
+          {(searchOpen || !isMobile) && (
             <input
               ref={searchInputRef}
               type="text"
               className="session-drawer-search-input"
+              aria-label={t('sessions.search_sessions')}
               placeholder={t('sessions.search_placeholder')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -382,13 +430,16 @@ function SessionDrawer({
                     }}
                     title={session.name ? `${session.name} (${session.id})` : session.id}
                   >
-                    <span className="session-drawer-session-label">
-                      {session.name || session.id}
+                    {session.id === currentSessionId && <SessionPreview preview={preview} />}
+                    <span className="session-drawer-session-details">
+                      <span className="session-drawer-session-label">
+                        {session.name || session.id}
+                      </span>
+                      {session.name && (
+                        <span className="session-drawer-session-id">{session.id}</span>
+                      )}
+                      <StagedCountBadge count={stagedCounts[session.id]} />
                     </span>
-                    {session.name && (
-                      <span className="session-drawer-session-id">{session.id}</span>
-                    )}
-                    <StagedCountBadge count={stagedCounts[session.id]} />
                   </button>
                   <SessionContextMenu
                     open={openMenuId === session.id}

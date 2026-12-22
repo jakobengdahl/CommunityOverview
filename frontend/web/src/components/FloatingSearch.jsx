@@ -48,7 +48,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
 
   useLayoutEffect(() => {
     const search = containerRef.current;
-    const header = document.querySelector('.floating-header');
+    const header = document.querySelector('.floating-header-bar');
     if (!search || !header) return;
 
     let frame;

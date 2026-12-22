@@ -614,6 +614,8 @@
     "clear_canvas_aria": "Rensa canvas",
     "copy_link": "Kopiera länk till den här sessionen",
     "link_copied": "Länken kopierad",
+    "share_session": "Dela sessionen",
+    "share_edit": "Personer med åtkomst kan delta och redigera tillsammans.",
     "share": "Dela"
   },
   "clear_confirm": {

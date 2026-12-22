@@ -18,12 +18,6 @@
   --graph-marks-legend-left: calc(128px + env(safe-area-inset-left));
 }
 
-.app.session-drawer-open:not(.is-mobile) {
-  --graph-marks-legend-left: calc(
-    var(--session-drawer-width, 280px) + 128px + env(safe-area-inset-left)
-  );
-}
-
 .app-canvas {
   width: 100%;
   height: 100%;

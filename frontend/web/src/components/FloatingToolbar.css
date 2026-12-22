@@ -30,7 +30,7 @@
    override is scoped off .is-mobile defensively so it can never offset
    mobile chrome even if that ever changes. */
 .app.session-drawer-open:not(.is-mobile) .floating-toolbar {
-  left: calc(var(--session-drawer-width, 280px) + 16px);
+  visibility: hidden;
 }
 
 .floating-toolbar::-webkit-scrollbar {

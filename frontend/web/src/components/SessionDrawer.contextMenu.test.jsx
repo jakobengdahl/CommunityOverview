@@ -44,7 +44,7 @@ describe('SessionDrawer — right-click opens the context menu', () => {
     fireEvent.contextMenu(sessionName, { clientX: 100, clientY: 100, button: 2 });
     await waitFor(() => screen.getByRole('menu', { hidden: true }));
 
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Close menu' }));
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Start new session' }));
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });

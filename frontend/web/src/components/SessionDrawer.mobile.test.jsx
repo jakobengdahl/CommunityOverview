@@ -340,10 +340,11 @@ describe('SessionDrawer mobile overlay', () => {
     const onClose = vi.fn();
     renderDrawer({ onClose });
 
-    const closeButton = screen.getByRole('button', { name: 'Close menu' });
-    closeButton.focus();
-    fireEvent.click(closeButton);
+    const input = screen.getByRole('textbox');
+    input.focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(input).toHaveFocus();
   });
 });
