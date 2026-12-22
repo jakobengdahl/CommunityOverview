@@ -4,9 +4,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkWebRoot, findLiteralColors } from '../../../../scripts/check_literal_colors.mjs';
+import {
+  ROOTS,
+  checkRoot,
+  checkWebRoot,
+  colourKey,
+  findLiteralColors,
+  readTokens,
+  resolveTokens,
+} from '../../../../scripts/check_literal_colors.mjs';
 
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = join(webRoot, '..', '..');
 const tokens = readFileSync(join(webRoot, 'src/styles/tokens.css'), 'utf8');
 const declared = new Map(
   [...tokens.matchAll(/(--co-[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2]])
@@ -243,6 +252,82 @@ describe('design tokens', () => {
   });
 });
 
+/** The value of `property` in the first `selector {` block of `file` after `after`. */
+function declaration(file, selector, property, after) {
+  const css = readFileSync(join(repoRoot, file), 'utf8');
+  const start = css.indexOf(`${selector} {`, after ? css.indexOf(after) : 0);
+  const block = css.slice(start, css.indexOf('}', start));
+  return block.match(new RegExp(`[\\s{;]${property}:\\s*([^;]+);`))[1];
+}
+
+const LIGHT = '@media (prefers-color-scheme: light)';
+// Declarations of the canvas package and the widget, with the literal each held before tokens.
+const CANVAS = 'packages/ui-graph-canvas/src/components/';
+const OUTSIDE_WEB = [
+  [CANVAS + 'GraphCanvas.css', '.graph-canvas-container', 'background', null, '#1a1a1a'],
+  [CANVAS + 'GraphCanvas.css', '.graph-context-menu', 'background', LIGHT, 'white'],
+  [CANVAS + 'CustomNode.css', '.graph-card-theme-dark', '--graph-card-surface', null, '#1a1a1a'],
+  [
+    CANVAS + 'CustomNode.css',
+    '.graph-card-theme-light',
+    '--graph-card-text-primary',
+    null,
+    '#213547',
+  ],
+  [CANVAS + 'NoteNode.css', '.graph-annotation-context-menu', 'background', null, '#2a2a2a'],
+  ['frontend/widget/src/widget.css', '.widget-container', 'background', null, '#1a1a2e'],
+  ['frontend/widget/src/widget.css', '.widget-search button', 'color', null, 'white'],
+  [
+    'frontend/widget/src/widget.css',
+    '.widget-error-banner',
+    'background',
+    null,
+    'rgba(233, 69, 96, 0.2)',
+  ],
+];
+
+describe('tokens in the canvas package and the widget', () => {
+  it.each(OUTSIDE_WEB)('%s %s %s keeps its old literal with no tokens defined', (...c) => {
+    expect(resolveTokens(declaration(...c), new Map())).toBe(c[4]);
+  });
+
+  it('a defined token wins over the fallback', () => {
+    const changed = new Map([...declared.keys()].map((name) => [name, 'rgb(1, 2, 3)']));
+    for (const c of OUTSIDE_WEB)
+      expect(resolveTokens(declaration(...c), changed)).toBe('rgb(1, 2, 3)');
+  });
+
+  // theme.js sets only the accent role tokens for a host theme, so accent buttons must read them.
+  it.each([
+    [CANVAS + 'CustomNode.css', '.graph-expand-button', 'color', '--co-accent-contrast', 'white'],
+    [
+      CANVAS + 'CustomNode.css',
+      '.graph-expand-button:hover',
+      'background-color',
+      '--co-accent-hover',
+      '#535bf2',
+    ],
+    [CANVAS + 'GraphCanvas.css', '.graph-save-button', 'color', '--co-accent-contrast', 'white'],
+    [
+      CANVAS + 'GraphCanvas.css',
+      '.graph-save-button:hover',
+      'background',
+      '--co-accent-hover',
+      '#535bf2',
+    ],
+  ])('%s %s %s follows the host theme token %s', (file, selector, property, token, literal) => {
+    const value = declaration(file, selector, property);
+    expect(resolveTokens(value, new Map())).toBe(literal);
+    expect(resolveTokens(value, new Map([[token, 'rgb(1, 2, 3)']]))).toBe('rgb(1, 2, 3)');
+  });
+
+  it('the canvas package resolves to its old literal under the web tokens', () => {
+    for (const c of OUTSIDE_WEB.filter(([file]) => file.startsWith(CANVAS))) {
+      expect(colourKey(resolveTokens(declaration(...c), declared))).toBe(colourKey(c[4]));
+    }
+  });
+});
+
 describe('check_literal_colors', () => {
   let root;
   afterEach(() => root && rmSync(root, { recursive: true, force: true }));
@@ -256,8 +341,13 @@ describe('check_literal_colors', () => {
     return root;
   }
 
-  it('passes on frontend/web as committed', () => {
-    expect(checkWebRoot(webRoot)).toEqual({ violations: [], staleExceptions: [] });
+  it('passes on frontend/web, the canvas package and the widget as committed', () => {
+    for (const { dir, check } of ROOTS) {
+      expect(check(join(repoRoot, dir), readTokens(tokens)), dir).toEqual({
+        violations: [],
+        staleExceptions: [],
+      });
+    }
   });
 
   it('fails on a literal colour added outside the token files', () => {
@@ -313,6 +403,23 @@ describe('check_literal_colors', () => {
       { line: 2, literal: 'Canvas' },
       { line: 3, literal: 'navy' },
     ]);
+  });
+
+  it('outside frontend/web allows a literal only as the fallback of a declared token', () => {
+    const dir = tree({
+      'src/a.css':
+        '.a {\n  color: var(--co-x, #123456);\n  background: var(--co-x, #654321);\n' +
+        '  border: 1px solid var(--co-none, #fff);\n  outline-color: #abc;\n}',
+      'src/b.js': "const s = { boxShadow: '0 1px var(--co-y, rgba(0, 0, 0, 0.5))' };",
+    });
+    const tokens = readTokens(':root { --co-x: #123456; --co-y: rgba(0,0,0,.5); }');
+    const unequal = { file: 'src/a.css', line: 3, literal: '#654321', token: '--co-x' };
+    const rest = [
+      { file: 'src/a.css', line: 4, literal: '#fff', token: '--co-none' },
+      { file: 'src/a.css', line: 5, literal: '#abc' },
+    ];
+    expect(checkRoot(dir, { tokens, fallbackEqual: true }).violations).toEqual([unequal, ...rest]);
+    expect(checkRoot(dir, { tokens }).violations).toEqual(rest);
   });
 
   it('allows a listed exception only as often as listed and reports one used less', () => {

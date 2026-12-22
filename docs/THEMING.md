@@ -51,8 +51,26 @@ the `theme-color` meta tag and the manifest's `background_color` and
 used in SVG `fill` attributes, which do not resolve `var()`), and the default
 value of a colour input.
 
+The check also covers `packages/ui-graph-canvas/src` and the widget's
+`index.html` and `src`. There a literal may appear only as the fallback of a
+token `tokens.css` declares, and in the canvas package only with that token's
+value. `CANVAS_EXCEPTIONS` lists the canvas colours that stay literal: colours
+a user picks for annotations, groups and notes, node type colours, the
+staged-edge and default edge strokes (edges keep their look until the edge
+redesign), colours reactflow draws as SVG attributes, and system colours
+under forced colours.
+
 The graph canvas package (`packages/ui-graph-canvas`) and the embeddable
-widget do not read these tokens.
+widget (`frontend/widget`) read the same token names, each use with its old
+literal as fallback: `var(--co-surface-app, #1a1a1a)`. Inside the web app the
+tokens win, so a token changed in `tokens.css` or by `presentation.theme`
+changes the canvas too; on their own, both render their fallbacks as before.
+The canvas package's fallbacks equal the token values, so it looks the same
+inside the web app and alone; accent tints there are
+`color-mix(in srgb, var(--co-accent, #646cff) N%, transparent)`. The widget
+keeps its own palette as fallbacks under the shared names until the new look.
+The widget defines no `--co-*` tokens itself, so it shows its fallbacks in dark
+and light hosts alike.
 
 When adding or changing styles in `frontend/web`, use a token where one fits
 and add one to `tokens.css` when none has the value.
@@ -93,4 +111,4 @@ light accent does not. It colours only text on an accent background.
 The UI is designed as a dark appearance. Under a light system colour scheme,
 `index.css` and the graph canvas package switch a few base colours (the page
 background and base text, some canvas elements), but dialogs, panels and menus
-stay dark. The canvas package and the widget do not read the tokens yet.
+stay dark.
