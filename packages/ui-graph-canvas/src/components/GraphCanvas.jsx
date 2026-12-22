@@ -31,6 +31,7 @@ import { DEFAULT_FREEHAND_OPTIONS } from '../utils/freehandOptions';
 import { isFederatedNode } from '../utils/nodeProvenance';
 import { AnnotationContext } from './AnnotationContext';
 import SimpleFloatingEdge from './SimpleFloatingEdge';
+import { createHoveredNodeStore } from '../utils/hoveredNode';
 import {
   NodeContextMenu,
   MultiNodeContextMenu,
@@ -992,6 +993,7 @@ function GraphCanvasInner({
   }
   const paneMenuRef = useRef(null);
   const reactFlowWrapper = useRef(null);
+  const [hoveredNodes] = useState(createHoveredNodeStore);
   // Last createGroupSignal value actually acted on. The host never resets
   // createGroupSignal back to 0 the way it does saveViewSignal (small-fix:
   // createGroupSignal never reset), so the create-group effect below cannot
@@ -1728,7 +1730,11 @@ function GraphCanvasInner({
         type: 'custom',
         ...shaped?.node,
         data: {
-          ...nodeCardData(node, (nodeColorResolver || getNodeColor)(node.type)),
+          ...nodeCardData(
+            node,
+            (nodeColorResolver || getNodeColor)(node.type),
+            schema?.node_types?.[node.type]?.icon
+          ),
           isHighlighted: highlightedNodeIds.includes(node.id),
           isDimmed: dimmedNodeIds.includes(node.id),
           markColor: mark?.color ?? null,
@@ -1787,6 +1793,7 @@ function GraphCanvasInner({
     stagedLabels,
     nodePreviewEnabled,
     nodeShapeLook,
+    schema,
   ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(reactFlowNodes);
@@ -5783,11 +5790,22 @@ function GraphCanvasInner({
     return Array.from(seen.values());
   }, [nodeMarks]);
 
+  // A node removed or hidden under the pointer never fires mouseleave, so its
+  // hover would outlive it and light its edges up again if it came back.
+  useEffect(() => {
+    const hovered = hoveredNodes.get();
+    if (hovered !== null && !flowNodes.some((n) => n.id === hovered)) hoveredNodes.set(null);
+  }, [flowNodes, hoveredNodes]);
+
+  // Bound to this canvas's hover store, which edges read without re-rendering
+  // the rest of the canvas on every hover.
   const edgeTypes = useMemo(
     () => ({
-      floating: SimpleFloatingEdge,
+      floating: function FloatingEdge(props) {
+        return <SimpleFloatingEdge {...props} hoveredNodes={hoveredNodes} />;
+      },
     }),
-    []
+    [hoveredNodes]
   );
 
   return (
@@ -5870,6 +5888,8 @@ function GraphCanvasInner({
             onSelectionContextMenu={readOnly ? preventContextMenu : onSelectionContextMenu}
             onNodeDoubleClick={handleNodeDoubleClick}
             onNodeClick={onNodeClick}
+            onNodeMouseEnter={(_event, node) => hoveredNodes.set(node.id)}
+            onNodeMouseLeave={() => hoveredNodes.set(null)}
             onPaneClick={handlePaneClick}
             onDragOver={readOnly ? undefined : onDragOver}
             onDrop={readOnly ? undefined : onDrop}

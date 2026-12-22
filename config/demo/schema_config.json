@@ -1,0 +1,288 @@
+{
+  "schema": {
+    "node_types": {
+      "Actor": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes"
+        ],
+        "category": "domain",
+        "description": "Organisations and groups: municipalities, agencies, research institutes, associations",
+        "color": "#7DB9FF",
+        "icon": "PersonFill",
+        "labels": {
+          "sv": "Aktör"
+        }
+      },
+      "Initiative": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "start_date",
+          "end_date"
+        ],
+        "category": "domain",
+        "description": "Projects, programmes and community efforts that build coastal resilience",
+        "color": "#5FD6A0",
+        "icon": "RocketTakeoffFill",
+        "labels": {
+          "sv": "Initiativ"
+        }
+      },
+      "Capability": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes"
+        ],
+        "category": "domain",
+        "description": "Abilities several initiatives depend on, such as modelling or alerting",
+        "color": "#FF9F6B",
+        "icon": "LightningFill",
+        "labels": {
+          "sv": "Förmåga"
+        }
+      },
+      "Resource": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "identifier"
+        ],
+        "category": "domain",
+        "description": "Guides, playbooks, plans and other documents people use",
+        "color": "#F4D160",
+        "icon": "FileEarmarkTextFill",
+        "labels": {
+          "sv": "Resurs"
+        }
+      },
+      "Legislation": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "effective_date"
+        ],
+        "category": "domain",
+        "description": "Laws and regulations that govern the work",
+        "color": "#E58B6F",
+        "icon": "ShieldFillCheck",
+        "labels": {
+          "sv": "Lagstiftning"
+        }
+      },
+      "Theme": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes"
+        ],
+        "category": "domain",
+        "description": "Cross-cutting topics that connect otherwise separate work",
+        "color": "#5AD0C4",
+        "icon": "TagsFill",
+        "labels": {
+          "sv": "Tema"
+        }
+      },
+      "Goal": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "target_date"
+        ],
+        "category": "domain",
+        "description": "Outcomes the initiatives and actors aim for",
+        "color": "#AAA0FF",
+        "icon": "TrophyFill",
+        "labels": {
+          "sv": "Mål"
+        }
+      },
+      "Event": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "start_date",
+          "end_date"
+        ],
+        "category": "domain",
+        "description": "Storms, exercises, meetings and other things that happen at a point in time",
+        "color": "#F190E0",
+        "icon": "CalendarEventFill",
+        "labels": {
+          "sv": "Händelse"
+        }
+      },
+      "Data": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes",
+          "identifier"
+        ],
+        "category": "domain",
+        "description": "Datasets and measurement series, such as tide gauges and elevation models",
+        "color": "#8ADCF5",
+        "icon": "DatabaseFill",
+        "labels": {
+          "sv": "Data"
+        }
+      },
+      "Risk": {
+        "fields": [
+          "name",
+          "description",
+          "summary",
+          "tags",
+          "subtypes"
+        ],
+        "category": "domain",
+        "description": "Things that could stop a goal or initiative from succeeding",
+        "color": "#FF5C5C",
+        "icon": "ExclamationTriangleFill",
+        "labels": {
+          "sv": "Risk"
+        }
+      }
+    },
+    "relationship_types": {
+      "BELONGS_TO": {
+        "description": "Belongs to (actor belongs to community, initiative belongs to actor)"
+      },
+      "IMPLEMENTS": {
+        "description": "Implements (initiative implements legislation)",
+        "source_types": [
+          "Initiative"
+        ],
+        "target_types": [
+          "Legislation"
+        ]
+      },
+      "PRODUCES": {
+        "description": "Produces (initiative produces resource/capability)",
+        "source_types": [
+          "Initiative",
+          "Actor"
+        ],
+        "target_types": [
+          "Resource",
+          "Capability",
+          "Data"
+        ]
+      },
+      "GOVERNED_BY": {
+        "description": "Governed by (initiative governed by legislation)",
+        "source_types": [
+          "Initiative"
+        ],
+        "target_types": [
+          "Legislation"
+        ]
+      },
+      "RELATES_TO": {
+        "description": "Relates to (general connection)"
+      },
+      "PART_OF": {
+        "description": "Part of (component is part of larger whole)"
+      },
+      "AIMS_FOR": {
+        "description": "Aims for (initiative or actor aims for a goal)",
+        "source_types": [
+          "Initiative",
+          "Actor"
+        ],
+        "target_types": [
+          "Goal"
+        ]
+      },
+      "USES_SKILL": {
+        "description": "Uses skill (agent uses a skill definition)",
+        "source_types": [
+          "Agent"
+        ],
+        "target_types": [
+          "Skill"
+        ]
+      },
+      "USES": {
+        "description": "Uses (initiative or actor uses data, a resource or a capability)",
+        "source_types": [
+          "Initiative",
+          "Actor"
+        ],
+        "target_types": [
+          "Data",
+          "Resource",
+          "Capability"
+        ]
+      },
+      "THREATENS": {
+        "description": "Threatens (risk threatens a goal, initiative or capability)",
+        "source_types": [
+          "Risk"
+        ],
+        "target_types": [
+          "Goal",
+          "Initiative",
+          "Capability"
+        ]
+      },
+      "MITIGATES": {
+        "description": "Mitigates (initiative or capability reduces a risk)",
+        "source_types": [
+          "Initiative",
+          "Capability"
+        ],
+        "target_types": [
+          "Risk"
+        ]
+      }
+    }
+  },
+  "presentation": {
+    "title": "Coastal resilience map",
+    "introduction": "A fictional coastal region preparing for storm surges and flooding.\n\nExplore who does what, which data the work depends on, and which risks stand between the region and its goals. Every name in this graph is invented.",
+    "colors": {
+      "Actor": "#7DB9FF",
+      "Initiative": "#5FD6A0",
+      "Capability": "#FF9F6B",
+      "Resource": "#F4D160",
+      "Legislation": "#E58B6F",
+      "Theme": "#5AD0C4",
+      "Goal": "#AAA0FF",
+      "Event": "#F190E0",
+      "Data": "#8ADCF5",
+      "Risk": "#FF5C5C"
+    },
+    "prompt_prefix": "You are a knowledge agent for a fictional coastal region that maps its work on flood and storm-surge resilience: municipalities, agencies and community groups, their initiatives, the data and capabilities those depend on, and the risks to their goals. All organisations and places in this graph are invented demonstration data.",
+    "prompt_suffix": "Always ask for confirmation before making changes to the graph.",
+    "coverage_description": "A small fictional demonstration graph. It covers one coastal region and a handful of actors, initiatives, data sources and risks; it is not a complete or real picture of any place.",
+    "default_language": "en",
+    "default_chat_collapsed": false
+  }
+}
