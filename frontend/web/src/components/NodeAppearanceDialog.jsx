@@ -822,6 +822,7 @@ export default function NodeAppearanceDialog({
               <NodePreview
                 node={previewNode}
                 color={color}
+                icon={schema?.node_types?.[type]?.icon}
                 definition={draft.definition}
                 values={previewValues}
                 theme={theme}

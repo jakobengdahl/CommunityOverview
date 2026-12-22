@@ -10,7 +10,7 @@
   border-radius: 6px;
   border: 1px dashed var(--co-slate-65, #94a3b8);
   background: var(--co-slate-65-a15, rgba(148, 163, 184, 0.15));
-  color: var(--co-slate-65, #94a3b8);
+  color: var(--co-text-soft, #b3cfc5);
   font-size: 13px;
   font-weight: 700;
   line-height: 1;

@@ -40,48 +40,64 @@
   display: none !important;
 }
 
+/* The title and exit control take the bottom corners, where the canvas zoom
+   controls and minimap would otherwise sit underneath them; wheel and pinch
+   still zoom. */
+.app.fullscreen-canvas-mode .react-flow__controls,
+.app.fullscreen-canvas-mode .react-flow__minimap {
+  display: none;
+}
+
+/* The name sits small and toned down in a corner; only the control row (today
+   just the exit button) fades once the pointer has been still for a while. */
 .presentation-title {
   position: fixed;
-  top: calc(16px + env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
+  left: calc(24px + env(safe-area-inset-left));
+  bottom: calc(24px + env(safe-area-inset-bottom));
   z-index: 1000;
-  max-width: calc(100% - 160px);
+  max-width: calc(50% - 48px);
   margin: 0;
-  padding: 8px 20px;
   overflow: hidden;
-  color: var(--co-slate-96);
-  font-size: 1.4rem;
+  color: var(--co-text-muted);
+  font-size: var(--co-font-size-md);
   font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
-  background: var(--co-blue-11-a72);
-  border-radius: 8px;
   pointer-events: none;
 }
 
 .fullscreen-canvas-exit {
   position: fixed;
-  top: calc(16px + env(safe-area-inset-top));
   right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
   z-index: 1000;
   width: 44px;
   height: 44px;
   display: grid;
   place-items: center;
-  color: var(--co-slate-96);
-  background: var(--co-blue-11-a72);
-  border: 1px solid var(--co-tint-38);
-  border-radius: 999px;
+  color: var(--co-text);
+  background: var(--co-surface-floating);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-xl);
   cursor: pointer;
-  opacity: 0.72;
+  transition: opacity 0.4s ease;
 }
 
-.fullscreen-canvas-exit:hover,
+.fullscreen-canvas-exit[data-idle='true'] {
+  opacity: 0;
+  /* An invisible control must not take the tap that wakes it. */
+  pointer-events: none;
+}
+
 .fullscreen-canvas-exit:focus-visible {
-  opacity: 1;
-  outline: 2px solid var(--co-blue-83);
+  outline: 2px solid var(--co-accent);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fullscreen-canvas-exit {
+    transition: none;
+  }
 }
 
 /* Notifications */
@@ -92,13 +108,12 @@
   left: 50%;
   transform: translateX(-50%);
   background: var(--co-surface-raised);
-  border: 1px solid var(--co-border);
+  border: var(--co-outline);
   border-radius: 8px;
   padding: 12px 20px;
   display: flex;
   align-items: center;
   gap: 12px;
-  box-shadow: 0 4px 12px var(--co-shade-50);
   z-index: 1000;
   animation: slideUp 0.3s ease;
   color: var(--co-text-strong);
@@ -120,7 +135,7 @@
 }
 
 .app-notification-info {
-  border-color: var(--co-blue-60);
+  border-color: var(--co-highlight);
 }
 
 .app-notification-error {
@@ -130,7 +145,7 @@
 .app-notification button {
   background: transparent;
   border: none;
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   font-size: 18px;
   padding: 0;
   line-height: 1;
@@ -149,7 +164,7 @@
 }
 
 .app-notification button.app-summon-return {
-  color: var(--co-indigo-77);
+  color: var(--co-highlight);
   font-size: 0.9rem;
   font-weight: 600;
   border: 1px solid var(--co-accent);
@@ -158,7 +173,7 @@
 }
 
 .app-notification button.app-summon-return:hover {
-  color: var(--co-text-on-color);
+  color: var(--co-text-strong);
   background: color-mix(in srgb, var(--co-accent) 25%, transparent);
 }
 
@@ -174,7 +189,6 @@
   background: var(--co-orange-22-a96);
   border: 1px solid var(--co-amber-56-a55);
   border-radius: 8px;
-  box-shadow: 0 8px 24px var(--co-shade-28);
   font-size: 0.875rem;
   font-weight: 600;
   text-align: center;

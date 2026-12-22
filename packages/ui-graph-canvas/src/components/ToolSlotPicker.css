@@ -13,13 +13,12 @@
   max-height: min(360px, calc(100vh - 120px));
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--co-gray-33, #555) transparent;
+  scrollbar-color: var(--co-scrollbar, #35635c) transparent;
   overscroll-behavior: contain;
   padding: 8px;
   border-radius: 12px;
-  border: 1px solid var(--co-slate-65-a55, rgba(148, 163, 184, 0.55));
-  background: var(--co-blue-11-a97, rgba(15, 23, 42, 0.97));
-  box-shadow: 0 4px 20px var(--co-shade-40, rgba(0, 0, 0, 0.4));
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  background: var(--co-surface-floating, #123230);
 }
 
 .tool-slot-picker-item {
@@ -30,9 +29,9 @@
   width: 52px;
   padding: 6px 4px;
   border-radius: 8px;
-  border: 1px solid var(--co-gray-32, #57534e);
-  background: var(--co-gray-15b, #292524);
-  color: var(--co-gray-90, #e7e5e4);
+  border: 1px solid var(--co-border-subtle, #24524d);
+  background: var(--co-surface-button, #1b423e);
+  color: var(--co-text, #ecf7f1);
   cursor: pointer;
   font-size: 10px;
   line-height: 1.2;
@@ -41,7 +40,7 @@
 .tool-slot-picker-item:hover,
 .tool-slot-picker-item:focus-visible {
   border-color: var(--co-amber-56, #fbbf24);
-  background: var(--co-orange-23, #3f3a34);
+  background: var(--co-surface-button-hover, #24524d);
 }
 
 /* The variant the slot currently shows — same treatment as the toolbox's own
@@ -70,7 +69,7 @@
 }
 
 .freehand-options-title {
-  color: var(--co-slate-84, #cbd5e1);
+  color: var(--co-text-soft, #b3cfc5);
   font-size: 11px;
   margin-bottom: 4px;
 }
@@ -86,9 +85,9 @@
   min-height: 28px;
   padding: 2px 6px;
   border-radius: 6px;
-  border: 1px solid var(--co-gray-32, #57534e);
-  background: var(--co-gray-15b, #292524);
-  color: var(--co-gray-90, #e7e5e4);
+  border: 1px solid var(--co-border-subtle, #24524d);
+  background: var(--co-surface-button, #1b423e);
+  color: var(--co-text, #ecf7f1);
   cursor: pointer;
   font-size: 11px;
 }
@@ -118,7 +117,7 @@
 }
 
 .tool-slot-picker::-webkit-scrollbar-thumb {
-  background: var(--co-surface-button-hover, #555);
+  background: var(--co-surface-button-hover, #24524d);
   border-radius: 3px;
 }
 

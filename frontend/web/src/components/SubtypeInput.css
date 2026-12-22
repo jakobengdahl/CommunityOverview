@@ -24,7 +24,7 @@
 
 .subtype-input-container:focus-within {
   border-color: var(--co-border-strong);
-  outline: 1px solid var(--co-gray-33);
+  outline: 1px solid var(--co-border);
 }
 
 .subtype-chip {
@@ -32,8 +32,8 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  background: var(--co-gray-23);
-  border: 1px solid var(--co-gray-33);
+  background: var(--co-surface-button);
+  border: 1px solid var(--co-border);
   border-radius: 4px;
   font-size: 0.8rem;
   color: var(--co-text);
@@ -66,7 +66,7 @@
 }
 
 .subtype-text-input::placeholder {
-  color: var(--co-text-disabled);
+  color: var(--co-text-dim);
 }
 
 .subtype-suggestions {
@@ -77,13 +77,12 @@
   margin: 4px 0 0;
   padding: 4px 0;
   background: var(--co-surface-raised);
-  border: 1px solid var(--co-border);
+  border: var(--co-outline);
   border-radius: 6px;
   list-style: none;
   max-height: 160px;
   overflow-y: auto;
   z-index: 200;
-  box-shadow: 0 4px 12px var(--co-shade-40);
 }
 
 .subtype-suggestion-item {
@@ -95,6 +94,6 @@
 
 .subtype-suggestion-item:hover,
 .subtype-suggestion-item.selected {
-  background: var(--co-gray-23);
+  background: var(--co-surface-button);
   color: var(--co-text-strong);
 }

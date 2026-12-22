@@ -10,15 +10,14 @@
 
 .mme-dialog {
   background: var(--co-surface-raised);
-  border: 1px solid var(--co-border);
-  border-radius: 12px;
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
   width: 920px;
   max-width: 95vw;
   height: 82vh;
   max-height: 820px;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 32px var(--co-shade-50);
   outline: none;
 }
 
@@ -58,7 +57,7 @@
   padding: 8px 16px;
   font-size: 0.76rem;
   color: var(--co-text-dim);
-  border-bottom: 1px solid var(--co-gray-21);
+  border-bottom: 1px solid var(--co-border-subtle);
   flex-shrink: 0;
 }
 
@@ -67,7 +66,7 @@
   align-items: center;
   gap: 14px;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--co-gray-21);
+  border-bottom: 1px solid var(--co-border-subtle);
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -134,7 +133,7 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  border-right: 1px solid var(--co-gray-21);
+  border-right: 1px solid var(--co-border-subtle);
   overflow: hidden;
 }
 
@@ -313,7 +312,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 3px 0;
-  border-bottom: 1px solid var(--co-gray-21);
+  border-bottom: 1px solid var(--co-border-subtle);
   font-size: 0.78rem;
 }
 
@@ -329,27 +328,14 @@
 }
 
 .mme-detail-section-title {
-  font-size: 0.72rem;
+  font-size: 0.82rem;
   font-weight: 600;
-  color: var(--co-text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  margin: 10px 0 6px;
-}
-
-.mme-detail-relations {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font-size: 0.78rem;
   color: var(--co-text-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  margin: 14px 0 8px;
 }
 
 .mme-detail-hint {
-  color: var(--co-gray-47);
+  color: var(--co-text-dim);
   font-size: 0.8rem;
   line-height: 1.4;
 }
@@ -388,7 +374,7 @@
 .mme-table td {
   text-align: left;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--co-gray-21);
+  border-bottom: 1px solid var(--co-border-subtle);
   color: var(--co-text-soft);
   vertical-align: top;
 }
@@ -415,7 +401,7 @@
 
 .mme-unconstrained {
   padding: 10px 16px;
-  border-top: 1px solid var(--co-gray-21);
+  border-top: 1px solid var(--co-border-subtle);
   flex-shrink: 0;
   max-height: 110px;
   overflow-y: auto;
@@ -460,7 +446,7 @@
 
   .mme-network-canvas {
     border-right: none;
-    border-bottom: 1px solid var(--co-gray-21);
+    border-bottom: 1px solid var(--co-border-subtle);
     min-height: 260px;
   }
 
@@ -479,4 +465,40 @@
   gap: 8px;
   justify-content: flex-end;
   padding: 0 16px;
+}
+
+/* Plain-words relations of the picked type: verb, then the other type. */
+.mme-detail-relations {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.82rem;
+}
+
+.mme-detail-relation {
+  display: grid;
+  grid-template-columns: minmax(90px, 40%) 1fr;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.mme-detail-relation dt {
+  color: var(--co-text-soft);
+}
+
+.mme-detail-relation dd {
+  margin: 0;
+  color: var(--co-text-strong);
+  font-weight: 600;
+}
+
+.mme-detail-any {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--co-border-subtle);
+  color: var(--co-text-soft);
+}
+
+.mme-edge-muted {
+  opacity: 0.25;
 }

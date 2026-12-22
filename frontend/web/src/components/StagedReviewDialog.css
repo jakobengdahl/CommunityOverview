@@ -1,13 +1,12 @@
 .staged-review-dialog {
   background: var(--co-surface-raised);
   border: 2px dashed var(--co-staged);
-  border-radius: 12px;
+  border-radius: var(--co-radius-dialog);
   width: 760px;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 32px var(--co-shade-50);
   outline: none;
   color: var(--co-text);
 }
@@ -72,7 +71,7 @@
   border-radius: 8px;
   padding: 8px 10px;
   margin-bottom: 8px;
-  background: var(--co-gray-13);
+  background: var(--co-surface-raised);
 }
 
 .staged-review-item.status-conflict,
@@ -111,7 +110,7 @@
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 6px;
-  background: var(--co-gray-23);
+  background: var(--co-surface-button);
   color: var(--co-text-soft);
 }
 
@@ -150,7 +149,7 @@
 
 .staged-review-fields th,
 .staged-review-fields td {
-  border: 1px solid var(--co-gray-23);
+  border: 1px solid var(--co-border);
   padding: 3px 6px;
   text-align: left;
   vertical-align: top;
@@ -186,7 +185,7 @@
   margin-left: 6px;
   background: var(--co-surface-app);
   color: var(--co-text-bright);
-  border: 1px solid var(--co-gray-33);
+  border: 1px solid var(--co-border);
   border-radius: 4px;
   padding: 3px 6px;
 }
@@ -264,7 +263,7 @@
 
 .staged-review-changes > div {
   padding: 4px 6px;
-  border-left: 2px solid var(--co-gray-23);
+  border-left: 2px solid var(--co-border);
   margin-bottom: 4px;
 }
 

@@ -21,19 +21,18 @@
   gap: 6px;
   padding: 8px 14px;
   border-radius: 999px;
-  border: 1px solid var(--co-slate-65-a55, rgba(148, 163, 184, 0.55));
-  background: var(--co-slate-11-a94, rgba(17, 24, 39, 0.94));
-  color: var(--co-sky-98, #f8fafc);
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  background: var(--co-surface-floating, #123230);
+  color: var(--co-text-strong, #ecf7f1);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   backdrop-filter: blur(6px);
-  box-shadow: 0 4px 16px var(--co-shade-35, rgba(0, 0, 0, 0.35));
 }
 
 .annotation-toolbox-toggle:hover {
   border-color: var(--co-sky-60, #38bdf8);
-  background: var(--co-slate-17-a96, rgba(30, 41, 59, 0.96));
+  background: var(--co-surface-button, #1b423e);
 }
 
 .annotation-toolbox-toggle-glyph {
@@ -55,9 +54,8 @@
   gap: 6px;
   padding: 8px;
   border-radius: 14px;
-  border: 1px solid var(--co-slate-65-a45, rgba(148, 163, 184, 0.45));
-  background: var(--co-blue-11-a95, rgba(15, 23, 42, 0.95));
-  box-shadow: 0 4px 20px var(--co-shade-40, rgba(0, 0, 0, 0.4));
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  background: var(--co-surface-floating, #123230);
 }
 
 /* Square, uniform cells on FloatingToolbar's model: one glyph, no caption.
@@ -84,7 +82,7 @@
      armed-tool state stay obvious. */
   border: 1px solid transparent;
   background: transparent;
-  color: var(--co-slate-91b, #e2e8f0);
+  color: var(--co-text, #ecf7f1);
   cursor: pointer;
   filter: drop-shadow(0 1px 2px var(--co-shade-85, rgba(0, 0, 0, 0.85)));
 }
@@ -92,7 +90,7 @@
 .annotation-toolbox-item:hover,
 .annotation-toolbox-item:focus-visible {
   border-color: var(--co-sky-60-a90, rgba(56, 189, 248, 0.9));
-  background: var(--co-slate-27, #334155);
+  background: var(--co-surface-button, #1b423e);
 }
 
 /* Only items with something draggable to create get the grab affordance;
@@ -126,8 +124,8 @@
   justify-content: center;
   border-radius: 8px;
   border: 1px solid var(--co-sky-60, #38bdf8);
-  background: var(--co-slate-17-a95, rgba(30, 41, 59, 0.95));
-  color: var(--co-slate-91b, #e2e8f0);
+  background: var(--co-surface-raised, #123230);
+  color: var(--co-text, #ecf7f1);
   font-size: 20px;
   pointer-events: none;
   box-shadow: 0 4px 16px var(--co-shade-40, rgba(0, 0, 0, 0.4));
@@ -433,8 +431,8 @@
   justify-content: center;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid var(--co-slate-65-a70, rgba(148, 163, 184, 0.7));
-  background: var(--co-blue-11, #0f172a);
+  border: 1px solid var(--co-border-strong, #5d8f85);
+  background: var(--co-surface-raised, #123230);
   color: var(--co-cyan-74, #7dd3fc);
   font-size: 10px;
   line-height: 1;
@@ -443,7 +441,7 @@
 
 .annotation-toolbox-slot-corner:hover,
 .annotation-toolbox-slot-corner:focus-visible {
-  background: var(--co-slate-17, #1e293b);
+  background: var(--co-surface-button, #1b423e);
   border-color: var(--co-sky-60, #38bdf8);
 }
 
@@ -481,14 +479,13 @@
   transform: translate(-50%, -100%);
   padding: 4px 8px;
   border-radius: 6px;
-  border: 1px solid var(--co-slate-65-a65, rgba(148, 163, 184, 0.65));
-  background: var(--co-blue-11-a97, rgba(15, 23, 42, 0.97));
-  color: var(--co-sky-98, #f8fafc);
+  border: 1px solid var(--co-border, #35635c);
+  background: var(--co-surface-raised, #123230);
+  color: var(--co-text-strong, #ecf7f1);
   font-size: 12px;
   line-height: 1.3;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 0 4px 14px var(--co-shade-45, rgba(0, 0, 0, 0.45));
 }
 
 /* No caption on a coarse pointer either (task-annotation-toolbox-icons-only).

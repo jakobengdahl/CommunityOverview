@@ -21,10 +21,9 @@
   width: 100%;
   max-width: 640px;
   background: var(--co-surface-raised);
-  border: 1px solid var(--co-border);
+  border: var(--co-outline);
   border-bottom: none;
-  border-radius: 16px 16px 0 0;
-  box-shadow: var(--co-shadow-sheet);
+  border-radius: var(--co-radius-dialog) var(--co-radius-dialog) 0 0;
   display: flex;
   flex-direction: column;
   outline: none;

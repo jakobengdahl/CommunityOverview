@@ -62,15 +62,15 @@ function renderNodeTypePermissions(perms) {
             display: 'inline-flex',
             alignItems: 'center',
             gap: '0.3rem',
-            background: 'var(--co-slate-16)',
-            border: '1px solid var(--co-slate-23)',
+            background: 'var(--co-surface-raised)',
+            border: '1px solid var(--co-border-subtle)',
             borderRadius: '4px',
             padding: '0.15rem 0.5rem',
             fontSize: '0.8rem',
           }}
         >
-          <strong style={{ color: 'var(--co-slate-91b)' }}>{nodeType}:</strong>
-          <span style={{ color: 'var(--co-slate-65)' }}>{ops_list.join(', ')}</span>
+          <strong style={{ color: 'var(--co-text)' }}>{nodeType}:</strong>
+          <span style={{ color: 'var(--co-text-muted)' }}>{ops_list.join(', ')}</span>
         </span>
       ))}
     </div>

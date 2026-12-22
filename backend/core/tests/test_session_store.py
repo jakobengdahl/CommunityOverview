@@ -23,6 +23,7 @@ from backend.core.session_store import (
     InMemorySessionPersistenceBackend,
     MAX_SESSION_DESCRIPTION_CHARS,
     OpError,
+    NEW_SESSION_EDGE_INTENSITY,
     Session,
     SessionStore,
     is_valid_session_id,
@@ -347,13 +348,19 @@ class TestStateOps:
         self._apply(store, s, {"op": "nodes_removed", "node_ids": ["a"]})
         assert s.state["dimmed_node_ids"] == ["b"]
 
-    def test_edge_intensity_set_clamps_and_defaults_to_full(self, tmp_path):
+    def test_edge_intensity_starts_quiet_clamps_and_a_stored_absence_is_full(
+        self, tmp_path
+    ):
+        """A new session starts quiet; a stored one without the key keeps 1.0."""
         store = _store(tmp_path)
         s = store.create()
-        assert s.state["edge_intensity"] == 1.0
-        applied = self._apply(store, s, {"op": "edge_intensity_set", "value": 0.4})
-        assert applied["value"] == 0.4
-        assert s.state["edge_intensity"] == 0.4
+        assert s.state["edge_intensity"] == NEW_SESSION_EDGE_INTENSITY
+        legacy = s.to_dict()
+        del legacy["state"]["edge_intensity"]
+        assert Session.from_dict(legacy).state["edge_intensity"] == 1.0
+        applied = self._apply(store, s, {"op": "edge_intensity_set", "value": 0.7})
+        assert applied["value"] == 0.7
+        assert s.state["edge_intensity"] == 0.7
         # Out-of-range values clamp rather than raise, so a slightly stale
         # client cannot fail the whole batch on a cosmetic overshoot.
         self._apply(store, s, {"op": "edge_intensity_set", "value": 5})

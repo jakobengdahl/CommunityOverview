@@ -1,69 +1,13 @@
 .session-activity-empty {
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   font-size: 0.82rem;
   font-style: italic;
   padding: 10px 4px;
 }
 
-.session-activity-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.session-activity-entry {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--co-tint-4);
-  border: 1px solid var(--co-tint-6);
-}
-
-.session-activity-entry-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 3px;
-}
-
-.session-activity-actor-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.session-activity-actor {
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: var(--co-text-subtle);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.session-activity-time {
-  margin-left: auto;
-  font-size: 0.7rem;
-  color: var(--co-gray-47);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .session-activity-desc {
-  font-size: 0.85rem;
-  color: var(--co-text-bright);
-  line-height: 1.35;
-}
-
-.session-activity-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-  min-height: 20px;
+  display: block;
+  color: var(--co-text);
 }
 
 .session-activity-undone-badge {
@@ -82,7 +26,7 @@
   background: color-mix(in srgb, var(--co-accent) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--co-accent) 40%, transparent);
   border-radius: 6px;
-  color: var(--co-indigo-86);
+  color: var(--co-highlight);
   font-size: 0.74rem;
   cursor: pointer;
   transition:
@@ -93,7 +37,7 @@
 .session-activity-undo-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--co-accent) 24%, transparent);
   border-color: var(--co-accent);
-  color: var(--co-text-on-color);
+  color: var(--co-text-strong);
 }
 
 .session-activity-undo-button:disabled {

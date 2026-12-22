@@ -13,8 +13,8 @@
 
 .node-detail-dialog {
   background: var(--co-surface-raised);
-  border: 1px solid var(--co-border);
-  border-radius: 12px;
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
   width: 90%;
   max-width: 520px;
   max-height: 85vh;

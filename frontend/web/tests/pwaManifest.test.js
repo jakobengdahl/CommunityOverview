@@ -1,3 +1,4 @@
+// covers: frontend/web/src/pwa/useAppInstallPrompt.js
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -16,8 +17,8 @@ describe('PWA install metadata', () => {
       short_name: 'Community Graph',
       start_url: '/',
       display: 'standalone',
-      background_color: '#1a1a1a',
-      theme_color: '#1a1a1a',
+      background_color: '#0b2422',
+      theme_color: '#0b2422',
     });
     expect(manifest.start_url).not.toMatch(/[?&](session|collect|akc)=/);
     expect(manifest.icons).toEqual(
@@ -54,7 +55,7 @@ describe('PWA install metadata', () => {
     const html = await readFile(path.join(webRoot, 'index.html'), 'utf8');
 
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
-    expect(html).toContain('<meta name="theme-color" content="#1a1a1a" />');
+    expect(html).toContain('<meta name="theme-color" content="#0b2422" />');
     expect(html).toContain('<link rel="apple-touch-icon" href="/icon-192.png" />');
     expect(html).toContain('<meta name="apple-mobile-web-app-capable" content="yes" />');
     expect(html).toContain(

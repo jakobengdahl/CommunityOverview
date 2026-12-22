@@ -20,9 +20,8 @@
   background: var(--co-surface-floating);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border-subtle);
-  border-radius: 10px;
-  box-shadow: 0 4px 20px var(--co-shade-40);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-panel);
   transition: border-color 0.15s;
   min-height: 20px;
   box-sizing: border-box;
@@ -49,7 +48,7 @@
 }
 
 .floating-search-input::placeholder {
-  color: var(--co-text-disabled);
+  color: var(--co-text-dim);
 }
 
 .floating-search-spinner {
@@ -73,9 +72,8 @@
   background: var(--co-surface-floating-strong);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border-subtle);
-  border-radius: 10px;
-  box-shadow: 0 8px 32px var(--co-shade-50);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-panel);
   max-height: 320px;
   overflow-y: auto;
   padding: 4px;
@@ -112,7 +110,7 @@
   background: transparent;
   border: none;
   border-radius: 6px;
-  color: var(--co-indigo-80);
+  color: var(--co-highlight);
   cursor: pointer;
   transition: background 0.1s;
 }
@@ -120,7 +118,7 @@
 .floating-search-result-teleport:hover,
 .floating-search-result-teleport:focus-visible {
   background: color-mix(in srgb, var(--co-accent) 25%, transparent);
-  color: var(--co-indigo-88);
+  color: var(--co-highlight);
 }
 
 .floating-search-result {
@@ -176,7 +174,7 @@
 
 .floating-search-result-badge {
   font-size: 0.65rem;
-  color: var(--co-text-faint);
+  color: var(--co-text-soft);
   background: var(--co-tint-8);
   padding: 1px 6px;
   border-radius: 4px;
@@ -200,9 +198,9 @@
 .floating-search-depth-indicator {
   margin-top: 6px;
   font-size: 11px;
-  color: var(--co-blue-83);
-  background: var(--co-slate-9b-a85);
-  border: 1px solid var(--co-blue-74b-a35);
+  color: var(--co-highlight);
+  background: var(--co-surface-floating);
+  border: 1px solid var(--co-border);
   border-radius: 999px;
   padding: 3px 8px;
   display: inline-flex;
@@ -252,7 +250,7 @@
   height: 38px;
   border: 1px solid var(--co-border-subtle);
   border-radius: 10px;
-  background: var(--co-gray-13);
+  background: var(--co-surface-raised);
   color: var(--co-text);
   cursor: pointer;
 }
