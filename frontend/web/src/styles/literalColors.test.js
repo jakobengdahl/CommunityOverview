@@ -297,6 +297,30 @@ describe('tokens in the canvas package and the widget', () => {
       expect(resolveTokens(declaration(...c), changed)).toBe('rgb(1, 2, 3)');
   });
 
+  // theme.js sets only the accent role tokens for a host theme, so accent buttons must read them.
+  it.each([
+    [CANVAS + 'CustomNode.css', '.graph-expand-button', 'color', '--co-accent-contrast', 'white'],
+    [
+      CANVAS + 'CustomNode.css',
+      '.graph-expand-button:hover',
+      'background-color',
+      '--co-accent-hover',
+      '#535bf2',
+    ],
+    [CANVAS + 'GraphCanvas.css', '.graph-save-button', 'color', '--co-accent-contrast', 'white'],
+    [
+      CANVAS + 'GraphCanvas.css',
+      '.graph-save-button:hover',
+      'background',
+      '--co-accent-hover',
+      '#535bf2',
+    ],
+  ])('%s %s %s follows the host theme token %s', (file, selector, property, token, literal) => {
+    const value = declaration(file, selector, property);
+    expect(resolveTokens(value, new Map())).toBe(literal);
+    expect(resolveTokens(value, new Map([[token, 'rgb(1, 2, 3)']]))).toBe('rgb(1, 2, 3)');
+  });
+
   it('the canvas package resolves to its old literal under the web tokens', () => {
     for (const c of OUTSIDE_WEB.filter(([file]) => file.startsWith(CANVAS))) {
       expect(colourKey(resolveTokens(declaration(...c), declared))).toBe(colourKey(c[4]));

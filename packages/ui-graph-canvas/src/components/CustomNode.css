@@ -213,7 +213,7 @@
   height: 24px;
   border-radius: 50%;
   background-color: var(--co-accent, #646cff);
-  color: var(--co-text-strong, white);
+  color: var(--co-accent-contrast, white);
   border: 2px solid var(--graph-card-control-border);
   font-size: 1rem;
   font-weight: bold;
@@ -226,7 +226,7 @@
 }
 
 .graph-expand-button:hover {
-  background-color: var(--co-indigo-64, #535bf2);
+  background-color: var(--co-accent-hover, #535bf2);
   transform: translateY(-50%) scale(1.1);
 }
 

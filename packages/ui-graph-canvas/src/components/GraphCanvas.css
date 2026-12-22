@@ -43,7 +43,7 @@ body.graph-suppress-selection * {
 
 .graph-save-button {
   background: var(--co-accent, #646cff);
-  color: var(--co-text-strong, white);
+  color: var(--co-accent-contrast, white);
   border: none;
   padding: 8px 16px;
   border-radius: 6px;
@@ -54,7 +54,7 @@ body.graph-suppress-selection * {
 }
 
 .graph-save-button:hover {
-  background: var(--co-indigo-64, #535bf2);
+  background: var(--co-accent-hover, #535bf2);
 }
 
 .graph-lazy-load-panel {
