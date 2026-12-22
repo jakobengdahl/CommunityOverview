@@ -111,6 +111,20 @@ export default [
     },
   },
 
+  // Developer tooling run by Node; tools/demo-recording/lib/cursor.mjs is
+  // also serialized into the page, hence the browser globals.
+  {
+    files: ['tools/**/*.mjs'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: {
+        ...globals.browser,
+        ...globals.node,
+      },
+    },
+  },
+
   // eslint-config-prettier must come last: it disables formatting-related rules.
   prettier,
 ];
