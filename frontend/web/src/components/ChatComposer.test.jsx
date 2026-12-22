@@ -115,14 +115,26 @@ describe('ChatComposer', () => {
     expect(onSend).toHaveBeenCalledWith('zzz');
     expect(execute).toHaveBeenCalledTimes(2);
 
-    type(input, '/sett');
-    act(() => input.blur());
-    await act(async () => composer.current.submit());
-    expect(execute).toHaveBeenCalledTimes(3);
-    expect(onSend).toHaveBeenCalledTimes(1);
-    type(input, '/zzz');
-    act(() => composer.current.submit());
-    expect(input).toHaveValue('zzz');
+    // A list closed by blur or by Escape: Enter and Run both still run the
+    // first match, or turn an unknown command into a question.
+    const closings = [
+      ['blur', () => act(() => input.blur()), () => composer.current.submit()],
+      ['Escape', () => key(input, 'Escape'), () => key(input, 'Enter')],
+      ['Escape', () => key(input, 'Escape'), () => composer.current.submit()],
+    ];
+    for (const [how, closeList, submit] of closings) {
+      act(() => input.focus());
+      const runs = execute.mock.calls.length;
+      type(input, '/sett');
+      closeList();
+      expect(options(), how).toHaveLength(0);
+      await act(async () => submit());
+      expect(execute, how).toHaveBeenCalledTimes(runs + 1);
+      type(input, '/zzz');
+      closeList();
+      act(() => submit());
+      expect(input, how).toHaveValue('zzz');
+    }
     expect(onSend).toHaveBeenCalledTimes(1);
   });
 

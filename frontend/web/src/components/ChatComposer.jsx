@@ -568,7 +568,10 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   };
 
   const submit = () => {
-    const submissionItem = activeItem || (!focused && mode === 'command' ? items[0] : null);
+    // A closed list (the box blurred or Escape dismissed it) still runs the
+    // first match, or asks the slashless text when nothing matches.
+    const closedCommand = mode === 'command' && (!focused || dismissed);
+    const submissionItem = activeItem || (closedCommand ? items[0] : null);
     if (submissionItem) accept(submissionItem);
     // `/find` text is a search, never a chat message. Before its results
     // arrive, Enter adds the first one once they do, as in the search bar.
@@ -577,7 +580,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
         setDismissed(false);
         setPendingFind(scope);
       }
-    } else if (noCommand || (!focused && mode === 'command')) {
+    } else if (noCommand || closedCommand) {
       setDraft(value.slice(1));
     } else if (parseCommandInput(value).mode !== 'command') {
       close();
