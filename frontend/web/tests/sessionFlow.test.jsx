@@ -3693,12 +3693,20 @@ describe('Server-backed session lifecycle', () => {
       expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith(startId);
     });
 
-    it("stays in a session when a rename's 404 is not the server's own", async () => {
+    // Left only on the server's own answer, status and body both: a proxy that
+    // does not route the call answers 404 with its own body, and the body
+    // alone under another status is not a refusal of the id.
+    it.each([
+      ["a 404 that is not the server's own", { status: 404, data: {} }],
+      [
+        "the server's body under another status",
+        { status: 500, data: { detail: 'session not found' } },
+      ],
+    ])('stays in a session when a rename fails with %s', async (_label, answer) => {
       stagingOn();
       getSessionAnswering({ '7777-8888': notFound() });
-      // A proxy that does not route the call answers 404 with its own body.
       api.renameServerSession.mockRejectedValue(
-        Object.assign(new Error('HTTP error: 404'), { status: 404, data: {} })
+        Object.assign(new Error(`HTTP error: ${answer.status}`), answer)
       );
       sessionStore.touchSession('7777-8888');
       renderApp();
