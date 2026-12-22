@@ -5784,6 +5784,13 @@ function GraphCanvasInner({
     return Array.from(seen.values());
   }, [nodeMarks]);
 
+  // A node removed or hidden under the pointer never fires mouseleave, so its
+  // hover would outlive it and light its edges up again if it came back.
+  useEffect(() => {
+    const hovered = hoveredNodes.get();
+    if (hovered !== null && !flowNodes.some((n) => n.id === hovered)) hoveredNodes.set(null);
+  }, [flowNodes, hoveredNodes]);
+
   // Bound to this canvas's hover store, which edges read without re-rendering
   // the rest of the canvas on every hover.
   const edgeTypes = useMemo(

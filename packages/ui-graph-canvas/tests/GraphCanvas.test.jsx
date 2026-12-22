@@ -338,6 +338,18 @@ describe('GraphCanvas', () => {
     expect(edge).toHaveAttribute('data-edge-opacity-var', '0.6');
   });
 
+  it('forgets the hovered node once it leaves the canvas, so a re-added node is not lit', () => {
+    const { rerender } = render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
+    const hoverStore = () => hoisted.flowProps.edgeTypes.floating({}).props.hoveredNodes;
+    act(() => hoisted.flowProps.onNodeMouseEnter(null, { id: 'node-2' }));
+    expect(hoverStore().get()).toBe('node-2');
+
+    rerender(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} hiddenNodeIds={['node-2']} />);
+    rerender(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
+
+    expect(hoverStore().get()).toBeNull();
+  });
+
   // Endpoint-presence contract behind edge recovery on reload: when a load hands
   // the canvas resolved nodes and their edges together, the visibleEdges filter
   // must keep every edge whose *both* endpoints are present and drop an edge that
