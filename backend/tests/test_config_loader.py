@@ -490,6 +490,34 @@ class TestConfigLoader:
 
         assert config_loader.get_presentation()[flag] is expected
 
+    def test_guides_keep_every_configured_field_and_accept_node_targets(self, tmp_path):
+        """Shipped guides load as written; node and type targets pass through."""
+        default_path = (
+            Path(__file__).parent.parent.parent
+            / "config"
+            / "default"
+            / "schema_config.json"
+        )
+        shipped = json.loads(default_path.read_text())["presentation"]["guides"]
+        new_steps = [
+            {"target": "node:actor-1", "title": "This is a node", "title_sv": "Nod"},
+            {"target": "type:Actor", "type": "focus_node", "node_id": "actor-1"},
+        ]
+        config_loader = self._load_capability_config(tmp_path, [])
+        config_path = tmp_path / "schema_config.json"
+        raw = json.loads(config_path.read_text())
+        raw["presentation"]["guides"] = [*shipped, {"id": "tour", "steps": new_steps}]
+        config_path.write_text(json.dumps(raw))
+        config_loader.reset_loader()
+
+        loaded = config_loader.get_presentation()["guides"]
+
+        assert [g["id"] for g in loaded] == [g["id"] for g in shipped] + ["tour"]
+        for written, read in zip(shipped + [{"steps": new_steps}], loaded):
+            assert len(read["steps"]) == len(written["steps"])
+            for step_written, step_read in zip(written["steps"], read["steps"]):
+                assert step_read | step_written == step_read
+
     @pytest.mark.parametrize(
         "setting, expected", [("<absent>", 15), (40, 40), (0, 15), ("many", 15)]
     )

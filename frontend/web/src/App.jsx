@@ -1517,12 +1517,10 @@ function App() {
     akcIntroShown,
   ]);
 
-  // Decide how a clear-board request is handled, based on how protected the
-  // board is (task: confirm before clearing a named or locked visualization):
+  // Decide how a clear-board request is handled (see decideClearAction):
   //   • locked   → keyboard esc-esc does nothing; the button asks for an
   //                emphatic confirmation warning everything will be removed.
-  //   • named    → confirm before clearing (both esc-esc and the button).
-  //   • unnamed  → clear immediately, no confirmation.
+  //   • unlocked → always confirm before clearing (esc-esc and the button).
   // A user clear empties the session too, as one explicit replace; its nodes
   // leave on the replace's broadcast.
   const clearBoard = useCallback(() => {
@@ -1532,21 +1530,15 @@ function App() {
 
   const requestClear = useCallback(
     (source) => {
-      const action = decideClearAction({
-        locked: canvasLocked,
-        named: !!currentSessionName,
-        source,
-      });
-      if (action === 'clear') {
-        clearBoard();
-      } else if (action === 'confirm') {
+      const action = decideClearAction({ locked: canvasLocked, source });
+      if (action === 'confirm') {
         setClearConfirm({ locked: false });
       } else if (action === 'confirm-locked') {
         setClearConfirm({ locked: true });
       }
       // 'noop' — locked board, esc-esc does nothing.
     },
-    [canvasLocked, currentSessionName, clearBoard]
+    [canvasLocked]
   );
 
   // The capture-phase keydown listener is registered once and reads the latest
@@ -1753,9 +1745,10 @@ function App() {
     const guide = presentation.guides.find((g) => g.id === urlGuideId);
     if (guide) {
       urlGuideStartedRef.current = true;
-      startGuide(guide);
+      // Loaded together with the presentation, so already known here.
+      startGuide(guide, { assistantAvailable: llmAvailable });
     }
-  }, [presentation, startGuide]);
+  }, [presentation, startGuide, llmAvailable]);
 
   const notificationTimeoutRef = useRef(null);
   useEffect(() => () => clearTimeout(notificationTimeoutRef.current), []);
@@ -4538,6 +4531,12 @@ function App() {
             selectRelated: t('context_menu.select_related'),
             viewHistory: t('context_menu.view_history'),
             copyNodeLink: t('context_menu.copy_node_link'),
+            related: t('context_menu.related'),
+            copyLink: t('context_menu.copy_link'),
+            history: t('context_menu.history'),
+            select: t('context_menu.select'),
+            dim: t('context_menu.dim'),
+            deleteFromGraph: t('context_menu.delete_from_graph'),
             organize: t('context_menu.organize'),
             autoTidy: t('context_menu.auto_tidy'),
             organizeCluster: t('context_menu.organize_cluster'),
@@ -4779,17 +4778,14 @@ function App() {
       )}
       {clearConfirm && (
         <ConfirmDialog
-          title={
-            clearConfirm.locked ? t('clear_confirm.locked_title') : t('clear_confirm.named_title')
-          }
+          title={clearConfirm.locked ? t('clear_confirm.locked_title') : t('clear_confirm.title')}
           message={
-            clearConfirm.locked
-              ? t('clear_confirm.locked_message')
-              : t('clear_confirm.named_message')
+            clearConfirm.locked ? t('clear_confirm.locked_message') : t('clear_confirm.message')
           }
           confirmText={t('clear_confirm.confirm')}
-          cancelText={t('common.cancel')}
+          cancelText={t('clear_confirm.keep')}
           confirmStyle="danger"
+          icon={clearConfirm.locked ? 'lock' : 'clear'}
           onConfirm={() => {
             clearBoard();
             setClearConfirm(null);
@@ -4984,6 +4980,7 @@ function App() {
       {firstRunGuide.visible && (
         <FirstRunGuide
           onDismiss={firstRunGuide.dismiss}
+          onEngage={firstRunGuide.engage}
           assistantAvailable={llmAvailable}
           focusOnOpen={firstRunGuide.reopened}
         />

@@ -1,0 +1,91 @@
+.activity-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* The thread joining the markers. */
+.activity-timeline::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 13px;
+  width: 2px;
+  background: var(--co-border-subtle);
+}
+
+.activity-timeline-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--co-space-3);
+  padding: var(--co-space-2) 0;
+}
+
+.activity-timeline-marker {
+  flex: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  /* Light by default, like the presence colours an actor brings, so the dark
+     initial reads on both. */
+  background: var(--co-text-muted);
+  color: var(--co-text-on-color);
+  font-size: var(--co-font-size-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.activity-timeline-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.activity-timeline-headline {
+  font-size: 0.88rem;
+  line-height: 1.4;
+  color: var(--co-text);
+  overflow-wrap: anywhere;
+}
+
+.activity-timeline-headline strong {
+  color: var(--co-text-strong);
+  font-weight: 600;
+}
+
+button.activity-timeline-target {
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--co-radius-sm);
+}
+
+button.activity-timeline-target:hover strong,
+button.activity-timeline-target:focus-visible strong {
+  text-decoration: underline;
+}
+
+.activity-timeline-time {
+  font-size: 0.76rem;
+  color: var(--co-text-dim);
+}
+
+.activity-timeline-action {
+  flex: none;
+}

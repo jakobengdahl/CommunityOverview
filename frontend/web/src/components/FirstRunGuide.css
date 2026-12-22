@@ -1,5 +1,7 @@
-/* Centred over the canvas, below the floating chrome (toolbar z-index 100)
-   and every dialog, so it never covers a control the user reaches for. */
+/* The continue-session card (ContinueSessionPanel); the first-run guide
+   itself uses GuideBox.css. Centred over the canvas, below the floating
+   chrome (toolbar z-index 100) and every dialog, so it never covers a
+   control the user reaches for. */
 .first-run-guide {
   position: fixed;
   left: 50%;
@@ -21,13 +23,6 @@
   animation: first-run-guide-in 0.2s ease-out 0.4s both;
 }
 
-.first-run-guide-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .first-run-guide-title {
   margin: 0 0 8px;
   font-size: 1.05rem;
@@ -45,22 +40,6 @@
 
 .first-run-guide li + li {
   margin-top: 4px;
-}
-
-.first-run-guide-close {
-  display: flex;
-  padding: 4px;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  color: var(--co-text-muted);
-  cursor: pointer;
-}
-
-.first-run-guide-close:hover,
-.first-run-guide-close:focus-visible {
-  color: var(--co-text-strong);
-  background: var(--co-tint-8);
 }
 
 .first-run-guide-dismiss {
