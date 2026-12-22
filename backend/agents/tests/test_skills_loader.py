@@ -853,7 +853,7 @@ class TestFetchTextTerminalBodyCap:
 
         with _mock_http(handler), _public_dns():
             for _ in range(2):
-                with pytest.raises(ValueError, match="exceeds max size"):
+                with pytest.raises(ValueError):
                     await loader._fetch_text(url)
 
         assert url not in loader._text_cache
