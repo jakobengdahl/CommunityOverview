@@ -1722,7 +1722,11 @@ function GraphCanvasInner({
         type: 'custom',
         ...shaped?.node,
         data: {
-          ...nodeCardData(node, (nodeColorResolver || getNodeColor)(node.type)),
+          ...nodeCardData(
+            node,
+            (nodeColorResolver || getNodeColor)(node.type),
+            schema?.node_types?.[node.type]?.icon
+          ),
           isHighlighted: highlightedNodeIds.includes(node.id),
           isDimmed: dimmedNodeIds.includes(node.id),
           markColor: mark?.color ?? null,
@@ -1781,6 +1785,7 @@ function GraphCanvasInner({
     stagedLabels,
     nodePreviewEnabled,
     nodeShapeLook,
+    schema,
   ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(reactFlowNodes);

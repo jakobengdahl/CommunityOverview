@@ -14,6 +14,8 @@
   --graph-card-shadow-color: var(--co-shade-30, rgba(0, 0, 0, 0.3));
   --graph-card-control-border: var(--co-gray-10, #1a1a1a);
   --graph-card-boundary: var(--co-gray-50, #808080);
+  --graph-card-node-surface: var(--co-surface-raised, #123230);
+  --graph-card-glyph: var(--co-text-on-color, #0b2422);
 }
 
 @media (prefers-color-scheme: light) {
@@ -26,6 +28,8 @@
     --graph-card-shadow-color: var(--co-shade-10, rgba(0, 0, 0, 0.1));
     --graph-card-control-border: var(--co-light-surface-app, white);
     --graph-card-boundary: var(--co-gray-46, #767676);
+    --graph-card-node-surface: var(--co-light-surface-app, white);
+    --graph-card-node-outline: var(--co-text-on-color, #0b2422);
   }
 }
 
@@ -38,6 +42,13 @@
   --graph-card-shadow-color: var(--co-shade-10, rgba(0, 0, 0, 0.1));
   --graph-card-control-border: var(--co-light-surface-app, white);
   --graph-card-boundary: var(--co-gray-46, #767676);
+  --graph-card-node-surface: var(--co-light-surface-app, white);
+  --graph-card-node-outline: var(--co-text-on-color, #0b2422);
+}
+
+/* A dark preview inside a light page draws the dark outline again. */
+.graph-card-theme-dark {
+  --graph-card-node-outline: initial;
 }
 
 /* A preview node sits in normal flow, as wide as the canvas would draw it. */
@@ -47,26 +58,36 @@
 }
 
 .graph-custom-node {
-  background: var(--graph-card-surface);
-  border: 2px solid var(--graph-card-border);
-  border-radius: 8px;
+  /* Alternative C of the design refresh: a block in the type's colour holding
+     its glyph, then the name and one line. The outline is the type colour on
+     dark and a dark line on light (--graph-card-node-outline); a mark
+     recolours it in both. */
+  display: flex;
+  align-items: stretch;
+  background: var(--graph-card-node-surface);
+  border: 2px solid
+    var(--graph-node-outline, var(--graph-card-node-outline, var(--graph-node-type-color)));
+  border-radius: 14px;
   /* Pinned here, not inherited from the host app: the MCP layout read
      advertises min/max-width as the node's outer width (node_width_bounds). */
   box-sizing: border-box;
+  width: 216px;
   min-width: 150px;
   max-width: 250px;
-  box-shadow: var(--graph-card-shadow);
+  min-height: 58px;
   position: relative;
-  transition: all 0.2s ease;
+  transition:
+    box-shadow 0.2s ease,
+    opacity 0.2s ease;
 }
 
-.graph-custom-node:hover {
-  box-shadow: var(--graph-card-shadow-hover);
-  transform: scale(1.02);
-}
-
+/* Rings without blur mark a state; nothing suggests height. */
 .graph-custom-node.highlighted {
-  box-shadow: 0 0 12px color-mix(in srgb, var(--co-accent, #ff6d8b) 40%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--co-accent, #ff6d8b) 40%, transparent);
+}
+
+.graph-custom-node.marked {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--graph-node-outline) 40%, transparent);
 }
 
 .graph-node-mark-badge {
@@ -113,9 +134,13 @@
 }
 
 .graph-custom-node.selected {
+  box-shadow: 0 0 0 3px var(--graph-card-focus);
+}
+
+.graph-custom-node.marked.selected {
   box-shadow:
     0 0 0 3px var(--graph-card-focus),
-    0 0 16px color-mix(in srgb, var(--co-accent, #ff6d8b) 30%, transparent);
+    0 0 0 6px color-mix(in srgb, var(--graph-node-outline) 40%, transparent);
 }
 
 /* Session-local focus (task-session-focus-dimming-controls): a dimmed node
@@ -147,9 +172,7 @@
 }
 
 .graph-custom-node.skill-node.selected {
-  box-shadow:
-    0 0 0 3px var(--co-amber-56-a80, rgba(251, 191, 36, 0.8)),
-    0 0 20px var(--co-amber-56-a40, rgba(251, 191, 36, 0.4));
+  box-shadow: 0 0 0 3px var(--co-amber-56-a80, rgba(251, 191, 36, 0.8));
 }
 
 .skill-node-badge {
@@ -160,20 +183,41 @@
   vertical-align: middle;
 }
 
-.graph-node-header {
-  padding: 0.4rem 0.6rem;
-  border-radius: 6px 6px 0 0;
-  color: var(--graph-card-band-foreground);
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-align: center;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.graph-node-type-block {
+  flex: 0 0 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Inside the 2px outline, so the block meets the rounded corners. */
+  border-radius: 12px 0 0 12px;
+  background: var(--graph-node-type-color);
+  color: var(--graph-card-glyph);
+}
+
+.graph-node-glyph {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
 }
 
 .graph-node-content {
-  padding: 0.75rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0.5rem 0.75rem;
   color: var(--graph-card-text-primary);
+}
+
+/* The type in words, for a screen reader; the glyph shows it on screen. */
+.graph-node-type-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .graph-node-label {
@@ -181,6 +225,17 @@
   font-size: 0.9rem;
   margin-bottom: 0.4rem;
   line-height: 1.2;
+}
+
+.graph-custom-node .graph-node-label {
+  font-weight: 700;
+  font-size: 0.95rem;
+  margin-bottom: 0.15rem;
+}
+
+/* One line of summary on the built-in node; the tooltip holds the rest. */
+.graph-custom-node .graph-node-summary {
+  -webkit-line-clamp: 1;
 }
 
 /* Three lines at most (the tooltip has the full name), so a card stays inside
@@ -374,11 +429,6 @@ body.graph-cards-revealing .graph-node-tooltip {
 
 /* Light mode support */
 @media (prefers-color-scheme: light) {
-  /* Preserve the legacy light-theme hover precedence over state shadows. */
-  .graph-custom-node:hover {
-    box-shadow: var(--graph-card-shadow-hover);
-  }
-
   .graph-node-tooltip {
     --graph-tooltip-bg: var(--co-light-surface-app, #fff);
     border-color: var(--co-gray-87, #ddd);
@@ -402,7 +452,7 @@ body.graph-cards-revealing .graph-node-tooltip {
 .graph-node-pulse {
   position: absolute;
   inset: -2px;
-  border-radius: 10px;
+  border-radius: 16px;
   pointer-events: none;
   z-index: 6;
 }
