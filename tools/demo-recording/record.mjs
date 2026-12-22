@@ -8,11 +8,11 @@
  *   node tools/demo-recording/record.mjs --serve         # demo stack for manual takes
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildWebVtt } from './lib/captions.mjs';
+import { scenarioOutputs, writeCaptions, writeTake } from './lib/outputs.mjs';
 import { LANGUAGES, loadScenario } from './lib/scenario.mjs';
 
 const TOOL_DIR = dirname(fileURLToPath(import.meta.url));
@@ -109,26 +109,14 @@ async function main() {
   }
   const scenarios = scenarioPaths(args.names).map(loadScenario);
 
-  const outputsFor = (scenario) => {
-    const dir = join(args.out, scenario.id);
-    mkdirSync(dir, { recursive: true });
-    return {
-      dir,
-      webm: join(dir, `${scenario.id}.webm`),
-      mp4: join(dir, `${scenario.id}.mp4`),
-      poster: join(dir, `${scenario.id}.poster.png`),
-      captions: (lang) => join(dir, `${scenario.id}.${lang}.vtt`),
-    };
-  };
-
-  for (const scenario of scenarios) {
-    const outputs = outputsFor(scenario);
-    for (const lang of LANGUAGES) {
-      writeFileSync(outputs.captions(lang), buildWebVtt(scenario, lang));
+  if (args.captionsOnly) {
+    for (const scenario of scenarios) {
+      const outputs = scenarioOutputs(args.out, scenario);
+      writeCaptions(scenario, outputs);
+      console.log(`${scenario.id}: captions written to ${outputs.dir}`);
     }
-    console.log(`${scenario.id}: captions written to ${outputs.dir}`);
+    return;
   }
-  if (args.captionsOnly) return;
 
   // Imported here so --captions-only needs no browser or installed workspace.
   const { startServers } = await import('./lib/servers.mjs');
@@ -139,21 +127,27 @@ async function main() {
   }
 
   for (const scenario of scenarios) {
-    const outputs = outputsFor(scenario);
-    // A fresh copy of the seed per scenario, so every recording starts from
-    // the same graph and no run sees what an earlier one created.
-    const workDir = mkdtempSync(join(tmpdir(), `demo-${scenario.id}-`));
-    const servers = await startServers({ repoRoot: REPO_ROOT, workDir, seedFile: SEED_FILE });
-    try {
-      console.log(`${scenario.id}: recording`);
-      await recordScenario({ scenario, repoRoot: REPO_ROOT, outputs });
-    } finally {
-      await servers.stop();
-    }
-    if (ffmpeg) toMp4(ffmpeg, outputs.webm, outputs.mp4);
-    else rmSync(outputs.mp4, { force: true });
-    rmSync(workDir, { recursive: true, force: true });
-    const written = [outputs.webm, outputs.mp4, outputs.poster].filter((path) => existsSync(path));
+    const outputs = scenarioOutputs(args.out, scenario);
+    await writeTake(scenario, outputs, async () => {
+      // A fresh copy of the seed per scenario, so every recording starts from
+      // the same graph and no run sees what an earlier one created.
+      const workDir = mkdtempSync(join(tmpdir(), `demo-${scenario.id}-`));
+      const servers = await startServers({ repoRoot: REPO_ROOT, workDir, seedFile: SEED_FILE });
+      try {
+        console.log(`${scenario.id}: recording`);
+        await recordScenario({ scenario, repoRoot: REPO_ROOT, outputs });
+      } finally {
+        await servers.stop();
+        rmSync(workDir, { recursive: true, force: true });
+      }
+      if (ffmpeg) toMp4(ffmpeg, outputs.webm, outputs.mp4);
+    });
+    const written = [
+      outputs.webm,
+      outputs.mp4,
+      outputs.poster,
+      ...LANGUAGES.map(outputs.captions),
+    ].filter((path) => existsSync(path));
     console.log(`${scenario.id}: wrote\n  ${written.join('\n  ')}`);
   }
 }

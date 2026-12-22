@@ -48,14 +48,39 @@ async function waitForUrl(url, timeoutMs, child) {
   throw new Error(`${url} did not come up within ${timeoutMs / 1000}s; see ${child.logFile}`);
 }
 
+// What the backend process needs from the shell to find Python and its
+// packages; nothing that configures the app itself.
+const INHERITED_ENV = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'TMPDIR',
+  'TEMP',
+  'TMP',
+  'SYSTEMROOT',
+  'VIRTUAL_ENV',
+  'PYTHONPATH',
+];
+
 /**
- * Environment for a backend that can only see the demo graph. Every storage
- * and provider setting is set explicitly, because the backend also reads a
- * repo-root .env and that must not point a recording at a real graph or key.
+ * Environment for a backend that can only see the demo graph. Only the
+ * process basics are inherited from the shell, .env loading is switched off,
+ * and every setting that reaches storage, integrations or auth is set
+ * explicitly: python-dotenv never overrides a variable that is already set,
+ * so on versions without PYTHON_DOTENV_DISABLED a repo-root .env still cannot
+ * point a recording at real state, a real key or a configured integration.
  */
 export function demoBackendEnv(workDir, baseEnv = process.env) {
+  const inherited = Object.fromEntries(
+    INHERITED_ENV.filter((key) => baseEnv[key] !== undefined).map((key) => [key, baseEnv[key]])
+  );
   return {
-    ...baseEnv,
+    ...inherited,
+    PYTHON_DOTENV_DISABLED: '1',
     CONFIG_PROFILE: 'default',
     GRAPH_BACKEND: 'file',
     SESSION_BACKEND: 'file',
@@ -65,13 +90,29 @@ export function demoBackendEnv(workDir, baseEnv = process.env) {
     ATTACHMENT_DIR: join(workDir, 'attachments'),
     EMBEDDINGS_FILE: join(workDir, 'embeddings.pkl'),
     GRAPH_POSTGRES_DSN: '',
+    FEDERATION_FILE: '',
+    GRAPH_FEDERATION_CONFIG: '',
+    IMPORT_JOBS_DB: join(workDir, 'import_jobs.db'),
+    COMMUNITYOVERVIEW_PRIVATE_STATE_DIR: join(workDir, 'private-state'),
+    AGENTS_ENABLED: 'false',
+    AGENTS_RUN_HISTORY_DB: join(workDir, 'agent_runs.db'),
+    AGENTS_GOVERNANCE_DB: join(workDir, 'agent_governance.db'),
+    MCP_INTEGRATIONS: '',
+    COMMUNITYOVERVIEW_FUNCTIONS_ROOT: join(workDir, 'functions'),
+    COMMUNITYOVERVIEW_FUNCTIONS_ENABLED: '{}',
+    COMMUNITYOVERVIEW_FUNCTIONS_WEBHOOK_GRAPHS: '{}',
+    COMMUNITYOVERVIEW_FUNCTIONS_SCHEDULE_GRAPHS: '{}',
+    FUNCTION_WEBHOOKS_ENABLED: 'false',
     AUTH_ENABLED: 'false',
+    MCP_AUTH_ENABLED: 'false',
     // The chat panel mounts only when an LLM reports as available. The key is
     // a placeholder: the recorder answers every chat request in the browser,
     // so nothing is ever sent to a provider.
     LLM_PROVIDER: 'claude',
     ANTHROPIC_API_KEY: 'demo-recording-stub-key',
     OPENAI_API_KEY: '',
+    OPENAI_BASE_URL: '',
+    BRAVE_API_KEY: '',
   };
 }
 

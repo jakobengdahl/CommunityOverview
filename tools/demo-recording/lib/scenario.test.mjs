@@ -1,11 +1,14 @@
-// covers: tools/demo-recording/lib/scenario.mjs, tools/demo-recording/lib/captions.mjs
+// covers: tools/demo-recording/lib/scenario.mjs, tools/demo-recording/lib/captions.mjs, tools/demo-recording/lib/outputs.mjs, tools/demo-recording/lib/servers.mjs
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildCues, buildWebVtt, formatTimestamp } from './captions.mjs';
+import { scenarioOutputs, writeTake } from './outputs.mjs';
 import { LANGUAGES, loadScenario, validateScenario } from './scenario.mjs';
+import { demoBackendEnv } from './servers.mjs';
 
 const TOOL_DIR = fileURLToPath(new URL('..', import.meta.url));
 const SCENARIO_DIR = join(TOOL_DIR, 'scenarios');
@@ -53,6 +56,7 @@ test('the validator rejects each way a scenario can break the recorder', () => {
     'viewport other than the story stage': (s) => (s.viewport = { width: 1280, height: 720 }),
     'caption missing a language': (s) => delete s.steps[0].caption.sv,
     'caption with a cue separator': (s) => (s.steps[0].caption.en = 'a --> b'),
+    'caption with a bare carriage return': (s) => (s.steps[0].caption.sv = 'a\rb'),
     'slot shorter than its planned typing': (s) => (s.steps[1].durationMs = 500),
     'unknown action': (s) => (s.steps[1].action = 'hover'),
     'first step not open': (s) => s.steps.shift(),
@@ -99,6 +103,54 @@ test('each language track carries the same cue timings as the cue list', () => {
       }));
       assert.deepEqual(parsed, expected, `${file} ${lang}`);
     }
+  }
+  const markup = validScenario();
+  markup.steps[0].caption.en = 'A <b> & C';
+  assert.equal(buildWebVtt(markup, 'en').split('\n')[4], 'A &lt;b&gt; &amp; C');
+});
+
+test('a take leaves outputs from that take only, or none when it fails', async () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'demo-outputs-test-'));
+  try {
+    const scenario = validScenario();
+    const outputs = scenarioOutputs(outDir, scenario);
+    const files = [outputs.webm, outputs.mp4, outputs.poster, ...LANGUAGES.map(outputs.captions)];
+    files.forEach((file) => writeFileSync(file, 'earlier take'));
+    const failure = new Error('step overran');
+    await assert.rejects(
+      writeTake(scenario, outputs, async () => {
+        writeFileSync(outputs.webm, 'partial');
+        throw failure;
+      }),
+      failure
+    );
+    assert.deepEqual(files.filter(existsSync), []);
+
+    await writeTake(scenario, outputs, async () => writeFileSync(outputs.webm, 'new take'));
+    assert.deepEqual(files.filter(existsSync), [outputs.webm, ...LANGUAGES.map(outputs.captions)]);
+    assert.equal(readFileSync(outputs.captions('sv'), 'utf8'), buildWebVtt(scenario, 'sv'));
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('the demo backend sees no app setting from the shell and loads no .env', () => {
+  const shell = {
+    PATH: '/usr/bin',
+    AGENTS_ENABLED: 'true',
+    MCP_INTEGRATIONS: '[{"id":"real"}]',
+    IMPORT_JOBS_DB: '/real/import_jobs.db',
+    COMMUNITYOVERVIEW_TENANT_ID: 'real',
+  };
+  const env = demoBackendEnv('/work', shell);
+  assert.equal(env.PATH, '/usr/bin');
+  assert.equal(env.PYTHON_DOTENV_DISABLED, '1');
+  assert.equal(env.AGENTS_ENABLED, 'false');
+  assert.equal(env.MCP_INTEGRATIONS, '');
+  assert.equal(env.MCP_AUTH_ENABLED, 'false');
+  assert.equal(env.COMMUNITYOVERVIEW_TENANT_ID, undefined);
+  for (const key of ['IMPORT_JOBS_DB', 'AGENTS_RUN_HISTORY_DB', 'AGENTS_GOVERNANCE_DB']) {
+    assert.ok(env[key].startsWith(join('/work', '')), key);
   }
 });
 

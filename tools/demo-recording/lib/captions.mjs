@@ -26,11 +26,15 @@ export function buildCues(scenario, lang) {
   }));
 }
 
+// Cue text is markup in WebVTT: a bare "<" opens a tag and "&" an entity.
+const escapeCueText = (text) =>
+  text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+
 /** The WebVTT caption track for one language. */
 export function buildWebVtt(scenario, lang) {
   const blocks = buildCues(scenario, lang).map(
     (cue) =>
-      `${cue.id}\n${formatTimestamp(cue.startMs)} --> ${formatTimestamp(cue.endMs)}\n${cue.text}`
+      `${cue.id}\n${formatTimestamp(cue.startMs)} --> ${formatTimestamp(cue.endMs)}\n${escapeCueText(cue.text)}`
   );
   return `WEBVTT - ${scenario.title[lang]}\n\n${blocks.join('\n\n')}\n`;
 }

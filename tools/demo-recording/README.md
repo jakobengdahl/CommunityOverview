@@ -36,9 +36,15 @@ node tools/demo-recording/record.mjs --out /tmp/demos   # elsewhere than out/
 
 Each scenario gets a fresh backend on a temporary copy of
 `seed/demo-graph.json`, so no recording sees real data or what an earlier
-take created. The backend's graph, session, attachment and LLM settings are
-all set explicitly, so a `.env` in the repo root cannot point a recording at
-a real graph or key.
+take created. The backend inherits only process basics (`PATH`, `HOME`,
+locale, virtualenv) from the shell, does not load a `.env`, and has its
+storage, state databases, agents, integrations, functions, auth and LLM
+settings set explicitly, so neither the shell nor a repo-root `.env` can point
+a recording at real data, state, a key or a configured integration.
+
+A take is all or nothing: the scenario's earlier outputs are removed before it
+starts, captions are written only once the video is done, and a failed take
+removes what it wrote, so a scenario directory never mixes takes.
 
 The demo servers use ports 8790 (backend) and 5190 (web), not the dev
 defaults, so a dev server can keep running; set `DEMO_BACKEND_PORT` /
@@ -130,7 +136,8 @@ A target is exactly one of:
 A step's `caption` needs one line of text in both `en` and `sv`. It is shown
 from that step's start until the next captioned step starts, or the recording
 ends, so uncaptioned steps that carry out what a caption announces keep it on
-screen.
+screen. A line break (`\n` or `\r`) or `-->` is refused; `<`, `>` and `&`
+are written escaped, so they show as typed.
 
 ### The stubbed assistant
 
@@ -200,10 +207,11 @@ demo graph:
 | `record.mjs` | CLI |
 | `lib/scenario.mjs` | Scenario validation and the planned timeline |
 | `lib/captions.mjs` | WebVTT generation |
+| `lib/outputs.mjs` | Output paths, and writing a take's files all or nothing |
 | `lib/runner.mjs` | Plays a scenario in Chromium and records it |
 | `lib/cursor.mjs` | The cursor overlay drawn into the page |
 | `lib/servers.mjs` | Starts the backend and web dev server on the demo graph |
 | `vite.demo.config.mjs` | The web app's Vite config, proxying to the demo backend |
 | `scenarios/` | One file per demo |
 | `seed/demo-graph.json` | The synthetic demo graph |
-| `lib/scenario.test.mjs` | Scenario and caption tests (`npm run test:demo-recording`; no browser, not in CI) |
+| `lib/scenario.test.mjs` | Scenario, caption, output and backend-env tests (`npm run test:demo-recording`; no browser, not in CI) |

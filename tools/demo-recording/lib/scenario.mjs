@@ -79,8 +79,8 @@ function checkLocalized(value, where, errors) {
   for (const lang of LANGUAGES) {
     if (!isNonEmptyString(value[lang])) {
       errors.push(`${where}.${lang} must be non-empty text`);
-    } else if (/-->|\n/.test(value[lang])) {
-      // Either would end a WebVTT cue (or the header line) early.
+    } else if (/-->|[\r\n]/.test(value[lang])) {
+      // Any of these would end a WebVTT cue (or the header line) early.
       errors.push(`${where}.${lang} must be one line without "-->"`);
     }
   }
