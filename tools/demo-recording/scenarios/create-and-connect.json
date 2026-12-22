@@ -1,0 +1,99 @@
+{
+  "id": "create-and-connect",
+  "title": {
+    "en": "Create a node and connect it",
+    "sv": "Skapa en nod och koppla den"
+  },
+  "viewport": { "width": 1600, "height": 900 },
+  "poster": "connected",
+  "steps": [
+    {
+      "id": "open",
+      "action": "open",
+      "path": "/",
+      "waitFor": { "selector": ".react-flow" },
+      "durationMs": 6000,
+      "caption": {
+        "en": "CommunityOverview opens on an empty canvas over a small demo graph.",
+        "sv": "CommunityOverview öppnas med en tom yta över en liten demograf."
+      }
+    },
+    {
+      "id": "open-create-dialog",
+      "action": "click",
+      "target": { "selector": ".floating-toolbar-item[aria-label=\"Create Actor\"]" },
+      "waitFor": { "selector": ".create-node-dialog" },
+      "durationMs": 2000,
+      "caption": {
+        "en": "Create a new actor from the toolbar.",
+        "sv": "Skapa en ny aktör från verktygsfältet."
+      }
+    },
+    {
+      "id": "type-name",
+      "action": "type",
+      "target": { "selector": "#create-name" },
+      "text": "Northwind Data Cooperative",
+      "durationMs": 3200
+    },
+    {
+      "id": "type-description",
+      "action": "type",
+      "target": { "selector": "#create-description" },
+      "text": "Pools sensor data from local businesses.",
+      "durationMs": 4200
+    },
+    {
+      "id": "save-node",
+      "action": "click",
+      "target": { "selector": ".create-node-dialog button[type=\"submit\"]" },
+      "waitFor": { "node": "Northwind Data Cooperative" },
+      "durationMs": 2500,
+      "caption": {
+        "en": "Save it, and the node appears on the canvas.",
+        "sv": "Spara, så visas noden på ytan."
+      }
+    },
+    {
+      "id": "search-initiative",
+      "action": "type",
+      "target": { "selector": ".floating-search-input" },
+      "text": "Open Mobility",
+      "waitFor": { "selector": ".floating-search-result.selected" },
+      "durationMs": 3500,
+      "caption": {
+        "en": "Search the graph for an existing initiative.",
+        "sv": "Sök i grafen efter ett befintligt initiativ."
+      }
+    },
+    {
+      "id": "add-initiative",
+      "action": "press",
+      "key": "Enter",
+      "waitFor": { "node": "Open Mobility Data Programme" },
+      "durationMs": 2000
+    },
+    {
+      "id": "drag-connection",
+      "action": "drag",
+      "from": { "node": "Northwind Data Cooperative", "handle": "source" },
+      "to": { "node": "Open Mobility Data Programme", "handle": "target" },
+      "waitFor": { "selector": ".react-flow__edge" },
+      "durationMs": 3000,
+      "caption": {
+        "en": "Drag from one node's handle to the other to connect them.",
+        "sv": "Dra från den ena nodens handtag till den andra för att koppla ihop dem."
+      }
+    },
+    {
+      "id": "connected",
+      "action": "move",
+      "target": { "point": { "x": 820, "y": 300 } },
+      "durationMs": 3500,
+      "caption": {
+        "en": "The connection is saved to the graph straight away.",
+        "sv": "Kopplingen sparas i grafen direkt."
+      }
+    }
+  ]
+}

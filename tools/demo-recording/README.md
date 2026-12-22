@@ -1,0 +1,209 @@
+# Demo recording
+
+Scripted, repeatable screen recordings of the web app. Each demo is a scenario
+file; the recorder starts the app locally on a synthetic demo graph, plays the
+scenario in Chromium through Playwright, and writes a video plus caption
+tracks generated from the same file. A second take of an unchanged scenario
+gives the same video length and caption timings.
+
+This is developer tooling. It is not part of the app runtime, runs in no CI
+job, and adds no dependency: it uses the Playwright that the web workspace
+already has for its e2e specs.
+
+## Outputs
+
+For a scenario `<id>`, under `tools/demo-recording/out/<id>/` (git-ignored):
+
+| File | What |
+|---|---|
+| `<id>.webm` | The recording (VP9), 1600x900, the story stage size |
+| `<id>.mp4` | H.264 copy, only when an ffmpeg with libx264 is available |
+| `<id>.poster.png` | Poster frame, captured at the end of the scenario's `poster` step (else the last step) |
+| `<id>.en.vtt`, `<id>.sv.vtt` | WebVTT captions, generated from the scenario's captions |
+
+## Running
+
+Prerequisites: the repo's Python backend requirements and `npm ci` at the repo
+root, plus Chromium for Playwright (`cd frontend/web && npx playwright install
+chromium`), the same setup the e2e specs need.
+
+```bash
+node tools/demo-recording/record.mjs                    # every scenario
+node tools/demo-recording/record.mjs create-and-connect # one, by id or by path
+node tools/demo-recording/record.mjs --captions-only    # captions only; no browser or servers
+node tools/demo-recording/record.mjs --out /tmp/demos   # elsewhere than out/
+```
+
+Each scenario gets a fresh backend on a temporary copy of
+`seed/demo-graph.json`, so no recording sees real data or what an earlier
+take created. The backend's graph, session, attachment and LLM settings are
+all set explicitly, so a `.env` in the repo root cannot point a recording at
+a real graph or key.
+
+The demo servers use ports 8790 (backend) and 5190 (web), not the dev
+defaults, so a dev server can keep running; set `DEMO_BACKEND_PORT` /
+`DEMO_WEB_PORT` to move them. The recorder refuses to start on a port that is
+already taken rather than record whatever another server holds. Server logs go
+to `backend.log` and `web.log` in the run's temporary directory, named in any
+startup error; `DEMO_VERBOSE=1` also prints each step's spare time.
+
+### mp4
+
+Playwright's bundled ffmpeg cannot encode H.264, so the mp4 needs a system
+ffmpeg built with libx264 (`apt install ffmpeg`, `brew install ffmpeg`). The
+recorder looks for `ffmpeg` on `PATH`, or the binary `FFMPEG` names, and skips
+the mp4 with a notice when there is none. To convert a WebM later:
+
+```bash
+ffmpeg -i tools/demo-recording/out/<id>/<id>.webm -c:v libx264 -crf 20 -pix_fmt yuv420p \
+  -r 25 -movflags +faststart tools/demo-recording/out/<id>/<id>.mp4
+```
+
+## How timing stays deterministic
+
+- Every step has a fixed slot, `durationMs`. A step starts on its planned time;
+  when its action finishes early the recorder waits out the slot, and when it
+  runs more than 250 ms over, the recording is refused with the step named,
+  since the captions would no longer match. Raise that step's `durationMs`.
+- The timeline starts on the first video frame (a title card), so video time
+  and caption time share a zero.
+- Cursor moves (`moveMs`, default 700) and typing (`typeDelayMs` per key,
+  default 70) are scheduled against the clock rather than counted in events,
+  so a slow machine gives a choppier cursor but not a longer move.
+- Before recording, an unrecorded page load warms Vite's module cache; the
+  `open` step then waits for the network to go idle.
+- The page clock is fixed, so timestamps in the UI read the same in every take.
+- Validation checks each slot is long enough for its planned cursor and typing
+  time plus some headroom.
+
+## Scenario files
+
+One JSON file per demo in `scenarios/`, named `<id>.json`.
+
+```json
+{
+  "id": "create-and-connect",
+  "title": { "en": "Create a node and connect it", "sv": "Skapa en nod och koppla den" },
+  "viewport": { "width": 1600, "height": 900 },
+  "poster": "connected",
+  "steps": [
+    {
+      "id": "open",
+      "action": "open",
+      "path": "/",
+      "waitFor": { "selector": ".react-flow" },
+      "durationMs": 6000,
+      "caption": { "en": "…", "sv": "…" }
+    }
+  ]
+}
+```
+
+Top level: `id` (kebab-case, matching the file name), `title` in `en` and
+`sv`, optional `viewport` (only 1600x900 is accepted), optional `poster` (a
+step id), optional `moveMs` / `typeDelayMs`, optional `chatReplies` (below),
+and `steps`. The first step must be `open`.
+
+Every step has an `id`, an `action` and a `durationMs`, and may have a
+`caption` and a `waitFor` target that must be visible before the step's slot
+ends.
+
+| Action | Fields | Does |
+|---|---|---|
+| `open` | `path` | Loads an app path and waits for the network to go idle |
+| `click` | `target` | Moves the cursor to the target's centre and clicks |
+| `type` | `target`, `text` | Clicks the target, then types `text` key by key |
+| `press` | `key` | Presses a key, such as `Enter` |
+| `drag` | `from`, `to` | Presses at `from`, moves to `to`, releases |
+| `move` | `target` | Moves the cursor, e.g. off the canvas before a poster frame |
+| `pause` | | Nothing; holds the frame for the slot |
+
+A target is exactly one of:
+
+- `{ "selector": "<css>" }`: the first match;
+- `{ "node": "<name>" }`: the canvas node whose text contains the name, with
+  an optional `"handle": "source"` or `"target"` for its connection handles;
+- `{ "point": { "x": 800, "y": 450 } }`: a viewport point (not valid for `waitFor`).
+
+### Captions
+
+A step's `caption` needs one line of text in both `en` and `sv`. It is shown
+from that step's start until the next captioned step starts, or the recording
+ends, so uncaptioned steps that carry out what a caption announces keep it on
+screen.
+
+### The stubbed assistant
+
+A scenario with `chatReplies` gets every `POST /ui/chat/stream` answered in
+the browser, in order (the last reply repeats), so no API key is needed and
+nothing reaches a model provider. A reply has `content` (Markdown) and may
+carry `toolUsed` and a `toolResult`; a `toolResult` with `"action":
+"add_to_visualization"` puts its `nodes` and `edges` on the canvas, as a real
+search would. Use the seed graph's ids there, so the nodes behave like stored
+ones once on the canvas. The backend is given a placeholder key only so the
+chat panel mounts.
+
+## Adding a scenario
+
+1. Copy one of the files in `scenarios/` to `scenarios/<new-id>.json` and set
+   its `id` to `<new-id>`.
+2. Write the steps against the demo graph in `seed/demo-graph.json`; extend
+   the seed if the demo needs more, keeping every name and description
+   fictional. Selectors are the ones the e2e specs use
+   (`frontend/web/tests/e2e/`), which is the best guide to what is stable.
+3. Give each step that starts something new to look at a caption in both
+   languages.
+4. Run `npm run test:demo-recording` (from the repo root), which validates
+   every scenario file and its captions, then record with
+   `DEMO_VERBOSE=1 node tools/demo-recording/record.mjs <new-id>` and tune the
+   slots: keep each step's spare time at a few hundred ms or more, so a take
+   on a slower machine still fits.
+
+## Recording the MCP / Claude side manually
+
+A demo of Claude (or another MCP client) working on the graph involves an
+external app the recorder cannot drive. Record it by hand against the same
+demo graph:
+
+1. Start the demo stack and leave it running:
+
+   ```bash
+   node tools/demo-recording/record.mjs --serve
+   ```
+
+   It prints the web app URL and the MCP endpoint
+   (`http://127.0.0.1:8790/mcp`, with auth off), and discards the demo graph
+   on Ctrl-C. The in-app assistant has only a placeholder key here, so leave
+   it out of these takes.
+
+2. Connect the client to the MCP endpoint, e.g. for Claude Code:
+
+   ```bash
+   claude mcp add --transport http communityoverview-demo http://127.0.0.1:8790/mcp
+   ```
+
+   Remove it again afterwards with `claude mcp remove communityoverview-demo`.
+
+3. Set the window being recorded to 1600x900, or crop to it, so the take
+   matches the scripted ones. Hide notifications, use a clean profile with no
+   other servers or history in view, and show only the demo graph.
+
+4. Record with the OS screen recorder or OBS, write the prompt in advance,
+   and open the web app beside the client if the take should show the graph
+   changing. Captions for a manual take are written by hand as WebVTT
+   (`<id>.en.vtt` and `<id>.sv.vtt`), timed against the recording.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `record.mjs` | CLI |
+| `lib/scenario.mjs` | Scenario validation and the planned timeline |
+| `lib/captions.mjs` | WebVTT generation |
+| `lib/runner.mjs` | Plays a scenario in Chromium and records it |
+| `lib/cursor.mjs` | The cursor overlay drawn into the page |
+| `lib/servers.mjs` | Starts the backend and web dev server on the demo graph |
+| `vite.demo.config.mjs` | The web app's Vite config, proxying to the demo backend |
+| `scenarios/` | One file per demo |
+| `seed/demo-graph.json` | The synthetic demo graph |
+| `lib/scenario.test.mjs` | Scenario and caption tests (`npm run test:demo-recording`; no browser, not in CI) |
