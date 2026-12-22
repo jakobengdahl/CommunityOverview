@@ -1117,12 +1117,14 @@ insertion remains available in staged sessions.
 the easel button in the header, from **Presentation mode** in the session menu,
 or with Ctrl+Shift+F on Windows/Linux and Cmd+Shift+F on macOS. It hides the
 assistant, toolbar, search, header and annotation tools, shows the session name
-(or the graph name for an unnamed session) as a title, and fits the view to the
-screen. The canvas is read-only while presenting: you can pan, zoom, select and
+(or the graph name for an unnamed session) small in the lower-left corner, and
+fits the view to the screen. The only control is a close button in the
+lower-right corner; it fades after three seconds without movement and comes back
+when you move the pointer, touch the screen, press a key or move focus to it. The canvas is read-only while presenting: you can pan, zoom, select and
 use a node's **+** button to show related nodes, but nodes cannot be moved,
 connected, edited or deleted, annotations cannot be changed, and right-click
-menus (including touch and pen long-press menus) are off. Leave with the return
-button in the corner or Escape; pressing Escape twice to leave does not clear the
+menus (including touch and pen long-press menus) are off. Leave with the close
+button or Escape; pressing Escape twice to leave does not clear the
 board. Leaving returns the canvas to the pan and zoom you had before presenting,
 and the selection, assistant and drawer are as you left them. If browser fullscreen is unavailable or denied,
 presentation mode runs inside the browser window instead.
