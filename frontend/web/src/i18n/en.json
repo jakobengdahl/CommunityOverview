@@ -56,6 +56,7 @@
   },
   "welcome": {
     "title": "Welcome to Community Knowledge Graph!",
+    "title_named": "Welcome to {name}!",
     "language_policy_label": "Language policy",
     "prompt": "You can ask questions like:",
     "examples": [

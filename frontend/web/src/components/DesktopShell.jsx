@@ -16,6 +16,7 @@ function DesktopShell({
   sessionId,
   sessionName,
   graphName,
+  branding,
   writeModeProps,
   roster,
   currentClientId,
@@ -62,6 +63,7 @@ function DesktopShell({
     <>
       <FloatingHeader
         graphName={graphName}
+        branding={branding}
         drawerOpen={drawerOpen}
         writeModeProps={writeModeProps}
         sessionId={sessionId}
@@ -77,6 +79,7 @@ function DesktopShell({
       />
       <SessionDrawer
         graphName={graphName}
+        branding={branding}
         open={drawerOpen}
         onClose={onCloseDrawer}
         sessions={sessions}

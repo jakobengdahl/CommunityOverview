@@ -5,6 +5,7 @@ redirect, logout handling, and the API info endpoint.
 """
 
 import asyncio
+import json
 import logging
 import os
 import time
@@ -12,8 +13,21 @@ from pathlib import Path
 from typing import Any, Dict
 
 from fastapi import FastAPI, Form, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse, FileResponse, HTMLResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi import Path as FastAPIPath
+
+from backend.config.config_loader import (
+    get_branding,
+    get_branding_asset,
+    get_presentation,
+)
+from backend.config.theme import ASSET_MEDIA_TYPES
 
 from .middleware import render_signin_page
 from .session_auth import (
@@ -123,15 +137,57 @@ def register_system_routes(
 
     # Serve favicon/graph-icon from web static path to prevent 404 noise
     _favicon_path = Path(config.web_static_path) / "graph-icon.svg"
+    _manifest_path = Path(config.web_static_path) / "manifest.webmanifest"
+
+    def _branding_file(kind: str) -> Response:
+        """The configured logo or favicon, served so it cannot run as a page."""
+        path = get_branding_asset(kind)
+        if not path:
+            return Response(status_code=404)
+        return FileResponse(
+            path,
+            media_type=ASSET_MEDIA_TYPES[path.rsplit(".", 1)[-1]],
+            headers={
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @app.get("/graph-icon.svg")
     @app.get("/favicon.svg")
     @app.get("/favicon.ico")
     @app.get("/favicon.png")
     async def favicon():
+        if get_branding_asset("favicon"):
+            return _branding_file("favicon")
         if _favicon_path.exists():
             return FileResponse(str(_favicon_path), media_type="image/svg+xml")
         return JSONResponse(status_code=204, content=None)
+
+    @app.get("/branding/logo")
+    async def branding_logo():
+        return _branding_file("logo")
+
+    @app.get("/branding/favicon")
+    async def branding_favicon():
+        return _branding_file("favicon")
+
+    @app.get("/manifest.webmanifest")
+    async def web_manifest():
+        """The web app manifest under the installation's name; icons live under /web."""
+        try:
+            manifest = json.loads(_manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return Response(status_code=404)
+        name = get_branding().get("name")
+        if name:
+            manifest["name"] = manifest["short_name"] = name
+        surface = get_presentation()["theme"].get("surface_app")
+        if surface:
+            manifest["background_color"] = manifest["theme_color"] = surface
+        for icon in manifest.get("icons", []):
+            icon["src"] = "/web/" + icon["src"].lstrip("/")
+        return JSONResponse(manifest, media_type="application/manifest+json")
 
     @app.get("/collect/{short_name}")
     @app.get("/collect/{short_name}/")

@@ -1,0 +1,7 @@
+/* A configured logotype keeps its own proportions at the built-in icon's height. */
+.app-logo-image {
+  height: 18px;
+  width: auto;
+  max-width: 96px;
+  object-fit: contain;
+}

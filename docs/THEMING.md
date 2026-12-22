@@ -1,8 +1,9 @@
 # Theming the web UI
 
 The web UI takes its colours, outlines, radii and typeface from design tokens:
-CSS custom properties declared once in `frontend/web/src/styles/tokens.css`. A
-deployment can change the accent colour without rebuilding the frontend.
+CSS custom properties declared once in `frontend/web/src/styles/tokens.css`. An
+installation can change its colours, name, logotype and favicon without
+rebuilding the frontend (see [Per-deployment overrides](#per-deployment-overrides)).
 
 ## Tokens
 
@@ -103,38 +104,92 @@ text tokens (`--co-text-dim`, `--co-text-faint`) fall short on
 
 ## Per-deployment overrides
 
-A profile's `schema_config.json` can set the accent under `presentation.theme`:
+An installation sets its own look under `presentation.theme` in its profile's
+`schema_config.json`: any of the colour tokens below, and its product name,
+logotype and favicon. Configuration only; there is no settings screen.
 
 ```json
 "presentation": {
   "title": "…",
   "theme": {
-    "accent": "#0a7f5c",
-    "accent_hover": "#086446",
-    "accent_contrast": "#ffffff"
+    "name": "Coastal Atlas",
+    "logo": "coastal-atlas.svg",
+    "favicon": "coastal-atlas-icon.png",
+    "surface_app": "#0b2422",
+    "accent": "#ff6d8b",
+    "accent_contrast": "#2c0611",
+    "light_surface_app": "#ffffff"
   }
 }
 ```
 
-| Key | Token | If left out |
-|---|---|---|
-| `accent` | `--co-accent` | The default accent, `#ff6d8b` |
-| `accent_hover` | `--co-accent-hover` | With `accent` set, a darker shade of it (`color-mix(in srgb, <accent> 85%, var(--co-shade-100))`); otherwise the default, `#ff8fa6` |
-| `accent_contrast` | `--co-accent-contrast` | With `accent` set, white (`#fff`), as before the palette changed; otherwise the default, `#2c0611` |
+### Colours
+
+Each colour key names the token it sets: the token without `--co-`, with
+underscores for dashes (`surface_app` sets `--co-surface-app`). Keys left out
+keep their default from `tokens.css`, so a configuration without `theme` looks
+exactly as before.
+
+| Group | Keys |
+|---|---|
+| Surfaces | `surface_app`, `surface_raised`, `surface_menu`, `surface_floating`, `surface_floating_strong`, `surface_drawer`, `surface_drawer_strong`, `surface_popover`, `surface_popover_strong`, `surface_dropdown`, `surface_dropdown_soft`, `surface_control`, `surface_button`, `surface_button_hover`, `surface_hover`, `scrim`, `scrim_sheet` |
+| Text | `text_strong`, `text_bright`, `text`, `text_soft`, `text_subtle`, `text_muted`, `text_dim`, `text_faint`, `text_disabled`, `text_base`, `text_on_color`, `text_on_bright`, `highlight` |
+| Lines | `border`, `border_subtle`, `border_strong`, `handle`, `scrollbar` |
+| Accent | `accent`, `accent_hover`, `accent_contrast` |
+| Status | `danger`, `danger_hover`, `danger_soft`, `warning`, `success`, `success_hover` |
+| Session layer | `staged`, `staged_surface`, `staged_text` |
+| Light scheme | `light_surface_app`, `light_text` |
+
+The status tints (`--co-danger-a10` and the like) mix their base token, so they
+follow a configured status colour. The overlays (`--co-tint-NN`,
+`--co-shade-NN`) and the palette tokens are not configurable.
+
+The three accent keys keep the meaning they had before the full set:
+
+| Key | If left out |
+|---|---|
+| `accent` | The default accent, `#ff6d8b` |
+| `accent_hover` | With `accent` set, a darker shade of it (`color-mix(in srgb, <accent> 85%, var(--co-shade-100))`); otherwise the default, `#ff8fa6` |
+| `accent_contrast` | With `accent` set, white (`#fff`); otherwise the default, `#2c0611` |
 
 Values must be plain CSS colours: hex (`#rgb`, `#rgba`, `#rrggbb`,
 `#rrggbbaa`) or `rgb()`, `rgba()`, `hsl()` and `hsla()` with numeric
-arguments. The backend skips any other key or value with a warning in the log,
-and the rest of the configuration loads as usual. `GET /api/presentation`
-returns the kept entries as `theme`, and the web UI sets them on the root
-element when the configuration loads.
+arguments. No other CSS is accepted. The web UI sets the kept colours on the
+root element when the configuration loads; the graph canvas follows them, the
+embeddable widget keeps its own palette.
 
-Choose `accent_contrast` so that text on the accent stays readable. White on a
-light accent does not. It colours only text on an accent background.
+### Name, logotype and favicon
+
+| Key | Value | Shown in |
+|---|---|---|
+| `name` | Up to 60 printable characters | The browser tab, the header and mobile top bar when no session or graph name is shown, the alt text of the logotype, the assistant's welcome, the sign-in page, the web app manifest (`name`, `short_name`; its colours follow `surface_app`) and the names of exported files (`coastal-atlas-graph-export.zip`) |
+| `logo` | A file name beside `schema_config.json`: `.svg`, `.png`, `.webp` or `.ico`, no directory | In place of the built-in icon in the header and menu, and on the sign-in page |
+| `favicon` | As `logo` | The browser tab, also on the sign-in and logged-out pages |
+
+The server serves the files at `/branding/logo` and `/branding/favicon`
+without authentication, as the sign-in page needs them, under a sandboxing
+`Content-Security-Policy`. `GET /api/presentation` returns the kept colours as
+`theme` and the name and file URLs as `branding`; a file that is not there is
+left out with a warning at start-up. Without these keys every place keeps its
+built-in name and icon. Identifiers, package names and URLs never change with
+the name.
+
+### Validation and contrast
+
+The backend skips an unknown key or an invalid value with a warning in the
+log, and the rest of the configuration loads as usual. At start-up it measures
+each text colour on the surfaces it is used on (the text tokens on
+`surface_app`, `surface_raised` and `surface_control`, `text` and `text_soft`
+on `surface_button`, `accent_contrast` on `accent`, `text_on_color` on the
+status and session-layer colours, `staged_text` on `staged_surface`,
+`light_text` on `light_surface_app`) with the defaults standing in for keys
+left out, and warns for every pair below 4.5:1. The defaults pass every pair.
+Pairs on a translucent surface are not measured.
 
 ## What is not themable yet
 
 The UI offers only its dark appearance. Under a light system colour scheme,
 `index.css` and the graph canvas package switch a few base colours (the page
-background and base text, some canvas elements), but dialogs, panels and menus
-stay dark.
+background and base text, some canvas elements, set by `light_surface_app` and
+`light_text`), but dialogs, panels and menus stay dark. The sign-in and
+logged-out pages keep their own colours.

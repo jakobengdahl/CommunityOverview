@@ -53,6 +53,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from backend.config.config_loader import (
     RestInterfaceConfig,
+    get_export_file_stem,
     get_public_base_url,
     get_rest_interfaces,
 )
@@ -2583,7 +2584,11 @@ def _register_export_endpoints(router: APIRouter, service: GraphService) -> None
         return Response(
             content=result["archive_bytes"],
             media_type="application/zip",
-            headers={"Content-Disposition": 'attachment; filename="graph-export.zip"'},
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="{get_export_file_stem()}.zip"'
+                )
+            },
         )
 
 

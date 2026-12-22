@@ -46,6 +46,12 @@ from backend.config.agent_modes import (
 from backend.config.model_profiles import ModelProfile, ModelProfilesConfig
 
 from backend.config.node_shapes import ShapeDefinition, ShapeName, sanitize_shapes
+from backend.config.theme import (
+    THEME_COLOR_KEYS,
+    keep_valid_theme_entries,
+    resolve_asset,
+    warn_low_contrast,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -435,26 +441,6 @@ class RestInterfaceConfig(BaseModel):
         return entity
 
 
-# presentation.theme keys a deployment may set; the web UI maps each onto the
-# design token of the same name (accent -> --co-accent). Values must be plain
-# CSS colours: anything else could smuggle another declaration into the page.
-THEME_KEYS = ("accent", "accent_hover", "accent_contrast")
-# Plain CSS colours only, matched whole: hex, or rgb()/hsl() with numeric
-# channels in comma or space syntax. Whitespace is spaces only.
-_N = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)"
-_ALPHA = rf"{_N}%?"
-_S = r" *"
-_CSS_COLOR = re.compile(
-    r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})"
-    rf"|rgba?\({_S}{_N}{_S},{_S}{_N}{_S},{_S}{_N}{_S}(?:,{_S}{_ALPHA}{_S})?\)"
-    rf"|rgba?\({_S}{_N}%{_S},{_S}{_N}%{_S},{_S}{_N}%{_S}(?:,{_S}{_ALPHA}{_S})?\)"
-    rf"|rgba?\({_S}{_N}%? +{_N}%? +{_N}%?{_S}(?:/{_S}{_ALPHA}{_S})?\)"
-    rf"|hsla?\({_S}{_N}(?:deg)?{_S},{_S}{_N}%{_S},{_S}{_N}%{_S}(?:,{_S}{_ALPHA}{_S})?\)"
-    rf"|hsla?\({_S}{_N}(?:deg)? +{_N}%? +{_N}%?{_S}(?:/{_S}{_ALPHA}{_S})?\)"
-)
-_CSS_COLOR_MAX_LEN = 64
-
-
 DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD = 15
 
 
@@ -516,22 +502,9 @@ class PresentationConfig(BaseModel):
     @field_validator("theme", mode="before")
     @classmethod
     def _keep_valid_theme_entries(cls, v: Any) -> Dict[str, str]:
-        """Drop unknown keys and non-colour values instead of failing the config."""
-        if not isinstance(v, dict):
-            if v is not None:
-                logger.warning("presentation.theme must be an object; ignoring it")
-            return {}
-        kept = {}
-        for key, value in v.items():
-            if (
-                key in THEME_KEYS
-                and isinstance(value, str)
-                and len(value) <= _CSS_COLOR_MAX_LEN
-                and _CSS_COLOR.fullmatch(value)
-            ):
-                kept[key] = value
-            else:
-                logger.warning("Skipping invalid presentation.theme entry %r", key)
+        """Drop unknown keys and invalid values instead of failing the config."""
+        kept = keep_valid_theme_entries(v)
+        warn_low_contrast(kept)
         return kept
 
 
@@ -696,6 +669,14 @@ class ConfigLoader:
         # System types are now managed entirely in code via SYSTEM_NODE_TYPES.
         self._strip_system_types_from_config()
         self._apply_system_types()
+        for kind in ("logo", "favicon"):
+            file_name = self._config.presentation.theme.get(kind)
+            if file_name and not resolve_asset(self._config_path, file_name):
+                logger.warning(
+                    "presentation.theme.%s: %r is not a file beside the schema config",
+                    kind,
+                    file_name,
+                )
 
     def _parse(self, raw_config: Dict[str, Any]) -> None:
         self.shape_diagnostics = sanitize_shapes(raw_config)
@@ -1169,7 +1150,8 @@ def get_presentation() -> Dict[str, Any]:
     - first_run_guide: Whether the web UI offers its first-run guide
     - expand_neighbour_threshold: New neighbours an expand adds without asking
     - powered_by_link: Whether the web UI's main menu links to the project
-    - theme: Design-token overrides for the web UI (keys in THEME_KEYS)
+    - theme: Design-token overrides for the web UI (keys in THEME_COLOR_KEYS)
+    - branding: The installation's product name and logotype and favicon URLs
     """
     loader = _get_loader()
     pres = loader.config.presentation
@@ -1198,9 +1180,36 @@ def get_presentation() -> Dict[str, Any]:
         "expert_agents": [agent.model_dump() for agent in pres.expert_agents],
         "capabilities": get_capabilities()["capabilities"],
         "guides": [guide.model_dump() for guide in pres.guides],
-        "theme": dict(pres.theme),
+        "theme": {k: v for k, v in pres.theme.items() if k in THEME_COLOR_KEYS},
+        "branding": get_branding(),
         "ui": loader.config.ui.model_dump(),
     }
+
+
+# Routes that serve the configured branding files (backend/api_host/system_routes.py).
+BRANDING_ASSET_ROUTES = {"logo": "/branding/logo", "favicon": "/branding/favicon"}
+
+
+def get_branding_asset(kind: str) -> Optional[str]:
+    """Path of the configured ``logo`` or ``favicon`` file; None when unset or missing."""
+    loader = _get_loader()
+    return resolve_asset(loader.config_path, loader.config.presentation.theme.get(kind))
+
+
+def get_export_file_stem() -> str:
+    """``graph-export``, after the configured product name when it has a slug."""
+    slug = re.sub(r"[^a-z0-9]+", "-", get_branding().get("name", "").lower()).strip("-")
+    return f"{slug}-graph-export" if slug else "graph-export"
+
+
+def get_branding() -> Dict[str, str]:
+    """Product name and branding file URLs the installation sets; unset ones are absent."""
+    theme = _get_loader().config.presentation.theme
+    branding = {"name": theme["name"]} if "name" in theme else {}
+    for kind, route in BRANDING_ASSET_ROUTES.items():
+        if get_branding_asset(kind):
+            branding[f"{kind}_url"] = route
+    return branding
 
 
 def get_coverage_description() -> str:

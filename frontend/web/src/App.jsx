@@ -86,7 +86,7 @@ import { hasCanvasContent, shouldPersistSnapshot } from './utils/sessionSnapshot
 import { refusalText } from './utils/stagedReview';
 import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
 import { setCardPlacerRef, settleAssistantCards } from './utils/cardPlacement';
-import { applyTheme } from './utils/theme';
+import { applyBranding, applyTheme, exportFileStem } from './utils/theme';
 import { CommandRegistryContext, createCommandRegistry } from './commands/commandRegistry';
 import { buildAppCommands, getTypeLabel } from './commands/appCommands';
 import './App.css';
@@ -1708,6 +1708,7 @@ function App() {
         }
         setConfig(schemaData, presentationData, t, language);
         applyTheme(presentationData?.theme);
+        applyBranding(presentationData?.branding);
         setStats(statsData);
         setLlmAvailable(capabilitiesData.llm_available ?? false);
         setAccessCapabilities(capabilitiesData);
@@ -4074,7 +4075,7 @@ function App() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `graph-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `${exportFileStem(presentation?.branding)}-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -4085,7 +4086,7 @@ function App() {
       console.error('Error exporting graph:', error);
       showNotification('error', t('menu.export_error'));
     }
-  }, [showNotification, t]);
+  }, [presentation, showNotification, t]);
 
   // Handle drop from toolbar onto canvas: open the type's create dialog, and
   // remember the drop point so the created node is drawn there.
@@ -4360,6 +4361,7 @@ function App() {
     getCaptureState,
     onUndoActivity: handleUndoActivity,
     graphName: stats?.federation?.local_graph_name,
+    branding: presentation?.branding,
     writeModeProps:
       sessionId !== settlingStartId
         ? {

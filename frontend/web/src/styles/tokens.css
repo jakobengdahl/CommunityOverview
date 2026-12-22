@@ -6,7 +6,8 @@
  * a shadow. Tokens are semantic: a component asks for "the text on a raised
  * surface", not for a colour. docs/THEMING.md lists them and explains
  * per-deployment overrides (`presentation.theme` in the schema config),
- * which set the accent tokens on :root at load.
+ * which set the semantic colour tokens on :root at load. Status tints
+ * (-aNN) mix their base token, so they follow it.
  *
  * Stylesheets and inline styles in frontend/web hold no literal colours;
  * packages/ui-graph-canvas and frontend/widget read the same tokens with a
@@ -76,16 +77,16 @@
   --co-warning: #f59e0b;
   --co-success: #3ddc97;
   --co-success-hover: #6be3ae;
-  --co-danger-a10: rgba(255, 138, 138, 0.1);
-  --co-danger-a15: rgba(255, 138, 138, 0.15);
-  --co-danger-a20: rgba(255, 138, 138, 0.2);
-  --co-danger-soft-a14: rgba(255, 148, 148, 0.14);
-  --co-danger-soft-a16: rgba(255, 148, 148, 0.16);
-  --co-warning-a6: rgba(245, 158, 11, 0.06);
-  --co-warning-a12: rgba(245, 158, 11, 0.12);
-  --co-warning-a15: rgba(245, 158, 11, 0.15);
-  --co-warning-a30: rgba(245, 158, 11, 0.3);
-  --co-warning-a35: rgba(245, 158, 11, 0.35);
+  --co-danger-a10: color-mix(in srgb, var(--co-danger) 10%, transparent);
+  --co-danger-a15: color-mix(in srgb, var(--co-danger) 15%, transparent);
+  --co-danger-a20: color-mix(in srgb, var(--co-danger) 20%, transparent);
+  --co-danger-soft-a14: color-mix(in srgb, var(--co-danger-soft) 14%, transparent);
+  --co-danger-soft-a16: color-mix(in srgb, var(--co-danger-soft) 16%, transparent);
+  --co-warning-a6: color-mix(in srgb, var(--co-warning) 6%, transparent);
+  --co-warning-a12: color-mix(in srgb, var(--co-warning) 12%, transparent);
+  --co-warning-a15: color-mix(in srgb, var(--co-warning) 15%, transparent);
+  --co-warning-a30: color-mix(in srgb, var(--co-warning) 30%, transparent);
+  --co-warning-a35: color-mix(in srgb, var(--co-warning) 35%, transparent);
 
   /* Session layer: work kept in the session, not yet in the graph */
   --co-staged: #f0b429;
