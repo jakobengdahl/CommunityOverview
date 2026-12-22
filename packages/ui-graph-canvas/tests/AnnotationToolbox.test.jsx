@@ -4,12 +4,15 @@ import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import AnnotationToolbox from '../src/components/AnnotationToolbox';
+import { resolveTokens } from '../../../scripts/check_literal_colors.mjs';
 
 // Read the stylesheet as text: jsdom applies no layout and vitest resolves a
 // CSS import to an empty module, so the only way to assert a rule from here is
 // to read the source. Named so the limitation is obvious at the call site.
+// Tokens resolve to their fallbacks, as the package renders on its own.
 function readStylesheet(file = 'AnnotationToolbox.css') {
-  return readFileSync(join(process.cwd(), 'src/components', file), 'utf8');
+  const css = readFileSync(join(process.cwd(), 'src/components', file), 'utf8');
+  return resolveTokens(css, new Map());
 }
 
 // Opens the shape slot's picker and selects `name` (a role name regex) from
