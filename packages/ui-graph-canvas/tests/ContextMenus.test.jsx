@@ -21,7 +21,13 @@ const labels = {
   selectSameType: 'Select all nodes of the same type',
   selectRelated: 'Select related nodes',
   viewHistory: 'View change history',
-  copyNodeLink: 'Copy link to this card',
+  copyNodeLink: 'Copy link to this node',
+  related: 'Related',
+  copyLink: 'Copy link',
+  history: 'History',
+  select: 'Select',
+  dim: 'Dim',
+  deleteFromGraph: 'Delete from graph',
   organize: 'Organize',
   autoTidy: 'Auto-tidy',
   organizeCluster: 'Cluster',
@@ -80,6 +86,11 @@ describe('buildContextMenuUrl', () => {
   });
 });
 
+// Select and Dim fold their actions into a submenu; open it before picking one.
+function openSubmenu(name, scope = screen) {
+  fireEvent.click(scope.getByRole('button', { name }));
+}
+
 describe('NodeContextMenu', () => {
   const node = { id: 'n1', data: { nodeType: 'Actor', label: 'Alice' } };
 
@@ -114,8 +125,9 @@ describe('NodeContextMenu', () => {
   it('omits edit/hide/expand/delete buttons when their handlers are absent', () => {
     render(<NodeContextMenu menu={{ x: 0, y: 0, node }} labels={labels} onClose={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /edit/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^🗑️ delete/i })).toBeNull();
-    // The "select same type" button is always present.
+    expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();
+    // The "select same type" action is always present, under Select.
+    openSubmenu(/^select$/i);
     expect(screen.getByRole('button', { name: /select all nodes of the same type/i })).toBeTruthy();
   });
 
@@ -146,6 +158,7 @@ describe('NodeContextMenu', () => {
         onClose={onClose}
       />
     );
+    openSubmenu(/^select$/i);
     fireEvent.click(screen.getByRole('button', { name: /select all nodes of the same type/i }));
     expect(selectNodesByType).toHaveBeenCalledWith(['Actor']);
     expect(onClose).not.toHaveBeenCalled();
@@ -200,6 +213,7 @@ describe('NodeContextMenu', () => {
         onClose={vi.fn()}
       />
     );
+    openSubmenu(/^select$/i);
     fireEvent.click(screen.getByRole('button', { name: /select related nodes/i }));
     expect(onSelectRelated).toHaveBeenCalledWith('n1');
   });
@@ -231,7 +245,7 @@ describe('NodeContextMenu', () => {
     const { rerender } = render(
       <NodeContextMenu menu={{ x: 0, y: 0, node }} labels={labels} onClose={onClose} />
     );
-    expect(screen.queryByRole('button', { name: /copy link to this card/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /copy link to this node/i })).toBeNull();
 
     rerender(
       <NodeContextMenu
@@ -241,7 +255,7 @@ describe('NodeContextMenu', () => {
         onClose={onClose}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: /copy link to this card/i }));
+    fireEvent.click(screen.getByRole('button', { name: /copy link to this node/i }));
     expect(onCopyLink).toHaveBeenCalledWith('n1');
     expect(onClose).toHaveBeenCalled();
   });
@@ -282,7 +296,7 @@ describe('NodeContextMenu', () => {
     );
     const editBtn = screen.getByRole('button', { name: /edit/i });
     const hideBtn = screen.getByRole('button', { name: /hide/i });
-    const selectBtn = screen.getByRole('button', { name: /select all nodes of the same type/i });
+    const selectBtn = screen.getByRole('button', { name: /^select$/i });
     expect(document.activeElement).toBe(editBtn);
     fireEvent.keyDown(editBtn, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(hideBtn);
@@ -359,6 +373,7 @@ describe('NodeContextMenu', () => {
           onClose={onClose}
         />
       );
+      openSubmenu(/^dim$/i);
       fireEvent.click(screen.getByRole('button', { name: /dim node/i }));
       expect(onDimNodes).toHaveBeenCalledWith(['n1']);
       expect(onClose).toHaveBeenCalled();
@@ -373,6 +388,7 @@ describe('NodeContextMenu', () => {
           onClose={onClose}
         />
       );
+      openSubmenu(/^dim$/i);
       fireEvent.click(screen.getByRole('button', { name: /restore node/i }));
       expect(onRestoreNodes).toHaveBeenCalledWith(['n1']);
     });
@@ -406,6 +422,7 @@ describe('NodeContextMenu', () => {
           onClose={onClose}
         />
       );
+      openSubmenu(/^dim$/i);
       fireEvent.click(screen.getByRole('button', { name: /dim incident edges/i }));
       expect(onDimEdges).toHaveBeenCalledWith(['e1', 'e2']);
     });
@@ -416,7 +433,7 @@ describe('NodeContextMenu', () => {
         { id: 'e1', source: 'n1', target: 'other' },
         { id: 'e2', source: 'other', target: 'n1' },
       ];
-      render(
+      const partly = render(
         <NodeContextMenu
           menu={{ x: 0, y: 0, node }}
           labels={labels}
@@ -428,7 +445,9 @@ describe('NodeContextMenu', () => {
         />
       );
       // Only e1 dimmed, not e2 — still offers "dim", not "restore".
+      openSubmenu(/^dim$/i);
       expect(screen.getByRole('button', { name: /dim incident edges/i })).toBeTruthy();
+      partly.unmount();
 
       render(
         <NodeContextMenu
@@ -441,9 +460,120 @@ describe('NodeContextMenu', () => {
           onClose={vi.fn()}
         />
       );
+      openSubmenu(/^dim$/i);
       fireEvent.click(screen.getByRole('button', { name: /restore incident edges/i }));
       expect(onRestoreEdges).toHaveBeenCalledWith(['e1', 'e2']);
     });
+  });
+});
+
+describe('NodeContextMenu layout', () => {
+  const node = { id: 'n1', data: { nodeType: 'Actor', label: 'Alice' } };
+  const graphEdges = [{ id: 'e1', source: 'n1', target: 'n2' }];
+  const EMOJI = /\p{Extended_Pictographic}/u;
+
+  function renderFull() {
+    const handlers = {
+      onEdit: vi.fn(),
+      onAppearance: vi.fn(),
+      onHide: vi.fn(),
+      onExpand: vi.fn(),
+      onDelete: vi.fn(),
+      selectNodesByType: vi.fn(),
+      onSelectRelated: vi.fn(),
+      onViewHistory: vi.fn(),
+      onCopyLink: vi.fn(),
+      onSaveAsTemplate: vi.fn(),
+      onDimNodes: vi.fn(),
+      onRestoreNodes: vi.fn(),
+      onDimEdges: vi.fn(),
+      onRestoreEdges: vi.fn(),
+      onTeleport: vi.fn(),
+    };
+    const utils = render(
+      <NodeContextMenu
+        menu={{ x: 0, y: 0, node }}
+        labels={labels}
+        graphEdges={graphEdges}
+        onClose={vi.fn()}
+        {...handlers}
+      />
+    );
+    return { handlers, ...utils };
+  }
+
+  it('keeps every node action reachable, directly or one submenu down', () => {
+    const { handlers } = renderFull();
+    const paths = [
+      [null, /^edit$/i, 'onEdit'],
+      [null, /find related nodes/i, 'onExpand'],
+      [null, /^hide$/i, 'onHide'],
+      [null, /copy link to this node/i, 'onCopyLink'],
+      [null, /node appearance/i, 'onAppearance'],
+      [null, /view change history/i, 'onViewHistory'],
+      [null, /save as template/i, 'onSaveAsTemplate'],
+      [null, /open in source graph/i, 'onTeleport'],
+      [null, /delete from graph/i, 'onDelete'],
+      [/^select$/i, /same type/i, 'selectNodesByType'],
+      [/^select$/i, /select related nodes/i, 'onSelectRelated'],
+      [/^dim$/i, /dim node/i, 'onDimNodes'],
+      [/^dim$/i, /dim incident edges/i, 'onDimEdges'],
+    ];
+    for (const [submenu, name, handler] of paths) {
+      if (submenu) openSubmenu(submenu);
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(handlers[handler]).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('shows four common actions as tiles and at most seven rows below them', () => {
+    const { container } = renderFull();
+    const menu = container.querySelector('.node-context-menu');
+    expect(menu.querySelectorAll('.context-menu-tile')).toHaveLength(4);
+    const rows = menu.querySelectorAll('[data-menu-item="root"]:not(.context-menu-tile)');
+    expect(rows.length).toBeLessThanOrEqual(7);
+  });
+
+  it('uses no emoji as icons in any canvas menu', () => {
+    renderFull();
+    openSubmenu(/^select$/i);
+    render(
+      <MultiNodeContextMenu
+        menu={{ x: 0, y: 0, nodes: [node, { id: 'n2', data: { nodeType: 'Actor' } }] }}
+        labels={labels}
+        selectNodesByType={vi.fn()}
+        onShowOnly={vi.fn()}
+        onOrganize={vi.fn()}
+        onAlign={vi.fn()}
+        onDistribute={vi.fn()}
+        onHide={vi.fn()}
+        onDelete={vi.fn()}
+        onDimNodes={vi.fn()}
+        onRestoreNodes={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    render(
+      <EdgeContextMenu
+        menu={{ x: 0, y: 0, edge: { id: 'e1', data: { type: 'RELATES_TO' } } }}
+        labels={labels}
+        onEditEdge={vi.fn()}
+        onHideEdge={vi.fn()}
+        onDeleteEdge={vi.fn()}
+        onDimEdges={vi.fn()}
+        onRestoreEdges={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    render(
+      <PaneContextMenu
+        menu={{ x: 0, y: 0, flowPosition: { x: 0, y: 0 } }}
+        labels={labels}
+        createAnnotation={vi.fn()}
+      />
+    );
+    expect(document.body.textContent).not.toMatch(EMOJI);
+    expect(document.querySelectorAll('.context-menu-icon').length).toBeGreaterThan(10);
   });
 });
 

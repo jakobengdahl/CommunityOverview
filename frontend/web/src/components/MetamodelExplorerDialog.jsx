@@ -26,6 +26,52 @@ const CENTER_Y = 260;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2.5;
 const DRAG_CAPTURE_THRESHOLD_PX = 4;
+// Ring layout: the outer ring first, then inner ones, never closer than
+// RING_MIN_GAP along a ring, so 30 types and their labels stay apart.
+const RING_RADII = [230, 155, 80];
+const RING_MIN_GAP = 78;
+// Above this many types, connection names show only for the picked type.
+const EDGE_LABEL_LIMIT = 12;
+
+/** Positions for `names` on concentric rings around the diagram center. */
+export function layoutTypePositions(names) {
+  const n = names.length;
+  if (n <= Math.floor((2 * Math.PI * RING_RADII[0]) / RING_MIN_GAP)) {
+    // One ring, sized to the count as before.
+    const radius = Math.min(RING_RADII[0], 90 + n * 14);
+    return names.map((_, i) => {
+      const angle = (2 * Math.PI * i) / Math.max(n, 1) - Math.PI / 2;
+      return { x: CENTER_X + radius * Math.cos(angle), y: CENTER_Y + radius * Math.sin(angle) };
+    });
+  }
+  const positions = [];
+  let remaining = n;
+  RING_RADII.forEach((radius, ring) => {
+    if (remaining <= 0) return;
+    const capacity = Math.floor((2 * Math.PI * radius) / RING_MIN_GAP);
+    const count = ring === RING_RADII.length - 1 ? remaining : Math.min(capacity, remaining);
+    // Offset alternate rings by half a step so labels do not line up radially.
+    const offset = ring % 2 === 0 ? 0 : Math.PI / count;
+    for (let i = 0; i < count; i += 1) {
+      const angle = (2 * Math.PI * i) / count - Math.PI / 2 + offset;
+      positions.push({
+        x: CENTER_X + radius * Math.cos(angle),
+        y: CENTER_Y + radius * Math.sin(angle),
+      });
+    }
+    remaining -= count;
+  });
+  return positions;
+}
+
+// The verb of a relationship type in plain words: its label in the current
+// language, else its description up to any parenthesis, else its name.
+function relationshipVerb(rt, schema, language) {
+  const label = schema?.relationship_types?.[rt.type]?.labels?.[language];
+  if (label) return label;
+  const fromDescription = (rt.description || '').split('(')[0].trim();
+  return (fromDescription || rt.type.replace(/_/g, ' ')).toLowerCase();
+}
 
 function getTypeLabel(nodeType, schema, language) {
   const labels = schema?.node_types?.[nodeType]?.labels;
@@ -194,32 +240,52 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
 
   const positions = useMemo(() => {
     const names = visibleNodeTypes.map((nt) => nt.type);
-    const n = names.length;
-    const radius = Math.min(230, 90 + n * 14);
+    const placed = layoutTypePositions(names);
     const map = {};
     names.forEach((name, i) => {
-      const angle = (2 * Math.PI * i) / Math.max(n, 1) - Math.PI / 2;
-      map[name] = {
-        x: CENTER_X + radius * Math.cos(angle),
-        y: CENTER_Y + radius * Math.sin(angle),
-      };
+      map[name] = placed[i];
     });
     if (needsAnyNode) {
       map[ANY_TYPE] = { x: CENTER_X, y: CENTER_Y };
     }
     return map;
   }, [visibleNodeTypes, needsAnyNode]);
+  const showAllEdgeLabels = visibleNodeTypes.length <= EDGE_LABEL_LIMIT;
 
   const selectedNodeConfig = useMemo(
     () => allNodeTypes.find((nt) => nt.type === selectedType) || null,
     [allNodeTypes, selectedType]
   );
-  const relatedRelationships = useMemo(() => {
-    if (!selectedType) return [];
-    return allRelationshipTypes.filter(
-      (rt) => rt.source_types.includes(selectedType) || rt.target_types.includes(selectedType)
-    );
-  }, [allRelationshipTypes, selectedType]);
+  // What the picked type can do, in plain words: its outgoing connections by
+  // verb and target, the types that can connect to it, and the connections any
+  // node may make.
+  const { outgoingRelations, incomingRelations } = useMemo(() => {
+    const outgoing = [];
+    const incoming = [];
+    if (!selectedType) return { outgoingRelations: outgoing, incomingRelations: incoming };
+    for (const rt of allRelationshipTypes) {
+      const verb = relationshipVerb(rt, effectiveSchema, language);
+      if (rt.source_types.includes(selectedType)) {
+        for (const target of rt.target_types) {
+          outgoing.push({ key: `${rt.type}:${target}`, verb, other: target });
+        }
+      }
+      if (rt.target_types.includes(selectedType)) {
+        for (const source of rt.source_types) {
+          if (source === selectedType) continue;
+          incoming.push({ key: `${rt.type}:${source}`, verb, other: source });
+        }
+      }
+    }
+    return { outgoingRelations: outgoing, incomingRelations: incoming };
+  }, [allRelationshipTypes, selectedType, effectiveSchema, language]);
+  const anyRelationVerbs = useMemo(
+    () =>
+      allRelationshipTypes
+        .filter((rt) => rt.source_types.length === 0 && rt.target_types.length === 0)
+        .map((rt) => relationshipVerb(rt, effectiveSchema, language)),
+    [allRelationshipTypes, effectiveSchema, language]
+  );
 
   const clampZoom = (k) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
   const zoomBy = (delta) => setTransform((tr) => ({ ...tr, k: clampZoom(tr.k + delta) }));
@@ -412,7 +478,9 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
                       return (
                         <g
                           key={edge.id}
-                          className={`mme-edge${highlighted ? ' mme-edge-highlighted' : ''}`}
+                          className={`mme-edge${highlighted ? ' mme-edge-highlighted' : ''}${
+                            selectedType && !highlighted ? ' mme-edge-muted' : ''
+                          }`}
                         >
                           <line
                             x1={p1.x}
@@ -422,9 +490,11 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
                             className={`mme-edge-line${edge.usesAny ? ' mme-edge-any' : ''}`}
                             markerEnd="url(#mme-arrowhead)"
                           />
-                          <text x={midX} y={midY} className="mme-edge-label">
-                            {edge.relationshipType}
-                          </text>
+                          {(showAllEdgeLabels || highlighted) && (
+                            <text x={midX} y={midY} className="mme-edge-label">
+                              {edge.relationshipType}
+                            </text>
+                          )}
                         </g>
                       );
                     })}
@@ -547,21 +617,54 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
                       <dd>{(selectedNodeConfig.fields || []).join(', ') || '—'}</dd>
                     </div>
                   </dl>
-                  {relatedRelationships.length > 0 && (
+                  {outgoingRelations.length > 0 && (
                     <>
                       <div className="mme-detail-section-title">
-                        {t('metamodel.related_relationships')}
+                        {t('metamodel.can_title', {
+                          type: getTypeLabel(selectedNodeConfig.type, effectiveSchema, language),
+                        })}
                       </div>
-                      <ul className="mme-detail-relations">
-                        {relatedRelationships.map((rt) => (
-                          <li key={rt.type}>
-                            <strong>{rt.type}</strong>:{' '}
-                            {formatApplicability(rt.source_types, anyLabel)} {'→'}{' '}
-                            {formatApplicability(rt.target_types, anyLabel)}
-                          </li>
+                      <dl className="mme-detail-relations">
+                        {outgoingRelations.map(({ key, verb, other }) => (
+                          <div key={key} className="mme-detail-relation">
+                            <dt>{verb}</dt>
+                            <dd>
+                              <span
+                                className="mme-table-dot"
+                                style={{ backgroundColor: resolveColor(other, effectiveSchema) }}
+                              />
+                              {getTypeLabel(other, effectiveSchema, language)}
+                            </dd>
+                          </div>
                         ))}
-                      </ul>
+                      </dl>
                     </>
+                  )}
+                  {incomingRelations.length > 0 && (
+                    <>
+                      <div className="mme-detail-section-title">
+                        {t('metamodel.reached_by_title')}
+                      </div>
+                      <dl className="mme-detail-relations">
+                        {incomingRelations.map(({ key, verb, other }) => (
+                          <div key={key} className="mme-detail-relation">
+                            <dt>
+                              <span
+                                className="mme-table-dot"
+                                style={{ backgroundColor: resolveColor(other, effectiveSchema) }}
+                              />
+                              {getTypeLabel(other, effectiveSchema, language)}
+                            </dt>
+                            <dd>{verb}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </>
+                  )}
+                  {anyRelationVerbs.length > 0 && (
+                    <p className="mme-detail-any">
+                      {t('metamodel.any_can', { verbs: anyRelationVerbs.join(', ') })}
+                    </p>
                   )}
                 </>
               ) : (

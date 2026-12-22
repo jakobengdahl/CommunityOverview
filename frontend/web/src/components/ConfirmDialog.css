@@ -25,8 +25,9 @@
   background: var(--co-surface-raised);
   border: var(--co-outline);
   border-radius: var(--co-radius-dialog);
-  width: 400px;
+  width: 440px;
   max-width: 90vw;
+  padding: var(--co-space-6);
   animation: slideIn 0.2s ease;
   outline: none;
 }
@@ -42,19 +43,46 @@
   }
 }
 
-.confirm-dialog-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--co-border);
+/* Icon beside a title and a message saying what disappears and what stays. */
+.confirm-dialog-body {
+  display: flex;
+  gap: var(--co-space-4);
+  align-items: flex-start;
 }
 
-.confirm-dialog-header h3 {
-  margin: 0;
-  font-size: 1.1rem;
+.confirm-dialog-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--co-radius-xl);
+  background: var(--co-surface-button);
   color: var(--co-text-strong);
 }
 
-.confirm-dialog-content {
-  padding: 20px;
+.confirm-dialog-text {
+  min-width: 0;
+}
+
+.confirm-dialog-body h3,
+.confirm-dialog-header h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--co-text-strong);
+}
+
+.confirm-dialog-message {
+  margin: var(--co-space-2) 0 0;
+  color: var(--co-text-soft);
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+/* Kept for dialogs that reuse this stylesheet with a header/content layout. */
+.confirm-dialog-header {
+  padding-bottom: var(--co-space-3);
 }
 
 .confirm-dialog-content p {
@@ -65,25 +93,26 @@
 
 .confirm-dialog-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 16px 20px;
-  border-top: 1px solid var(--co-border);
+  flex-wrap: wrap;
+  gap: var(--co-space-3);
+  padding-top: var(--co-space-6);
 }
 
 .confirm-dialog-button {
-  padding: 10px 20px;
+  min-height: 40px;
+  padding: 8px 20px;
   border: none;
-  border-radius: var(--co-radius-md);
+  border-radius: 999px;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .confirm-dialog-button.cancel {
-  background: var(--co-surface-button);
-  color: var(--co-text-soft);
+  background: transparent;
+  border: var(--co-outline-width) solid var(--co-border-strong);
+  color: var(--co-text-strong);
 }
 
 .confirm-dialog-button.cancel:hover {
@@ -111,5 +140,12 @@
 @media (pointer: coarse) {
   .confirm-dialog-button {
     min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confirm-dialog-overlay,
+  .confirm-dialog {
+    animation: none;
   }
 }
