@@ -16,6 +16,7 @@
  */
 :root {
   /* Surfaces, from the page outwards */
+  /* Repeated as a literal in index.html (theme-color) and public/manifest.webmanifest. */
   --co-surface-app: #1a1a1a;
   --co-surface-raised: #2a2a2a;
   --co-surface-menu: rgba(38, 38, 38, 0.98);

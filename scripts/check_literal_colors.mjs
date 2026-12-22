@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Fails when a stylesheet, script or the HTML shell of frontend/web holds a
-// literal colour (hex, rgb()/hsl() and friends, or a CSS colour name) outside
-// the token files. Colours belong in frontend/web/src/styles/tokens.css, so a
-// new palette or an installation's theme stays a change in one place; see
-// docs/THEMING.md.
+// Fails when a stylesheet, script, the HTML shell or the web app manifest of
+// frontend/web holds a literal colour (hex, rgb()/hsl() and friends, or a CSS
+// colour name) outside the token files. Colours belong in
+// frontend/web/src/styles/tokens.css, so a new palette or an installation's
+// theme stays a change in one place; see docs/THEMING.md.
 //
 // Usage: node scripts/check_literal_colors.mjs [webRoot]   (npm run check:colors)
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,6 +23,12 @@ export const EXCEPTIONS = [
     literals: { '#1a1a1a': 1 },
     // <meta name="theme-color"> is read by the browser before any CSS loads
     // and does not resolve var(). Keep it equal to --co-surface-app.
+  },
+  {
+    file: 'public/manifest.webmanifest',
+    literals: { '#1a1a1a': 2 },
+    // background_color and theme_color of the installed app, read by the
+    // browser outside any stylesheet. Keep them equal to --co-surface-app.
   },
   {
     file: 'src/components/FloatingToolbar.jsx',
@@ -62,12 +68,12 @@ export const EXCEPTIONS = [
   },
 ];
 
-const SCANNED = /\.(css|jsx?|html)$/;
+const SCANNED = /\.(css|jsx?|html|webmanifest)$/;
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'test']);
 const TEST_FILE = /\.test\.jsx?$/;
 
 const HEX = /(?<![\w&#])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi;
-const COLOR_FUNCTION = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/gi;
+const COLOR_FUNCTION = /(?<![-\w.$])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark)\(/gi;
 // CSS named colours; transparent and currentColor carry no colour of their own.
 const NAMED = (
   'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue ' +
@@ -88,10 +94,18 @@ const NAMED = (
   'seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen ' +
   'steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
 ).split(' ');
-const NAME = `(?<![-\\w.#$])(?:${NAMED.join('|')})(?![-\\w(])`;
+// CSS system colours. Words like canvas, field and mark are common strings in
+// code, so these count only in a CSS declaration value.
+const SYSTEM = (
+  'accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas ' +
+  'canvastext field fieldtext graytext highlight highlighttext linktext mark marktext ' +
+  'selecteditem selecteditemtext visitedtext'
+).split(' ');
+const nameRegex = (names) => new RegExp(`(?<![-\\w.#$])(?:${names.join('|')})(?![-\\w(])`, 'gi');
 // A colour name in a CSS declaration value, custom properties included.
 const CSS_VALUE = /[-\w]+\s*:([^;{}]*)/g;
-const NAME_ONLY = new RegExp(NAME, 'gi');
+const NAME_ONLY = nameRegex(NAMED);
+const CSS_NAME = nameRegex([...NAMED, ...SYSTEM]);
 // A string, template or attribute value in JS or HTML. Words in code are
 // identifiers, never colours, so a colour name counts only inside one.
 const STRING = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
@@ -117,8 +131,9 @@ export function findLiteralColors(text, kind) {
     kind === 'css'
       ? [...code.matchAll(CSS_VALUE)].map((m) => ({ index: m.index + m[0].length - m[1].length, text: m[1] }))
       : [...code.matchAll(STRING)].map((m) => ({ index: m.index, text: m[0] }));
+  const names = kind === 'css' ? CSS_NAME : NAME_ONLY;
   for (const v of values) {
-    for (const m of v.text.matchAll(NAME_ONLY)) add(v.index + m.index, m[0]);
+    for (const m of v.text.matchAll(names)) add(v.index + m.index, m[0]);
   }
   return hits
     .sort((a, b) => a.index - b.index)
@@ -143,7 +158,9 @@ function listFiles(webRoot) {
       }
     }
   };
-  walk(join(webRoot, 'src'));
+  for (const dir of ['src', 'public']) {
+    if (existsSync(join(webRoot, dir))) walk(join(webRoot, dir));
+  }
   return files;
 }
 

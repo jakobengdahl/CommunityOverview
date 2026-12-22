@@ -39,11 +39,15 @@ tokens in the shared chrome. The spacing and type tokens are declared for new
 and migrated styles; existing layout still uses literal sizes.
 
 `npm run check:colors` (`scripts/check_literal_colors.mjs`, run in the
-`Frontend lint` CI job) fails on a literal colour (hex, `rgb()`, `hsl()` and
-related functions, or a CSS colour name) in `frontend/web/index.html` or any
-stylesheet or script under `frontend/web/src`, test files apart. Its
-`EXCEPTIONS` list names the few colours that cannot be a token, each with the
-number of times it may occur in its file and the reason: the `theme-color` meta tag, node type fallback colours (data, also
+`Frontend lint` CI job) fails on a literal colour (hex, `rgb()`, `hsl()`,
+`color()`, `light-dark()` and related functions, or a CSS colour name, system
+colours such as `Canvas` included in stylesheets) in `frontend/web/index.html`,
+any stylesheet or script under `frontend/web/src`, test files apart, or the web
+app manifest and scripts under `frontend/web/public`; image assets there are
+not scanned. Its `EXCEPTIONS` list names the few colours that cannot be a
+token, each with the number of times it may occur in its file and the reason:
+the `theme-color` meta tag and the manifest's `background_color` and
+`theme_color` (all equal to `--co-surface-app`), node type fallback colours (data, also
 used in SVG `fill` attributes, which do not resolve `var()`), and the default
 value of a colour input.
 

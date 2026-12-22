@@ -266,22 +266,35 @@ describe('check_literal_colors', () => {
       'src/a.css': '.a {\n  color: var(--co-x);\n  border: 1px solid #ABC;\n}',
       'src/B.jsx': "const s = { boxShadow: '0 1px 2px rgba(0, 0, 0, 0.5)' };",
       'src/a.test.js': "expect(x).toBe('#fff');",
+      'public/manifest.webmanifest': '{ "theme_color": "#1a1a1a" }',
     });
     expect(checkWebRoot(dir, { exceptions: [] }).violations).toEqual([
       { file: 'src/B.jsx', line: 1, literal: 'rgba(' },
       { file: 'src/a.css', line: 3, literal: '#ABC' },
+      { file: 'public/manifest.webmanifest', line: 1, literal: '#1a1a1a' },
     ]);
   });
 
   it('finds colour names used as colours and nothing in comments or other words', () => {
     const css =
-      '/* #fff */ .red:hover { white-space: nowrap; color: white; --x: navy; background: var(--a, red); }';
-    expect(findLiteralColors(css, 'css').map((h) => h.literal)).toEqual(['white', 'navy', 'red']);
+      '/* #fff */ .red:hover { white-space: nowrap; color: white; --x: navy; background: var(--a, red); ' +
+      'outline-color: Canvas; fill: color(srgb 1 0 0); stroke: light-dark(#000, #fff); }';
+    expect(findLiteralColors(css, 'css').map((h) => h.literal)).toEqual([
+      'white',
+      'navy',
+      'red',
+      'Canvas',
+      'color(',
+      'light-dark(',
+      '#000',
+      '#fff',
+    ]);
     const js = [
       "// PR #423 in red\nconst a = { color: 'black', 'border-color': \"tan\" }; // #fff",
       "const c = props.color || 'red';",
       '<circle fill="lime" stroke={red} />;',
       'const m = `color-mix(in srgb, ${accent} 85%, black)`;',
+      "const t = { type: 'field', area: 'canvas' }; d3.color(x);",
     ].join('\n');
     expect(findLiteralColors(js, 'js')).toEqual([
       { line: 2, literal: 'black' },
