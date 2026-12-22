@@ -110,6 +110,20 @@ test('each language track carries the same cue timings as the cue list', () => {
   assert.equal(buildWebVtt(markup, 'en').split('\n')[4], 'A &lt;b&gt; &amp; C');
 });
 
+test('comment-like caption text remains literal and cannot introduce WebVTT markup', () => {
+  const scenario = validScenario();
+  scenario.steps[0].caption.en = '<!-- tricky --!><script>&amp; <b>text</b>';
+  assert.deepEqual(validateScenario(scenario), []);
+  assert.equal(
+    buildWebVtt(scenario, 'en').split('\n')[4],
+    '&lt;!-- tricky --!&gt;&lt;script&gt;&amp;amp; &lt;b&gt;text&lt;/b&gt;'
+  );
+  for (const text of ['<!-- ordinary -->', 'a --> b', 'a\nb', 'a\rb']) {
+    scenario.steps[0].caption.en = text;
+    assert.ok(validateScenario(scenario).some((error) => error.includes('steps[0].caption.en')));
+  }
+});
+
 test('a take leaves outputs from that take only, or none when it fails', async () => {
   const outDir = mkdtempSync(join(tmpdir(), 'demo-outputs-test-'));
   try {
@@ -177,12 +191,20 @@ test('the demo seed is a self-consistent graph that stubbed chat replies draw fr
   }
 });
 
-
 test('open paths cannot resolve to another host', () => {
-  for (const path of ['//external.example/path', '//localhost/path', '/\\external.example/path', '///external.example', '//[']) {
+  for (const path of [
+    '//external.example/path',
+    '//localhost/path',
+    '/\\external.example/path',
+    '///external.example',
+    '//[',
+  ]) {
     const scenario = validScenario();
     scenario.steps[0].path = path;
-    assert.ok(validateScenario(scenario).some((error) => error.includes('.path')), path);
+    assert.ok(
+      validateScenario(scenario).some((error) => error.includes('.path')),
+      path
+    );
   }
   const scenario = validScenario();
   scenario.steps[0].path = '/graph?view=1#node';
@@ -191,14 +213,24 @@ test('open paths cannot resolve to another host', () => {
 
 test('browser requests stay local and chat without replies is blocked', async () => {
   let handler;
-  const context = { route: async (_pattern, callback) => { handler = callback; } };
+  const context = {
+    route: async (_pattern, callback) => {
+      handler = callback;
+    },
+  };
   async function request(url) {
     let result;
     await handler({
       request: () => ({ url: () => url }),
-      abort: () => { result = 'aborted'; },
-      continue: () => { result = 'continued'; },
-      fulfill: (response) => { result = response; },
+      abort: () => {
+        result = 'aborted';
+      },
+      continue: () => {
+        result = 'continued';
+      },
+      fulfill: (response) => {
+        result = response;
+      },
     });
     return result;
   }
@@ -212,7 +244,10 @@ test('browser requests stay local and chat without replies is blocked', async ()
 });
 
 test('dotenv cannot select a private schema through either explicit setting', () => {
-  const env = demoBackendEnv('/work', { SCHEMA_FILE: '/private/schema', GRAPH_SCHEMA_CONFIG: '/private/other' });
+  const env = demoBackendEnv('/work', {
+    SCHEMA_FILE: '/private/schema',
+    GRAPH_SCHEMA_CONFIG: '/private/other',
+  });
   assert.equal(env.SCHEMA_FILE, '');
   assert.equal(env.GRAPH_SCHEMA_CONFIG, '');
 });

@@ -43,7 +43,8 @@ function isAppPath(path) {
     !path.startsWith('/') ||
     path.startsWith('//') ||
     /[\\\r\n\t]/.test(path)
-  ) return false;
+  )
+    return false;
   try {
     return new URL(path, 'http://localhost').origin === 'http://localhost';
   } catch {
@@ -93,8 +94,12 @@ function checkLocalized(value, where, errors) {
   for (const lang of LANGUAGES) {
     if (!isNonEmptyString(value[lang])) {
       errors.push(`${where}.${lang} must be non-empty text`);
-    } else if (/-->|[\r\n]/.test(value[lang])) {
-      // Any of these would end a WebVTT cue (or the header line) early.
+    } else if (
+      value[lang].includes('-->') ||
+      value[lang].includes('\r') ||
+      value[lang].includes('\n')
+    ) {
+      // WebVTT reserves the cue separator and line breaks in these fields.
       errors.push(`${where}.${lang} must be one line without "-->"`);
     }
   }
