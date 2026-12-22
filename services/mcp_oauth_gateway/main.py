@@ -307,13 +307,19 @@ def _redirect_uri_matches(redirect_uri: str, registered: list[str]) -> bool:
 def _redirect_uri_allowed(redirect_uri: str) -> bool:
     """Return True when the operator lets the gateway send an auth code to *redirect_uri*.
 
-    The URI must match an entry of ``GATEWAY_REDIRECT_URIS`` exactly; a loopback
-    URI may differ from its entry only in the port, and only with
-    ``GATEWAY_ALLOW_LOOPBACK``. There is no prefix or "accept anything" fallback.
+    Entries match exactly, except the opt-in ChatGPT connector pattern and
+    loopback ports when ``GATEWAY_ALLOW_LOOPBACK`` is enabled.
     """
     if not redirect_uri:
         return False
-    return _redirect_uri_matches(redirect_uri, config.GATEWAY_REDIRECT_URIS)
+    entries = config.GATEWAY_REDIRECT_URIS
+    if config.CHATGPT_REDIRECT_PATTERN in entries and re.fullmatch(
+        r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]{6,64}", redirect_uri
+    ):
+        return True
+    return _redirect_uri_matches(
+        redirect_uri, [entry for entry in entries if entry != config.CHATGPT_REDIRECT_PATTERN]
+    )
 
 
 def _client_redirect_uri_allowed(client_id: str, redirect_uri: str) -> bool:
