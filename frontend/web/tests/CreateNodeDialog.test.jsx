@@ -42,6 +42,13 @@ describe('CreateNodeDialog', () => {
     expect(api.addNodes).not.toHaveBeenCalled();
   });
 
+  it('starts with the search text as the editable node name', () => {
+    render(
+      <CreateNodeDialog nodeType="Actor" initialName="Water" onClose={vi.fn()} onSave={vi.fn()} />
+    );
+    expect(screen.getByLabelText('Name *').value).toBe('Water');
+  });
+
   it('stays open and shows the error when saving fails', async () => {
     const onSave = vi.fn().mockRejectedValue(new Error('Server said no'));
     const onClose = vi.fn();
