@@ -105,10 +105,10 @@ function FloatingHeader({
     const onPointerDown = (event) => {
       if (!headerRef.current?.contains(event.target)) setShareOpen(false);
     };
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', onPointerDown);
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [shareOpen, menuOpen]);

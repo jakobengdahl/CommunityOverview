@@ -1,10 +1,11 @@
-// covers: frontend/web/src/components/FloatingHeader.jsx
+// covers: frontend/web/src/components/FloatingHeader.jsx, frontend/web/src/components/SessionDrawer.jsx
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
 import { relativeLuminance } from '@community-graph/ui-graph-canvas';
 import FloatingHeader from '../src/components/FloatingHeader';
+import SessionDrawer from '../src/components/SessionDrawer';
 import { I18nProvider, useI18n } from '../src/i18n';
 import en from '../src/i18n/en.json';
 
@@ -80,6 +81,24 @@ describe('FloatingHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
     fireEvent.click(screen.getByRole('menuitem', { name: en.sessions.rename_session }));
     expect(onRename).toHaveBeenCalledWith('1234-5678');
+  });
+
+  it('dismisses the header menu when Escape is pressed with the session list open', () => {
+    const onClose = vi.fn();
+    render(
+      <I18nProvider>
+        <FloatingHeader drawerOpen onClear={vi.fn()}>
+          <SessionDrawer open onClose={onClose} sessions={[]} />
+        </FloatingHeader>
+      </I18nProvider>
+    );
+    const trigger = screen.getByRole('button', { name: en.header.menu });
+    fireEvent.click(trigger);
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to the i18n default title when no title prop is given', () => {

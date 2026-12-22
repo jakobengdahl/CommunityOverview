@@ -49,6 +49,7 @@ function SessionContextMenu({
 }) {
   const rootRef = useRef(null);
   const menuRef = useRef(null);
+  const modal = rootRef.current?.closest('[aria-modal="true"]');
 
   // Close on a click anywhere outside the menu. The kebab button lives inside
   // rootRef, so clicking it is "inside" and never triggers this handler —
@@ -87,8 +88,10 @@ function SessionContextMenu({
             };
       const { width, height } = menu.getBoundingClientRect();
       const position = positionMenu(anchor, width, height, window.innerWidth, window.innerHeight);
-      menu.style.left = `${position.left}px`;
-      menu.style.top = `${position.top}px`;
+      // A transformed modal establishes the fixed-position containing block.
+      const origin = modal?.getBoundingClientRect() || { left: 0, top: 0 };
+      menu.style.left = `${position.left - origin.left}px`;
+      menu.style.top = `${position.top - origin.top}px`;
     };
     updatePosition();
     window.addEventListener('resize', updatePosition);
@@ -97,7 +100,7 @@ function SessionContextMenu({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('orientationchange', updatePosition);
     };
-  }, [open, pointerPosition, kebabAnchor]);
+  }, [open, pointerPosition, kebabAnchor, modal]);
 
   return (
     <div className="session-context-menu" ref={rootRef}>
@@ -135,7 +138,7 @@ function SessionContextMenu({
             </button>
           ))}
         </div>,
-        document.body
+        modal || document.body
       )}
     </div>
   );
