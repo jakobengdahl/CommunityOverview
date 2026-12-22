@@ -5,19 +5,16 @@ import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import SimpleFloatingEdge from '../src/components/SimpleFloatingEdge';
 import { EDGE_LABEL_MIN_ZOOM, EDGE_LABEL_OPACITY } from '../src/utils/constants';
+import { createHoveredNodeStore } from '../src/utils/hoveredNode';
 
 const HORIZONTAL = { sx: 0, sy: 0, tx: 100, ty: 0, sourcePos: 'right', targetPos: 'left' };
-const hoisted = vi.hoisted(() => ({ zoom: 1, baseEdge: null, edgeParams: null }));
+const hoisted = vi.hoisted(() => ({ zoom: 1, baseEdge: null, edgeParams: null, selected: '' }));
 
 vi.mock('reactflow', async (importOriginal) => {
   const actual = await importOriginal();
-  const node = { id: 'n' };
   const store = () => ({
     transform: [0, 0, hoisted.zoom],
-    nodeInternals: new Map([
-      ['a', node],
-      ['b', node],
-    ]),
+    nodeInternals: new Map(['a', 'b'].map((id) => [id, { id, selected: hoisted.selected === id }])),
   });
   return {
     ...actual,
@@ -35,6 +32,7 @@ vi.mock('../src/utils/graphLayout', () => ({
 
 beforeEach(() => {
   hoisted.edgeParams = HORIZONTAL;
+  hoisted.selected = '';
 });
 
 function renderEdge(props) {
@@ -56,6 +54,18 @@ describe('SimpleFloatingEdge', () => {
     hoisted.zoom = 1;
     const edge = renderEdge({ style: { strokeOpacity: 0.25 } });
     expect(edge.labelStyle.opacity).toBe(0.25);
+  });
+
+  it.each([
+    ['its source is selected', 'a', null, 1],
+    ['its target is hovered', '', 'b', 1],
+    ['another node is hovered', '', 'c', 0.4],
+  ])('draws at full strength only when %s', (_case, selected, hovered, opacity) => {
+    hoisted.selected = selected;
+    const hoveredNodes = createHoveredNodeStore();
+    hoveredNodes.set(hovered);
+    const edge = renderEdge({ style: { strokeOpacity: 0.4 }, hoveredNodes });
+    expect(edge.style.strokeOpacity).toBe(opacity);
   });
 
   it('drops the label when zoomed out past the threshold', () => {

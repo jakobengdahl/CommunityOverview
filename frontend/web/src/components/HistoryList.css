@@ -1,34 +1,8 @@
-.history-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .history-empty {
   color: var(--co-text-faint);
   font-size: 0.8rem;
   font-style: italic;
   padding: 10px 4px;
-}
-
-.history-entry {
-  padding: 9px 10px;
-  border: 1px solid var(--co-border-subtle);
-  border-radius: 7px;
-  background: var(--co-tint-3);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.history-entry-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .history-event-type {
@@ -42,6 +16,8 @@
 }
 
 .history-ai-badge {
+  margin-left: 6px;
+  vertical-align: middle;
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -52,22 +28,9 @@
   padding: 1px 5px;
 }
 
-.history-time {
-  margin-left: auto;
-  font-size: 0.72rem;
-  color: var(--co-text-dim);
-  white-space: nowrap;
-}
-
-.history-entry-entity {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  min-width: 0;
-}
-
 .history-entity-type {
   font-size: 0.68rem;
+  margin-right: 2px;
   color: var(--co-accent);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -75,11 +38,7 @@
 }
 
 .history-entity-name {
-  font-size: 0.83rem;
-  color: var(--co-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--co-text-strong);
 }
 
 .history-diff {
@@ -127,15 +86,8 @@
   max-width: 40%;
 }
 
-.history-entry-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.history-entry-origin {
   font-size: 0.68rem;
   color: var(--co-text-dim);
-  flex-wrap: wrap;
-}
-
-.history-entry-origin {
   font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Courier New', monospace;
 }

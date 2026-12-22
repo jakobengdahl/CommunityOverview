@@ -16,7 +16,7 @@ shared knowledge graphs. This guide covers all user-facing features.
    - [Groups and annotations](#25-groups-and-annotations)
    - [Saved views](#26-saved-views)
    - [Saving templates](#saving-templates)
-   - [Agents](#27-agents)
+   - [Helper agents](#27-helper-agents)
    - [Recent nodes (navigation trail)](#28-recent-nodes-navigation-trail)
 3. [Search](#3-search)
 4. [AI Chat](#4-ai-chat)
@@ -60,13 +60,28 @@ The interface is dark, with flat panels outlined against the canvas, and keeps a
 16 px margin to the window edge. Text meets the WCAG 4.5:1 contrast level. An
 installation can set its own accent colour (see [THEMING.md](THEMING.md)).
 
+**Nodes and connections.** A node shows a block in its type's colour with the
+type's shape (a circle for actors, a shield for legislation, a triangle for risks
+and so on), then its name and one line of summary. The shape tells types apart
+without colour, and a screen reader reads the type with the name. The shape comes
+from the icon the profile sets for the type; with more types than shapes, two types
+share a shape and differ in colour. A shape configured for a node type, or one
+chosen under **Appearance**, replaces this look. Connections are drawn as quiet flat
+lines; selecting or pointing at a node draws its own connections at full strength.
+
+![Nodes and connections](images/nodes-and-connections.png)
+
 **Getting started guide.** The first time you open the app on an empty canvas, a
-short card explains what the graph is, how to start (search, or ask the assistant),
-that **+** on a card shows its neighbours, and that a session is your own view that
-saves automatically and can be shared by link. Choose **Got it** or **×** to close
-it; your browser remembers that. Reopen it any time from **Getting started** in the
-session menu (☰). An installation can turn the guide off (see
-[PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
+short guide shows you around one thing at a time, in the same box as configured
+guides (see [Interactive guides](#7-interactive-guides)): what the graph is, the
+assistant, search, a node (it points at the first node on the canvas once there
+is one), the toolbox and what a session is. Once you press **Next**, it stays
+while you add your first nodes; nodes that appear before that (yours, or a shared
+link or restored session loading) hide it. Without an assistant, the assistant
+step is left out. **Skip** or
+**Escape** closes it at any step; your browser remembers that. Reopen it any time
+from **Getting started** in the session menu (☰). An installation can turn the
+guide off (see [PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
 
 **Continue where you left off.** When you open the app without a session link and
 this browser has used sessions before, it still starts a new, empty session, but a
@@ -205,32 +220,37 @@ the canvas background, or a multi-node selection. A one-finger drag pans the can
 instead of drawing a selection box; pinch to zoom; tap to select; double-tap a node to
 open its detail dialog, same as a double-click.
 
-Right-clicking a node opens the context menu:
+Right-clicking a node opens the context menu. The four common actions sit as tiles on
+top, quieter actions are rows below, **Select** and **Dim** each open a short submenu,
+and delete stands on its own at the bottom. The menu fits a 720 px high window without
+scrolling.
 
-- **Edit** — open the edit dialog
-- **Hide** — remove the node from the current view (does not delete it from the graph)
-- **Dim node / Restore node** — fade the node instead of hiding it: it stays visible, at
-  reduced prominence, so you keep its position as context. Restore brings it back to full
-  visibility.
-- **Dim incident edges / Restore incident edges** — fade every connection touching this
-  node (only offered when it has any), to de-emphasise its relationships without hiding
-  the node or the edges' other endpoints.
-- **Expand** — load all nodes directly connected to this node into the canvas
+- **Edit** (tile) — open the edit dialog
+- **Related** (tile) — load all nodes directly connected to this node into the canvas
+- **Hide** (tile) — remove the node from the current view (does not delete it from the graph)
+- **Copy link** (tile) — copy a link to the current session that also opens this node
+  (see [section 5](#5-session-menu-and-settings)); the node's detail dialog has the same button
+- **Node appearance** — change the node's shape, size and colour
+- **History** — open the node's detail dialog straight to its **History** tab,
+  showing the read-only change log for that node (see [5.2](#52-recent-activity-audit-log)).
+  When the deployment retains no history for the node, the tab shows a "no history" message.
+- **Save as template** — save the node as a reusable template
 - **Open in source graph** — only on a node that belongs to a remote graph: open that
   node in the graph that owns it, in a new tab, so the session you are in stays as it is.
   See section 6 for what happens when the graph is unavailable or you lack access.
-- **Select all nodes of the same type** — select every node of this node's type across the
-  whole visualization, including ones scrolled outside the current viewport
-- **Select related nodes** — select this node together with every node it is directly
-  connected to
-- **View change history** — open the node's detail dialog straight to its **History** tab,
-  showing the read-only change log for that node (see [5.2](#52-recent-activity-audit-log)).
-  When the deployment retains no history for the node, the tab shows a "no history" message.
-- **Copy link to this card** — copy a link to the current session that also opens this card
-  (see [section 5](#5-session-menu-and-settings)); the node's detail dialog has the same button
 - **Custom actions** — schema-defined items per node type, e.g. "Open in SSPCloud" that
   substitutes a field value into a URL and opens it in a new tab
-- **Delete** — remove the node permanently (shown in red, requires confirmation)
+- **Select** → **Select all nodes of the same type** (every node of this node's type across
+  the whole visualization, including ones outside the current viewport) or **Select related
+  nodes** (this node together with every node it is directly connected to)
+- **Dim** → **Dim node / Restore node** (fade the node instead of hiding it, so you keep its
+  position as context) or **Dim incident edges / Restore incident edges** (fade every
+  connection touching this node; only offered when it has any)
+- **Delete from graph** — remove the node permanently (shown in red, asks first: the
+  dialog says the node and its connections are removed for everyone, and its button
+  repeats the verb)
+
+The menus use outline icons, the same set as the rest of the app, rather than emoji.
 
 Newly added nodes are placed in rings around where they belong, in free space and never on
 top of another node, and nodes already on the canvas stay where they are:
@@ -270,9 +290,8 @@ normal size rather than filling the screen.
 ![Context menu](images/context-menu.png)
 *Context menu on a ProductionSolution node. "Open in SSPCloud" is a custom action defined in the schema's `context_menu` configuration.*
 
-Right-clicking on the **canvas background** offers quick-create options:
-- Create EventSubscription (webhook)
-- Create Agent
+Right-clicking on the **canvas background** offers **Add note** and **Add arrow**, which
+place an annotation where you clicked (see [2.5](#25-groups-and-annotations)).
 
 Right-clicking an **edge** opens: **Change type** (a submenu listing every relationship
 type defined in the schema; the edge's current type is shown checked and cannot be
@@ -714,27 +733,36 @@ close and reopen it to review the latest contents.
 
 Templates supplied by the active profile are available alongside saved templates. Profile templates are read-only.
 
-### 2.7 Agents
+### 2.7 Helper agents
 
-Agents are autonomous AI processes that listen to graph change events and react using
-LLM-powered reasoning and MCP tools.
+Helper agents work in the background: they listen to graph change events and react
+using LLM-powered reasoning and MCP tools, and leave their suggestions for you to review.
 
-Create an agent by right-clicking the canvas background → **Create Agent**, or by
-dragging the Agent icon from the toolbar.
+Create a helper agent by running **/Create helper agent** from the chat input (see
+[4.1](#41-asking-questions)), or by dragging the Agent icon from the toolbar.
 
-![Create Agent dialog](images/create-agent.png)
-*The Create Agent dialog. Agent configuration, MCP integrations, and event trigger settings are defined in a single form. Screenshot note: this image predates the agent mode selector.*
+![New helper agent dialog](images/create-agent.png)
+*The New helper agent dialog. Screenshot note: this image predates the three-step layout.*
 
-**Agent configuration:**
+The dialog names the helper agent and then asks three things, in order:
+
+1. **Wake it when** — which node types and which changes (create, update, delete) wake
+   it, optionally narrowed by keywords. Leave the types empty to react to every type.
+2. **Ask it to** — what it should do when it wakes (manual mode only).
+3. **Let it** — which tool sets it may use (manual mode only), and **Add without asking**,
+   which is off from the start: every change a helper agent wants to make waits for
+   your review as a proposal. The switch cannot be turned on here.
+
+**Helper agent configuration:**
 
 | Field | Purpose |
 |-------|---------|
 | **Enabled** | When checked, the agent begins listening to events immediately |
 | **Name / Description** | Identification — the agent appears as a node in the graph |
-| **Task Prompt** | Instructions added to the agent's base system prompt to define its behaviour |
+| **What should it do?** | Instructions added to the agent's base system prompt to define its behaviour |
 
-Choose an **Agent mode** when creating or editing an agent. **Manual** uses the task
-prompt and MCP integrations entered in the dialog. **Built-in** uses an enabled
+Choose a **Helper agent mode** when creating or editing a helper agent. **Manual** uses the
+instructions under **What should it do?** and MCP integrations entered in the dialog. **Built-in** uses an enabled
 agent definition configured by the operator. **External** runs outside the core
 and requires a configured connector ID and a secret reference, not a credential.
 Use `secret://<connector-id>/<name>`: each segment has one to six hyphen-separated
@@ -753,9 +781,6 @@ or disabled; choose an available configuration or ask the operator to restore it
 | **GRAPH** | Read and write to the knowledge graph |
 | **WEB** | Fetch and convert web content |
 | **FS** | Read and write files |
-
-**Event trigger** — filter which node types cause the agent to react (leave empty to
-react to all node type changes).
 
 Agents appear as Agent nodes in the graph. Double-clicking opens the detail dialog
 where you can click **Edit**; right-click gives the same options via the context menu.
@@ -1282,7 +1307,7 @@ Membership records retain a total count and at most 100 IDs
 They have their own 500-record cap (`DEFAULT_MAX_MEMBERSHIP_RECORDS`) and the
 same seven-day age limit, so they never evict undoable activity from its separate
 500-record budget. User actions use the user's presence identity; MCP writes
-display **via MCP** and auto-add agent additions display **via auto-add agent**
+display **via MCP** and auto-add agent additions display **via auto-add helper agent**
 (the record's actor carries the agent id). The shared MCP client ID does not
 identify individual agents or users; records are per change, not per viewer.
 
@@ -1299,7 +1324,10 @@ node moves, layout changes, dimming/restoring nodes or connections, edge-intensi
 changes — with undo) and **Graph** (a read-only log of
 everything that has changed in the graph itself, newest first). They are
 deliberately separate: session activity lives with the session and disappears
-with it; graph history is the permanent audit trail.
+with it; graph history is the permanent audit trail. Both tabs, and a node's
+**History** tab, show the same timeline: who did what, and when. Your latest
+change in the session carries an **Undo** button. Clicking a row about a node that
+is on the canvas marks that node.
 
 **Operator maintenance: replacing actor attribution.**
 `ActorErasureService.erase_actor(actor_id, replacement_token)` in
@@ -1430,30 +1458,34 @@ short build commit in parentheses when the image was built with one; it reads
 
 #### Graph statistics
 
-The top of the dialog shows the total number of nodes and edges currently in the graph,
-followed by a colour-coded breakdown by node type. If there are more than five types,
-a **Details** button opens a full node-type statistics dialog.
+Below the appearance settings, your display name and language, the dialog says how many
+nodes and connections the graph has, with a bar of node-type colours sized by count and
+the three largest types. If there are more types, **and N more** opens a full node-type
+statistics dialog.
 
-#### Metamodel explorer
+#### Node types and connections
 
-**Explore metamodel** opens an interactive, read-only view of the graph's active
+**Node types and connections** opens an interactive, read-only view of the graph's active
 schema — the node types and relationship types this deployment is configured with,
-rendered as a network you can pan and zoom. Click a node type to see its
-description, fields and current node count; relationship types are drawn as
-directed, labelled connections between the node types they are configured to
-apply to. Relationship types with no configured source/target rule are listed
-separately rather than drawn to every node type, since no rule was actually
-configured. A **Table** tab presents the same information as two accessible
-data tables, for screen readers or a quick text scan. This view never lets you
-change the schema — editing the metamodel is not part of the open-source core.
+rendered as a map you can pan and zoom. Pick a node type to read in plain words what it
+can connect to (for example "aim for · Goal"), which types can connect to it, and what any
+node may do; its description, fields and current node count are shown too. With many node
+types (it is laid out for 30 and more) the map places them on several rings and shows
+connection names only for the picked type. Relationship types with no configured
+source/target rule are listed separately rather than drawn to every node type. A **Table**
+tab presents the same information as two accessible data tables, for keyboard and screen
+reader use or a quick text scan. This view never lets you change the schema — editing the
+metamodel is not part of the open-source core.
 
-#### View settings
+#### Appearance
+
+The dialog starts with appearance. Every choice applies and is saved at once.
 
 | Option | Effect |
 |--------|--------|
-| **Show minimap** | Toggle the minimap overlay in the bottom-right corner of the canvas |
 | **Show node preview popup** | Toggle the hover info popup that previews a node's details. Turn it off if the popup gets in the way. |
-| **Edge intensity** | A slider setting the baseline visibility for every connection in this session. Dimmed connections (see [2.4](#24-right-click-context-menu)) always render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
+| **Show minimap** | Toggle the minimap overlay in the bottom-right corner of the canvas |
+| **Edge intensity** | A slider setting the baseline visibility for every connection in this session. A new session starts at 40 %; a session saved before this setting existed keeps full strength. The connections of a selected or hovered node are always drawn at full strength, even dimmed ones. Otherwise, dimmed connections (see [2.4](#24-right-click-context-menu)) render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
 | **Assistant panel open** | Toggle the chat panel between expanded and collapsed. Your choice is remembered in the browser and used every time you return, overriding this deployment's configured startup default. Click **Reset to default** underneath to forget your choice and go back to that default. |
 | **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option explains that the setting is saved per signed-in user and that an administrator can enable sign-in, and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
 
@@ -1662,11 +1694,30 @@ https://your-app/web/?guide=first_intro
 **Start a guide via the assistant:**
 > *"Start the introduction guide."*
 
-Guides display a floating tooltip that walks you through UI elements one step at a time.
-Use **Next** / **Enter** to advance, **Escape** to cancel.
+Guides show one step at a time in a box beside what the step points at, with a
+heading, the text, **Next**, **Stop** and how far along you are ("3 of 8"). A
+guide can have any number of steps. Use **Next** / **Enter** to advance,
+**Stop** / **Escape** to leave.
 
 Available built-in guides are configured in `schema_config.json` under
 `presentation.guides`. Administrators can add custom guides without code changes.
+Each step has a `type` (`tooltip`, `input` or an action such as `search_nodes`,
+`focus_node` or `fill_chat_input`), `text`/`text_sv`, an optional
+`title`/`title_sv` heading, and a `target`:
+
+| `target` | Points at |
+|---|---|
+| `center` (default) | Nothing; the box sits in the middle |
+| `header`, `search`, `toolbar`, `chat`, `canvas` | That part of the app |
+| `node:<id>` | The node with that id, ringed, panned into view if needed |
+| `type:<NodeType>` | The first node of that type on the canvas (`type:*`: of any type) |
+
+A node target only finds nodes on the canvas, so put a `search_nodes` step
+before it when the node may not be shown yet. A node that is not there, or any
+target the app does not know, leaves the box in the centre. Without an assistant,
+steps that need one (target `chat`, or the `fill_chat_input`, `minimize_chat`,
+`maximize_chat` and `toggle_chat` actions) are skipped, and a guide made only of
+such steps does not start. Existing guides work unchanged.
 
 ---
 
@@ -1906,7 +1957,7 @@ leaving you in it without the controls to get out.
 | **Delete** | Delete selected node or edge |
 | **Enter** (chat) | Send message |
 | **Escape** | Cancel guide / close dialog |
-| **Esc × 2** | Clear the canvas (remove all nodes from view). On a **named** session this first asks for confirmation; on a **locked** visualization it does nothing (unlock it, or use the clear button). |
+| **Esc × 2** | Clear the canvas (remove all nodes from view). This always asks first; the dialog says what leaves the canvas and that the nodes stay in the graph, and **Keep it** cancels. On a **locked** visualization it does nothing (unlock it, or use the clear button, which asks with a stronger warning). |
 | **Ctrl+Z** / **Cmd+Z** | Undo your latest eligible canvas action, including pen strokes |
 | **Ctrl+Shift+Z** / **Cmd+Shift+Z** / **Ctrl+Y** | Redo your most recently undone canvas action |
 | **Space + drag** | Pan the canvas |
@@ -1922,6 +1973,7 @@ Screenshots for this guide are saved to `docs/images/` in PNG format.
 | Filename | Status | What it shows |
 |----------|--------|---------------|
 | `ui-overview.png` | ✓ | Full app with graph, toolbar, search, and chat panel |
+| `nodes-and-connections.png` | pending | A few nodes of different types with quiet connections, one node selected with its own connections at full strength |
 | `toolbar.png` | ✓ | Left toolbar with node type icons |
 | `create-node.png` | ✓ | Create node dialog with fields filled in |
 | `create-edge.png` | ✓ | Canvas showing edge creation in progress |

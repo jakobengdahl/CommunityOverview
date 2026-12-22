@@ -75,31 +75,6 @@
   scrollbar-color: var(--co-scrollbar) transparent;
 }
 
-.settings-dialog-stats-summary {
-  display: flex;
-  gap: 24px;
-  padding: 8px 4px;
-}
-
-.settings-dialog-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.settings-dialog-stat-value {
-  font-size: 1.4rem;
-  font-weight: 700;
-  color: var(--co-accent);
-}
-
-.settings-dialog-stat-label {
-  font-size: 0.7rem;
-  color: var(--co-text-faint);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
 .settings-dialog-section-divider {
   height: 1px;
   background: var(--co-surface-control);
@@ -114,24 +89,6 @@
   letter-spacing: 0.5px;
   margin-bottom: 8px;
   padding: 0 4px;
-}
-
-.settings-dialog-type-list {
-  padding: 4px 0;
-  border-top: 1px solid var(--co-border-subtle);
-  margin-top: 8px;
-  padding-top: 10px;
-}
-
-.settings-dialog-type-list-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.settings-dialog-type-list-header .settings-dialog-section-title {
-  margin-bottom: 0;
 }
 
 .settings-dialog-type-details-btn {
@@ -159,6 +116,41 @@
 
 .settings-dialog-reset-btn {
   margin: 2px 0 4px 10px;
+}
+
+/* What the graph holds: one sentence, a bar of type colours sized by count,
+   and a short legend of the largest types. */
+.settings-dialog-graph-summary {
+  margin: 4px 0 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--co-text-strong);
+}
+
+.settings-dialog-type-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  border-radius: var(--co-radius-sm);
+  overflow: hidden;
+}
+
+.settings-dialog-type-bar span {
+  min-width: 4px;
+}
+
+.settings-dialog-type-legend {
+  list-style: none;
+  margin: 8px 0 6px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.settings-dialog-nav-item > span {
+  flex: 1;
 }
 
 .settings-dialog-type-row {

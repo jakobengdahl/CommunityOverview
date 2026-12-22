@@ -195,3 +195,69 @@
     min-height: 44px;
   }
 }
+
+/* Helper agent dialog: three numbered steps — wake it when, ask it to, let it. */
+.agent-step-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.agent-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--co-accent);
+  color: var(--co-accent-contrast);
+  font-size: 0.85rem;
+  font-weight: 700;
+  flex: none;
+}
+
+.agent-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 0.75rem;
+}
+
+.agent-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-switch-text small {
+  color: var(--co-text-faint);
+}
+
+/* Shown off and fixed: helper agents never add to the graph without review. */
+.agent-switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: var(--co-outline-width) solid var(--co-border-strong);
+  border-radius: 13px;
+  background: var(--co-surface-button);
+}
+
+.agent-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--co-text-dim);
+}
+
+.agent-switch:disabled {
+  cursor: not-allowed;
+}
