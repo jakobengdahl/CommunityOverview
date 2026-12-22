@@ -32,6 +32,10 @@ config/
     skills/                   # Critical path, slip impact, status update
     templates/                # Read-only views: critical path, dependencies
     README.md                 # Operator guide (plus WALKTHROUGH.md)
+  demo/                       # Synthetic coastal-resilience demo graph
+    schema_config.json        # The default node types with demo colours
+    graph.json                # Fictional seed: every node type, a collection
+    session_layer.json        # Example changes to stage in a session layer
   scb/                        # SCB (Statistics Sweden) profile
     schema_config.json        # Custom metadata model
     .env                      # Profile-specific secrets (git-ignored)
@@ -808,6 +812,40 @@ agents and skills load, the seed matches the schema's field and relationship
 rules and carries no runtime state, the views are valid templates of seed nodes,
 the inventory digests match, and the worked scenario in `WALKTHROUGH.md` (the
 critical path to go-live and two slips) holds for the seed.
+
+## Example: demo Profile
+
+The `config/demo/` profile is the recurring example graph for screenshots,
+recordings and walkthroughs. Start it with `./start-dev.sh --profile demo`.
+Every organisation, place and person in it is invented.
+
+- **Types:** the default profile's ten domain types (Actor, Initiative,
+  Capability, Resource, Legislation, Theme, Goal, Event, Data, Risk) in the
+  demo profile's own colours, plus three relationship types: `USES`
+  (initiative or actor uses data, a resource or a capability), `THREATENS`
+  (risk threatens a goal, initiative or capability) and `MITIGATES`
+  (initiative or capability reduces a risk).
+- **Seed:** `graph.json` maps a fictional coastal region preparing for storm
+  surges: a municipality, a research institute, a water authority and a group
+  of island municipalities, their initiatives (flood early warning, living
+  shorelines, neighbour response teams, backup power), the data and modelling
+  those depend on, a goal, two risks, a storm and an exercise. It uses every
+  domain node type and every relationship type except `USES_SKILL`, and holds
+  one `ActiveKnowledgeCollection` (a storm experience survey, short name
+  `storm-experience`) with one `CollectionResponse`. Like any profile seed it is
+  copied only on a first start with no active graph.
+- **Session layer:** a seed cannot carry a staged session, since session layers
+  are stored beside the graph rather than in it. `session_layer.json` holds the
+  example instead: two new nodes with their edges, in the `add_nodes` shape,
+  and one change to an existing node's description, in the `update_node`
+  shape. Create a session with `write_mode` `staged` and send these writes with
+  its session id (REST or MCP); they stay in the session's layer, and the main
+  graph is unchanged until they are merged. The file is not read at startup.
+
+`backend/tests/test_demo_profile.py` checks that the seed loads and validates
+against the profile's schema, covers every node type, carries no runtime state,
+and that the session-layer example stages on top of it without changing the
+graph.
 
 ## System Node Types
 
