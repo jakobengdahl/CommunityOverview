@@ -1,0 +1,22 @@
+.side-panel {
+  position: fixed;
+  z-index: 2000;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: min(520px, calc(100vw - 32px));
+  box-sizing: border-box;
+  background: var(--co-surface-raised);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-panel);
+  outline: none;
+}
+
+@media (max-width: 600px) {
+  .side-panel {
+    top: auto;
+    left: 16px;
+    width: auto;
+    max-height: 75vh;
+  }
+}

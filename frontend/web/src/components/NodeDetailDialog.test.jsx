@@ -93,3 +93,16 @@ describe('NodeDetailDialog', () => {
     expect(global.fetch).toHaveBeenCalledWith('/agents/modes?agent_id=ag%201', expect.anything());
   });
 });
+
+it('moves focus into the non-modal panel and restores it when closed', () => {
+  const trigger = document.createElement('button');
+  document.body.appendChild(trigger);
+  trigger.focus();
+  const { unmount } = render(<NodeDetailDialog node={node} onClose={vi.fn()} />);
+  const panel = screen.getByRole('complementary');
+  expect(document.activeElement).toBe(panel);
+  expect(panel.hasAttribute('aria-modal')).toBe(false);
+  unmount();
+  expect(document.activeElement).toBe(trigger);
+  trigger.remove();
+});

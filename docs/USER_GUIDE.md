@@ -189,12 +189,12 @@ Edges without any appearance settings keep the default look (thin grey line, no 
 
 ### 2.3 Editing and deleting
 
-**Edit:** Double-click a node to open its detail dialog, then click **Edit**. All
-fields are editable. The detail dialog also has a **History** tab showing the
+**Edit:** Double-click a node to open its detail panel alongside the graph, then click **Edit**. All
+fields are editable. The detail panel also has a **History** tab showing the
 read-only change log for that node (see [5.2](#52-recent-activity-audit-log)).
 
 **Attachments:** For node types the schema marks with `allows_attachments: true`
-(see [PROFILES.md](PROFILES.md)), the **Details** tab of the detail dialog has an
+(see [PROFILES.md](PROFILES.md)), the **Details** tab of the detail panel has an
 **Attachments** section. **Attach file** uploads one file; the hint next to the
 button shows the server's limits (size per file, and how many files and bytes one
 node may hold). A file over a limit is refused before it is sent, and a file the

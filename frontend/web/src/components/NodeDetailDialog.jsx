@@ -5,6 +5,7 @@ import { getAgentModes } from '../services/api';
 import AgentAvailability from './AgentAvailability';
 import EntityHistoryView from './EntityHistoryView';
 import NodeAttachmentsPanel from './NodeAttachmentsPanel';
+import SidePanel from './SidePanel';
 import './NodeDetailDialog.css';
 
 const BASE_FIELDS = new Set([
@@ -138,186 +139,184 @@ function NodeDetailDialog({ node, onClose, onEdit, onCopyLink, initialView = 'de
   }, [onClose]);
 
   return (
-    <div className="node-detail-overlay" onClick={onClose}>
-      <div className="node-detail-dialog" onClick={(e) => e.stopPropagation()}>
-        <header className="node-detail-header">
-          <div className="node-detail-header-title">
-            <span className="node-detail-type-dot" style={{ backgroundColor: color }} />
-            <div>
-              <span className="node-detail-type-label" style={{ color }}>
-                {nodeType}
-              </span>
-              <h2>{data.name || data.label || t('detail.unknown_node')}</h2>
-            </div>
+    <SidePanel className="node-detail-dialog" labelledBy="node-detail-title">
+      <header className="node-detail-header">
+        <div className="node-detail-header-title">
+          <span className="node-detail-type-dot" style={{ backgroundColor: color }} />
+          <div>
+            <span className="node-detail-type-label" style={{ color }}>
+              {nodeType}
+            </span>
+            <h2 id="node-detail-title">{data.name || data.label || t('detail.unknown_node')}</h2>
           </div>
-          <button
-            className="close-button"
-            onClick={onClose}
-            aria-label={t('common.close') || 'Close'}
-          >
-            &times;
-          </button>
-        </header>
-
-        <div className="node-detail-tabs" role="tablist">
-          <button
-            role="tab"
-            aria-selected={view === 'details'}
-            className={`node-detail-tab${view === 'details' ? ' active' : ''}`}
-            onClick={() => setView('details')}
-          >
-            {t('detail.tab_details')}
-          </button>
-          <button
-            role="tab"
-            aria-selected={view === 'history'}
-            className={`node-detail-tab${view === 'history' ? ' active' : ''}`}
-            onClick={() => setView('history')}
-          >
-            {t('history.view_history')}
-          </button>
         </div>
+        <button
+          className="close-button"
+          onClick={onClose}
+          aria-label={t('common.close') || 'Close'}
+        >
+          &times;
+        </button>
+      </header>
 
-        {view === 'history' ? (
-          <div className="node-detail-body">
-            <EntityHistoryView entityKind="node" entityId={node.id} />
-          </div>
-        ) : (
-          <div className="node-detail-body">
-            {agentStatus && (
-              <div className="node-detail-section">
-                <label>{t('detail.agent_availability')}</label>
-                <AgentAvailability status={agentStatus} />
-              </div>
-            )}
-
-            {data.summary && (
-              <div className="node-detail-section">
-                <label>{t('detail.summary')}</label>
-                <p className="node-detail-summary">{data.summary}</p>
-              </div>
-            )}
-
-            {data.description && (
-              <div className="node-detail-section">
-                <label>{t('detail.description')}</label>
-                <p className="node-detail-description">{data.description}</p>
-              </div>
-            )}
-
-            {data.tags && data.tags.length > 0 && (
-              <div className="node-detail-section">
-                <label>{t('detail.tags')}</label>
-                <div className="node-detail-tags">
-                  {data.tags.map((tag, i) => (
-                    <span key={i} className="node-detail-tag">
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {data.aliases && data.aliases.length > 0 && (
-              <div className="node-detail-section">
-                <label>{t('detail.aliases')}</label>
-                <div className="node-detail-tags">
-                  {data.aliases.map((alias, i) => (
-                    <span key={i} className="node-detail-tag">
-                      {alias}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {linkUrl && (
-              <div className="node-detail-section">
-                <label>{t('node_fields.identifier')}</label>
-                <a
-                  href={linkUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="node-detail-link"
-                >
-                  {identifier}
-                </a>
-              </div>
-            )}
-
-            {identifier && !hasLink && (
-              <div className="node-detail-section">
-                <label>{t('node_fields.identifier')}</label>
-                <p className="node-detail-text">{identifier}</p>
-              </div>
-            )}
-
-            {extraFields.map(({ key, value }) => {
-              const url = asUrl(value);
-              return (
-                <div key={key} className="node-detail-section">
-                  <label>{formatFieldLabel(key)}</label>
-                  {url ? (
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="node-detail-link"
-                    >
-                      {value}
-                    </a>
-                  ) : (
-                    <p className="node-detail-text">{String(value)}</p>
-                  )}
-                </div>
-              );
-            })}
-
-            {rawMetadataEntries.length > 0 && (
-              <div className="node-detail-section">
-                <label>{t('detail.metadata')}</label>
-                <div className="node-detail-metadata">
-                  {rawMetadataEntries.map(([key, value]) => (
-                    <div key={key} className="node-detail-meta-item">
-                      <span className="node-detail-meta-key">{key}:</span>
-                      <span className="node-detail-meta-value">
-                        {key === 'node_type_permissions' && typeof value === 'object'
-                          ? renderNodeTypePermissions(value)
-                          : typeof value === 'object'
-                            ? JSON.stringify(value)
-                            : String(value)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <NodeAttachmentsPanel
-              key={node.id}
-              nodeId={node.id}
-              typeAllowsAttachments={schema?.node_types?.[nodeType]?.allows_attachments === true}
-            />
-          </div>
-        )}
-
-        <div className="node-detail-actions">
-          <button className="secondary" onClick={onClose}>
-            {t('detail.close')}
-          </button>
-          {onCopyLink && (
-            <button className="secondary" onClick={() => onCopyLink(node.id)}>
-              {t('detail.copy_link')}
-            </button>
-          )}
-          {onEdit && view === 'details' && (
-            <button className="primary" onClick={() => onEdit(node.id, data)}>
-              {t('detail.edit')}
-            </button>
-          )}
-        </div>
+      <div className="node-detail-tabs" role="tablist">
+        <button
+          role="tab"
+          aria-selected={view === 'details'}
+          className={`node-detail-tab${view === 'details' ? ' active' : ''}`}
+          onClick={() => setView('details')}
+        >
+          {t('detail.tab_details')}
+        </button>
+        <button
+          role="tab"
+          aria-selected={view === 'history'}
+          className={`node-detail-tab${view === 'history' ? ' active' : ''}`}
+          onClick={() => setView('history')}
+        >
+          {t('history.view_history')}
+        </button>
       </div>
-    </div>
+
+      {view === 'history' ? (
+        <div className="node-detail-body">
+          <EntityHistoryView entityKind="node" entityId={node.id} />
+        </div>
+      ) : (
+        <div className="node-detail-body">
+          {agentStatus && (
+            <div className="node-detail-section">
+              <label>{t('detail.agent_availability')}</label>
+              <AgentAvailability status={agentStatus} />
+            </div>
+          )}
+
+          {data.summary && (
+            <div className="node-detail-section">
+              <label>{t('detail.summary')}</label>
+              <p className="node-detail-summary">{data.summary}</p>
+            </div>
+          )}
+
+          {data.description && (
+            <div className="node-detail-section">
+              <label>{t('detail.description')}</label>
+              <p className="node-detail-description">{data.description}</p>
+            </div>
+          )}
+
+          {data.tags && data.tags.length > 0 && (
+            <div className="node-detail-section">
+              <label>{t('detail.tags')}</label>
+              <div className="node-detail-tags">
+                {data.tags.map((tag, i) => (
+                  <span key={i} className="node-detail-tag">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {data.aliases && data.aliases.length > 0 && (
+            <div className="node-detail-section">
+              <label>{t('detail.aliases')}</label>
+              <div className="node-detail-tags">
+                {data.aliases.map((alias, i) => (
+                  <span key={i} className="node-detail-tag">
+                    {alias}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {linkUrl && (
+            <div className="node-detail-section">
+              <label>{t('node_fields.identifier')}</label>
+              <a
+                href={linkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="node-detail-link"
+              >
+                {identifier}
+              </a>
+            </div>
+          )}
+
+          {identifier && !hasLink && (
+            <div className="node-detail-section">
+              <label>{t('node_fields.identifier')}</label>
+              <p className="node-detail-text">{identifier}</p>
+            </div>
+          )}
+
+          {extraFields.map(({ key, value }) => {
+            const url = asUrl(value);
+            return (
+              <div key={key} className="node-detail-section">
+                <label>{formatFieldLabel(key)}</label>
+                {url ? (
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="node-detail-link"
+                  >
+                    {value}
+                  </a>
+                ) : (
+                  <p className="node-detail-text">{String(value)}</p>
+                )}
+              </div>
+            );
+          })}
+
+          {rawMetadataEntries.length > 0 && (
+            <div className="node-detail-section">
+              <label>{t('detail.metadata')}</label>
+              <div className="node-detail-metadata">
+                {rawMetadataEntries.map(([key, value]) => (
+                  <div key={key} className="node-detail-meta-item">
+                    <span className="node-detail-meta-key">{key}:</span>
+                    <span className="node-detail-meta-value">
+                      {key === 'node_type_permissions' && typeof value === 'object'
+                        ? renderNodeTypePermissions(value)
+                        : typeof value === 'object'
+                          ? JSON.stringify(value)
+                          : String(value)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <NodeAttachmentsPanel
+            key={node.id}
+            nodeId={node.id}
+            typeAllowsAttachments={schema?.node_types?.[nodeType]?.allows_attachments === true}
+          />
+        </div>
+      )}
+
+      <div className="node-detail-actions">
+        <button className="secondary" onClick={onClose}>
+          {t('detail.close')}
+        </button>
+        {onCopyLink && (
+          <button className="secondary" onClick={() => onCopyLink(node.id)}>
+            {t('detail.copy_link')}
+          </button>
+        )}
+        {onEdit && view === 'details' && (
+          <button className="primary" onClick={() => onEdit(node.id, data)}>
+            {t('detail.edit')}
+          </button>
+        )}
+      </div>
+    </SidePanel>
   );
 }
 
