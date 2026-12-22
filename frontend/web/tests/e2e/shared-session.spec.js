@@ -14,13 +14,15 @@ import { addNodeViaSearch, seedNode, uniqueToken } from './helpers';
  *
  * Requires the backend + frontend dev servers (started by playwright.config.js).
  * Each test seeds the node it puts on the canvas, so the e2e graph may start
- * empty. Not part of any CI job — run with `npm run test:e2e`.
+ * empty. Runs in CI's non-required Desktop e2e job.
  */
 
 const SESSION_URL = (id) => `/?session=${id}`;
+// New sessions must use the four-group id; the backend only resolves
+// two-group ids for sessions that already exist.
 const randomSessionId = () => {
   const d4 = () => String(randomInt(1000, 10000));
-  return `${d4()}-${d4()}`;
+  return `${d4()}-${d4()}-${d4()}-${d4()}`;
 };
 
 const nodeCount = (page) => page.locator('.react-flow__node').count();
