@@ -6,14 +6,14 @@
 
 .entity-history-empty,
 .entity-history-loading {
-  color: #666;
+  color: var(--co-text-disabled);
   font-size: 0.82rem;
   font-style: italic;
   padding: 6px 2px;
 }
 
 .entity-history-error {
-  color: #e06c6c;
+  color: var(--co-danger-soft);
   font-size: 0.82rem;
   padding: 6px 2px;
 }
@@ -21,10 +21,10 @@
 .entity-history-load-more {
   align-self: center;
   padding: 6px 14px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid #444;
+  background: var(--co-tint-6);
+  border: 1px solid var(--co-border);
   border-radius: 6px;
-  color: #ddd;
+  color: var(--co-text);
   font-size: 0.8rem;
   cursor: pointer;
   transition:
@@ -33,7 +33,7 @@
 }
 
 .entity-history-load-more:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--co-tint-12);
   border-color: var(--co-accent);
 }
 

@@ -713,6 +713,10 @@ jobs:
       - name: Prettier format check
         run: npm run format:check
 
+      # Colours in frontend/web live in src/styles/tokens.css (docs/THEMING.md).
+      - name: No literal colours outside the token files
+        run: npm run check:colors
+
   # Not a required check: a red result here names test files to trim and does not
   # block the merge. Full history so the base...HEAD merge base resolves.
   test-volume:

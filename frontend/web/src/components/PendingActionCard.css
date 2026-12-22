@@ -1,7 +1,7 @@
 .pending-action-card {
   margin-top: 0.6rem;
   padding: 0.6rem 0.75rem;
-  border: 1px solid #f59e0b;
+  border: 1px solid var(--co-warning);
   border-radius: 6px;
   font-size: 0.85rem;
 }

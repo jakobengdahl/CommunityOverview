@@ -208,8 +208,8 @@ export default function CreateSkillDialog({ nodeType = 'Skill', onClose, onSave,
                     width: '100%',
                     padding: '0.4rem 0.5rem',
                     borderRadius: '4px',
-                    border: '1px solid #444',
-                    background: '#2a2a2a',
+                    border: '1px solid var(--co-border)',
+                    background: 'var(--co-surface-raised)',
                     color: 'inherit',
                   }}
                 >

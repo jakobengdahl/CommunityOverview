@@ -4,7 +4,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--co-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -22,11 +22,11 @@
 }
 
 .dialog-content {
-  background: #2a2a2a;
-  border: 1px solid #444;
+  background: var(--co-surface-raised);
+  border: 1px solid var(--co-border);
   border-radius: 12px;
   padding: 1.5rem;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 32px var(--co-shade-50);
   animation: dialogSlideIn 0.2s ease;
 }
 
@@ -49,11 +49,11 @@
 
 .subscription-dialog h2 {
   margin: 0 0 0.5rem 0;
-  color: #fff;
+  color: var(--co-text-strong);
 }
 
 .dialog-description {
-  color: #a0a0a0;
+  color: var(--co-gray-63);
   margin-bottom: 1.5rem;
   font-size: 0.9rem;
 }
@@ -61,7 +61,7 @@
 .form-section {
   margin-bottom: 1.5rem;
   padding-bottom: 1rem;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--co-border-subtle);
 }
 
 .form-section:last-of-type {
@@ -71,7 +71,7 @@
 
 .form-section h3 {
   font-size: 0.95rem;
-  color: #ccc;
+  color: var(--co-text-soft);
   margin: 0 0 1rem 0;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -84,7 +84,7 @@
 .form-group label {
   display: block;
   margin-bottom: 0.5rem;
-  color: #ddd;
+  color: var(--co-text);
   font-size: 0.9rem;
 }
 
@@ -93,10 +93,10 @@
 .form-group textarea {
   width: 100%;
   padding: 0.5rem 0.75rem;
-  border: 1px solid #444;
+  border: 1px solid var(--co-border);
   border-radius: 4px;
-  background: #2a2a2a;
-  color: #fff;
+  background: var(--co-surface-raised);
+  color: var(--co-text-strong);
   font-size: 0.9rem;
 }
 
@@ -109,7 +109,7 @@
 .form-group small {
   display: block;
   margin-top: 0.25rem;
-  color: #888;
+  color: var(--co-text-faint);
   font-size: 0.8rem;
 }
 
@@ -129,7 +129,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: #ddd;
+  color: var(--co-text);
   font-size: 0.9rem;
   cursor: pointer;
 }
@@ -147,7 +147,7 @@
   gap: 0.75rem;
   margin-top: 1.5rem;
   padding-top: 1rem;
-  border-top: 1px solid #333;
+  border-top: 1px solid var(--co-border-subtle);
 }
 
 .btn-primary,
@@ -170,12 +170,12 @@
 }
 
 .btn-secondary {
-  background: #333;
-  color: #ddd;
+  background: var(--co-surface-control);
+  color: var(--co-text);
 }
 
 .btn-secondary:hover {
-  background: #444;
+  background: var(--co-surface-button);
 }
 
 /* Touch targets: single-line text/url inputs and the checkbox row grow

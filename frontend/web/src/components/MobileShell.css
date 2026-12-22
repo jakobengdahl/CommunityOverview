@@ -12,10 +12,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(26, 26, 26, 0.92);
+  background: var(--co-surface-floating);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--co-border-subtle);
   /* Menus opened from the exposed topbar must sit above the mobile drawer. */
   z-index: 301;
 }
@@ -23,7 +23,7 @@
 .mobile-shell-topbar-title {
   flex: 1 1 auto;
   min-width: 0;
-  color: #ddd;
+  color: var(--co-text);
   font-size: 0.9rem;
   font-weight: 500;
   overflow: hidden;
@@ -40,7 +40,7 @@
   justify-content: center;
   background: transparent;
   border: none;
-  color: #ccc;
+  color: var(--co-text-soft);
   cursor: pointer;
 }
 
@@ -58,10 +58,10 @@
   padding-bottom: env(safe-area-inset-bottom);
   display: flex;
   z-index: 100;
-  background: rgba(26, 26, 26, 0.92);
+  background: var(--co-surface-floating);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-top: 1px solid #333;
+  border-top: 1px solid var(--co-border-subtle);
 }
 
 .mobile-shell-bottomnav-item {
@@ -74,12 +74,12 @@
   min-height: 44px;
   background: transparent;
   border: none;
-  color: #999;
+  color: var(--co-text-dim);
   cursor: pointer;
 }
 
 .mobile-shell-bottomnav-item.active {
-  color: #818cf8;
+  color: var(--co-blue-74b);
 }
 
 .mobile-shell-bottomnav-label {

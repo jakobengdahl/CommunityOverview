@@ -9,8 +9,8 @@
   flex-direction: column;
   height: 100vh;
   width: 100vw;
-  background: #0f0f0f;
-  color: #e0e0e0;
+  background: var(--co-gray-6);
+  color: var(--co-gray-88);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   overflow: hidden;
 }
@@ -23,14 +23,14 @@
   justify-content: center;
   flex: 1;
   gap: 1rem;
-  color: #888;
+  color: var(--co-text-faint);
 }
 
 .kiosk-spinner {
   width: 36px;
   height: 36px;
-  border: 3px solid #333;
-  border-top-color: #f59e0b;
+  border: 3px solid var(--co-border-subtle);
+  border-top-color: var(--co-warning);
   border-radius: 50%;
   animation: kiosk-spin 0.8s linear infinite;
 }
@@ -56,7 +56,7 @@
 
 .kiosk-error-card h2 {
   margin: 0 0 0.75rem 0;
-  color: #fff;
+  color: var(--co-text-strong);
   font-size: 1.4rem;
 }
 
@@ -67,15 +67,15 @@
   justify-content: center;
   flex: 1;
   padding: 2rem;
-  background: #0f0f0f;
+  background: var(--co-gray-6);
   animation: kiosk-fade-in 0.3s ease;
 }
 
 .kiosk-intro-card {
-  background: #1a1a1a;
-  border: 1px solid #2e2e2e;
+  background: var(--co-surface-app);
+  border: 1px solid var(--co-gray-18);
   border-radius: 16px;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 12px 48px var(--co-shade-60);
   padding: 2.5rem 3rem;
   max-width: 560px;
   width: 100%;
@@ -91,12 +91,12 @@
   margin: 0 0 1.5rem 0;
   font-size: 1.6rem;
   font-weight: 700;
-  color: #fff;
+  color: var(--co-text-strong);
   line-height: 1.3;
 }
 
 .kiosk-intro-text {
-  color: #bbb;
+  color: var(--co-text-subtle);
   font-size: 1rem;
   line-height: 1.65;
   margin-bottom: 2rem;
@@ -108,8 +108,8 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.75rem 2rem;
-  background: #f59e0b;
-  color: #000;
+  background: var(--co-warning);
+  color: var(--co-text-on-bright);
   border: none;
   border-radius: 8px;
   font-size: 1rem;
@@ -121,7 +121,7 @@
 }
 
 .kiosk-start-button:hover {
-  background: #d97706;
+  background: var(--co-orange-44);
   transform: translateY(-1px);
 }
 
@@ -135,8 +135,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 0.75rem 1.5rem;
-  background: #161616;
-  border-bottom: 1px solid #2a2a2a;
+  background: var(--co-gray-9);
+  border-bottom: 1px solid var(--co-gray-16);
   flex-shrink: 0;
   gap: 1rem;
 }
@@ -150,7 +150,7 @@
 .kiosk-header-title {
   font-weight: 600;
   font-size: 0.95rem;
-  color: #eee;
+  color: var(--co-text-bright);
 }
 
 .kiosk-header-right {
@@ -163,9 +163,9 @@
   font-size: 0.75rem;
   padding: 0.2rem 0.6rem;
   border-radius: 20px;
-  background: rgba(245, 158, 11, 0.15);
-  color: #f59e0b;
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: var(--co-warning-a15);
+  color: var(--co-warning);
+  border: 1px solid var(--co-warning-a30);
   font-weight: 500;
 }
 
@@ -184,11 +184,11 @@
 }
 
 .kiosk-messages::-webkit-scrollbar-track {
-  background: #111;
+  background: var(--co-gray-7);
 }
 
 .kiosk-messages::-webkit-scrollbar-thumb {
-  background: #333;
+  background: var(--co-surface-control);
   border-radius: 3px;
 }
 
@@ -200,7 +200,7 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  color: #555;
+  color: var(--co-gray-33);
   padding: 3rem 1rem;
   font-size: 0.95rem;
 }
@@ -229,20 +229,20 @@
 }
 
 .kiosk-message-user .kiosk-message-bubble {
-  background: #1e3a5f;
+  background: var(--co-sky-25);
   border-radius: 12px 12px 4px 12px;
 }
 
 .kiosk-message-assistant .kiosk-message-bubble {
-  background: #1e1e1e;
-  border: 1px solid #2e2e2e;
+  background: var(--co-gray-12);
+  border: 1px solid var(--co-gray-18);
   border-radius: 12px 12px 12px 4px;
 }
 
 .kiosk-message-content {
   font-size: 0.92rem;
   line-height: 1.6;
-  color: #ddd;
+  color: var(--co-text);
 }
 
 /* User (plain-text) messages keep literal line breaks. Assistant messages are
@@ -270,17 +270,17 @@
   font-weight: 600;
 }
 .kiosk-message-content a {
-  color: #f59e0b;
+  color: var(--co-warning);
   text-decoration: underline;
 }
 .kiosk-message-content code {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--co-surface-hover);
   border-radius: 3px;
   padding: 0.1em 0.3em;
   font-size: 0.8em;
 }
 .kiosk-message-content pre {
-  background: rgba(0, 0, 0, 0.3);
+  background: var(--co-shade-30);
   border-radius: 6px;
   padding: 0.6em 0.8em;
   overflow-x: auto;
@@ -296,7 +296,7 @@
 }
 .kiosk-message-content th,
 .kiosk-message-content td {
-  border: 1px solid #333;
+  border: 1px solid var(--co-border-subtle);
   padding: 0.3em 0.5em;
   text-align: left;
 }
@@ -304,7 +304,7 @@
 .kiosk-message-meta {
   margin-top: 0.35rem;
   font-size: 0.75rem;
-  color: #555;
+  color: var(--co-gray-33);
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -313,8 +313,8 @@
 .kiosk-tool-badge {
   font-size: 0.7rem;
   padding: 0.1rem 0.4rem;
-  background: rgba(245, 158, 11, 0.12);
-  color: #f59e0b;
+  background: var(--co-warning-a12);
+  color: var(--co-warning);
   border-radius: 4px;
   margin-left: 0.4rem;
 }
@@ -334,7 +334,7 @@
   display: block;
   width: 7px;
   height: 7px;
-  background: #555;
+  background: var(--co-surface-button-hover);
   border-radius: 50%;
   animation: kiosk-dot-bounce 1.2s infinite ease-in-out;
 }
@@ -365,8 +365,8 @@
 /* ── Error banner ──────────────────────────────────────────────── */
 .kiosk-chat-error {
   padding: 0.5rem 1.5rem;
-  background: rgba(239, 68, 68, 0.15);
-  color: #fca5a5;
+  background: var(--co-danger-a15);
+  color: var(--co-red-82);
   font-size: 0.85rem;
   text-align: center;
   flex-shrink: 0;
@@ -378,18 +378,18 @@
   align-items: flex-end;
   gap: 0.75rem;
   padding: 1rem 1.5rem;
-  background: #161616;
-  border-top: 1px solid #2a2a2a;
+  background: var(--co-gray-9);
+  border-top: 1px solid var(--co-gray-16);
   flex-shrink: 0;
 }
 
 .kiosk-input {
   flex: 1;
   padding: 0.65rem 0.9rem;
-  background: #1e1e1e;
-  border: 1px solid #333;
+  background: var(--co-gray-12);
+  border: 1px solid var(--co-border-subtle);
   border-radius: 8px;
-  color: #e0e0e0;
+  color: var(--co-gray-88);
   font-size: 0.92rem;
   font-family: inherit;
   resize: none;
@@ -399,11 +399,11 @@
 }
 
 .kiosk-input:focus {
-  border-color: #f59e0b;
+  border-color: var(--co-warning);
 }
 
 .kiosk-input::placeholder {
-  color: #444;
+  color: var(--co-gray-27);
 }
 
 .kiosk-input:disabled {
@@ -418,8 +418,8 @@
   width: 44px;
   height: 44px;
   padding: 0;
-  background: #f59e0b;
-  color: #000;
+  background: var(--co-warning);
+  color: var(--co-text-on-bright);
   border: none;
   border-radius: 8px;
   cursor: pointer;
@@ -430,7 +430,7 @@
 }
 
 .kiosk-send-button:hover:not(:disabled) {
-  background: #d97706;
+  background: var(--co-orange-44);
   transform: translateY(-1px);
 }
 
@@ -439,8 +439,8 @@
 }
 
 .kiosk-send-button:disabled {
-  background: #2a2a2a;
-  color: #555;
+  background: var(--co-surface-raised);
+  color: var(--co-gray-33);
   cursor: not-allowed;
 }
 

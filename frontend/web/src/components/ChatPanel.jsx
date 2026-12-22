@@ -875,7 +875,7 @@ function ChatPanel({
               className={`chat-message ${msg.role}${msg.role === 'expert' ? ' expert-message' : ''}${msg.isSystemEvent ? ' expert-system-event' : ''}`}
               style={
                 msg.role === 'expert'
-                  ? { '--expert-color': msg.expertColor || '#9CA3AF' }
+                  ? { '--expert-color': msg.expertColor || 'var(--co-slate-65b)' }
                   : undefined
               }
             >

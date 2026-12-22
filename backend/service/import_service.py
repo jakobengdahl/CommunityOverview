@@ -246,8 +246,12 @@ def _validate_backup_replace(
         )
 
     # Under the graph's write lock from the lock check to the replace, so a
-    # node locked meanwhile is neither missed nor overwritten.
-    with storage.write_lock:
+    # node locked meanwhile is neither missed nor overwritten. Webhook URLs are
+    # resolved before it, so no DNS lookup runs under the global lock.
+    with (
+        system_node_rules.webhooks_resolved([n.metadata for n in validation.nodes]),
+        storage.write_lock,
+    ):
         try:
             # A replace rewrites every node, so an agent may run none that holds
             # or brings a locked Skill node.
@@ -825,16 +829,19 @@ def commit_merge_import(
             "message": "Another merge import is running; retry shortly.",
         }
     try:
-        return _commit_merge(
-            storage,
-            execution_store,
-            document,
-            parameters,
-            digest,
-            graph_merge_plan.StorageGraphView(storage, attachment_settings),
-            event_origin=event_origin,
-            event_correlation_id=event_correlation_id,
-        )
+        # Both plans, the second under the storage lock, check webhook URLs
+        # against answers resolved here, so no DNS lookup runs under the lock.
+        with system_node_rules.webhooks_resolved(document):
+            return _commit_merge(
+                storage,
+                execution_store,
+                document,
+                parameters,
+                digest,
+                graph_merge_plan.StorageGraphView(storage, attachment_settings),
+                event_origin=event_origin,
+                event_correlation_id=event_correlation_id,
+            )
     finally:
         _COMMIT_SLOT.release()
 

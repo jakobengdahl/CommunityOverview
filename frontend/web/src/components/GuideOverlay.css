@@ -5,7 +5,7 @@
 .guide-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--co-shade-18);
   z-index: 2100; /* above existing dialogs (z-index 2000) */
   pointer-events: none; /* Let clicks through so user can still interact */
   animation: guide-fade-in 0.25s ease;
@@ -14,11 +14,11 @@
 /* ---- Tooltip card ---- */
 
 .guide-tooltip {
-  background: #1e1e2e;
-  border: 1px solid #4a4a6a;
+  background: var(--co-slate-15);
+  border: 1px solid var(--co-slate-35);
   border-radius: 12px;
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.55),
+    0 8px 32px var(--co-shade-55),
     0 0 0 1px color-mix(in srgb, var(--co-accent) 30%, transparent);
   z-index: 2200; /* above backdrop (2100) and existing dialogs (2000) */
   display: flex;
@@ -55,8 +55,8 @@
   position: absolute;
   width: 10px;
   height: 10px;
-  background: #1e1e2e;
-  border: 1px solid #4a4a6a;
+  background: var(--co-slate-15);
+  border: 1px solid var(--co-slate-35);
   transform: rotate(45deg);
   z-index: -1;
 }
@@ -100,13 +100,13 @@
   align-items: center;
   gap: 8px;
   padding: 10px 14px 8px;
-  border-bottom: 1px solid #2e2e4a;
+  border-bottom: 1px solid var(--co-slate-24);
 }
 
 .guide-name {
   font-size: 11px;
   font-weight: 600;
-  color: #a0a0c8;
+  color: var(--co-slate-71);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   flex: 1;
@@ -125,7 +125,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #3e3e5a;
+  background: var(--co-slate-30);
   transition:
     background 0.2s,
     transform 0.2s;
@@ -137,13 +137,13 @@
 }
 
 .guide-progress-dot.done {
-  background: #4a9a6a;
+  background: var(--co-green-45);
 }
 
 .guide-close {
   background: none;
   border: none;
-  color: #666;
+  color: var(--co-text-disabled);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -155,8 +155,8 @@
 }
 
 .guide-close:hover {
-  color: #ccc;
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--co-text-soft);
+  background: var(--co-tint-8);
 }
 
 /* ---- Body ---- */
@@ -170,7 +170,7 @@
 
 .guide-text {
   margin: 0;
-  color: #d4d4e8;
+  color: var(--co-slate-87);
   font-size: 14px;
   line-height: 1.55;
 }
@@ -179,7 +179,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #a0a0c8;
+  color: var(--co-slate-71);
   font-size: 13px;
   padding: 4px 0;
 }
@@ -188,7 +188,7 @@
   display: inline-block;
   width: 16px;
   height: 16px;
-  border: 2px solid #3e3e5a;
+  border: 2px solid var(--co-slate-30);
   border-top-color: var(--co-accent);
   border-radius: 50%;
   animation: guide-spin 0.7s linear infinite;
@@ -203,7 +203,7 @@
 
 .guide-error {
   margin: 0;
-  color: #f87171;
+  color: var(--co-red-71);
   font-size: 12px;
 }
 
@@ -217,15 +217,15 @@
 
 .guide-input-label {
   font-size: 12px;
-  color: #a0a0c8;
+  color: var(--co-slate-71);
   font-weight: 500;
 }
 
 .guide-input {
-  background: #12121e;
-  border: 1px solid #3a3a5a;
+  background: var(--co-slate-9);
+  border: 1px solid var(--co-slate-29);
   border-radius: 6px;
-  color: #e0e0f0;
+  color: var(--co-slate-91);
   font-size: 14px;
   padding: 8px 10px;
   outline: none;
@@ -240,7 +240,7 @@
 }
 
 .guide-input::placeholder {
-  color: #555570;
+  color: var(--co-slate-39);
 }
 
 /* ---- Footer ---- */
@@ -255,7 +255,7 @@
 
 .guide-step-counter {
   font-size: 11px;
-  color: #555570;
+  color: var(--co-slate-39);
 }
 
 .guide-actions {
@@ -281,12 +281,12 @@
 }
 
 .guide-btn-cancel {
-  background: #2a2a3e;
-  color: #a0a0b8;
+  background: var(--co-slate-20);
+  color: var(--co-slate-67);
 }
 
 .guide-btn-cancel:hover:not(:disabled) {
-  background: #34344e;
+  background: var(--co-slate-25);
 }
 
 .guide-btn-next {

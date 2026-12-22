@@ -1,7 +1,7 @@
 .settings-dialog-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--co-shade-60);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -13,10 +13,10 @@
 }
 
 .settings-dialog {
-  background: rgba(26, 26, 26, 0.98);
-  border: 1px solid #333;
+  background: var(--co-surface-drawer-strong);
+  border: 1px solid var(--co-border-subtle);
   border-radius: 12px;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 12px 48px var(--co-shade-60);
   width: 340px;
   max-width: 92vw;
   max-height: 85vh;
@@ -41,19 +41,19 @@
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--co-border-subtle);
 }
 
 .settings-dialog-header h3 {
   margin: 0;
   font-size: 1rem;
-  color: #fff;
+  color: var(--co-text-strong);
 }
 
 .settings-dialog-close {
   background: transparent;
   border: none;
-  color: #ccc;
+  color: var(--co-text-soft);
   cursor: pointer;
   padding: 4px;
   display: flex;
@@ -65,15 +65,15 @@
 }
 
 .settings-dialog-close:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: var(--co-surface-hover);
+  color: var(--co-text-strong);
 }
 
 .settings-dialog-content {
   padding: 12px;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #555 transparent;
+  scrollbar-color: var(--co-scrollbar) transparent;
 }
 
 .settings-dialog-stats-summary {
@@ -96,21 +96,21 @@
 
 .settings-dialog-stat-label {
   font-size: 0.7rem;
-  color: #888;
+  color: var(--co-text-faint);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .settings-dialog-section-divider {
   height: 1px;
-  background: #333;
+  background: var(--co-surface-control);
   margin: 10px 0;
 }
 
 .settings-dialog-section-title {
   font-size: 0.7rem;
   font-weight: 600;
-  color: #888;
+  color: var(--co-text-faint);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   margin-bottom: 8px;
@@ -119,7 +119,7 @@
 
 .settings-dialog-type-list {
   padding: 4px 0;
-  border-top: 1px solid #333;
+  border-top: 1px solid var(--co-border-subtle);
   margin-top: 8px;
   padding-top: 10px;
 }
@@ -137,9 +137,9 @@
 
 .settings-dialog-type-details-btn {
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--co-border);
   border-radius: 4px;
-  color: #888;
+  color: var(--co-text-faint);
   font-size: 0.7rem;
   padding: 2px 8px;
   cursor: pointer;
@@ -149,8 +149,8 @@
 }
 
 .settings-dialog-type-details-btn:hover {
-  color: #ccc;
-  border-color: #666;
+  color: var(--co-text-soft);
+  border-color: var(--co-border-strong);
 }
 
 .settings-dialog-sign-in-link {
@@ -178,12 +178,12 @@
 }
 
 .settings-dialog-type-name {
-  color: #ccc;
+  color: var(--co-text-soft);
   flex: 1;
 }
 
 .settings-dialog-type-count {
-  color: #888;
+  color: var(--co-text-faint);
   font-size: 0.8rem;
   font-weight: 500;
 }
@@ -197,7 +197,7 @@
   background: transparent;
   border: none;
   border-radius: 6px;
-  color: #ccc;
+  color: var(--co-text-soft);
   font-size: 0.82rem;
   cursor: pointer;
   text-align: left;
@@ -207,17 +207,17 @@
 }
 
 .settings-dialog-menu-item:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: var(--co-surface-hover);
+  color: var(--co-text-strong);
 }
 
 .settings-dialog-menu-item-logout {
-  color: #e57373;
+  color: var(--co-red-67);
 }
 
 .settings-dialog-menu-item-logout:hover {
-  background: rgba(229, 115, 115, 0.12);
-  color: #ff8a80;
+  background: var(--co-red-67-a12);
+  color: var(--co-red-75);
 }
 
 /* Toggle switch for menu items */
@@ -226,7 +226,7 @@
   width: 28px;
   height: 16px;
   border-radius: 8px;
-  background: #444;
+  background: var(--co-surface-button);
   flex-shrink: 0;
   position: relative;
   transition: background 0.2s;
@@ -240,7 +240,7 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #888;
+  background: var(--co-gray-53);
   transition:
     transform 0.2s,
     background 0.2s;
@@ -262,7 +262,7 @@
 .settings-dialog-field-label {
   display: block;
   font-size: 0.8rem;
-  color: #ccc;
+  color: var(--co-text-soft);
   margin-bottom: 6px;
 }
 
@@ -271,9 +271,9 @@
   box-sizing: border-box;
   padding: 6px 8px;
   font-size: 0.85rem;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid #444;
+  color: var(--co-text-strong);
+  background: var(--co-tint-6);
+  border: 1px solid var(--co-border);
   border-radius: 6px;
   outline: none;
   transition: border-color 0.15s;
@@ -286,7 +286,7 @@
 .settings-dialog-field-hint {
   margin: 6px 0 0;
   font-size: 0.72rem;
-  color: #888;
+  color: var(--co-text-faint);
   line-height: 1.3;
 }
 
@@ -330,5 +330,5 @@
 }
 
 .settings-dialog-field-error {
-  color: #f08080;
+  color: var(--co-red-72);
 }

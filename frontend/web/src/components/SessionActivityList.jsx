@@ -62,7 +62,7 @@ function SessionActivityEntry({
       <div className="session-activity-entry-head">
         <span
           className="session-activity-actor-dot"
-          style={{ backgroundColor: actor?.color || '#666' }}
+          style={{ backgroundColor: actor?.color || 'var(--co-gray-40)' }}
           aria-hidden="true"
         />
         <span className="session-activity-actor" title={record.actor}>

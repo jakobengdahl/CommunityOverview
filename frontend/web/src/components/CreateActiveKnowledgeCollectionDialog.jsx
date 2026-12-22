@@ -293,7 +293,13 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
             <div className="form-group">
               <label htmlFor="akc-short-name">
                 {t('active_data_collection.short_name_label')} *{' '}
-                <span style={{ color: '#888', fontWeight: 'normal', fontSize: '0.8rem' }}>
+                <span
+                  style={{
+                    color: 'var(--co-text-faint)',
+                    fontWeight: 'normal',
+                    fontSize: '0.8rem',
+                  }}
+                >
                   {t('active_data_collection.short_name_note')}
                 </span>
               </label>
@@ -306,10 +312,10 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                 }
                 placeholder={t('active_data_collection.short_name_placeholder')}
                 required
-                style={shortNameInvalid ? { borderColor: '#EF4444' } : {}}
+                style={shortNameInvalid ? { borderColor: 'var(--co-danger)' } : {}}
               />
               {shortNameInvalid && (
-                <small style={{ color: '#EF4444' }}>
+                <small style={{ color: 'var(--co-danger)' }}>
                   {t('active_data_collection.short_name_invalid')}
                 </small>
               )}
@@ -400,12 +406,20 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
           {/* ── Section 3: Node Type Permissions ─────────────────── */}
           <div className="form-section">
             <h3>{t('active_data_collection.section_permissions')}</h3>
-            <p style={{ margin: '0 0 0.75rem 0', color: '#888', fontSize: '0.85rem' }}>
+            <p
+              style={{
+                margin: '0 0 0.75rem 0',
+                color: 'var(--co-text-faint)',
+                fontSize: '0.85rem',
+              }}
+            >
               {t('active_data_collection.permissions_help')}
             </p>
 
             {nodeTypes.length === 0 ? (
-              <p style={{ color: '#888' }}>{t('active_data_collection.loading_node_types')}</p>
+              <p style={{ color: 'var(--co-text-faint)' }}>
+                {t('active_data_collection.loading_node_types')}
+              </p>
             ) : (
               <div style={{ overflowX: 'auto' }}>
                 <table
@@ -413,21 +427,45 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                     width: '100%',
                     borderCollapse: 'collapse',
                     fontSize: '0.85rem',
-                    color: '#ddd',
+                    color: 'var(--co-text)',
                   }}
                 >
                   <thead>
-                    <tr style={{ borderBottom: '1px solid #444' }}>
-                      <th style={{ textAlign: 'left', padding: '0.4rem 0.5rem', color: '#aaa' }}>
+                    <tr style={{ borderBottom: '1px solid var(--co-border)' }}>
+                      <th
+                        style={{
+                          textAlign: 'left',
+                          padding: '0.4rem 0.5rem',
+                          color: 'var(--co-text-muted)',
+                        }}
+                      >
                         {t('active_data_collection.col_node_type')}
                       </th>
-                      <th style={{ textAlign: 'center', padding: '0.4rem 0.5rem', color: '#aaa' }}>
+                      <th
+                        style={{
+                          textAlign: 'center',
+                          padding: '0.4rem 0.5rem',
+                          color: 'var(--co-text-muted)',
+                        }}
+                      >
                         {t('active_data_collection.col_can_create')}
                       </th>
-                      <th style={{ textAlign: 'center', padding: '0.4rem 0.5rem', color: '#aaa' }}>
+                      <th
+                        style={{
+                          textAlign: 'center',
+                          padding: '0.4rem 0.5rem',
+                          color: 'var(--co-text-muted)',
+                        }}
+                      >
                         {t('active_data_collection.col_can_update')}
                       </th>
-                      <th style={{ textAlign: 'center', padding: '0.4rem 0.5rem', color: '#aaa' }}>
+                      <th
+                        style={{
+                          textAlign: 'center',
+                          padding: '0.4rem 0.5rem',
+                          color: 'var(--co-text-muted)',
+                        }}
+                      >
                         {t('active_data_collection.col_can_delete')}
                       </th>
                     </tr>
@@ -440,7 +478,10 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                         delete: false,
                       };
                       return (
-                        <tr key={type} style={{ borderBottom: '1px solid #333' }}>
+                        <tr
+                          key={type}
+                          style={{ borderBottom: '1px solid var(--co-border-subtle)' }}
+                        >
                           <td style={{ padding: '0.35rem 0.5rem' }}>{type}</td>
                           {['create', 'update', 'delete'].map((op) => (
                             <td key={op} style={{ textAlign: 'center', padding: '0.35rem 0.5rem' }}>
@@ -469,7 +510,13 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
           {/* ── Section 4: Assistant Tools ───────────────────────── */}
           <div className="form-section">
             <h3>{t('active_data_collection.section_tools')}</h3>
-            <p style={{ margin: '0 0 0.75rem 0', color: '#888', fontSize: '0.85rem' }}>
+            <p
+              style={{
+                margin: '0 0 0.75rem 0',
+                color: 'var(--co-text-faint)',
+                fontSize: '0.85rem',
+              }}
+            >
               {t('active_data_collection.tools_help')}
             </p>
 
@@ -487,7 +534,7 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                   cursor: 'pointer',
                 }}
               />
-              <span style={{ color: '#ddd', fontSize: '0.9rem' }}>
+              <span style={{ color: 'var(--co-text)', fontSize: '0.9rem' }}>
                 {t('active_data_collection.restrict_tools_label')}
               </span>
             </label>
@@ -509,7 +556,7 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                       alignItems: 'center',
                       gap: '0.5rem',
                       fontSize: '0.85rem',
-                      color: '#ddd',
+                      color: 'var(--co-text)',
                       cursor: 'pointer',
                     }}
                   >
@@ -539,8 +586,14 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
 
             {/* Kiosk URL */}
             <div style={{ marginBottom: '1rem' }}>
-              <p style={{ margin: '0 0 0.4rem 0', color: '#aaa', fontSize: '0.85rem' }}>
-                <strong style={{ color: '#ddd' }}>
+              <p
+                style={{
+                  margin: '0 0 0.4rem 0',
+                  color: 'var(--co-text-muted)',
+                  fontSize: '0.85rem',
+                }}
+              >
+                <strong style={{ color: 'var(--co-text)' }}>
                   {t('active_data_collection.kiosk_url_label')}
                 </strong>{' '}
                 {t('active_data_collection.kiosk_url_help')}
@@ -550,8 +603,8 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.5rem',
-                  background: '#1a1a1a',
-                  border: `1px solid ${shortName ? '#444' : '#333'}`,
+                  background: 'var(--co-surface-app)',
+                  border: `1px solid ${shortName ? 'var(--co-border)' : 'var(--co-border-subtle)'}`,
                   borderRadius: '6px',
                   padding: '0.5rem 0.75rem',
                   opacity: shortName ? 1 : 0.5,
@@ -562,7 +615,7 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                     flex: 1,
                     fontFamily: 'monospace',
                     fontSize: '0.82rem',
-                    color: shortName ? '#ccc' : '#666',
+                    color: shortName ? 'var(--co-text-soft)' : 'var(--co-text-disabled)',
                     wordBreak: 'break-all',
                   }}
                 >
@@ -573,8 +626,8 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                   onClick={() => kioskUrl && copyToClipboard(kioskUrl, setCopiedKiosk)}
                   disabled={!shortName}
                   style={{
-                    background: copiedKiosk ? '#10B981' : '#333',
-                    color: '#fff',
+                    background: copiedKiosk ? 'var(--co-success)' : 'var(--co-surface-control)',
+                    color: 'var(--co-text-strong)',
                     border: 'none',
                     borderRadius: '4px',
                     padding: '0.3rem 0.6rem',
@@ -598,8 +651,14 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
 
             {/* Full App URL */}
             <div>
-              <p style={{ margin: '0 0 0.4rem 0', color: '#aaa', fontSize: '0.85rem' }}>
-                <strong style={{ color: '#ddd' }}>
+              <p
+                style={{
+                  margin: '0 0 0.4rem 0',
+                  color: 'var(--co-text-muted)',
+                  fontSize: '0.85rem',
+                }}
+              >
+                <strong style={{ color: 'var(--co-text)' }}>
                   {t('active_data_collection.full_url_label')}
                 </strong>{' '}
                 {t('active_data_collection.full_url_help')}
@@ -609,8 +668,8 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.5rem',
-                  background: '#1a1a1a',
-                  border: `1px solid ${shortName ? '#444' : '#333'}`,
+                  background: 'var(--co-surface-app)',
+                  border: `1px solid ${shortName ? 'var(--co-border)' : 'var(--co-border-subtle)'}`,
                   borderRadius: '6px',
                   padding: '0.5rem 0.75rem',
                   opacity: shortName ? 1 : 0.5,
@@ -621,7 +680,7 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                     flex: 1,
                     fontFamily: 'monospace',
                     fontSize: '0.82rem',
-                    color: shortName ? '#ccc' : '#666',
+                    color: shortName ? 'var(--co-text-soft)' : 'var(--co-text-disabled)',
                     wordBreak: 'break-all',
                   }}
                 >
@@ -632,8 +691,8 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                   onClick={() => fullAppUrl && copyToClipboard(fullAppUrl, setCopiedFull)}
                   disabled={!shortName}
                   style={{
-                    background: copiedFull ? '#10B981' : '#333',
-                    color: '#fff',
+                    background: copiedFull ? 'var(--co-success)' : 'var(--co-surface-control)',
+                    color: 'var(--co-text-strong)',
                     border: 'none',
                     borderRadius: '4px',
                     padding: '0.3rem 0.6rem',

@@ -23,7 +23,7 @@ export function applyTheme(theme, root = document.documentElement) {
   if (typeof entries.accent === 'string' && typeof entries.accent_hover !== 'string') {
     root.style.setProperty(
       THEME_TOKENS.accent_hover,
-      `color-mix(in srgb, ${entries.accent} 85%, black)`
+      `color-mix(in srgb, ${entries.accent} 85%, var(--co-shade-100))`
     );
   }
 }

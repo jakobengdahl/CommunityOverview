@@ -13,8 +13,8 @@
   justify-content: space-between;
   gap: 8px;
   padding: 6px 8px;
-  background: #333;
-  border: 1px solid #444;
+  background: var(--co-surface-control);
+  border: 1px solid var(--co-border);
   border-radius: 6px;
 }
 
@@ -38,13 +38,13 @@
 .node-attachments-muted {
   margin: 0;
   font-size: 0.75rem;
-  color: #888;
+  color: var(--co-text-faint);
 }
 
 .node-attachments-error {
   margin: 6px 0 0 0;
   font-size: 0.8rem;
-  color: #f87171;
+  color: var(--co-red-71);
 }
 
 .node-attachments-confirm {
@@ -54,7 +54,7 @@
   justify-content: flex-end;
   gap: 6px;
   font-size: 0.78rem;
-  color: #ddd;
+  color: var(--co-text);
 }
 
 .node-attachments-upload {
@@ -78,18 +78,18 @@
 
 .node-attachments button.secondary {
   background: transparent;
-  color: #bbb;
-  border: 1px solid #555;
+  color: var(--co-text-subtle);
+  border: 1px solid var(--co-gray-33);
 }
 
 .node-attachments button.secondary:hover:not(:disabled) {
-  background: #3a3a3a;
-  color: #eee;
+  background: var(--co-gray-23);
+  color: var(--co-text-bright);
 }
 
 .node-attachments button.danger {
-  background: #dc2626;
-  color: white;
+  background: var(--co-danger-hover);
+  color: var(--co-text-on-color);
   border: none;
 }
 
