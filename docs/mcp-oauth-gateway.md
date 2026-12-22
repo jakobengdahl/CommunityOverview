@@ -75,7 +75,7 @@ The change takes effect within a few seconds (no redeployment needed).
 | `TEST_USERS` | Yes | Comma-separated allowed emails, e.g. `a@gmail.com,b@scb.se` |
 | `UPSTREAM_MCP_BASE_URL` | Yes | URL of the CommunityOverview instance, e.g. `https://communityoverview-esam-prod-xxx.run.app` |
 | `PUBLIC_BASE_URL` | Yes | Public URL of this gateway, e.g. `https://mcp.esam.communityoverview.example.com` |
-| `GATEWAY_REDIRECT_URIS` | Yes | Comma-separated exact redirect URIs the gateway may send authorization codes to, e.g. `https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect`. Scheme, host, port, path and query are compared character for character. A ChatGPT connector that shows a per-connector `https://chatgpt.com/connector/oauth/{callback_id}` callback needs that exact URI added. Without it the gateway refuses to start. |
+| `GATEWAY_REDIRECT_URIS` | Yes | Comma-separated redirect URIs the gateway may send authorization codes to, e.g. `https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect`. Scheme, host, port, path and query are compared character for character. Optionally add the literal entry `https://chatgpt.com/connector/oauth/{id}` to allow per-connector ChatGPT callbacks: the ID must be 6–64 ASCII letters, digits, `_` or `-`, with no encoding, query, fragment, extra path, userinfo or port. The placeholder is supported only in this exact entry; other entries match exactly. Without a list the gateway refuses to start. |
 | `GATEWAY_ALLOW_LOOPBACK` | No | `true` lets RFC 8252 loopback redirect URIs for Claude Code and local tooling use any port. Without it a loopback entry of `GATEWAY_REDIRECT_URIS` still matches exactly, port included. With it a loopback URI may use any numeric port but must otherwise equal a loopback entry of `GATEWAY_REDIRECT_URIS`, e.g. `http://localhost/callback` (`127.0.0.1` and `::1` need their own entry). With the flag on and no such entry the gateway refuses to start. Default `false`. |
 | `GATEWAY_ACCEPT_UNKNOWN_CLIENTS` | No | Default `true`: `/authorize` accepts a `client_id` with no registration, checking `redirect_uri` against the operator list only. DCR registrations live in process memory, so a restart forgets them; turning this off makes connectors fail to re-authorize after a restart until registrations move to a shared store. A registered client is always held to its own `redirect_uris`. |
 | `GATEWAY_API_KEY` | No | Optional static bearer token for scripts. Its requests never carry a core assertion, so it cannot be combined with `GATEWAY_CORE_ASSERTION=true` (the gateway refuses to start). |
@@ -95,13 +95,13 @@ The change takes effect within a few seconds (no redeployment needed).
 
 Changes an existing gateway deployment meets with this version:
 
-- **Exact redirect URIs only.** `ALLOWED_REDIRECT_ORIGINS` (prefix match on
+- **Redirect URI allow-list.** `ALLOWED_REDIRECT_ORIGINS` (prefix match on
   whole origins) is no longer read, and a gateway without
   `GATEWAY_REDIRECT_URIS` refuses to start. Set `GATEWAY_REDIRECT_URIS` to the Claude callback
   `https://claude.ai/api/mcp/auth_callback` and the ChatGPT callback(s)
   (`https://chatgpt.com/connector_platform_oauth_redirect`, plus any
-  per-connector `https://chatgpt.com/connector/oauth/{callback_id}` a connector
-  shows).
+  per-connector callback a connector shows, or the opt-in pattern
+  `https://chatgpt.com/connector/oauth/{id}`).
 - **Loopback needs a listed path.** `GATEWAY_ALLOW_LOOPBACK` now defaults to
   `false`, and when on it needs a loopback entry such as
   `http://localhost/callback` in `GATEWAY_REDIRECT_URIS` (any port, exact path).
@@ -242,9 +242,9 @@ gcloud run deploy mcp-gateway-esam-prod \
   **every** proxied request, so removing a user takes effect immediately even for a token
   that has not yet expired.
 - **`redirect_uri` is validated in two places.** At `/authorize` it must be on
-  `GATEWAY_REDIRECT_URIS` exactly and among a registered client's own redirect
-  URIs; a loopback URI may differ from its entry only in the port, and only with
-  `GATEWAY_ALLOW_LOOPBACK`. It is then kept server-side until `/callback`. At the token
+  `GATEWAY_REDIRECT_URIS` (including its optional ChatGPT pattern) and among a
+  registered client's own redirect URIs; a loopback URI may differ from its
+  entry only in the port, and only with `GATEWAY_ALLOW_LOOPBACK`. It is then kept server-side until `/callback`. At the token
   endpoint it, `client_id` and `resource` must match the original authorization request
   (RFC 6749 §4.1.3, RFC 8707).
 - **Google ID tokens are cryptographically verified.** The token returned from Google's token
