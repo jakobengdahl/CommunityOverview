@@ -85,6 +85,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt \
 
 # Copy backend code and config
 COPY backend ./backend
+COPY --from=builder /app/frontend/web/dist/signin ./backend/api_host/signin_assets
 COPY config ./config
 
 # Copy built frontend assets from builder stage
