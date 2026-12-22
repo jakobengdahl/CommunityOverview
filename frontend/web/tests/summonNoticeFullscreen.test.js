@@ -1,3 +1,4 @@
+// covers: frontend/web/src/App.jsx
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -13,5 +14,22 @@ describe('fullscreen canvas mode', () => {
     const rule = css.match(/\.app\.fullscreen-canvas-mode\s*>\s*([^{]+)\{/);
     expect(rule).not.toBeNull();
     expect(rule[1]).toContain(':not(.app-summon-notice)');
+  });
+
+  it('hides every other child of the app, so chat and tools stay hidden', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(join(here, '../src/App.css'), 'utf8');
+    const rule = css.match(/\.app\.fullscreen-canvas-mode\s*>\s*([^{]+)\{([^}]*)\}/);
+    const exempt = [...rule[1].matchAll(/:not\(\.([\w-]+)\)/g)].map((m) => m[1]).sort();
+    expect(exempt).toEqual(['app-canvas', 'app-summon-notice', 'fullscreen-canvas-exit']);
+    expect(rule[2]).toMatch(/display:\s*none/);
+  });
+
+  it('lets a tap pass through the faded exit control instead of exiting', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(join(here, '../src/App.css'), 'utf8');
+    const rule = css.match(/\.fullscreen-canvas-exit\[data-idle='true'\]\s*\{([^}]*)\}/);
+    expect(rule[1]).toMatch(/opacity:\s*0/);
+    expect(rule[1]).toMatch(/pointer-events:\s*none/);
   });
 });
