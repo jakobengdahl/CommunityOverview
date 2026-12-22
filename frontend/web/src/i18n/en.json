@@ -559,6 +559,10 @@
     "sign_in": "Sign in",
     "hide_classic_surfaces_error": "The setting could not be saved. Your previous choice still applies.",
     "appearance_section": "Appearance",
+    "color_scheme": "Color scheme",
+    "color_scheme_dark": "Dark",
+    "color_scheme_light": "Light",
+    "color_scheme_device": "As device",
     "graph_summary": "This graph has {nodes} nodes and {edges} connections",
     "more_types": "and {count} more"
   },

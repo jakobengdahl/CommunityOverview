@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
 import { contrastRatio, nodeShapeAreaValues } from '../src/utils/nodeShapes';
-import { EDGE_LABEL_OPACITY } from '../src/utils/constants';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import { resolveTokens } from '../../../scripts/check_literal_colors.mjs';
@@ -482,13 +481,34 @@ describe('GraphCanvas', () => {
         .map((c) => c.toString(16).padStart(2, '0'))
         .join('')}`;
     // Dark default, the light media query and both pinned themes.
-    expect(themes).toHaveLength(4);
+    expect(themes).toHaveLength(5);
+    // The explicit app theme is used with the web token palette, while the
+    // other themes also work with the standalone package's fallbacks.
+    const tokenCss = readFileSync(
+      new NodeURL('../../../frontend/web/src/styles/tokens.css', import.meta.url),
+      'utf8'
+    );
+    const lightBlock = tokenCss.match(/:root\[data-appearance='light'\]\s*\{([^}]*)\}/)[1];
+    const palette = new Map(
+      [...lightBlock.matchAll(/(--co-[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value])
+    );
+    const original = readFileSync(
+      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
+      'utf8'
+    );
+    const explicit = original.match(
+      /:where\(:root\[data-appearance='light'\]\) \.graph-canvas-container \{([^}]*)\}/
+    )[1];
+    themes[2] = resolveTokens(explicit, palette);
+    expect(css).toMatch(
+      /\.graph-canvas-container \.react-flow__edge-textbg\s*\{\s*opacity:\s*1\s*!important/
+    );
     for (const body of themes) {
       const canvas = value(body, 'background');
       expect(value(body, '--graph-edge-label-bg')).toBe(canvas);
       for (const prop of ['--graph-edge-label-text', '--graph-edge-label-staged']) {
-        const text = blend(value(body, prop), canvas, EDGE_LABEL_OPACITY);
-        expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(2.5);
+        const text = blend(value(body, prop), canvas, 1);
+        expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(4.5);
       }
     }
   });

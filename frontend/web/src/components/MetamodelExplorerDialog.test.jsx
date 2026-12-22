@@ -568,7 +568,9 @@ describe('NodeAppearanceDialog', () => {
             }
             const value = rule.style?.getPropertyValue('background');
             if (!value || !element.matches(rule.selectorText)) continue;
-            const weight = (rule.selectorText.match(/[.:][\w-]+/g) || []).length;
+            const weight = (
+              rule.selectorText.replace(/:where\([^)]*\)/g, '').match(/[.:][\w-]+/g) || []
+            ).length;
             if (weight >= specificity) {
               specificity = weight;
               background = value;
@@ -586,9 +588,11 @@ describe('NodeAppearanceDialog', () => {
         const stage = document.querySelector('.appearance-preview-stage');
         const canvas = document.createElement('div');
         canvas.className = 'graph-canvas-container';
+        document.body.append(canvas);
         const expected = backgroundFor(canvas, theme === 'light');
         expect(backgroundFor(stage, true)).toBe(expected);
         expect(backgroundFor(stage, false)).toBe(expected);
+        canvas.remove();
       } finally {
         style.remove();
       }

@@ -3,7 +3,7 @@
   line-height: 1.5;
   font-weight: 400;
 
-  color-scheme: light dark;
+  color-scheme: dark;
   color: var(--co-text-base);
   background-color: var(--co-surface-app);
 
@@ -37,9 +37,41 @@ textarea {
   font-family: inherit;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color: var(--co-light-text);
-    background-color: var(--co-light-surface-app);
-  }
+:root[data-appearance='light'] .node-attachments-error,
+:root[data-appearance='light'] .guide-error,
+:root[data-appearance='light'] .kiosk-chat-error,
+:root[data-appearance='light'] .settings-dialog-menu-item-logout:hover,
+:root[data-appearance='light'] .settings-dialog-field-error,
+:root[data-appearance='light'] .session-activity-notice--error {
+  color: var(--co-danger);
+}
+
+:root[data-appearance='light'] .history-diff-after,
+:root[data-appearance='light'] .node-history-action-added,
+:root[data-appearance='light'] .session-activity-notice--success {
+  color: var(--co-success);
+}
+
+:root[data-appearance='light'] .similar-nodes-warning p {
+  color: var(--co-warning);
+}
+
+:root[data-appearance='light'] .confirm-dialog-button.danger,
+:root[data-appearance='light'] .node-attachments button.danger,
+:root[data-appearance='light'] .remove-file-button:hover,
+:root[data-appearance='light'] .chat-upload-button,
+:root[data-appearance='light'] .chat-new-conversation-button,
+:root[data-appearance='light'] .approve-button,
+:root[data-appearance='light'] .reject-button,
+:root[data-appearance='light'] .agent-run-status,
+:root[data-appearance='light'] .cf-submit,
+:root[data-appearance='light'] .kiosk-start-button,
+:root[data-appearance='light'] .kiosk-send-button {
+  color: var(--co-accent-contrast);
+}
+
+:root[data-appearance='light'] .cf-submit:hover:not(:disabled),
+:root[data-appearance='light'] .kiosk-start-button:hover,
+:root[data-appearance='light'] .kiosk-send-button:hover:not(:disabled) {
+  background: var(--co-warning);
 }

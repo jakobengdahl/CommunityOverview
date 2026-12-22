@@ -1166,3 +1166,14 @@
   font-size: 0.75rem;
   opacity: 0.8;
 }
+
+:root[data-appearance='light'] .similar-nodes-warning,
+:root[data-appearance='light'] .delete-card {
+  background: var(--co-surface-control);
+}
+
+:root[data-appearance='light'] .skill-nodes-icon,
+:root[data-appearance='light'] .skill-nodes-label,
+:root[data-appearance='light'] .message-skill-tag {
+  color: var(--co-warning);
+}

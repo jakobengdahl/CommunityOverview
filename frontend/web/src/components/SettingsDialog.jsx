@@ -20,6 +20,7 @@ import NodeTypeStatsDialog from './NodeTypeStatsDialog';
 import MetamodelExplorerDialog from './MetamodelExplorerDialog';
 import MetamodelExplorerBoundary from './MetamodelExplorerBoundary';
 import { getBuildInfo } from '../buildInfo';
+import { useAppearanceContext } from '../utils/AppearanceProvider';
 import './SettingsDialog.css';
 
 const MAX_INLINE_TYPES = 3;
@@ -30,6 +31,7 @@ const MAX_INLINE_TYPES = 3;
  * Every choice applies and is saved at once. Opened from the session drawer.
  */
 function SettingsDialog({ stats, onExportGraph, onClose }) {
+  const [appearance, setAppearance] = useAppearanceContext();
   const { t, language, setLanguage, languageSwitchingEnabled } = useI18n();
   const {
     showMinimap,
@@ -107,6 +109,21 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
 
         <div className="settings-dialog-content">
           <div className="settings-dialog-section-title">{t('settings.appearance_section')}</div>
+          <div className="settings-dialog-field">
+            <label className="settings-dialog-field-label" htmlFor="settings-appearance">
+              {t('settings.color_scheme')}
+            </label>
+            <select
+              id="settings-appearance"
+              className="settings-dialog-field-input"
+              value={appearance}
+              onChange={(e) => setAppearance(e.target.value)}
+            >
+              <option value="dark">{t('settings.color_scheme_dark')}</option>
+              <option value="light">{t('settings.color_scheme_light')}</option>
+              <option value="device">{t('settings.color_scheme_device')}</option>
+            </select>
+          </div>
           <button
             type="button"
             role="switch"
