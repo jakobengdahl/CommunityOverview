@@ -40,6 +40,7 @@ from backend.service.mcp_widget import (
 )
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
 from backend.core.session_store import (
+    NEW_SESSION_EDGE_INTENSITY,
     AnnotationFieldConflict,
     AnnotationLimitReached,
     OpError,
@@ -2439,7 +2440,9 @@ def register_mcp_tools(
         node_count = 0
         dimmed_node_ids: list = []
         dimmed_edge_ids: list = []
-        edge_intensity = 1.0
+        # No stored document: an open browser's fresh canvas, drawn as a new
+        # session is.
+        edge_intensity = NEW_SESSION_EDGE_INTENSITY
         if session_manager is not None:
             session = session_manager.get_session(session_id)
             if session is not None:

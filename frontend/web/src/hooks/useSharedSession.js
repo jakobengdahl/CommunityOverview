@@ -104,7 +104,9 @@ export function useSharedSession({
       if (state.hidden_edge_ids?.length) setHiddenEdgeIds(state.hidden_edge_ids);
       if (state.dimmed_node_ids?.length) setDimmedNodeIds(state.dimmed_node_ids);
       if (state.dimmed_edge_ids?.length) setDimmedEdgeIds(state.dimmed_edge_ids);
-      if (typeof state.edge_intensity === 'number') setEdgeIntensity(state.edge_intensity);
+      // A session stored without an intensity keeps full strength, the look it
+      // was saved with; the cleared canvas's default is for new sessions.
+      setEdgeIntensity(typeof state.edge_intensity === 'number' ? state.edge_intensity : 1.0);
       const { groups, parentIds } = annotationsToGroups(state.annotations);
       if (groups.length) setPendingGroups({ groups, parentIds });
       const overlays = annotationsToOverlays(state.annotations);

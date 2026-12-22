@@ -60,6 +60,17 @@ The interface is dark, with flat panels outlined against the canvas, and keeps a
 16 px margin to the window edge. Text meets the WCAG 4.5:1 contrast level. An
 installation can set its own accent colour (see [THEMING.md](THEMING.md)).
 
+**Nodes and connections.** A node shows a block in its type's colour with the
+type's shape (a circle for actors, a shield for legislation, a triangle for risks
+and so on), then its name and one line of summary. The shape tells types apart
+without colour, and a screen reader reads the type with the name. The shape comes
+from the icon the profile sets for the type; with more types than shapes, two types
+share a shape and differ in colour. A shape configured for a node type, or one
+chosen under **Appearance**, replaces this look. Connections are drawn as quiet flat
+lines; selecting or pointing at a node draws its own connections at full strength.
+
+![Nodes and connections](images/nodes-and-connections.png)
+
 **Getting started guide.** The first time you open the app on an empty canvas, a
 short guide shows you around one thing at a time, in the same box as configured
 guides (see [Interactive guides](#7-interactive-guides)): what the graph is, the
@@ -1474,7 +1485,7 @@ The dialog starts with appearance. Every choice applies and is saved at once.
 |--------|--------|
 | **Show node preview popup** | Toggle the hover info popup that previews a node's details. Turn it off if the popup gets in the way. |
 | **Show minimap** | Toggle the minimap overlay in the bottom-right corner of the canvas |
-| **Edge intensity** | A slider setting the baseline visibility for every connection in this session. Dimmed connections (see [2.4](#24-right-click-context-menu)) always render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
+| **Edge intensity** | A slider setting the baseline visibility for every connection in this session. A new session starts at 40 %; a session saved before this setting existed keeps full strength. The connections of a selected or hovered node are always drawn at full strength, even dimmed ones. Otherwise, dimmed connections (see [2.4](#24-right-click-context-menu)) render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
 | **Assistant panel open** | Toggle the chat panel between expanded and collapsed. Your choice is remembered in the browser and used every time you return, overriding this deployment's configured startup default. Click **Reset to default** underneath to forget your choice and go back to that default. |
 | **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option explains that the setting is saved per signed-in user and that an administrator can enable sign-in, and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
 
@@ -1962,6 +1973,7 @@ Screenshots for this guide are saved to `docs/images/` in PNG format.
 | Filename | Status | What it shows |
 |----------|--------|---------------|
 | `ui-overview.png` | ✓ | Full app with graph, toolbar, search, and chat panel |
+| `nodes-and-connections.png` | pending | A few nodes of different types with quiet connections, one node selected with its own connections at full strength |
 | `toolbar.png` | ✓ | Left toolbar with node type icons |
 | `create-node.png` | ✓ | Create node dialog with fields filled in |
 | `create-edge.png` | ✓ | Canvas showing edge creation in progress |

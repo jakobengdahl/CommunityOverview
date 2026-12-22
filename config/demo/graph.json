@@ -1,0 +1,749 @@
+{
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "actor-harbour-city",
+      "type": "Actor",
+      "name": "Harbour City",
+      "description": "Fictional coastal municipality of about 60,000 people built around an old harbour. It hosts the flood early warning pilot and coordinates the region's emergency planning.",
+      "summary": "Municipality, hosts the pilot",
+      "tags": [
+        "municipality",
+        "example"
+      ],
+      "subtypes": [
+        "Municipality"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "actor-coastal-research-institute",
+      "type": "Actor",
+      "name": "Coastal Research Institute",
+      "description": "Fictional research institute that runs the region's tide gauges and builds the storm surge models the warning service relies on.",
+      "summary": "Models sea level and surge",
+      "tags": [
+        "research",
+        "example"
+      ],
+      "subtypes": [
+        "Research institute"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "actor-regional-water-authority",
+      "type": "Actor",
+      "name": "Regional Water Authority",
+      "description": "Fictional public body that owns and operates the drainage pumping stations and keeps the regional ground elevation model up to date.",
+      "summary": "Owns the pumping stations",
+      "tags": [
+        "water",
+        "example"
+      ],
+      "subtypes": [
+        "Agency"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "actor-island-municipalities",
+      "type": "Actor",
+      "name": "Island Municipalities",
+      "description": "Fictional group of three small island municipalities that share one crisis team and lead most of the community-led work.",
+      "summary": "One shared crisis team",
+      "tags": [
+        "municipality",
+        "community-led",
+        "example"
+      ],
+      "subtypes": [
+        "Association"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-flood-early-warning",
+      "type": "Initiative",
+      "name": "Flood early warning",
+      "description": "Pilot that combines live tide gauge readings, the ground elevation model and surge forecasts into street-level flood alerts sent to residents by text message.",
+      "summary": "Sensors, forecasts, alerts",
+      "tags": [
+        "warning",
+        "pilot"
+      ],
+      "subtypes": [
+        "Pilot"
+      ],
+      "metadata": {
+        "start_date": "2025-03-01",
+        "end_date": "2027-06-30"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-living-shorelines",
+      "type": "Initiative",
+      "name": "Living shorelines",
+      "description": "Restores reed belts along exposed shores so that they slow waves and hold back sediment as natural barriers, instead of building new sea walls.",
+      "summary": "Reed belts as barriers",
+      "tags": [
+        "nature-based",
+        "community-led"
+      ],
+      "subtypes": [
+        "Project"
+      ],
+      "metadata": {
+        "start_date": "2024-05-01",
+        "end_date": "2028-12-31"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-neighbour-response-teams",
+      "type": "Initiative",
+      "name": "Neighbour response teams",
+      "description": "Volunteers trained street by street to check on vulnerable neighbours, move sandbags and relay alerts when a storm is forecast.",
+      "summary": "Trained street by street",
+      "tags": [
+        "volunteers",
+        "community-led"
+      ],
+      "subtypes": [
+        "Programme"
+      ],
+      "metadata": {
+        "start_date": "2025-09-01"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-backup-power-pump-stations",
+      "type": "Initiative",
+      "name": "Backup power for pump stations",
+      "description": "Installs standby generators and remote monitoring at the six pumping stations that protect the lowest-lying districts.",
+      "summary": "Generators at six stations",
+      "tags": [
+        "infrastructure"
+      ],
+      "subtypes": [
+        "Project"
+      ],
+      "metadata": {
+        "start_date": "2026-02-01",
+        "end_date": "2027-10-31"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "capability-storm-surge-modelling",
+      "type": "Capability",
+      "name": "Storm surge modelling",
+      "description": "Ability to forecast water levels along the coast up to 48 hours ahead, from weather forecasts, tides and the shape of the sea bed.",
+      "summary": "Needed by three initiatives",
+      "tags": [
+        "forecasting"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "resource-evacuation-playbook",
+      "type": "Resource",
+      "name": "Evacuation playbook",
+      "description": "Step-by-step guide for neighbour response teams: who to check on first, where to go and how to pass on an alert. Published in four languages.",
+      "summary": "In four languages",
+      "tags": [
+        "guide",
+        "community-led"
+      ],
+      "subtypes": [
+        "Guide"
+      ],
+      "metadata": {
+        "identifier": "NRT-PB-2"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "legislation-coastal-flood-protection-act",
+      "type": "Legislation",
+      "name": "Coastal Flood Protection Act",
+      "description": "Fictional act requiring each coastal municipality to map flood risk and publish a flood risk management plan every six years.",
+      "summary": "Flood risk plans every six years",
+      "tags": [
+        "regulation"
+      ],
+      "subtypes": [
+        "Act"
+      ],
+      "metadata": {
+        "effective_date": "2019-01-01"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "theme-climate-adaptation",
+      "type": "Theme",
+      "name": "Climate adaptation",
+      "description": "Adjusting places, services and habits to a changing climate, here mainly to higher sea levels and stronger storms.",
+      "summary": "Cross-cutting theme",
+      "tags": [
+        "cross-cutting"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "theme-community-preparedness",
+      "type": "Theme",
+      "name": "Community preparedness",
+      "description": "Residents and local groups knowing what to do, and who to help, before official responders arrive.",
+      "summary": "Residents ready before the storm",
+      "tags": [
+        "cross-cutting",
+        "community-led"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "goal-no-surprises-by-2030",
+      "type": "Goal",
+      "name": "No surprises by 2030",
+      "description": "By 2030 every household in a flood-prone street gets at least six hours of warning before water reaches it.",
+      "summary": "Six hours of warning",
+      "tags": [
+        "warning"
+      ],
+      "subtypes": [],
+      "metadata": {
+        "target_date": "2030-12-31"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "event-november-storm-surge",
+      "type": "Event",
+      "name": "November storm surge",
+      "description": "Storm surge that flooded the harbour district and two island villages. Two pumping stations stopped when the power failed, which started the backup power work.",
+      "summary": "Harbour flooded, 14 November",
+      "tags": [
+        "storm"
+      ],
+      "subtypes": [
+        "Storm"
+      ],
+      "metadata": {
+        "start_date": "2025-11-14",
+        "end_date": "2025-11-15"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "event-spring-storm-exercise",
+      "type": "Event",
+      "name": "Spring storm exercise",
+      "description": "Joint exercise in which the response teams, the crisis team and the water authority play through a forecast surge from first alert to all clear.",
+      "summary": "Joint exercise, 18 April",
+      "tags": [
+        "exercise",
+        "community-led"
+      ],
+      "subtypes": [
+        "Exercise"
+      ],
+      "metadata": {
+        "start_date": "2027-04-18",
+        "end_date": "2027-04-18"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "data-tide-gauge-readings",
+      "type": "Data",
+      "name": "Tide gauge readings",
+      "description": "Water level readings from eleven tide gauges along the coast, published every ten minutes.",
+      "summary": "Updated every ten minutes",
+      "tags": [
+        "sensor",
+        "open-data"
+      ],
+      "subtypes": [
+        "Time series"
+      ],
+      "metadata": {
+        "identifier": "TG-REGION-10MIN"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "data-ground-elevation-model",
+      "type": "Data",
+      "name": "Ground elevation model",
+      "description": "Laser-scanned terrain model of the coastal zone on a one metre grid, surveyed in 2025.",
+      "summary": "One metre grid from 2025",
+      "tags": [
+        "geodata"
+      ],
+      "subtypes": [
+        "Raster"
+      ],
+      "metadata": {
+        "identifier": "DEM-1M-2025"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "risk-pump-station-failure",
+      "type": "Risk",
+      "name": "Pump station failure",
+      "description": "Most pumping stations have no backup power, so a power cut during a surge stops drainage exactly when it is needed.",
+      "summary": "No backup power",
+      "tags": [
+        "infrastructure"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "risk-alert-fatigue",
+      "type": "Risk",
+      "name": "Alert fatigue",
+      "description": "If alerts go out for surges that never arrive, residents start to ignore them.",
+      "summary": "Too many false alarms",
+      "tags": [
+        "warning"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "active-knowledge-collection-storm-experience",
+      "type": "ActiveKnowledgeCollection",
+      "name": "Storm experience survey",
+      "description": "Asks residents what happened on their street during the November storm surge. Answers become events, actors and risks that wait for review.",
+      "summary": "What residents saw in the November storm",
+      "tags": [
+        "survey"
+      ],
+      "metadata": {
+        "short_name": "storm-experience",
+        "introduction_text": "Tell us what happened on your street during the November storm surge. Your answers help the neighbour response teams prepare for the next one.",
+        "prompt": "Ask four questions, one at a time: What happened on your street? Who helped you? What was missing? Did you lose power? Turn what happened into an Event named from the answer, who helped into Actors connected to that event, and what was missing into Risks connected to it. Record a lost-power answer as a detail on the event.",
+        "link_results": true,
+        "node_type_permissions": {
+          "Event": {
+            "create": true
+          },
+          "Actor": {
+            "create": true
+          },
+          "Risk": {
+            "create": true
+          }
+        }
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "collection-response-storm-experience-0001",
+      "type": "CollectionResponse",
+      "name": "Storm experience survey — response 2026-11-20T18:04:00Z",
+      "description": "",
+      "summary": "",
+      "metadata": {
+        "collection_id": "active-knowledge-collection-storm-experience",
+        "collection_short_name": "storm-experience",
+        "submitted_at": "2026-11-20T18:04:00Z",
+        "respondent_label": null,
+        "form_title": null,
+        "answers": [
+          {
+            "field_id": "what_happened",
+            "label": "What happened on your street?",
+            "type": "text",
+            "value": "Water came over the quay and into the cellars on our side of the street."
+          },
+          {
+            "field_id": "who_helped",
+            "label": "Who helped you?",
+            "type": "text",
+            "value": "Two people from the sailing club brought a pump."
+          },
+          {
+            "field_id": "what_was_missing",
+            "label": "What was missing?",
+            "type": "text",
+            "value": "There were no sandbags anywhere nearby."
+          },
+          {
+            "field_id": "lost_power",
+            "label": "Did you lose power?",
+            "type": "boolean",
+            "value": true
+          }
+        ]
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-initiative-flood-early-warning-belongs-to-actor-harbour-city",
+      "source": "initiative-flood-early-warning",
+      "target": "actor-harbour-city",
+      "type": "BELONGS_TO",
+      "label": "Hosts the pilot",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-flood-early-warning-relates-to-actor-coastal-research-institute",
+      "source": "initiative-flood-early-warning",
+      "target": "actor-coastal-research-institute",
+      "type": "RELATES_TO",
+      "label": "Research partner",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-flood-early-warning-uses-data-tide-gauge-readings",
+      "source": "initiative-flood-early-warning",
+      "target": "data-tide-gauge-readings",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-flood-early-warning-uses-data-ground-elevation-model",
+      "source": "initiative-flood-early-warning",
+      "target": "data-ground-elevation-model",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-flood-early-warning-uses-capability-storm-surge-modelling",
+      "source": "initiative-flood-early-warning",
+      "target": "capability-storm-surge-modelling",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-flood-early-warning-aims-for-goal-no-surprises-by-2030",
+      "source": "initiative-flood-early-warning",
+      "target": "goal-no-surprises-by-2030",
+      "type": "AIMS_FOR",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-flood-early-warning-implements-legislation-coastal-flood-protection-act",
+      "source": "initiative-flood-early-warning",
+      "target": "legislation-coastal-flood-protection-act",
+      "type": "IMPLEMENTS",
+      "label": "Warning duty",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-flood-early-warning-relates-to-theme-climate-adaptation",
+      "source": "initiative-flood-early-warning",
+      "target": "theme-climate-adaptation",
+      "type": "RELATES_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-living-shorelines-belongs-to-actor-island-municipalities",
+      "source": "initiative-living-shorelines",
+      "target": "actor-island-municipalities",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-living-shorelines-relates-to-actor-regional-water-authority",
+      "source": "initiative-living-shorelines",
+      "target": "actor-regional-water-authority",
+      "type": "RELATES_TO",
+      "label": "Permits and drainage",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-living-shorelines-uses-capability-storm-surge-modelling",
+      "source": "initiative-living-shorelines",
+      "target": "capability-storm-surge-modelling",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-living-shorelines-aims-for-goal-no-surprises-by-2030",
+      "source": "initiative-living-shorelines",
+      "target": "goal-no-surprises-by-2030",
+      "type": "AIMS_FOR",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-living-shorelines-governed-by-legislation-coastal-flood-protection-act",
+      "source": "initiative-living-shorelines",
+      "target": "legislation-coastal-flood-protection-act",
+      "type": "GOVERNED_BY",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-living-shorelines-relates-to-theme-climate-adaptation",
+      "source": "initiative-living-shorelines",
+      "target": "theme-climate-adaptation",
+      "type": "RELATES_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-neighbour-response-teams-belongs-to-actor-island-municipalities",
+      "source": "initiative-neighbour-response-teams",
+      "target": "actor-island-municipalities",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-neighbour-response-teams-produces-resource-evacuation-playbook",
+      "source": "initiative-neighbour-response-teams",
+      "target": "resource-evacuation-playbook",
+      "type": "PRODUCES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-neighbour-response-teams-uses-capability-storm-surge-modelling",
+      "source": "initiative-neighbour-response-teams",
+      "target": "capability-storm-surge-modelling",
+      "type": "USES",
+      "label": "Forecast briefings",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-neighbour-response-teams-relates-to-theme-community-preparedness",
+      "source": "initiative-neighbour-response-teams",
+      "target": "theme-community-preparedness",
+      "type": "RELATES_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-neighbour-response-teams-mitigates-risk-alert-fatigue",
+      "source": "initiative-neighbour-response-teams",
+      "target": "risk-alert-fatigue",
+      "type": "MITIGATES",
+      "label": "Explain each alert in person",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-backup-power-pump-stations-belongs-to-actor-regional-water-authority",
+      "source": "initiative-backup-power-pump-stations",
+      "target": "actor-regional-water-authority",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-backup-power-pump-stations-mitigates-risk-pump-station-failure",
+      "source": "initiative-backup-power-pump-stations",
+      "target": "risk-pump-station-failure",
+      "type": "MITIGATES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-coastal-research-institute-produces-data-tide-gauge-readings",
+      "source": "actor-coastal-research-institute",
+      "target": "data-tide-gauge-readings",
+      "type": "PRODUCES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-coastal-research-institute-produces-capability-storm-surge-modelling",
+      "source": "actor-coastal-research-institute",
+      "target": "capability-storm-surge-modelling",
+      "type": "PRODUCES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-regional-water-authority-produces-data-ground-elevation-model",
+      "source": "actor-regional-water-authority",
+      "target": "data-ground-elevation-model",
+      "type": "PRODUCES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-harbour-city-aims-for-goal-no-surprises-by-2030",
+      "source": "actor-harbour-city",
+      "target": "goal-no-surprises-by-2030",
+      "type": "AIMS_FOR",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-island-municipalities-relates-to-actor-harbour-city",
+      "source": "actor-island-municipalities",
+      "target": "actor-harbour-city",
+      "type": "RELATES_TO",
+      "label": "Mutual aid agreement",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-pump-station-failure-threatens-goal-no-surprises-by-2030",
+      "source": "risk-pump-station-failure",
+      "target": "goal-no-surprises-by-2030",
+      "type": "THREATENS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-pump-station-failure-relates-to-actor-regional-water-authority",
+      "source": "risk-pump-station-failure",
+      "target": "actor-regional-water-authority",
+      "type": "RELATES_TO",
+      "label": "Owner of the stations",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-pump-station-failure-relates-to-event-november-storm-surge",
+      "source": "risk-pump-station-failure",
+      "target": "event-november-storm-surge",
+      "type": "RELATES_TO",
+      "label": "Two stations stopped",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-alert-fatigue-threatens-initiative-flood-early-warning",
+      "source": "risk-alert-fatigue",
+      "target": "initiative-flood-early-warning",
+      "type": "THREATENS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-event-november-storm-surge-relates-to-actor-harbour-city",
+      "source": "event-november-storm-surge",
+      "target": "actor-harbour-city",
+      "type": "RELATES_TO",
+      "label": "Harbour district flooded",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-event-spring-storm-exercise-part-of-initiative-neighbour-response-teams",
+      "source": "event-spring-storm-exercise",
+      "target": "initiative-neighbour-response-teams",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-event-spring-storm-exercise-relates-to-actor-regional-water-authority",
+      "source": "event-spring-storm-exercise",
+      "target": "actor-regional-water-authority",
+      "type": "RELATES_TO",
+      "label": "Takes part",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-theme-community-preparedness-part-of-theme-climate-adaptation",
+      "source": "theme-community-preparedness",
+      "target": "theme-climate-adaptation",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-active-knowledge-collection-storm-experience-relates-to-event-november-storm-surge",
+      "source": "active-knowledge-collection-storm-experience",
+      "target": "event-november-storm-surge",
+      "type": "RELATES_TO",
+      "label": "Asks about",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-collection-response-storm-experience-0001-relates-to-active-knowledge-collection-storm-experience",
+      "source": "collection-response-storm-experience-0001",
+      "target": "active-knowledge-collection-storm-experience",
+      "type": "RELATES_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    }
+  ]
+}

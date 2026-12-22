@@ -12,12 +12,28 @@ import {
   TOOLTIP_DELAY_MS,
   tooltipPlacement,
 } from '../utils/tooltipPlacement';
+import { NODE_TYPE_GLYPHS, nodeTypeGlyph } from '../utils/nodeTypeGlyphs';
 import './CustomNode.css';
 
 const BAND_TEXT_OUTSIDE = Object.freeze({
   color: 'var(--graph-card-text-primary)',
   background: 'var(--graph-card-surface)',
 });
+// One element per glyph, shared by every node that shows it.
+const GLYPH_ICONS = Object.fromEntries(
+  Object.entries(NODE_TYPE_GLYPHS).map(([name, d]) => [
+    name,
+    <svg
+      key={name}
+      className="graph-node-glyph"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={d} />
+    </svg>,
+  ])
+);
 const JUSTIFY = { top: 'flex-start', middle: 'safe center', centre: 'safe center' };
 const ALIGN = { left: 'flex-start', centre: 'center', right: 'flex-end' };
 
@@ -130,6 +146,8 @@ function shapeLayers(geometry, bandPath, color, outline, remoteColor, focused, m
  * - summary: Short description (optional)
  * - nodeType: Type of node (Actor, Initiative, etc.)
  * - color: Node color
+ * - typeGlyph: name of the glyph its type shows (utils/nodeTypeGlyphs.js);
+ *   absent picks one from nodeType
  * - isHighlighted: Whether node is highlighted
  * - isDimmed: Session-local focus (task-session-focus-dimming-controls) —
  *   the node stays on the canvas but renders at reduced prominence; a
@@ -443,15 +461,17 @@ function CustomNode({ data, id, selected }) {
     );
   }
 
+  const typeGlyph = NODE_TYPE_GLYPHS[data.typeGlyph]
+    ? data.typeGlyph
+    : nodeTypeGlyph(data.nodeType);
   return (
     <div
       ref={nodeRef}
       className={`graph-custom-node ${data.isHighlighted ? 'highlighted' : ''} ${selected ? 'selected' : ''} ${data.markColor ? 'marked' : ''} ${isSkill ? 'skill-node' : ''} ${remote ? 'remote-selected' : ''} ${data.isDimmed ? 'dimmed' : ''} ${staged ? `staged staged-${staged}` : ''}`}
       style={{
-        borderColor: data.markColor || data.color,
-        boxShadow: data.markColor
-          ? `0 0 0 2px ${data.markColor}66, 0 2px 8px var(--co-shade-30, rgba(0,0,0,0.3))`
-          : undefined,
+        '--graph-node-type-color': data.color,
+        // A mark recolours the outline in both themes (CustomNode.css).
+        ...(data.markColor && { '--graph-node-outline': data.markColor }),
         outline: remote ? `2px solid ${remote.color}` : undefined,
         outlineOffset: remote ? '2px' : undefined,
       }}
@@ -461,13 +481,18 @@ function CustomNode({ data, id, selected }) {
 
       {stateOverlays}
 
-      <div className="graph-node-header" style={{ backgroundColor: data.color }}>
-        {skillBadge}
-        <span className="graph-node-type">{data.nodeType}</span>
+      {/* The glyph carries the type without colour; the name is read out
+          with the node's own text. */}
+      <div className="graph-node-type-block" title={data.nodeType} data-glyph={typeGlyph}>
+        {GLYPH_ICONS[typeGlyph]}
       </div>
 
       <div className="graph-node-content">
-        <div className="graph-node-label">{data.label}</div>
+        <span className="graph-node-type-name">{data.nodeType}</span>
+        <div className="graph-node-label">
+          {skillBadge}
+          {data.label}
+        </div>
         {data.summary && <div className="graph-node-summary">{data.summary}</div>}
       </div>
 
