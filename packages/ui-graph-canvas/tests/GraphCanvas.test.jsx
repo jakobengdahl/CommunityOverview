@@ -500,6 +500,35 @@ describe('GraphCanvas', () => {
       /:where\(:root\[data-appearance='light'\]\) \.graph-canvas-container \{([^}]*)\}/
     )[1];
     themes[2] = resolveTokens(explicit, palette);
+    // Status controls must not inherit a deployment's accent foreground.
+    const statusRule = original.match(
+      /:root\[data-appearance='light'\] \.graph-annotation-context-menu \.context-menu-delete:hover,\s*:root\[data-appearance='light'\] \.graph-group-context-menu \.context-menu-delete:hover,\s*:root\[data-appearance='light'\] \.graph-edit-button \{([^}]*)\}/
+    )[1];
+    const statusColors = [
+      [
+        'NoteNode.css',
+        /\.graph-annotation-context-menu \.context-menu-delete:hover \{([^}]*)\}/,
+        'background',
+      ],
+      [
+        'GroupNode.css',
+        /\.graph-group-context-menu \.context-menu-delete:hover \{([^}]*)\}/,
+        'background',
+      ],
+      ['CustomNode.css', /\.graph-edit-button \{([^}]*)\}/, 'background-color'],
+      ['CustomNode.css', /\.graph-edit-button:hover \{([^}]*)\}/, 'background-color'],
+    ];
+    for (const colors of [new Map(), new Map([...palette, ['--co-accent-contrast', '#000000']])]) {
+      const foreground = value(resolveTokens(statusRule, colors), 'color');
+      for (const [file, selector, property] of statusColors) {
+        const source = readFileSync(
+          new NodeURL(`../src/components/${file}`, import.meta.url),
+          'utf8'
+        );
+        const background = value(resolveTokens(source.match(selector)[1], colors), property);
+        expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
     for (const body of themes) {
       const canvas = value(body, 'background');
       expect(value(body, '--graph-edge-label-bg')).toBe(canvas);

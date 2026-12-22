@@ -1328,5 +1328,5 @@ body.graph-suppress-selection * {
 :root[data-appearance='light'] .graph-annotation-context-menu .context-menu-delete:hover,
 :root[data-appearance='light'] .graph-group-context-menu .context-menu-delete:hover,
 :root[data-appearance='light'] .graph-edit-button {
-  color: var(--co-accent-contrast, #2c0611);
+  color: var(--co-status-contrast, #0b2422);
 }
