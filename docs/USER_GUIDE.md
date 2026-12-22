@@ -64,8 +64,10 @@ installation can set its own accent colour (see [THEMING.md](THEMING.md)).
 short guide shows you around one thing at a time, in the same box as configured
 guides (see [Interactive guides](#7-interactive-guides)): what the graph is, the
 assistant, search, a node (it points at the first node on the canvas once there
-is one), the toolbox and what a session is. It stays while you add your first
-nodes. Without an assistant, the assistant step is left out. **Skip** or
+is one), the toolbox and what a session is. Once you press **Next**, it stays
+while you add your first nodes; nodes that appear before that (yours, or a shared
+link or restored session loading) hide it. Without an assistant, the assistant
+step is left out. **Skip** or
 **Escape** closes it at any step; your browser remembers that. Reopen it any time
 from **Getting started** in the session menu (☰). An installation can turn the
 guide off (see [PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
