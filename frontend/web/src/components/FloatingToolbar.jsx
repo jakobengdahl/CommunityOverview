@@ -395,6 +395,8 @@ function FloatingToolbar({
             // desktop's unchanged drag-to-canvas path (App.jsx's onDropCreateNode).
             const isDraggable = nodeType !== 'SavedView' && !isCoarsePointer;
             const label = getTooltipLabel(nodeType);
+            const typeLabel = getTypeLabel(schema, nodeType, language);
+            const { labelParams } = getToolbarItemKeys(schema, nodeType, language);
 
             return (
               <button
@@ -426,7 +428,9 @@ function FloatingToolbar({
                   (@media (hover: none) or .app.is-touch) instead of relying on
                   the hover-only portal tooltip below. */}
                 <span className="floating-toolbar-item-label">
-                  {getTypeLabel(schema, nodeType, language)}
+                  {schema?.node_types?.[nodeType]?.labels?.[language] || labelParams
+                    ? typeLabel
+                    : label}
                 </span>
               </button>
             );
