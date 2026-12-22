@@ -12,35 +12,46 @@ for the text colour on a raised surface, not for a particular grey.
 
 | Group | Tokens | Used for |
 |---|---|---|
-| Surfaces | `--co-surface-app`, `-raised`, `-menu`, `-control`, `-button`, `-button-hover`, `-hover`; `--co-scrim`, `--co-scrim-sheet` | Page, dialogs and sheets, menus, inputs, secondary buttons, hover overlays, modal backdrops |
-| Text | `--co-text-strong`, `--co-text`, `-soft`, `-subtle`, `-muted`, `-faint`, `-disabled` | From headings down to disabled labels |
-| Lines | `--co-border`, `--co-border-strong`, `--co-handle` | Dividers and outlines, the sheet grab handle |
+| Surfaces | `--co-surface-app`, `-raised`, `-menu`, `-floating`, `-floating-strong`, `-drawer`, `-drawer-strong`, `-popover`, `-popover-strong`, `-dropdown`, `-dropdown-soft`, `-control`, `-button`, `-button-hover`, `-hover`; `--co-scrim`, `--co-scrim-sheet` | Page, dialogs and sheets, menus, the translucent floating bars, drawers and popovers, inputs, secondary buttons, hover overlays, modal backdrops |
+| Text | `--co-text-strong`, `-bright`, `--co-text`, `-soft`, `-subtle`, `-muted`, `-dim`, `-faint`, `-disabled`, `-base`, `-on-color`, `-on-bright` | From headings down to disabled labels; the base text of the page; text on a status or type colour and on a bright background |
+| Lines | `--co-border`, `--co-border-subtle`, `--co-border-strong`, `--co-handle`, `--co-scrollbar` | Dividers and outlines, the sheet grab handle, scrollbar thumbs |
 | Accent | `--co-accent`, `--co-accent-hover`, `--co-accent-contrast` | Primary buttons, focus rings, selection; text on an accent background |
-| Status | `--co-danger`, `--co-danger-hover`, `--co-danger-soft`, `--co-warning`, `--co-success` | Destructive actions, warnings, success states |
+| Status | `--co-danger`, `--co-danger-hover`, `--co-danger-soft`, `--co-warning`, `--co-success`, and tints such as `--co-danger-a10` or `--co-warning-a30` | Destructive actions, warnings, success states; `-aNN` is the colour at NN % opacity |
+| Session layer | `--co-staged`, `--co-staged-surface`, `--co-staged-text` | The dashed outline, badge and notice of work kept in the session |
+| Overlays | `--co-tint-NN`, `--co-shade-NN` | White and black at NN % opacity: quiet highlights, shadow colours |
+| Light scheme | `--co-light-surface-app`, `--co-light-text` | The page background and base text under a light system colour scheme |
+| Palette | `--co-<hue>-<lightness>`, such as `--co-slate-23` or `--co-red-75-a12` | One-off colours of single components, named by hue and HSL lightness in percent (`-aNN`: opacity; a `b` suffix tells two colours of the same name apart) |
 | Shape | `--co-radius-sm` … `--co-radius-xl` | 4, 6, 8 and 12 px corners |
 | Elevation | `--co-shadow-dialog`, `--co-shadow-sheet`, `--co-shadow-menu` | Shadows of dialogs, bottom sheets and menus |
 | Spacing | `--co-space-1` … `--co-space-6` | A 4 px-based scale, from 4 to 24 px |
 | Type | `--co-font-family`, `--co-font-size-sm`, `-md`, `-lg` | The UI font stack, 12, 14 and 16 px |
 
-Accent backgrounds, borders, focus rings and translucent tints are on tokens
-throughout the web UI stylesheets and inline styles; tints are written as
-`color-mix(in srgb, var(--co-accent) N%, transparent)`. Every text on an accent
-background uses `--co-accent-contrast`. The lighter accent-family shades used
-for some text and borders (such as `#8b93ff` or `#aab4ff`) are still literals,
-so they keep the default hue under a configured accent. Text on other coloured
-backgrounds, such as danger buttons or the create button in a node type's own
-colour, stays white. Surfaces, text, lines, status colours, radii and shadows
-are on tokens in the shared chrome: the confirm, input, create-node and
-edit-node dialogs, the bottom sheet and the session context menu, and the
-new-session dialog apart from its option cards. The rest of the stylesheets
-still use literal values. The spacing and type tokens are declared for new and
-migrated styles; existing layout still uses literal sizes.
+Every colour in the `frontend/web` stylesheets and inline styles comes from a
+token. Accent tints are written as
+`color-mix(in srgb, var(--co-accent) N%, transparent)`, and every text on an
+accent background uses `--co-accent-contrast`. The lighter accent-family
+shades used for some text and borders (such as `--co-indigo-77`, `#8b93ff`)
+are palette tokens of their own, so they keep the default hue under a
+configured accent. A value used by several components in the same role has a
+semantic token; the palette tokens hold the remaining one-off values, and a
+new palette can fold them into the semantic ones. Radii and shadows are on
+tokens in the shared chrome. The spacing and type tokens are declared for new
+and migrated styles; existing layout still uses literal sizes.
+
+`npm run check:colors` (`scripts/check_literal_colors.mjs`, run in the
+`Frontend lint` CI job) fails on a literal colour (hex, `rgb()`, `hsl()` and
+related functions, or a CSS colour name) in `frontend/web/index.html` or any
+stylesheet or script under `frontend/web/src`, test files apart. Its
+`EXCEPTIONS` list names the few colours that cannot be a token, each with its
+reason: the `theme-color` meta tag, node type fallback colours (data, also
+used in SVG `fill` attributes, which do not resolve `var()`), and the default
+value of a colour input.
 
 The graph canvas package (`packages/ui-graph-canvas`) and the embeddable
 widget do not read these tokens.
 
 When adding or changing styles in `frontend/web`, use a token where one fits
-and add one to `tokens.css` when a value recurs.
+and add one to `tokens.css` when none has the value.
 
 ## Per-deployment overrides
 
@@ -78,6 +89,4 @@ light accent does not. It colours only text on an accent background.
 The UI is designed as a dark appearance. Under a light system colour scheme,
 `index.css` and the graph canvas package switch a few base colours (the page
 background and base text, some canvas elements), but dialogs, panels and menus
-stay dark. A full light appearance needs the rest of the stylesheets on tokens
-first, or the parts still using literal values would stay dark next to light
-ones.
+stay dark. The canvas package and the widget do not read the tokens yet.

@@ -200,7 +200,9 @@ function EditEdgeDialog({ edge, nodes, onClose, onSave, onDelete }) {
             <form onSubmit={handleSubmit}>
               <div className="form-group">
                 <label>{t('edit_edge.connection')}</label>
-                <div style={{ color: '#aaa', fontSize: '0.9rem', padding: '8px 0' }}>
+                <div
+                  style={{ color: 'var(--co-text-muted)', fontSize: '0.9rem', padding: '8px 0' }}
+                >
                   {sourceName} &rarr; {targetName}
                 </div>
               </div>
@@ -316,7 +318,11 @@ function EditEdgeDialog({ edge, nodes, onClose, onSave, onDelete }) {
                   <button
                     type="button"
                     className="secondary"
-                    style={{ color: '#ef4444', borderColor: '#ef4444', marginRight: 'auto' }}
+                    style={{
+                      color: 'var(--co-danger)',
+                      borderColor: 'var(--co-danger)',
+                      marginRight: 'auto',
+                    }}
                     onClick={handleDelete}
                   >
                     {t('context_menu.delete')}

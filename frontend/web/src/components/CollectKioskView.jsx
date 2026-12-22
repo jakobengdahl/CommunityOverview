@@ -285,14 +285,18 @@ function CollectKioskView({ shortName }) {
     return (
       <div className="kiosk-root">
         <div className="kiosk-error-card">
-          <FunnelFill size={36} style={{ color: '#F59E0B', marginBottom: '1rem' }} />
+          <FunnelFill size={36} style={{ color: 'var(--co-warning)', marginBottom: '1rem' }} />
           <h2>Collection not found</h2>
-          <p style={{ color: '#888' }}>
-            The collection <strong style={{ color: '#ccc' }}>{shortName}</strong> does not exist or
-            has been removed.
+          <p style={{ color: 'var(--co-text-faint)' }}>
+            The collection <strong style={{ color: 'var(--co-text-soft)' }}>{shortName}</strong>{' '}
+            does not exist or has been removed.
           </p>
           {error && (
-            <p style={{ color: '#666', fontSize: '0.85rem', marginTop: '0.5rem' }}>{error}</p>
+            <p
+              style={{ color: 'var(--co-text-disabled)', fontSize: '0.85rem', marginTop: '0.5rem' }}
+            >
+              {error}
+            </p>
           )}
         </div>
       </div>
@@ -306,7 +310,7 @@ function CollectKioskView({ shortName }) {
         <div className="kiosk-intro-overlay">
           <div className="kiosk-intro-card">
             <div className="kiosk-intro-icon">
-              <FunnelFill size={28} style={{ color: '#F59E0B' }} />
+              <FunnelFill size={28} style={{ color: 'var(--co-warning)' }} />
             </div>
             <h1 className="kiosk-intro-title">{config.name || 'Knowledge Collection'}</h1>
 
@@ -319,7 +323,7 @@ function CollectKioskView({ shortName }) {
                 ))}
               </div>
             ) : (
-              <p className="kiosk-intro-text" style={{ color: '#888' }}>
+              <p className="kiosk-intro-text" style={{ color: 'var(--co-text-faint)' }}>
                 You are about to start a guided data collection session. An AI assistant will help
                 you enter the relevant information.
               </p>
@@ -341,7 +345,7 @@ function CollectKioskView({ shortName }) {
       {/* Header */}
       <div className="kiosk-header">
         <div className="kiosk-header-left">
-          <FunnelFill size={18} style={{ color: '#F59E0B' }} />
+          <FunnelFill size={18} style={{ color: 'var(--co-warning)' }} />
           <span className="kiosk-header-title">{config.name || 'Knowledge Collection'}</span>
         </div>
         <div className="kiosk-header-right">

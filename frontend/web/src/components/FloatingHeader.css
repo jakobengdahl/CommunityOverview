@@ -42,12 +42,12 @@
   align-items: center;
   gap: 8px;
   padding: 8px 16px 8px 12px;
-  background: rgba(26, 26, 26, 0.92);
+  background: var(--co-surface-floating);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid #333;
+  border: 1px solid var(--co-border-subtle);
   border-radius: 10px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 20px var(--co-shade-40);
   min-width: 0;
   box-sizing: border-box;
 }
@@ -55,7 +55,7 @@
 .floating-header-hamburger {
   background: transparent;
   border: none;
-  color: #ccc;
+  color: var(--co-text-soft);
   cursor: pointer;
   padding: 4px;
   display: flex;
@@ -68,14 +68,14 @@
 }
 
 .floating-header-hamburger:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: var(--co-surface-hover);
+  color: var(--co-text-strong);
 }
 
 .floating-header-title {
   font-size: 0.95rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--co-text-strong);
   white-space: nowrap;
   user-select: none;
   overflow: hidden;
@@ -86,9 +86,9 @@
   font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Courier New', monospace;
   font-size: 0.72rem;
   letter-spacing: 0.04em;
-  color: #888;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid #333;
+  color: var(--co-text-faint);
+  background: var(--co-tint-6);
+  border: 1px solid var(--co-border-subtle);
   border-radius: 4px;
   padding: 2px 6px;
   user-select: all;
@@ -140,15 +140,15 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 2px solid #1a1a1a;
+  border: 2px solid var(--co-gray-10);
   margin-left: -6px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 0.62rem;
   font-weight: 700;
-  color: #fff;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
+  color: var(--co-text-strong);
+  text-shadow: 0 1px 1px var(--co-shade-40);
   user-select: none;
   cursor: default;
 }
@@ -158,14 +158,14 @@
 }
 
 .floating-header-presence-dot.is-self {
-  border-color: #fff;
+  border-color: var(--co-gray-100);
 }
 
 .floating-header-presence-more {
   margin-left: 4px;
   font-size: 0.7rem;
   font-weight: 600;
-  color: #aaa;
+  color: var(--co-text-muted);
   user-select: none;
   cursor: default;
 }
@@ -176,7 +176,7 @@
 .floating-header-clear {
   background: transparent;
   border: none;
-  color: #555;
+  color: var(--co-gray-33);
   cursor: pointer;
   padding: 4px;
   display: flex;
@@ -190,33 +190,33 @@
 }
 
 .floating-header-summon {
-  color: #8b93ff;
+  color: var(--co-indigo-77);
 }
 
 .floating-header-summon:hover {
   background: color-mix(in srgb, var(--co-accent) 15%, transparent);
-  color: #b3b8ff;
+  color: var(--co-indigo-85);
 }
 
 .floating-header-present:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ddd;
+  background: var(--co-tint-8);
+  color: var(--co-text);
 }
 
 /* A labelled, outlined button: the bare icon went unnoticed by new users. */
 .floating-header-copy-link {
   gap: 4px;
   padding: 3px 8px;
-  border: 1px solid #444;
-  color: #ccc;
+  border: 1px solid var(--co-border);
+  color: var(--co-text-soft);
   font: inherit;
   font-size: 0.8rem;
   white-space: nowrap;
 }
 
 .floating-header-copy-link:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: var(--co-surface-hover);
+  color: var(--co-text-strong);
 }
 
 /* After the base rule: same specificity, so source order decides. */
@@ -260,17 +260,17 @@
   transform: translateX(-50%);
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(26, 26, 26, 0.92);
-  border: 1px solid #333;
-  color: #fff;
+  background: var(--co-surface-floating);
+  border: 1px solid var(--co-border-subtle);
+  color: var(--co-text-strong);
   font-size: 0.75rem;
   white-space: nowrap;
   pointer-events: none;
 }
 
 .floating-header-clear:hover {
-  background: rgba(229, 115, 115, 0.15);
-  color: #e57373;
+  background: var(--co-red-67-a15);
+  color: var(--co-red-67);
 }
 
 /* Touch targets: an invisible ::after overlay extends the hit area to
@@ -320,7 +320,7 @@
 }
 .floating-header-bar.is-staged,
 .mobile-shell-topbar.is-staged {
-  border: 1px dashed #f0b429;
+  border: 1px dashed var(--co-staged);
 }
 .floating-header {
   z-index: 101;

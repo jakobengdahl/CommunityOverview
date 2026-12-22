@@ -4,7 +4,7 @@
   font-weight: 400;
 
   color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
+  color: var(--co-text-base);
   background-color: var(--co-surface-app);
 
   font-synthesis: none;
@@ -39,7 +39,7 @@ textarea {
 
 @media (prefers-color-scheme: light) {
   :root {
-    color: #213547;
-    background-color: #ffffff;
+    color: var(--co-light-text);
+    background-color: var(--co-light-surface-app);
   }
 }

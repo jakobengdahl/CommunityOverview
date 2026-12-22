@@ -4,7 +4,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--co-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -22,15 +22,15 @@
 }
 
 .nts-dialog {
-  background: #2a2a2a;
-  border: 1px solid #444;
+  background: var(--co-surface-raised);
+  border: 1px solid var(--co-border);
   border-radius: 12px;
   width: 520px;
   max-width: 90vw;
   max-height: 70vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 32px var(--co-shade-50);
   animation: ntsDialogIn 0.2s ease;
   outline: none;
 }
@@ -51,20 +51,20 @@
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
-  border-bottom: 1px solid #444;
+  border-bottom: 1px solid var(--co-border);
   flex-shrink: 0;
 }
 
 .nts-dialog-title {
   font-size: 0.95rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--co-text-strong);
 }
 
 .nts-dialog-close {
   background: transparent;
   border: none;
-  color: #888;
+  color: var(--co-text-faint);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -76,8 +76,8 @@
 }
 
 .nts-dialog-close:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.1);
+  color: var(--co-text-strong);
+  background: var(--co-surface-hover);
 }
 
 .nts-dialog-body {
@@ -92,7 +92,7 @@
   gap: 10px;
   padding: 6px 0;
   font-size: 0.85rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--co-tint-5);
 }
 
 .nts-dialog-row:last-child {
@@ -100,7 +100,7 @@
 }
 
 .nts-dialog-section-title {
-  color: #f3f3f3;
+  color: var(--co-gray-95);
   font-size: 0.78rem;
   font-weight: 600;
   margin: 8px 0 6px;
@@ -118,12 +118,12 @@
 }
 
 .nts-dialog-type {
-  color: #ccc;
+  color: var(--co-text-soft);
   flex: 1;
 }
 
 .nts-dialog-count {
-  color: #888;
+  color: var(--co-text-faint);
   font-weight: 500;
   font-size: 0.82rem;
 }
@@ -134,18 +134,18 @@
   gap: 6px 12px;
   padding: 8px 0;
   font-size: 0.82rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--co-tint-5);
 }
 
 .nts-dialog-rule {
-  color: #aaa;
+  color: var(--co-text-muted);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .nts-dialog-description {
   grid-column: 1 / -1;
-  color: #888;
+  color: var(--co-text-faint);
   line-height: 1.35;
 }
 
@@ -153,7 +153,7 @@
   display: flex;
   justify-content: flex-end;
   padding: 12px 16px;
-  border-top: 1px solid #444;
+  border-top: 1px solid var(--co-border);
   flex-shrink: 0;
 }
 

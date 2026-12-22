@@ -1,9 +1,9 @@
 .collection-form {
   margin-top: 0.6rem;
   padding: 0.85rem 0.95rem;
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  border: 1px solid var(--co-warning-a35);
   border-radius: 10px;
-  background: rgba(245, 158, 11, 0.06);
+  background: var(--co-warning-a6);
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -36,7 +36,7 @@
 }
 
 .cf-required {
-  color: #ef4444;
+  color: var(--co-danger);
 }
 
 .cf-input {
@@ -44,8 +44,8 @@
   box-sizing: border-box;
   padding: 0.4rem 0.55rem;
   border-radius: 6px;
-  border: 1px solid rgba(128, 128, 128, 0.4);
-  background: rgba(0, 0, 0, 0.15);
+  border: 1px solid var(--co-gray-50-a40);
+  background: var(--co-shade-15);
   color: inherit;
   font-size: 0.88rem;
   font-family: inherit;
@@ -74,7 +74,7 @@
 }
 
 .cf-option input {
-  accent-color: #f59e0b;
+  accent-color: var(--co-warning);
   width: 1rem;
   height: 1rem;
   cursor: pointer;
@@ -89,7 +89,7 @@
 
 .cf-slider {
   flex: 1;
-  accent-color: #f59e0b;
+  accent-color: var(--co-warning);
   cursor: pointer;
 }
 
@@ -103,7 +103,7 @@
 
 .cf-error {
   font-size: 0.8rem;
-  color: #ef4444;
+  color: var(--co-danger);
 }
 
 .cf-submit {
@@ -111,8 +111,8 @@
   padding: 0.45rem 1.1rem;
   border: none;
   border-radius: 6px;
-  background: #f59e0b;
-  color: #1a1a1a;
+  background: var(--co-warning);
+  color: var(--co-gray-10);
   font-weight: 600;
   font-size: 0.86rem;
   cursor: pointer;
@@ -122,7 +122,7 @@
 }
 
 .cf-submit:hover:not(:disabled) {
-  background: #d97706;
+  background: var(--co-orange-44);
 }
 
 .cf-submit:disabled {

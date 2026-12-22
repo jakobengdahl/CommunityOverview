@@ -8,11 +8,11 @@
   z-index: 300;
   display: flex;
   flex-direction: column;
-  background: rgba(26, 26, 26, 0.97);
+  background: var(--co-surface-drawer);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-left: 1px solid #333;
-  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.4);
+  border-left: 1px solid var(--co-border-subtle);
+  box-shadow: -4px 0 24px var(--co-shade-40);
   transform: translateX(100%);
   transition: transform 0.2s ease-out;
   visibility: hidden;
@@ -34,7 +34,7 @@
 .activity-drawer-scrim {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--co-scrim-sheet);
   z-index: 290;
   opacity: 0;
   pointer-events: none;
@@ -58,7 +58,7 @@
   align-items: center;
   gap: 8px;
   padding: 14px 12px 14px 16px;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--co-border-subtle);
   flex-shrink: 0;
 }
 
@@ -70,7 +70,7 @@
 .activity-drawer-title {
   font-size: 0.95rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--co-text-strong);
   flex: 1;
   white-space: nowrap;
   user-select: none;
@@ -80,7 +80,7 @@
 .activity-drawer-close {
   background: transparent;
   border: none;
-  color: #ccc;
+  color: var(--co-text-soft);
   cursor: pointer;
   padding: 4px;
   display: flex;
@@ -94,8 +94,8 @@
 
 .activity-drawer-refresh:hover:not(:disabled),
 .activity-drawer-close:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: var(--co-surface-hover);
+  color: var(--co-text-strong);
 }
 
 .activity-drawer-refresh:disabled {
@@ -123,19 +123,19 @@
   flex-direction: column;
   gap: 10px;
   scrollbar-width: thin;
-  scrollbar-color: #555 transparent;
+  scrollbar-color: var(--co-scrollbar) transparent;
 }
 
 .activity-drawer-empty,
 .activity-drawer-loading {
-  color: #666;
+  color: var(--co-text-disabled);
   font-size: 0.82rem;
   font-style: italic;
   padding: 10px 4px;
 }
 
 .activity-drawer-error {
-  color: #e06c6c;
+  color: var(--co-danger-soft);
   font-size: 0.82rem;
   padding: 10px 4px;
 }
@@ -144,10 +144,10 @@
   align-self: center;
   margin-top: 4px;
   padding: 7px 16px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid #444;
+  background: var(--co-tint-6);
+  border: 1px solid var(--co-border);
   border-radius: 6px;
-  color: #ddd;
+  color: var(--co-text);
   font-size: 0.82rem;
   cursor: pointer;
   transition:
@@ -156,7 +156,7 @@
 }
 
 .activity-drawer-load-more:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--co-tint-12);
   border-color: var(--co-accent);
 }
 
@@ -169,7 +169,7 @@
   display: flex;
   gap: 4px;
   padding: 8px 12px 0;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--co-border-subtle);
   flex-shrink: 0;
 }
 
@@ -178,7 +178,7 @@
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
-  color: #999;
+  color: var(--co-text-dim);
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
@@ -188,21 +188,21 @@
 }
 
 .activity-drawer-tab:hover {
-  color: #ddd;
+  color: var(--co-text);
 }
 
 .activity-drawer-tab.active {
-  color: #fff;
+  color: var(--co-text-strong);
   border-bottom-color: var(--co-accent);
 }
 
 .session-activity-undo-last {
   align-self: flex-start;
   padding: 6px 12px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid #444;
+  background: var(--co-tint-6);
+  border: 1px solid var(--co-border);
   border-radius: 6px;
-  color: #ddd;
+  color: var(--co-text);
   font-size: 0.8rem;
   cursor: pointer;
   transition:
@@ -211,7 +211,7 @@
 }
 
 .session-activity-undo-last:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--co-tint-12);
   border-color: var(--co-accent);
 }
 
@@ -227,13 +227,13 @@
 }
 
 .session-activity-notice--success {
-  background: rgba(76, 175, 80, 0.14);
-  color: #9fd99f;
+  background: var(--co-green-49-a14);
+  color: var(--co-green-74);
 }
 
 .session-activity-notice--error {
-  background: rgba(224, 108, 108, 0.14);
-  color: #e79b9b;
+  background: var(--co-danger-soft-a14);
+  color: var(--co-red-76);
 }
 
 @media (pointer: coarse) {

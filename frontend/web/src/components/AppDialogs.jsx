@@ -284,7 +284,7 @@ function AppDialogs({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0,0,0,0.82)',
+            background: 'var(--co-shade-82)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -293,20 +293,22 @@ function AppDialogs({
         >
           <div
             style={{
-              background: '#1a1a1a',
-              border: '1px solid #2e2e2e',
+              background: 'var(--co-surface-app)',
+              border: '1px solid var(--co-gray-18)',
               borderRadius: '16px',
-              boxShadow: '0 12px 48px rgba(0,0,0,0.6)',
+              boxShadow: '0 12px 48px var(--co-shade-60)',
               padding: '2.5rem 3rem',
               maxWidth: '520px',
               width: '90%',
               textAlign: 'center',
             }}
           >
-            <h2 style={{ margin: '0 0 1rem 0', color: '#fff' }}>Knowledge Collection</h2>
+            <h2 style={{ margin: '0 0 1rem 0', color: 'var(--co-text-strong)' }}>
+              Knowledge Collection
+            </h2>
             <p
               style={{
-                color: '#bbb',
+                color: 'var(--co-text-subtle)',
                 fontSize: '0.95rem',
                 lineHeight: 1.65,
                 marginBottom: '1.5rem',
@@ -318,8 +320,8 @@ function AppDialogs({
               onClick={onAkcIntroShown}
               style={{
                 padding: '0.7rem 2rem',
-                background: '#F59E0B',
-                color: '#000',
+                background: 'var(--co-warning)',
+                color: 'var(--co-text-on-bright)',
                 border: 'none',
                 borderRadius: '8px',
                 fontSize: '0.95rem',

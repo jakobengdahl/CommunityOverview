@@ -8,19 +8,19 @@
   gap: 4px;
   height: 24px;
   padding: 2px 6px;
-  border: 1px solid #555;
+  border: 1px solid var(--co-gray-33);
   border-radius: 5px;
-  background: #222;
-  color: #ddd;
+  background: var(--co-gray-13);
+  color: var(--co-text);
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
   flex-shrink: 0;
 }
 .write-mode-chip--staged {
-  border: 1px dashed #f0b429;
-  background: #4a3500;
-  color: #ffe8b0;
+  border: 1px dashed var(--co-staged);
+  background: var(--co-staged-surface);
+  color: var(--co-staged-text);
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -32,14 +32,14 @@
   top: calc(100% + 10px);
   left: 0;
   z-index: 102;
-  background: #222;
-  border: 1px solid #555;
+  background: var(--co-gray-13);
+  border: 1px solid var(--co-gray-33);
   border-radius: 6px;
   padding: 8px;
   white-space: nowrap;
 }
 .write-mode-menu button {
-  color: #ddd;
+  color: var(--co-text);
   background: transparent;
   border: 0;
   cursor: pointer;

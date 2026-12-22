@@ -9,13 +9,13 @@
   width: min(380px, calc(100vw - 32px));
   box-sizing: border-box;
   padding: 16px 18px;
-  background: rgba(26, 26, 26, 0.95);
+  background: var(--co-surface-floating-strong);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid #444;
+  border: 1px solid var(--co-border);
   border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-  color: #ddd;
+  box-shadow: 0 8px 32px var(--co-shade-50);
+  color: var(--co-text);
   font-size: 0.88rem;
   line-height: 1.45;
   /* A short delay keeps it from flashing while a session's nodes load. */
@@ -32,7 +32,7 @@
 .first-run-guide-title {
   margin: 0 0 8px;
   font-size: 1.05rem;
-  color: #fff;
+  color: var(--co-text-strong);
 }
 
 .first-run-guide p {
@@ -54,20 +54,20 @@
   background: transparent;
   border: none;
   border-radius: 6px;
-  color: #aaa;
+  color: var(--co-text-muted);
   cursor: pointer;
 }
 
 .first-run-guide-close:hover,
 .first-run-guide-close:focus-visible {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--co-text-strong);
+  background: var(--co-tint-8);
 }
 
 .first-run-guide-dismiss {
   padding: 6px 16px;
   background: var(--co-accent);
-  color: var(--co-accent-contrast, #fff);
+  color: var(--co-accent-contrast, var(--co-text-on-color));
   border: none;
   border-radius: 6px;
   font-size: 0.85rem;

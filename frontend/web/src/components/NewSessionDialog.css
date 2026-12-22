@@ -10,17 +10,17 @@
   align-items: flex-start;
   gap: 4px;
   padding: 12px 14px;
-  background: #1f1f1f;
+  background: var(--co-gray-12b);
   border: 1px solid var(--co-border);
   border-radius: var(--co-radius-lg);
-  color: #eee;
+  color: var(--co-text-bright);
   cursor: pointer;
   text-align: left;
 }
 
 .new-session-option:hover,
 .new-session-option:focus-visible {
-  border-color: #8ab4f8;
+  border-color: var(--co-blue-76);
 }
 
 .new-session-option.is-default {

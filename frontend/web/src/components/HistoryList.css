@@ -8,7 +8,7 @@
 }
 
 .history-empty {
-  color: #666;
+  color: var(--co-text-disabled);
   font-size: 0.8rem;
   font-style: italic;
   padding: 10px 4px;
@@ -16,9 +16,9 @@
 
 .history-entry {
   padding: 9px 10px;
-  border: 1px solid #2d3748;
+  border: 1px solid var(--co-slate-23);
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--co-tint-3);
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -34,11 +34,11 @@
 .history-event-type {
   font-size: 0.8rem;
   font-weight: 600;
-  color: #cbd5e1;
+  color: var(--co-slate-84);
 }
 
 .history-event-edge {
-  color: #a0aec0;
+  color: var(--co-slate-69);
 }
 
 .history-ai-badge {
@@ -46,8 +46,8 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #0b1020;
-  background: #7dd3fc;
+  color: var(--co-blue-8);
+  background: var(--co-cyan-74);
   border-radius: 4px;
   padding: 1px 5px;
 }
@@ -55,7 +55,7 @@
 .history-time {
   margin-left: auto;
   font-size: 0.72rem;
-  color: #7a8699;
+  color: var(--co-slate-54);
   white-space: nowrap;
 }
 
@@ -76,7 +76,7 @@
 
 .history-entity-name {
   font-size: 0.83rem;
-  color: #e2e8f0;
+  color: var(--co-slate-91b);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -87,7 +87,7 @@
   flex-direction: column;
   gap: 3px;
   padding: 5px 8px;
-  background: rgba(0, 0, 0, 0.22);
+  background: var(--co-shade-22);
   border-radius: 5px;
 }
 
@@ -100,13 +100,13 @@
 }
 
 .history-diff-field {
-  color: #94a3b8;
+  color: var(--co-slate-65);
   flex-shrink: 0;
   font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Courier New', monospace;
 }
 
 .history-diff-before {
-  color: #e06c6c;
+  color: var(--co-danger-soft);
   text-decoration: line-through;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -115,12 +115,12 @@
 }
 
 .history-diff-arrow {
-  color: #666;
+  color: var(--co-text-disabled);
   flex-shrink: 0;
 }
 
 .history-diff-after {
-  color: #7ec27e;
+  color: var(--co-green-63);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -132,7 +132,7 @@
   align-items: center;
   gap: 8px;
   font-size: 0.68rem;
-  color: #6b7688;
+  color: var(--co-slate-48);
   flex-wrap: wrap;
 }
 

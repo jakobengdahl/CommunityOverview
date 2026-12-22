@@ -119,7 +119,7 @@
 
 .create-node-error {
   padding: 8px 12px;
-  background: rgba(239, 68, 68, 0.1);
+  background: var(--co-danger-a10);
   border-left: 3px solid var(--co-danger);
   border-radius: var(--co-radius-sm);
   color: var(--co-danger);
@@ -145,7 +145,7 @@
 }
 
 .create-node-dialog .form-actions button.primary {
-  color: #fff;
+  color: var(--co-text-strong);
   border: none;
   transition: opacity 0.15s;
 }

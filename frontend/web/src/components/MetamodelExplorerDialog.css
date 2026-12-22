@@ -1,7 +1,7 @@
 .mme-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--co-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -9,8 +9,8 @@
 }
 
 .mme-dialog {
-  background: #2a2a2a;
-  border: 1px solid #444;
+  background: var(--co-surface-raised);
+  border: 1px solid var(--co-border);
   border-radius: 12px;
   width: 920px;
   max-width: 95vw;
@@ -18,7 +18,7 @@
   max-height: 820px;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 32px var(--co-shade-50);
   outline: none;
 }
 
@@ -27,20 +27,20 @@
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
-  border-bottom: 1px solid #444;
+  border-bottom: 1px solid var(--co-border);
   flex-shrink: 0;
 }
 
 .mme-title {
   font-size: 0.95rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--co-text-strong);
 }
 
 .mme-close {
   background: transparent;
   border: none;
-  color: #888;
+  color: var(--co-text-faint);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -49,16 +49,16 @@
 }
 
 .mme-close:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.1);
+  color: var(--co-text-strong);
+  background: var(--co-surface-hover);
 }
 
 .mme-readonly-note {
   margin: 0;
   padding: 8px 16px;
   font-size: 0.76rem;
-  color: #999;
-  border-bottom: 1px solid #363636;
+  color: var(--co-text-dim);
+  border-bottom: 1px solid var(--co-gray-21);
   flex-shrink: 0;
 }
 
@@ -67,7 +67,7 @@
   align-items: center;
   gap: 14px;
   padding: 10px 16px;
-  border-bottom: 1px solid #363636;
+  border-bottom: 1px solid var(--co-gray-21);
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -75,7 +75,7 @@
 .mme-tabs {
   display: flex;
   gap: 4px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--co-tint-5);
   border-radius: 8px;
   padding: 3px;
 }
@@ -88,7 +88,7 @@
   background: transparent;
   border: none;
   border-radius: 6px;
-  color: #999;
+  color: var(--co-text-dim);
   font-size: 0.78rem;
   cursor: pointer;
 }
@@ -103,9 +103,9 @@
   min-width: 160px;
   padding: 6px 10px;
   font-size: 0.82rem;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid #444;
+  color: var(--co-text-strong);
+  background: var(--co-tint-6);
+  border: 1px solid var(--co-border);
   border-radius: 6px;
   outline: none;
 }
@@ -119,7 +119,7 @@
   align-items: center;
   gap: 6px;
   font-size: 0.78rem;
-  color: #ccc;
+  color: var(--co-text-soft);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -134,7 +134,7 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  border-right: 1px solid #363636;
+  border-right: 1px solid var(--co-gray-21);
   overflow: hidden;
 }
 
@@ -155,18 +155,18 @@
 }
 
 .mme-node circle {
-  stroke: rgba(0, 0, 0, 0.3);
+  stroke: var(--co-shade-30);
   stroke-width: 1.5;
 }
 
 .mme-node:focus circle,
 .mme-node-selected circle {
-  stroke: #fff;
+  stroke: var(--co-gray-100);
   stroke-width: 2.5;
 }
 
 .mme-node-label {
-  fill: #ddd;
+  fill: var(--co-text);
   font-size: 11px;
   text-anchor: middle;
   pointer-events: none;
@@ -174,40 +174,40 @@
 
 .mme-node-any circle.mme-any-circle {
   fill: transparent;
-  stroke: #777;
+  stroke: var(--co-gray-47);
   stroke-width: 1.5;
   stroke-dasharray: 3 2;
 }
 
 .mme-edge-line {
-  stroke: #7a7fdb;
+  stroke: var(--co-indigo-67);
   stroke-width: 1.4;
   fill: none;
 }
 
 .mme-edge-line.mme-edge-any {
-  stroke: #666;
+  stroke: var(--co-border-strong);
   stroke-dasharray: 4 3;
 }
 
 .mme-edge-highlighted .mme-edge-line {
-  stroke: #fff;
+  stroke: var(--co-gray-100);
   stroke-width: 2.2;
 }
 
 .mme-arrowhead-path {
-  fill: #7a7fdb;
+  fill: var(--co-indigo-67);
 }
 
 .mme-edge-label {
-  fill: #999;
+  fill: var(--co-text-dim);
   font-size: 9px;
   text-anchor: middle;
   pointer-events: none;
 }
 
 .mme-edge-highlighted .mme-edge-label {
-  fill: #fff;
+  fill: var(--co-text-strong);
 }
 
 .mme-zoom-controls {
@@ -217,7 +217,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--co-shade-40);
   border-radius: 8px;
   padding: 4px;
 }
@@ -225,7 +225,7 @@
 .mme-zoom-controls button {
   background: transparent;
   border: none;
-  color: #ccc;
+  color: var(--co-text-soft);
   cursor: pointer;
   padding: 6px;
   border-radius: 4px;
@@ -233,8 +233,8 @@
 }
 
 .mme-zoom-controls button:hover {
-  background: rgba(255, 255, 255, 0.15);
-  color: #fff;
+  background: var(--co-tint-15);
+  color: var(--co-text-strong);
 }
 
 .mme-legend {
@@ -245,8 +245,8 @@
   flex-direction: column;
   gap: 4px;
   font-size: 0.7rem;
-  color: #aaa;
-  background: rgba(0, 0, 0, 0.35);
+  color: var(--co-text-muted);
+  background: var(--co-shade-35);
   border-radius: 6px;
   padding: 6px 8px;
 }
@@ -260,13 +260,13 @@
 .mme-legend-line {
   width: 16px;
   height: 0;
-  border-top: 1.4px solid #7a7fdb;
+  border-top: 1.4px solid var(--co-indigo-67);
   display: inline-block;
 }
 
 .mme-legend-line-any {
   border-top-style: dashed;
-  border-top-color: #777;
+  border-top-color: var(--co-gray-47);
 }
 
 .mme-empty {
@@ -274,7 +274,7 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  color: #888;
+  color: var(--co-text-faint);
   font-size: 0.85rem;
 }
 
@@ -294,11 +294,11 @@
 .mme-detail-header h4 {
   margin: 0;
   font-size: 0.92rem;
-  color: #fff;
+  color: var(--co-text-strong);
 }
 
 .mme-detail-description {
-  color: #aaa;
+  color: var(--co-text-muted);
   font-size: 0.8rem;
   line-height: 1.4;
   margin: 10px 0;
@@ -313,17 +313,17 @@
   justify-content: space-between;
   gap: 8px;
   padding: 3px 0;
-  border-bottom: 1px solid #363636;
+  border-bottom: 1px solid var(--co-gray-21);
   font-size: 0.78rem;
 }
 
 .mme-detail-meta dt {
-  color: #888;
+  color: var(--co-text-faint);
 }
 
 .mme-detail-meta dd {
   margin: 0;
-  color: #ddd;
+  color: var(--co-text);
   text-align: right;
   overflow-wrap: anywhere;
 }
@@ -331,7 +331,7 @@
 .mme-detail-section-title {
   font-size: 0.72rem;
   font-weight: 600;
-  color: #888;
+  color: var(--co-text-faint);
   text-transform: uppercase;
   letter-spacing: 0.4px;
   margin: 10px 0 6px;
@@ -342,14 +342,14 @@
   margin: 0;
   padding: 0;
   font-size: 0.78rem;
-  color: #ccc;
+  color: var(--co-text-soft);
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .mme-detail-hint {
-  color: #777;
+  color: var(--co-gray-47);
   font-size: 0.8rem;
   line-height: 1.4;
 }
@@ -378,7 +378,7 @@
   text-align: left;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #999;
+  color: var(--co-text-dim);
   text-transform: uppercase;
   letter-spacing: 0.4px;
   margin-bottom: 6px;
@@ -388,20 +388,20 @@
 .mme-table td {
   text-align: left;
   padding: 6px 10px;
-  border-bottom: 1px solid #363636;
-  color: #ccc;
+  border-bottom: 1px solid var(--co-gray-21);
+  color: var(--co-text-soft);
   vertical-align: top;
 }
 
 .mme-table thead th {
-  color: #888;
+  color: var(--co-text-faint);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .mme-table tbody th {
   font-weight: 500;
-  color: #fff;
+  color: var(--co-text-strong);
   white-space: nowrap;
 }
 
@@ -415,7 +415,7 @@
 
 .mme-unconstrained {
   padding: 10px 16px;
-  border-top: 1px solid #363636;
+  border-top: 1px solid var(--co-gray-21);
   flex-shrink: 0;
   max-height: 110px;
   overflow-y: auto;
@@ -424,7 +424,7 @@
 .mme-unconstrained-title {
   font-size: 0.72rem;
   font-weight: 600;
-  color: #888;
+  color: var(--co-text-faint);
   text-transform: uppercase;
   letter-spacing: 0.4px;
   margin-bottom: 6px;
@@ -438,7 +438,7 @@
   flex-direction: column;
   gap: 4px;
   font-size: 0.78rem;
-  color: #ccc;
+  color: var(--co-text-soft);
 }
 
 @media (pointer: coarse) {
@@ -460,7 +460,7 @@
 
   .mme-network-canvas {
     border-right: none;
-    border-bottom: 1px solid #363636;
+    border-bottom: 1px solid var(--co-gray-21);
     min-height: 260px;
   }
 

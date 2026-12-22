@@ -9,7 +9,7 @@
 .agent-runs-table td {
   text-align: left;
   padding: 0.4rem 0.5rem;
-  border-bottom: 1px solid var(--border-color, #e2e2e2);
+  border-bottom: 1px solid var(--border-color, var(--co-gray-89));
 }
 
 .agent-run-row {
@@ -17,7 +17,7 @@
 }
 
 .agent-run-row:hover {
-  background: var(--hover-bg, rgba(0, 0, 0, 0.04));
+  background: var(--hover-bg, var(--co-shade-4));
 }
 
 .agent-run-status {
@@ -26,24 +26,24 @@
   border-radius: 10px;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #fff;
-  background: #888;
+  color: var(--co-text-strong);
+  background: var(--co-gray-53);
 }
 
 .agent-run-status-queued {
-  background: #6b7280;
+  background: var(--co-slate-46);
 }
 .agent-run-status-running {
-  background: #2563eb;
+  background: var(--co-blue-53);
 }
 .agent-run-status-succeeded {
-  background: #16a34a;
+  background: var(--co-green-36);
 }
 .agent-run-status-failed {
-  background: #dc2626;
+  background: var(--co-danger-hover);
 }
 .agent-run-status-cancelled {
-  background: #9ca3af;
+  background: var(--co-slate-65b);
 }
 
 .agent-run-detail dl {
@@ -69,7 +69,7 @@
 }
 
 .agent-run-error {
-  color: #dc2626;
+  color: var(--co-danger-hover);
 }
 
 .agent-runs-empty {
