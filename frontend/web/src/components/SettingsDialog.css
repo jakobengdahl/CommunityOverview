@@ -14,9 +14,8 @@
 
 .settings-dialog {
   background: var(--co-surface-drawer-strong);
-  border: 1px solid var(--co-border-subtle);
-  border-radius: 12px;
-  box-shadow: 0 12px 48px var(--co-shade-60);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
   width: 340px;
   max-width: 92vw;
   max-height: 85vh;

@@ -16,7 +16,7 @@
 
 .history-entry {
   padding: 9px 10px;
-  border: 1px solid var(--co-slate-23);
+  border: 1px solid var(--co-border-subtle);
   border-radius: 7px;
   background: var(--co-tint-3);
   display: flex;
@@ -34,11 +34,11 @@
 .history-event-type {
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--co-slate-84);
+  color: var(--co-text);
 }
 
 .history-event-edge {
-  color: var(--co-slate-69);
+  color: var(--co-text-muted);
 }
 
 .history-ai-badge {
@@ -55,7 +55,7 @@
 .history-time {
   margin-left: auto;
   font-size: 0.72rem;
-  color: var(--co-slate-54);
+  color: var(--co-text-dim);
   white-space: nowrap;
 }
 
@@ -76,7 +76,7 @@
 
 .history-entity-name {
   font-size: 0.83rem;
-  color: var(--co-slate-91b);
+  color: var(--co-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -100,7 +100,7 @@
 }
 
 .history-diff-field {
-  color: var(--co-slate-65);
+  color: var(--co-text-muted);
   flex-shrink: 0;
   font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Courier New', monospace;
 }
@@ -132,7 +132,7 @@
   align-items: center;
   gap: 8px;
   font-size: 0.68rem;
-  color: var(--co-slate-48);
+  color: var(--co-text-dim);
   flex-wrap: wrap;
 }
 

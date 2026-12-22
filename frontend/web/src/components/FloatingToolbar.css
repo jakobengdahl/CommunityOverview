@@ -13,9 +13,8 @@
   background: var(--co-surface-floating);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border-subtle);
-  border-radius: 10px;
-  box-shadow: 0 4px 20px var(--co-shade-40);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-panel);
   max-height: calc(100vh - 100px);
   max-height: calc(100dvh - 100px);
   max-height: calc(100dvh - 100px - env(safe-area-inset-bottom));
@@ -48,7 +47,7 @@
 }
 
 .floating-toolbar::-webkit-scrollbar-thumb:hover {
-  background: var(--co-gray-47);
+  background: var(--co-scrollbar);
 }
 
 .floating-toolbar-separator {
@@ -165,7 +164,7 @@
   background: var(--co-surface-floating-strong);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--co-border);
+  border: var(--co-outline);
   border-radius: 6px;
   padding: 5px 10px;
   font-size: 0.8rem;
@@ -173,7 +172,6 @@
   white-space: nowrap;
   pointer-events: none;
   z-index: 10000;
-  box-shadow: 0 2px 8px var(--co-shade-30);
   animation: tooltipFadeIn 0.1s ease-out;
 }
 
@@ -203,6 +201,6 @@
 }
 
 .floating-toolbar-item:focus-visible {
-  outline: 2px solid var(--toolbar-item-color, var(--co-gray-100));
+  outline: 2px solid var(--toolbar-item-color, var(--co-text-strong));
   outline-offset: -2px;
 }

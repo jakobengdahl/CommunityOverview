@@ -12,9 +12,8 @@
   background: var(--co-surface-floating-strong);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px var(--co-shade-50);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
   color: var(--co-text);
   font-size: 0.88rem;
   line-height: 1.45;

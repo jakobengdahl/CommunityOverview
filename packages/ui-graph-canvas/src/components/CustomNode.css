@@ -3,12 +3,12 @@
    preview); the light class repeats the media-query block below. */
 :root,
 .graph-card-theme-dark {
-  --graph-card-surface: var(--co-surface-app, #1a1a1a);
-  --graph-card-text-primary: var(--co-text, #ddd);
-  --graph-card-text-secondary: var(--co-text-dim, #999);
+  --graph-card-surface: var(--co-surface-app, #0b2422);
+  --graph-card-text-primary: var(--co-text, #ecf7f1);
+  --graph-card-text-secondary: var(--co-text-dim, #86aa9f);
   --graph-card-border: currentColor;
   --graph-card-band-foreground: var(--co-gray-100, white);
-  --graph-card-focus: color-mix(in srgb, var(--co-accent, #646cff) 70%, transparent);
+  --graph-card-focus: color-mix(in srgb, var(--co-accent, #ff6d8b) 70%, transparent);
   --graph-card-shadow: 0 2px 8px var(--co-shade-30, rgba(0, 0, 0, 0.3));
   --graph-card-shadow-hover: 0 4px 12px var(--co-shade-50, rgba(0, 0, 0, 0.5));
   --graph-card-shadow-color: var(--co-shade-30, rgba(0, 0, 0, 0.3));
@@ -66,7 +66,7 @@
 }
 
 .graph-custom-node.highlighted {
-  box-shadow: 0 0 12px color-mix(in srgb, var(--co-accent, #646cff) 40%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--co-accent, #ff6d8b) 40%, transparent);
 }
 
 .graph-node-mark-badge {
@@ -91,7 +91,7 @@
   font-size: 0.62rem;
   font-weight: 700;
   line-height: 1.4;
-  color: var(--co-text-strong, #fff);
+  color: var(--co-text-strong, #ecf7f1);
   border-radius: 6px;
   white-space: nowrap;
   overflow: hidden;
@@ -104,7 +104,7 @@
 .graph-node-tooltip .tooltip-mark-label {
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--co-text-strong, #fff);
+  color: var(--co-text-strong, #ecf7f1);
   margin-bottom: 0.5rem;
   padding: 0.25rem 0.5rem;
   border-left: 3px solid;
@@ -115,7 +115,7 @@
 .graph-custom-node.selected {
   box-shadow:
     0 0 0 3px var(--graph-card-focus),
-    0 0 16px color-mix(in srgb, var(--co-accent, #646cff) 30%, transparent);
+    0 0 16px color-mix(in srgb, var(--co-accent, #ff6d8b) 30%, transparent);
 }
 
 /* Session-local focus (task-session-focus-dimming-controls): a dimmed node
@@ -212,8 +212,8 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background-color: var(--co-accent, #646cff);
-  color: var(--co-accent-contrast, white);
+  background-color: var(--co-accent, #ff6d8b);
+  color: var(--co-accent-contrast, #2c0611);
   border: 2px solid var(--graph-card-control-border);
   font-size: 1rem;
   font-weight: bold;
@@ -226,7 +226,7 @@
 }
 
 .graph-expand-button:hover {
-  background-color: var(--co-accent-hover, #535bf2);
+  background-color: var(--co-accent-hover, #ff8fa6);
   transform: translateY(-50%) scale(1.1);
 }
 
@@ -237,8 +237,8 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background-color: var(--co-success, #10b981);
-  color: var(--co-text-strong, white);
+  background-color: var(--co-success, #3ddc97);
+  color: var(--co-text-on-color, #0b2422);
   border: 2px solid var(--graph-card-control-border);
   font-size: 0.8rem;
   cursor: pointer;
@@ -269,9 +269,9 @@ body.graph-cards-revealing .graph-node-tooltip {
   top: 0;
   left: 0;
   transform: translateX(-50%);
-  --graph-tooltip-bg: var(--co-surface-raised, #2a2a2a);
+  --graph-tooltip-bg: var(--co-surface-raised, #123230);
   background-color: var(--graph-tooltip-bg);
-  border: 1px solid var(--co-border, #444);
+  border: 1px solid var(--co-border, #35635c);
   border-radius: 8px;
   padding: 0.75rem;
   min-width: 200px;
@@ -342,33 +342,33 @@ body.graph-cards-revealing .graph-node-tooltip {
 .graph-node-tooltip .tooltip-header {
   font-size: 0.85rem;
   margin-bottom: 0.5rem;
-  color: var(--co-text-strong, #fff);
+  color: var(--co-text-strong, #ecf7f1);
   line-height: 1.3;
 }
 
 .graph-node-tooltip .tooltip-description {
   font-size: 0.8rem;
-  color: var(--co-text-subtle, #bbb);
+  color: var(--co-text-subtle, #b3cfc5);
   line-height: 1.4;
   margin-bottom: 0.5rem;
 }
 
 .graph-node-tooltip .tooltip-communities {
   font-size: 0.75rem;
-  color: var(--co-text-dim, #999);
+  color: var(--co-text-dim, #86aa9f);
   padding-top: 0.5rem;
-  border-top: 1px solid var(--co-border, #444);
+  border-top: 1px solid var(--co-border, #35635c);
 }
 
 .graph-node-tooltip .tooltip-communities strong {
-  color: var(--co-success, #10b981);
+  color: var(--co-success, #3ddc97);
 }
 
 /* React Flow handles */
 .graph-custom-node .react-flow__handle {
   width: 8px;
   height: 8px;
-  background-color: var(--co-accent, #646cff);
+  background-color: var(--co-accent, #ff6d8b);
   border: 2px solid var(--graph-card-control-border);
 }
 
@@ -409,7 +409,7 @@ body.graph-cards-revealing .graph-node-tooltip {
 
 /* glow — a coloured halo that breathes around the node */
 .graph-node-pulse-glow {
-  box-shadow: 0 0 12px 4px var(--pulse-color, var(--co-accent, #646cff));
+  box-shadow: 0 0 12px 4px var(--pulse-color, var(--co-accent, #ff6d8b));
   animation: graph-node-pulse-glow 1s ease-in-out infinite;
 }
 
@@ -425,7 +425,7 @@ body.graph-cards-revealing .graph-node-tooltip {
 
 /* grow — an expanding ring that radiates outward from the node border */
 .graph-node-pulse-grow {
-  border: 2px solid var(--pulse-color, var(--co-accent, #646cff));
+  border: 2px solid var(--pulse-color, var(--co-accent, #ff6d8b));
   opacity: 0;
   animation: graph-node-pulse-grow 1s ease-out infinite;
 }
@@ -448,8 +448,8 @@ body.graph-cards-revealing .graph-node-tooltip {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--pulse-color, var(--co-accent, #646cff));
-  box-shadow: 0 0 6px 1px var(--pulse-color, var(--co-accent, #646cff));
+  background: var(--pulse-color, var(--co-accent, #ff6d8b));
+  box-shadow: 0 0 6px 1px var(--pulse-color, var(--co-accent, #ff6d8b));
   offset-path: border-box;
   offset-distance: 0%;
   animation: graph-node-pulse-marker 1.1s linear infinite;
@@ -612,7 +612,7 @@ body.graph-cards-revealing .graph-node-tooltip {
 }
 
 .graph-shape-ring-focus {
-  stroke: color-mix(in srgb, var(--co-accent, #646cff) 40%, transparent);
+  stroke: color-mix(in srgb, var(--co-accent, #ff6d8b) 40%, transparent);
   stroke-width: 12;
 }
 
@@ -635,7 +635,7 @@ body.graph-cards-revealing .graph-node-tooltip {
 }
 
 .react-flow__node:focus-visible .graph-shape-ring-keyboard {
-  stroke: var(--co-accent, #646cff);
+  stroke: var(--co-accent, #ff6d8b);
 }
 
 .graph-shaped-node.skill-node .graph-shape-outline {

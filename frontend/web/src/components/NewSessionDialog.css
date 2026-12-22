@@ -10,7 +10,7 @@
   align-items: flex-start;
   gap: 4px;
   padding: 12px 14px;
-  background: var(--co-gray-12b);
+  background: var(--co-surface-raised);
   border: 1px solid var(--co-border);
   border-radius: var(--co-radius-lg);
   color: var(--co-text-bright);
@@ -20,7 +20,7 @@
 
 .new-session-option:hover,
 .new-session-option:focus-visible {
-  border-color: var(--co-blue-76);
+  border-color: var(--co-accent);
 }
 
 .new-session-option.is-default {

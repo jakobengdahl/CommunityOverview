@@ -106,7 +106,7 @@
    conventional way to depict "no colour" so it is never mistaken for an
    unset/loading swatch, which a bare see-through button would look like. */
 .graph-annotation-context-menu .color-button-transparent {
-  background-color: var(--co-surface-raised, #2a2a2a);
+  background-color: var(--co-surface-raised, #123230);
   background-image:
     linear-gradient(
       45deg,
@@ -219,7 +219,7 @@
   padding: 1px 6px;
   border-radius: 10px;
   background: var(--co-blue-11-a85, rgba(15, 23, 42, 0.85));
-  color: var(--co-text-strong, #fff);
+  color: var(--co-text-strong, #ecf7f1);
   font-size: 12px;
   font-weight: 600;
   text-align: center;
@@ -254,7 +254,7 @@
 }
 
 .heatmap-level-button.active {
-  border-color: var(--co-danger-hover, rgb(220, 38, 38));
+  border-color: var(--co-danger-hover, #ffa0a0);
   background: var(--co-red-51-a20, rgba(220, 38, 38, 0.2));
   font-weight: 600;
 }
@@ -409,8 +409,8 @@
   padding: 0;
   border: 2px solid var(--co-gray-100, #fff);
   border-radius: 50%;
-  background: var(--co-surface-raised, #2a2a2a);
-  color: var(--co-text-strong, #fff);
+  background: var(--co-surface-raised, #123230);
+  color: var(--co-text-strong, #ecf7f1);
   font-size: 11px;
   line-height: 1;
   box-shadow: 0 1px 3px var(--co-shade-40, rgba(0, 0, 0, 0.4));

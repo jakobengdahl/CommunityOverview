@@ -47,7 +47,7 @@
 .session-activity-time {
   margin-left: auto;
   font-size: 0.7rem;
-  color: var(--co-gray-47);
+  color: var(--co-text-dim);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -82,7 +82,7 @@
   background: color-mix(in srgb, var(--co-accent) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--co-accent) 40%, transparent);
   border-radius: 6px;
-  color: var(--co-indigo-86);
+  color: var(--co-highlight);
   font-size: 0.74rem;
   cursor: pointer;
   transition:
@@ -93,7 +93,7 @@
 .session-activity-undo-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--co-accent) 24%, transparent);
   border-color: var(--co-accent);
-  color: var(--co-text-on-color);
+  color: var(--co-text-strong);
 }
 
 .session-activity-undo-button:disabled {

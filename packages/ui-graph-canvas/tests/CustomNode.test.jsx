@@ -78,8 +78,8 @@ describe('CustomNode theme shadow cascade', () => {
 
       try {
         const stateShadow = state.includes('selected')
-          ? '0 0 0 3px var(--graph-card-focus), 0 0 16px color-mix(in srgb, var(--co-accent, #646cff) 30%, transparent)'
-          : '0 0 12px color-mix(in srgb, var(--co-accent, #646cff) 40%, transparent)';
+          ? '0 0 0 3px var(--graph-card-focus), 0 0 16px color-mix(in srgb, var(--co-accent, #ff6d8b) 30%, transparent)'
+          : '0 0 12px color-mix(in srgb, var(--co-accent, #ff6d8b) 40%, transparent)';
         expect(shadowFor(true, true)).toBe('var(--graph-card-shadow-hover)');
         expect(shadowFor(false, true)).toBe(stateShadow);
         expect(shadowFor(true, false)).toBe(stateShadow);

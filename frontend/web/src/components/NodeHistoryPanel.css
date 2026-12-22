@@ -11,7 +11,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--co-gray-89);
+  color: var(--co-text);
   cursor: pointer;
 }
 .node-history-toggle:hover,
@@ -50,9 +50,8 @@
   background: var(--co-surface-drawer);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border-subtle);
-  border-radius: 10px;
-  box-shadow: 0 6px 28px var(--co-shade-45);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-panel);
   overflow: hidden;
 }
 
@@ -74,7 +73,7 @@
   flex: 1;
   font-size: 13px;
   font-weight: 600;
-  color: var(--co-gray-89);
+  color: var(--co-text);
 }
 
 .node-history-clear,
@@ -93,7 +92,7 @@
 .node-history-clear:hover,
 .node-history-close:hover {
   background: var(--co-tint-8);
-  color: var(--co-gray-89);
+  color: var(--co-text);
 }
 
 .node-history-list {
@@ -112,7 +111,7 @@
   border: none;
   border-radius: 8px;
   background: transparent;
-  color: var(--co-gray-89);
+  color: var(--co-text);
   text-align: left;
   cursor: pointer;
 }
@@ -162,7 +161,7 @@
 }
 
 .node-history-action-visited {
-  color: var(--co-blue-74);
+  color: var(--co-highlight);
 }
 
 .node-history-type {

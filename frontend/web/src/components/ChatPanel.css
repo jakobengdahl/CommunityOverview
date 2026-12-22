@@ -19,9 +19,8 @@
   background: var(--co-surface-floating-strong);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border-subtle);
-  border-radius: 12px;
-  box-shadow: 0 4px 24px var(--co-shade-50);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-panel);
   display: flex;
   flex-direction: column;
   animation: chatPanelOpen 0.25s ease-out;
@@ -78,15 +77,14 @@
   background: var(--co-surface-floating);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border-subtle);
-  border-radius: 10px;
+  border: var(--co-outline);
+  border-radius: var(--co-radius-panel);
   padding: 14px 8px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  box-shadow: 0 4px 20px var(--co-shade-40);
   transition:
     background 0.15s,
     border-color 0.15s;
@@ -442,7 +440,7 @@
   display: inline-flex;
   align-items: center;
   font-size: 0.7rem;
-  color: var(--co-gray-10);
+  color: var(--co-text-on-bright);
   background: var(--co-amber-56);
   padding: 1px 7px;
   border-radius: 10px;
@@ -563,7 +561,7 @@
   padding: 6px 8px;
   border: 1px solid var(--co-border);
   border-radius: 6px;
-  background: var(--co-gray-15);
+  background: var(--co-surface-raised);
   color: var(--co-text-soft);
   font-size: 0.78rem;
   line-height: 1.35;
@@ -626,10 +624,9 @@
   flex-direction: column;
   max-height: min(20rem, 40vh);
   max-height: min(20rem, 40dvh);
-  background: var(--co-gray-12b);
-  border: 1px solid var(--co-border);
+  background: var(--co-surface-raised);
+  border: var(--co-outline);
   border-radius: 8px;
-  box-shadow: 0 -4px 16px var(--co-shade-40);
 }
 
 .command-box-list {
@@ -821,7 +818,7 @@
 .proposal-card {
   margin-top: 0.75rem;
   padding: 0.6rem;
-  background-color: var(--co-gray-12);
+  background-color: var(--co-surface-raised);
   border: 2px solid var(--co-success);
   border-radius: 8px;
 }
@@ -967,7 +964,7 @@
   align-self: center;
   background-color: transparent;
   border-left: none;
-  color: var(--co-gray-47);
+  color: var(--co-text-dim);
   font-size: 0.78rem;
   font-style: italic;
   padding: 0.3rem 0.6rem;
@@ -1032,11 +1029,11 @@
 .chat-depth-indicator {
   margin-left: 8px;
   font-size: 11px;
-  color: var(--co-blue-83);
-  border: 1px solid var(--co-blue-74b-a35);
+  color: var(--co-highlight);
+  border: 1px solid var(--co-border);
   border-radius: 999px;
   padding: 2px 8px;
-  background: var(--co-slate-9b-a85);
+  background: var(--co-surface-floating);
 }
 
 /* Touch targets: icon-only buttons grow via min-width/min-height (the

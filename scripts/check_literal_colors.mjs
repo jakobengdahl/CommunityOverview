@@ -25,13 +25,13 @@ export const TOKEN_FILES = ['src/styles/tokens.css'];
 export const EXCEPTIONS = [
   {
     file: 'index.html',
-    literals: { '#1a1a1a': 1 },
+    literals: { '#0b2422': 1 },
     // <meta name="theme-color"> is read by the browser before any CSS loads
     // and does not resolve var(). Keep it equal to --co-surface-app.
   },
   {
     file: 'public/manifest.webmanifest',
-    literals: { '#1a1a1a': 2 },
+    literals: { '#0b2422': 2 },
     // background_color and theme_color of the installed app, read by the
     // browser outside any stylesheet. Keep them equal to --co-surface-app.
   },

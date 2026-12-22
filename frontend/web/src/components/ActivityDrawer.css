@@ -11,8 +11,7 @@
   background: var(--co-surface-drawer);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-left: 1px solid var(--co-border-subtle);
-  box-shadow: -4px 0 24px var(--co-shade-40);
+  border-left: var(--co-outline);
   transform: translateX(100%);
   transition: transform 0.2s ease-out;
   visibility: hidden;

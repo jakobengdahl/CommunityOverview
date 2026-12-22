@@ -9,9 +9,9 @@
   flex-direction: column;
   height: 100vh;
   width: 100vw;
-  background: var(--co-gray-6);
-  color: var(--co-gray-88);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  background: var(--co-surface-app);
+  color: var(--co-text);
+  font-family: var(--co-font-family);
   overflow: hidden;
 }
 
@@ -67,15 +67,14 @@
   justify-content: center;
   flex: 1;
   padding: 2rem;
-  background: var(--co-gray-6);
+  background: var(--co-surface-app);
   animation: kiosk-fade-in 0.3s ease;
 }
 
 .kiosk-intro-card {
   background: var(--co-surface-app);
-  border: 1px solid var(--co-gray-18);
-  border-radius: 16px;
-  box-shadow: 0 12px 48px var(--co-shade-60);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
   padding: 2.5rem 3rem;
   max-width: 560px;
   width: 100%;
@@ -135,8 +134,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 0.75rem 1.5rem;
-  background: var(--co-gray-9);
-  border-bottom: 1px solid var(--co-gray-16);
+  background: var(--co-surface-app);
+  border-bottom: 1px solid var(--co-border-subtle);
   flex-shrink: 0;
   gap: 1rem;
 }
@@ -184,7 +183,7 @@
 }
 
 .kiosk-messages::-webkit-scrollbar-track {
-  background: var(--co-gray-7);
+  background: var(--co-surface-app);
 }
 
 .kiosk-messages::-webkit-scrollbar-thumb {
@@ -200,7 +199,7 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  color: var(--co-gray-33);
+  color: var(--co-text-dim);
   padding: 3rem 1rem;
   font-size: 0.95rem;
 }
@@ -229,13 +228,13 @@
 }
 
 .kiosk-message-user .kiosk-message-bubble {
-  background: var(--co-sky-25);
+  background: var(--co-surface-button);
   border-radius: 12px 12px 4px 12px;
 }
 
 .kiosk-message-assistant .kiosk-message-bubble {
-  background: var(--co-gray-12);
-  border: 1px solid var(--co-gray-18);
+  background: var(--co-surface-raised);
+  border: 1px solid var(--co-border-subtle);
   border-radius: 12px 12px 12px 4px;
 }
 
@@ -304,7 +303,7 @@
 .kiosk-message-meta {
   margin-top: 0.35rem;
   font-size: 0.75rem;
-  color: var(--co-gray-33);
+  color: var(--co-text-dim);
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -378,18 +377,18 @@
   align-items: flex-end;
   gap: 0.75rem;
   padding: 1rem 1.5rem;
-  background: var(--co-gray-9);
-  border-top: 1px solid var(--co-gray-16);
+  background: var(--co-surface-app);
+  border-top: 1px solid var(--co-border-subtle);
   flex-shrink: 0;
 }
 
 .kiosk-input {
   flex: 1;
   padding: 0.65rem 0.9rem;
-  background: var(--co-gray-12);
+  background: var(--co-surface-raised);
   border: 1px solid var(--co-border-subtle);
   border-radius: 8px;
-  color: var(--co-gray-88);
+  color: var(--co-text);
   font-size: 0.92rem;
   font-family: inherit;
   resize: none;
@@ -403,7 +402,7 @@
 }
 
 .kiosk-input::placeholder {
-  color: var(--co-gray-27);
+  color: var(--co-text-on-bright);
 }
 
 .kiosk-input:disabled {
@@ -440,7 +439,7 @@
 
 .kiosk-send-button:disabled {
   background: var(--co-surface-raised);
-  color: var(--co-gray-33);
+  color: var(--co-text-dim);
   cursor: not-allowed;
 }
 
