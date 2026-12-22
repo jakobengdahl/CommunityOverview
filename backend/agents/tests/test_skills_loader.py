@@ -1,3 +1,4 @@
+# covers: backend/skills/loader.py
 """
 Tests for the SkillsLoader and SkillDefinition classes.
 
@@ -837,6 +838,51 @@ class TestFetchTextTerminalBodyCap:
         assert len(seen) == 1
 
     @pytest.mark.asyncio
+    async def test_a_refused_body_is_not_cached_for_the_next_call(self):
+        """A size refusal holds on every call, not only the first."""
+        max_bytes = 10
+        url = "https://raw.githubusercontent.com/o/r/HEAD/SKILL.md"
+        response = dict(
+            content="é".encode("latin-1") * max_bytes,
+            headers={"content-type": "text/markdown; charset=latin-1"},
+        )
+        handler, seen = _recording_handler(
+            [loader_module.httpx.Response(200, **response) for _ in range(2)]
+        )
+        loader = self._loader(max_bytes)
+
+        with _mock_http(handler), _public_dns():
+            for _ in range(2):
+                with pytest.raises(ValueError, match="exceeds max size"):
+                    await loader._fetch_text(url)
+
+        assert url not in loader._text_cache
+        assert len(seen) == 2
+
+    @pytest.mark.asyncio
+    async def test_a_codepoint_split_across_chunks_is_decoded_whole(self):
+        """The body is decoded as one, not chunk by chunk."""
+        body = "# café ünïcödé".encode()
+        split = body.index("é".encode()) + 1
+        parts = [body[:split], body[split:]]
+
+        class _Stream(loader_module.httpx.AsyncByteStream):
+            async def __aiter__(self):
+                for part in parts:
+                    yield part
+
+        handler, _seen = _recording_handler(
+            [loader_module.httpx.Response(200, stream=_Stream())]
+        )
+
+        with _mock_http(handler), _public_dns():
+            text = await self._loader(2000)._fetch_text(
+                "https://raw.githubusercontent.com/o/r/HEAD/SKILL.md"
+            )
+
+        assert text == body.decode()
+
+    @pytest.mark.asyncio
     async def test_a_within_cap_body_is_joined_across_every_chunk(self):
         """Pins the join, and it is the only test here that does.
 
@@ -895,6 +941,23 @@ class TestFetchTextTerminalBodyCap:
             )
 
         assert text == expected == "# a\ufffdb"
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_charset_is_decoded_the_way_response_text_would(self):
+        """An unrecognised charset falls back to the default codec, not an error."""
+        headers = {"content-type": "text/markdown; charset=bogus-9"}
+        body = "# café".encode()
+        expected = loader_module.httpx.Response(200, content=body, headers=headers).text
+        handler, _seen = _recording_handler(
+            [loader_module.httpx.Response(200, content=body, headers=headers)]
+        )
+
+        with _mock_http(handler), _public_dns():
+            text = await self._loader()._fetch_text(
+                "https://raw.githubusercontent.com/o/r/HEAD/SKILL.md"
+            )
+
+        assert text == expected == "# café"
 
     @pytest.mark.asyncio
     async def test_a_declared_charset_is_decoded_the_way_response_text_would(self):
@@ -1549,9 +1612,17 @@ class TestFetchTextRedirects:
     ):
         """Caching under the post-redirect URL would silently disable the
         cache for every redirected skill URL."""
-        handler, seen = _recording_handler(
-            [_redirect_to("https://api.github.com/final"), _ok("# once")]
+        # A real server's redirect carries a body and its Content-Length.
+        redirect = loader_module.httpx.Response(
+            302,
+            headers={
+                "location": "https://api.github.com/final",
+                "content-type": "text/html",
+            },
+            content=b'<a href="https://api.github.com/final">Found</a>',
         )
+        assert "content-length" in redirect.headers
+        handler, seen = _recording_handler([redirect, _ok("# once")])
 
         with (
             _mock_http(handler),
