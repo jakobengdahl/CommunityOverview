@@ -283,3 +283,35 @@ def test_a_webhook_is_resolved_before_the_graph_write_lock(world, path, monkeypa
             held.clear()
             assert world.merge_staged_changes(sid, "m1")["success"]
     assert held and not any(held)
+
+
+@pytest.mark.parametrize(
+    "url,stored", [(PUBLIC_HOOK, True), (INTERNAL_HOOKS[1], False)]
+)
+@pytest.mark.parametrize("path", ["replace", "merge"])
+def test_an_import_resolves_its_webhooks_before_the_graph_write_lock(
+    world, path, url, stored, monkeypatch
+):
+    from backend.agents.execution import InMemoryExecutionStore
+    from backend.core import system_node_rules
+
+    lock = world._storage.write_lock
+    held = []
+    resolve = system_node_rules.is_safe_url
+    monkeypatch.setattr(
+        system_node_rules,
+        "is_safe_url",
+        lambda url: held.append(lock.held_by_me()) or resolve(url),
+    )
+    jobs = InMemoryExecutionStore()
+    document = {"nodes": [_subscription(url)], "edges": []}
+    if path == "replace":
+        result = world.import_graph(document, jobs)
+    else:
+        merge = {"document": document, "include_system_types": True}
+        digest = world.preview_merge_import(merge)["plan_digest"]
+        held.clear()
+        result = world.commit_merge_import({**merge, "plan_digest": digest}, jobs)
+    assert result["success"] is stored
+    assert ("sub" in world._storage.nodes) is stored
+    assert held and not any(held)
