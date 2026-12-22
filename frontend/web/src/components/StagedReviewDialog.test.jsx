@@ -5,7 +5,8 @@ vi.mock('../i18n', () => ({
   // The summary line is composed from parts; show them so a test can read it.
   useI18n: () => ({
     t: (key, params) =>
-      key === 'staged.summary.line' ? `${params.changes}; ${params.decisions}` : key,
+      key === 'staged.summary.line' ? `${params.changes}; ${params.decisions}` :
+        key === 'staged.staged_by' ? `${key}: ${params.by} ${params.at}` : key,
     language: 'en',
   }),
 }));
@@ -147,6 +148,8 @@ describe('StagedReviewDialog', () => {
     const update = {
       ...CONFLICT,
       status: 'clean',
+      staged_by: 'Alice',
+      staged_at: '2026-12-22T12:00:00Z',
       fields: {
         description: { base: 'short', staged: long, main: 'short', conflict: false },
         type: { base: 'Goal', staged: 'Actor', main: 'Goal', conflict: false },
@@ -157,7 +160,10 @@ describe('StagedReviewDialog', () => {
       action: 'update',
       status: 'conflict',
       depends_on: [],
-      fields: { source: { base: 'g1', staged: 'n2', main: 'g2', conflict: true } },
+      fields: {
+        source: { base: 'g1', staged: 'n2', main: 'g2', conflict: true },
+        target: { base: null, staged: 'missing', main: undefined, conflict: false },
+      },
     };
     const graph = {
       'node:g1': { name: 'Graph one' },
@@ -172,10 +178,11 @@ describe('StagedReviewDialog', () => {
       [
         ...screen.getByTestId(`staged-item-${key}`).querySelectorAll('.staged-review-changes dd'),
       ].map((dd) => dd.lastChild.textContent);
-    expect(values('edge:e1')).toEqual(['Graph one', 'Old', 'Graph two']);
+    expect(values('edge:e1')).toEqual(['Graph one', 'Old', 'Graph two', '', '? (missing)']);
     expect(values('node:n2').slice(2)).toEqual(['type:Goal', 'type:Actor']);
     const row = screen.getByTestId('staged-item-node:n2');
     expect(row.textContent).toContain('short');
+    expect(row.textContent).toContain('staged.staged_by: Alice 2026-12-22T12:00:00Z');
     expect(row.textContent).not.toContain(long);
     fireEvent.click(screen.getByText('staged.show_more'));
     expect(row.textContent).toContain(long);
@@ -183,6 +190,23 @@ describe('StagedReviewDialog', () => {
     expect(row.querySelector('.staged-review-fields')).toBeNull();
     fireEvent.click(screen.getByText('staged.show_technical'));
     expect(row.querySelector('.staged-review-fields')).not.toBeNull();
+    expect(row.textContent).toContain('staged.staged_by: Alice 2026-12-22T12:00:00Z');
+    const endpointRows = screen.getByTestId('staged-item-edge:e1').querySelectorAll('tbody tr');
+    expect([...endpointRows[1].querySelectorAll('td')].map((cell) => cell.textContent))
+      .toEqual(['', '? (missing)', '']);
+  });
+
+  it('identifies loaded and unloaded connections in a deletion warning', () => {
+    const removal = { ...CREATE, action: 'delete', unstaged_edges: ['loaded', 'unloaded'] };
+    const graph = {
+      'edge:loaded': { source: 'a', target: 'b' },
+      'node:a': { name: 'A' },
+      'node:b': { name: 'B' },
+    };
+    renderDialog({ items: [removal], graphEntity: (kind, id) => graph[`${kind}:${id}`] || null });
+    fireEvent.click(screen.getByText('staged.show_technical'));
+    expect(screen.getByTestId('staged-item-node:n1').textContent)
+      .toContain('staged.unstaged_edges A → B, unloaded');
   });
 
   it.each(['merge', 'discard'])('selects a run through the existing %s path', async (action) => {

@@ -489,7 +489,8 @@ function StagedReviewDialog({
               {['base', 'staged', 'main'].map((version) => (
                 <td key={version}>
                   {formatValue(
-                    item.kind === 'edge' && ['source', 'target'].includes(name)
+                    item.kind === 'edge' && ['source', 'target'].includes(name) &&
+                    typeof diff?.[version] === 'string' && diff[version]
                       ? nodeName(diff?.[version], items, graphEntity)
                       : diff?.[version]
                   )}
@@ -606,7 +607,7 @@ function StagedReviewDialog({
           {item.unstaged_edges
             .map((id) => {
               const edge = graphEntity?.('edge', id);
-              return edge ? entryLabel({ kind: 'edge', entity_id: id }, items, graphEntity) : '?';
+              return edge ? entryLabel({ kind: 'edge', entity_id: id }, items, graphEntity) : id;
             })
             .join(', ')}
         </p>
@@ -685,6 +686,12 @@ function StagedReviewDialog({
               <p className="staged-review-status-hint">{t(`staged.status_hint.${item.status}`)}</p>
             )}
             {technical ? renderTechnical(item) : item.action === 'update' && renderChanges(item)}
+
+            {(item.staged_by || item.staged_at) && (
+              <p className="staged-review-meta">
+                {t('staged.staged_by', { by: item.staged_by || '?', at: item.staged_at || '' })}
+              </p>
+            )}
 
             {renderResolution(item)}
           </div>
