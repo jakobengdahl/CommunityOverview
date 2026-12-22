@@ -172,7 +172,9 @@ def register_system_routes(
     async def branding_favicon():
         return _branding_file("favicon")
 
-    @app.get("/manifest.webmanifest")
+    # The built index.html links the manifest relative to /web/ (vite base
+    # './'), so the branded copy must answer there, ahead of the static mount.
+    @app.get("/web/manifest.webmanifest")
     async def web_manifest():
         """The web app manifest under the installation's name; icons live under /web."""
         try:

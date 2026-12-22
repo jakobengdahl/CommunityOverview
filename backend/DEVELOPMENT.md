@@ -608,7 +608,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | GET | `/api/schema` | Get schema config |
 | GET | `/api/presentation` | Get presentation config (its `capabilities` field is the `/api/capabilities` manifest; `theme` holds the configured colour tokens and `branding` the product name and logo and favicon URLs, see [THEMING.md](../docs/THEMING.md)) |
 | GET | `/branding/logo`, `/branding/favicon` | The logotype and favicon files `presentation.theme` names, served without authentication with `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`; `404` when unset or missing. `/favicon.svg` (and `.ico`, `.png`) serves the configured favicon when there is one |
-| GET | `/manifest.webmanifest` | The web app manifest under the configured product name, without authentication |
+| GET | `/web/manifest.webmanifest` | The web app manifest under the configured product name, without authentication |
 | GET | `/api/capabilities` | Get service capabilities |
 | GET | `/api/export` | Export graph data. With `EXPORT_REQUIRES_ADMIN=true` this, `/api/export/archive` and `/export_graph` return `403` unless the hook grants the `admin` action |
 | GET | `/api/export/archive` | Export the graph as a ZIP archive: `graph.json` (same content as `/api/export`), `embeddings.bin` (the live vector store's embeddings in the sidecar's own binary format, omitted when there are no vectors), and `manifest.json` (schema version, embedding model/dimension, per-member SHA-256 checksums, node/edge counts). See [DATA_MANAGEMENT.md](../docs/DATA_MANAGEMENT.md#importing-a-vector-aware-archive) and [ADR 0007](../docs/adr/0007-vector-aware-export-archive.md) |

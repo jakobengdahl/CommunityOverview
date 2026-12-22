@@ -6,6 +6,7 @@ import logging
 import re
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin
 
 import pytest
 from fastapi.testclient import TestClient
@@ -226,7 +227,10 @@ def test_branding_reaches_sign_in_manifest_and_icons_before_sign_in(load_theme, 
     for path in ("/branding/favicon", "/favicon.ico"):
         assert client.get(path).content == FAVICON
 
-    manifest = client.get("/manifest.webmanifest").json()
+    # The manifest the served page links, resolved as the browser does under /web/.
+    index = (REPO / "frontend/web/index.html").read_text()
+    href = re.search(r'<link rel="manifest" href="([^"]+)"', index).group(1)
+    manifest = client.get(urljoin("/web/", href)).json()
     assert (manifest["name"], manifest["short_name"]) == ("Coastal Atlas",) * 2
     assert (manifest["background_color"], manifest["theme_color"]) == ("#101820",) * 2
     assert all(icon["src"].startswith("/web/") for icon in manifest["icons"])
@@ -240,6 +244,6 @@ def test_without_branding_every_place_keeps_its_default(load_theme, client):
 
     assert _page(client.get("/auth/login")).imgs == []
     assert client.get("/branding/logo").status_code == 404
-    manifest = client.get("/manifest.webmanifest").json()
+    manifest = client.get("/web/manifest.webmanifest").json()
     for key in ("name", "short_name", "background_color", "theme_color"):
         assert manifest[key] == default_manifest[key]

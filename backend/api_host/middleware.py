@@ -468,7 +468,7 @@ def add_auth_middleware(
             # read by the browser without credentials.
             "/branding/logo",
             "/branding/favicon",
-            "/manifest.webmanifest",
+            "/web/manifest.webmanifest",
         ]:
             return await call_next(request)
 
