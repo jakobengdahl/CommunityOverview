@@ -23,10 +23,9 @@
 
 .dialog-content {
   background: var(--co-surface-raised);
-  border: 1px solid var(--co-border);
-  border-radius: 12px;
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
   padding: 1.5rem;
-  box-shadow: 0 8px 32px var(--co-shade-50);
   animation: dialogSlideIn 0.2s ease;
 }
 
@@ -53,7 +52,7 @@
 }
 
 .dialog-description {
-  color: var(--co-gray-63);
+  color: var(--co-text-muted);
   margin-bottom: 1.5rem;
   font-size: 0.9rem;
 }

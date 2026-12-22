@@ -58,9 +58,8 @@
   width: 280px;
   background: var(--co-surface-dropdown);
   backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border);
-  border-radius: 10px;
-  box-shadow: 0 4px 20px var(--co-shade-50);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-panel);
   z-index: 200;
   animation: expertPanelOpen 0.2s ease-out;
   overflow: hidden;
@@ -94,7 +93,7 @@
 .expert-selector-close {
   background: none;
   border: none;
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   cursor: pointer;
   padding: 2px;
   display: flex;
@@ -141,7 +140,7 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  color: var(--co-gray-33);
+  color: var(--co-text-dim);
 }
 
 .expert-selector-item.active .expert-selector-checkbox {

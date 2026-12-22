@@ -292,9 +292,7 @@ function CollectKioskView({ shortName }) {
             does not exist or has been removed.
           </p>
           {error && (
-            <p
-              style={{ color: 'var(--co-text-disabled)', fontSize: '0.85rem', marginTop: '0.5rem' }}
-            >
+            <p style={{ color: 'var(--co-text-faint)', fontSize: '0.85rem', marginTop: '0.5rem' }}>
               {error}
             </p>
           )}

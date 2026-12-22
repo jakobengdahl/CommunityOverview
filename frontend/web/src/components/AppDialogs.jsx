@@ -294,9 +294,8 @@ function AppDialogs({
           <div
             style={{
               background: 'var(--co-surface-app)',
-              border: '1px solid var(--co-gray-18)',
-              borderRadius: '16px',
-              boxShadow: '0 12px 48px var(--co-shade-60)',
+              border: 'var(--co-outline)',
+              borderRadius: 'var(--co-radius-dialog)',
               padding: '2.5rem 3rem',
               maxWidth: '520px',
               width: '90%',

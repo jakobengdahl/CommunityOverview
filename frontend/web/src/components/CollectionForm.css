@@ -44,7 +44,7 @@
   box-sizing: border-box;
   padding: 0.4rem 0.55rem;
   border-radius: 6px;
-  border: 1px solid var(--co-gray-50-a40);
+  border: 1px solid var(--co-border);
   background: var(--co-shade-15);
   color: inherit;
   font-size: 0.88rem;
@@ -112,7 +112,7 @@
   border: none;
   border-radius: 6px;
   background: var(--co-warning);
-  color: var(--co-gray-10);
+  color: var(--co-text-on-bright);
   font-weight: 600;
   font-size: 0.86rem;
   cursor: pointer;

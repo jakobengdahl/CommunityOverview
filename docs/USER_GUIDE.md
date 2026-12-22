@@ -56,6 +56,10 @@ The application is divided into four main areas:
 | **Top bar** | Search, session menu (☰), and session ID for connecting external AI clients |
 | **Chat panel** | Conversational AI assistant (right side, collapsible via the → arrow) |
 
+The interface is dark, with flat panels outlined against the canvas, and keeps a
+16 px margin to the window edge. Text meets the WCAG 4.5:1 contrast level. An
+installation can set its own accent colour (see [THEMING.md](THEMING.md)).
+
 **Getting started guide.** The first time you open the app on an empty canvas, a
 short card explains what the graph is, how to start (search, or ask the assistant),
 that **+** on a card shows its neighbours, and that a session is your own view that

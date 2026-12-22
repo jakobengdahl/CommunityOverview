@@ -11,6 +11,9 @@ const THEME_TOKENS = {
  * Set the deployment's token overrides on the root element, replacing any set
  * by an earlier call. An accent without its own hover colour gets a darker
  * shade of itself, so the default hover never sits under a different accent.
+ * An accent without its own contrast colour keeps white text, the default
+ * these keys were written against, rather than the dark ink that suits only
+ * the built-in accent.
  * @param {Record<string, string> | null | undefined} theme
  * @param {HTMLElement} [root]
  */
@@ -25,5 +28,8 @@ export function applyTheme(theme, root = document.documentElement) {
       THEME_TOKENS.accent_hover,
       `color-mix(in srgb, ${entries.accent} 85%, var(--co-shade-100))`
     );
+  }
+  if (typeof entries.accent === 'string' && typeof entries.accent_contrast !== 'string') {
+    root.style.setProperty(THEME_TOKENS.accent_contrast, 'var(--co-gray-100)');
   }
 }

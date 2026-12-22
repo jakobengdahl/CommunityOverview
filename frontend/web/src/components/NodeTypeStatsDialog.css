@@ -23,14 +23,13 @@
 
 .nts-dialog {
   background: var(--co-surface-raised);
-  border: 1px solid var(--co-border);
-  border-radius: 12px;
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
   width: 520px;
   max-width: 90vw;
   max-height: 70vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 32px var(--co-shade-50);
   animation: ntsDialogIn 0.2s ease;
   outline: none;
 }
@@ -100,7 +99,7 @@
 }
 
 .nts-dialog-section-title {
-  color: var(--co-gray-95);
+  color: var(--co-text);
   font-size: 0.78rem;
   font-weight: 600;
   margin: 8px 0 6px;

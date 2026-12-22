@@ -92,4 +92,5 @@ export {
   nodeShapeAreaValues,
   nodeShapeGeometry,
   nodeShapeTextBox,
+  relativeLuminance,
 } from './utils/nodeShapes';

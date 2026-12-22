@@ -10,8 +10,7 @@
   background: var(--co-surface-drawer);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-right: 1px solid var(--co-border-subtle);
-  box-shadow: 4px 0 24px var(--co-shade-40);
+  border-right: var(--co-outline);
   transform: translateX(-100%);
   transition: transform 0.2s ease-out;
   visibility: hidden;
@@ -174,7 +173,7 @@
 }
 
 .session-drawer-empty {
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   font-size: 0.8rem;
   font-style: italic;
   padding: 8px 10px;
@@ -222,8 +221,13 @@
 .session-drawer-session-id {
   font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Courier New', monospace;
   font-size: 0.68rem;
-  color: var(--co-gray-47);
+  color: var(--co-text-dim);
   letter-spacing: 0.04em;
+}
+
+.session-drawer-session:hover .session-drawer-session-id,
+.session-drawer-session.current .session-drawer-session-id {
+  color: var(--co-text-soft);
 }
 
 .session-drawer-footer {
@@ -238,9 +242,9 @@
   gap: 8px;
   margin: 0 0 6px;
   padding: 9px 10px;
-  color: var(--co-blue-93);
+  color: var(--co-highlight);
   background: color-mix(in srgb, var(--co-accent) 14%, transparent);
-  border: 1px solid var(--co-blue-83-a26);
+  border: 1px solid var(--co-border);
   border-radius: 6px;
   font-size: 0.82rem;
   line-height: 1.35;
@@ -259,7 +263,7 @@
   width: 30px;
   height: 30px;
   padding: 0;
-  color: var(--co-blue-93);
+  color: var(--co-highlight);
   background: transparent;
   border: none;
   border-radius: 6px;
@@ -317,5 +321,5 @@
 }
 
 .session-drawer-powered-by-subtitle {
-  color: var(--co-gray-47);
+  color: var(--co-text-dim);
 }

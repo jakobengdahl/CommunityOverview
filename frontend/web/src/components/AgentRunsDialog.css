@@ -9,7 +9,7 @@
 .agent-runs-table td {
   text-align: left;
   padding: 0.4rem 0.5rem;
-  border-bottom: 1px solid var(--border-color, var(--co-gray-89));
+  border-bottom: 1px solid var(--border-color, var(--co-border-subtle));
 }
 
 .agent-run-row {
@@ -26,24 +26,24 @@
   border-radius: 10px;
   font-size: 0.75rem;
   font-weight: 600;
-  color: var(--co-text-strong);
-  background: var(--co-gray-53);
+  color: var(--co-text-on-color);
+  background: var(--co-text-faint);
 }
 
 .agent-run-status-queued {
-  background: var(--co-slate-46);
+  background: var(--co-text-faint);
 }
 .agent-run-status-running {
-  background: var(--co-blue-53);
+  background: var(--co-highlight);
 }
 .agent-run-status-succeeded {
-  background: var(--co-green-36);
+  background: var(--co-success);
 }
 .agent-run-status-failed {
-  background: var(--co-danger-hover);
+  background: var(--co-danger);
 }
 .agent-run-status-cancelled {
-  background: var(--co-slate-65b);
+  background: var(--co-text-soft);
 }
 
 .agent-run-detail dl {

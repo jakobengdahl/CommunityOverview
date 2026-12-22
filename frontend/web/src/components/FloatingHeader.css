@@ -45,9 +45,8 @@
   background: var(--co-surface-floating);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border-subtle);
-  border-radius: 10px;
-  box-shadow: 0 4px 20px var(--co-shade-40);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-panel);
   min-width: 0;
   box-sizing: border-box;
 }
@@ -140,7 +139,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 2px solid var(--co-gray-10);
+  border: 2px solid var(--co-surface-floating);
   margin-left: -6px;
   display: flex;
   align-items: center;
@@ -148,7 +147,6 @@
   font-size: 0.62rem;
   font-weight: 700;
   color: var(--co-text-strong);
-  text-shadow: 0 1px 1px var(--co-shade-40);
   user-select: none;
   cursor: default;
 }
@@ -158,7 +156,7 @@
 }
 
 .floating-header-presence-dot.is-self {
-  border-color: var(--co-gray-100);
+  border-color: var(--co-text-strong);
 }
 
 .floating-header-presence-more {
@@ -176,7 +174,7 @@
 .floating-header-clear {
   background: transparent;
   border: none;
-  color: var(--co-gray-33);
+  color: var(--co-text-dim);
   cursor: pointer;
   padding: 4px;
   display: flex;
@@ -190,12 +188,12 @@
 }
 
 .floating-header-summon {
-  color: var(--co-indigo-77);
+  color: var(--co-highlight);
 }
 
 .floating-header-summon:hover {
   background: color-mix(in srgb, var(--co-accent) 15%, transparent);
-  color: var(--co-indigo-85);
+  color: var(--co-text-strong);
 }
 
 .floating-header-present:hover {
@@ -269,8 +267,8 @@
 }
 
 .floating-header-clear:hover {
-  background: var(--co-red-67-a15);
-  color: var(--co-red-67);
+  background: var(--co-danger-a15);
+  color: var(--co-danger);
 }
 
 /* Touch targets: an invisible ::after overlay extends the hit area to
