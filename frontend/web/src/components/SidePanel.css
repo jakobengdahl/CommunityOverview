@@ -1,6 +1,6 @@
 .side-panel {
   position: fixed;
-  z-index: 1499;
+  z-index: 200;
   top: 16px;
   right: 16px;
   bottom: 16px;
@@ -15,6 +15,7 @@
 @media (max-width: 600px) {
   .side-panel {
     top: auto;
+    bottom: calc(80px + env(safe-area-inset-bottom));
     left: 16px;
     width: auto;
     max-height: 75vh;

@@ -92,15 +92,29 @@ describe('NodeDetailDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('stacks below the create and edit overlays', () => {
+  it('stacks below drawers and modal overlays and clears the mobile navigation', () => {
     const layer = (name) =>
       Number(
         readFileSync(join(process.cwd(), `src/components/${name}.css`), 'utf8').match(
           /z-index:\s*(\d+)/
         )[1]
       );
+    expect(layer('SidePanel')).toBeLessThan(layer('ActivityDrawer'));
+    expect(layer('SidePanel')).toBeLessThan(layer('SessionDrawer'));
+    for (const name of ['ActivityDrawer', 'SessionDrawer']) {
+      const css = readFileSync(join(process.cwd(), `src/components/${name}.css`), 'utf8');
+      expect(layer('SidePanel')).toBeLessThan(
+        Number(css.match(/-drawer-scrim\s*\{[^}]*z-index:\s*(\d+)/)[1])
+      );
+    }
     expect(layer('SidePanel')).toBeLessThan(layer('CreateNodeDialog'));
     expect(layer('SidePanel')).toBeLessThan(layer('EditNodeDialog'));
+    const panelCss = readFileSync(join(process.cwd(), 'src/components/SidePanel.css'), 'utf8');
+    const navCss = readFileSync(join(process.cwd(), 'src/components/MobileShell.css'), 'utf8');
+    expect(navCss).toMatch(/height:\s*calc\(64px \+ env\(safe-area-inset-bottom\)\)/);
+    expect(panelCss).toMatch(
+      /@media\s*\(max-width:\s*600px\)\s*\{\s*\.side-panel\s*\{[^}]*bottom:\s*calc\(80px \+ env\(safe-area-inset-bottom\)\)/
+    );
   });
 
   it('passes the schema allows_attachments flag of the node type to the panel', () => {
