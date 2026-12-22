@@ -1,7 +1,7 @@
 .appearance-dialog {
   height: auto;
   max-height: 90vh;
-  color: #eee;
+  color: var(--co-text-bright);
 }
 .appearance-dialog h2,
 .appearance-dialog p {
@@ -33,7 +33,7 @@
 }
 .appearance-warning {
   margin-top: 4px;
-  color: #fbbf24;
+  color: var(--co-amber-56);
 }
 /* Room for a triangle's outside label above the body at larger scales. */
 .appearance-preview-stage.graph-canvas-container {
@@ -47,7 +47,7 @@
   display: flex;
   gap: 10px;
   padding: 16px;
-  border-top: 1px solid #444;
+  border-top: 1px solid var(--co-border);
 }
 .appearance-footer span {
   flex: 1;

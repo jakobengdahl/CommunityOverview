@@ -17,7 +17,7 @@
   width: 100%;
   padding: 6px 10px;
   background: transparent;
-  border: 1px solid #444;
+  border: 1px solid var(--co-border);
   border-radius: 8px;
   color: inherit;
   text-align: left;
@@ -26,8 +26,8 @@
 
 .continue-session-item:hover,
 .continue-session-item:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: #666;
+  background: var(--co-tint-8);
+  border-color: var(--co-border-strong);
 }
 
 .continue-session-name {
@@ -35,10 +35,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #fff;
+  color: var(--co-text-strong);
 }
 
 .continue-session-time {
   font-size: 0.78rem;
-  color: #aaa;
+  color: var(--co-text-muted);
 }

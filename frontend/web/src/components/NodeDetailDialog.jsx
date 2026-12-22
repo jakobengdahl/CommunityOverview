@@ -47,7 +47,11 @@ function renderNodeTypePermissions(perms) {
       return { nodeType, ops_list };
     });
   if (allowed.length === 0) {
-    return <span style={{ color: '#888', fontSize: '0.85rem' }}>No operations permitted</span>;
+    return (
+      <span style={{ color: 'var(--co-text-faint)', fontSize: '0.85rem' }}>
+        No operations permitted
+      </span>
+    );
   }
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.25rem' }}>
@@ -58,15 +62,15 @@ function renderNodeTypePermissions(perms) {
             display: 'inline-flex',
             alignItems: 'center',
             gap: '0.3rem',
-            background: '#1e2533',
-            border: '1px solid #2d3748',
+            background: 'var(--co-slate-16)',
+            border: '1px solid var(--co-slate-23)',
             borderRadius: '4px',
             padding: '0.15rem 0.5rem',
             fontSize: '0.8rem',
           }}
         >
-          <strong style={{ color: '#e2e8f0' }}>{nodeType}:</strong>
-          <span style={{ color: '#94a3b8' }}>{ops_list.join(', ')}</span>
+          <strong style={{ color: 'var(--co-slate-91b)' }}>{nodeType}:</strong>
+          <span style={{ color: 'var(--co-slate-65)' }}>{ops_list.join(', ')}</span>
         </span>
       ))}
     </div>

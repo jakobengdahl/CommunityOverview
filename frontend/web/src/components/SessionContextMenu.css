@@ -74,7 +74,7 @@
 }
 
 .session-context-menu-item.danger:hover:not(:disabled) {
-  background: rgba(224, 108, 108, 0.16);
+  background: var(--co-danger-soft-a16);
   color: var(--co-danger-soft);
 }
 

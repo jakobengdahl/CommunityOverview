@@ -10,18 +10,18 @@
   grid-template-columns: 1fr 1fr;
   gap: 2px;
   padding: 6px;
-  background: rgba(26, 26, 26, 0.92);
+  background: var(--co-surface-floating);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid #333;
+  border: 1px solid var(--co-border-subtle);
   border-radius: 10px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 20px var(--co-shade-40);
   max-height: calc(100vh - 100px);
   max-height: calc(100dvh - 100px);
   max-height: calc(100dvh - 100px - env(safe-area-inset-bottom));
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #555 transparent;
+  scrollbar-color: var(--co-scrollbar) transparent;
 }
 
 /* The toolbar follows the session drawer: it stays "floating" at the same
@@ -43,18 +43,18 @@
 }
 
 .floating-toolbar::-webkit-scrollbar-thumb {
-  background: #555;
+  background: var(--co-surface-button-hover);
   border-radius: 2px;
 }
 
 .floating-toolbar::-webkit-scrollbar-thumb:hover {
-  background: #777;
+  background: var(--co-gray-47);
 }
 
 .floating-toolbar-separator {
   grid-column: 1 / -1;
   height: 1px;
-  background: #333;
+  background: var(--co-surface-control);
   margin: 4px 2px;
 }
 
@@ -66,9 +66,9 @@
   justify-content: center;
   background: transparent;
   border: none;
-  border-left: 3px solid var(--toolbar-item-color, #666);
+  border-left: 3px solid var(--toolbar-item-color, var(--co-border-strong));
   border-radius: 6px;
-  color: #ccc;
+  color: var(--co-text-soft);
   cursor: pointer;
   transition:
     background 0.15s,
@@ -76,12 +76,12 @@
 }
 
 .floating-toolbar-item:hover {
-  background: color-mix(in srgb, var(--toolbar-item-color, #666) 20%, transparent);
-  color: var(--toolbar-item-color, #fff);
+  background: color-mix(in srgb, var(--toolbar-item-color, var(--co-gray-40)) 20%, transparent);
+  color: var(--toolbar-item-color, var(--co-text-strong));
 }
 
 .floating-toolbar-item:active {
-  background: color-mix(in srgb, var(--toolbar-item-color, #666) 30%, transparent);
+  background: color-mix(in srgb, var(--toolbar-item-color, var(--co-gray-40)) 30%, transparent);
 }
 
 .floating-toolbar-item[draggable='true'] {
@@ -162,18 +162,18 @@
 .floating-toolbar-tooltip {
   position: fixed;
   transform: translateY(-50%);
-  background: rgba(26, 26, 26, 0.95);
+  background: var(--co-surface-floating-strong);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1px solid #444;
+  border: 1px solid var(--co-border);
   border-radius: 6px;
   padding: 5px 10px;
   font-size: 0.8rem;
-  color: #ddd;
+  color: var(--co-text);
   white-space: nowrap;
   pointer-events: none;
   z-index: 10000;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 8px var(--co-shade-30);
   animation: tooltipFadeIn 0.1s ease-out;
 }
 
@@ -197,12 +197,12 @@
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: #999;
+  color: var(--co-text-dim);
   text-align: center;
   line-height: 1.2;
 }
 
 .floating-toolbar-item:focus-visible {
-  outline: 2px solid var(--toolbar-item-color, #fff);
+  outline: 2px solid var(--toolbar-item-color, var(--co-gray-100));
   outline-offset: -2px;
 }

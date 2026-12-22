@@ -529,6 +529,7 @@ class TestRequiredChecksInstallFromTheLockfile:
             ("frontend-lint", "ci"),
             ("frontend-lint", "run"),
             ("frontend-lint", "run"),
+            ("frontend-lint", "run"),
             ("frontend-tests-run", "ci"),
             ("frontend-tests-run", "run"),
             ("frontend-tests-run", "run"),
@@ -582,6 +583,7 @@ class TestRequiredChecksInstallFromTheLockfile:
                 if ("npm", "run") in package_manager_calls(body):
                     calls.append((job_id, body))
         assert sorted(calls) == [
+            ("frontend-lint", "npm run check:colors"),
             ("frontend-lint", "npm run format:check"),
             ("frontend-lint", "npm run lint"),
             ("frontend-tests-run", "npm run test:e2e -w @community-graph/widget"),
@@ -592,6 +594,7 @@ class TestRequiredChecksInstallFromTheLockfile:
                 "test:unit": "npm run test --workspaces --if-present",
                 "lint": 'eslint "frontend/**/*.{js,jsx}" "packages/**/*.{js,jsx}"',
                 "format:check": 'prettier --check "frontend/**/*.{js,jsx,css}" "packages/**/*.{js,jsx,css}"',
+                "check:colors": "node scripts/check_literal_colors.mjs",
                 "build:web": "npm run build -w @community-graph/web",
             },
             "frontend/web/package.json": {"test": "vitest run", "build": "vite build"},

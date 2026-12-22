@@ -1,5 +1,5 @@
 .session-activity-empty {
-  color: #666;
+  color: var(--co-text-disabled);
   font-size: 0.82rem;
   font-style: italic;
   padding: 10px 4px;
@@ -17,8 +17,8 @@
 .session-activity-entry {
   padding: 8px 10px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--co-tint-4);
+  border: 1px solid var(--co-tint-6);
 }
 
 .session-activity-entry-head {
@@ -38,7 +38,7 @@
 .session-activity-actor {
   font-size: 0.74rem;
   font-weight: 600;
-  color: #bbb;
+  color: var(--co-text-subtle);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -47,14 +47,14 @@
 .session-activity-time {
   margin-left: auto;
   font-size: 0.7rem;
-  color: #777;
+  color: var(--co-gray-47);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .session-activity-desc {
   font-size: 0.85rem;
-  color: #eee;
+  color: var(--co-text-bright);
   line-height: 1.35;
 }
 
@@ -71,7 +71,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.4px;
-  color: #999;
+  color: var(--co-text-dim);
 }
 
 .session-activity-undo-button {
@@ -82,7 +82,7 @@
   background: color-mix(in srgb, var(--co-accent) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--co-accent) 40%, transparent);
   border-radius: 6px;
-  color: #b7bcff;
+  color: var(--co-indigo-86);
   font-size: 0.74rem;
   cursor: pointer;
   transition:
@@ -93,7 +93,7 @@
 .session-activity-undo-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--co-accent) 24%, transparent);
   border-color: var(--co-accent);
-  color: #fff;
+  color: var(--co-text-on-color);
 }
 
 .session-activity-undo-button:disabled {

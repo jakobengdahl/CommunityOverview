@@ -444,7 +444,13 @@ export default function CreateAgentDialog({
                   onChange={(e) => setEnabled(e.target.checked)}
                 />
                 <strong>{t('agent_dialog.enabled_label')}</strong>
-                <span style={{ marginLeft: '0.5rem', color: '#888', fontSize: '0.85rem' }}>
+                <span
+                  style={{
+                    marginLeft: '0.5rem',
+                    color: 'var(--co-text-faint)',
+                    fontSize: '0.85rem',
+                  }}
+                >
                   {t('agent_dialog.enabled_hint')}
                 </span>
               </label>
@@ -589,14 +595,24 @@ export default function CreateAgentDialog({
           {mode === 'manual' && (
             <div className="form-section">
               <h3>{t('agent_dialog.section_integrations')}</h3>
-              <p style={{ margin: '0 0 0.75rem 0', color: '#888', fontSize: '0.85rem' }}>
+              <p
+                style={{
+                  margin: '0 0 0.75rem 0',
+                  color: 'var(--co-text-faint)',
+                  fontSize: '0.85rem',
+                }}
+              >
                 {t('agent_dialog.integrations_help')}
               </p>
 
               {loadingIntegrations ? (
-                <p style={{ color: '#888' }}>{t('agent_dialog.integrations_loading')}</p>
+                <p style={{ color: 'var(--co-text-faint)' }}>
+                  {t('agent_dialog.integrations_loading')}
+                </p>
               ) : availableIntegrations.length === 0 ? (
-                <p style={{ color: '#888' }}>{t('agent_dialog.integrations_empty')}</p>
+                <p style={{ color: 'var(--co-text-faint)' }}>
+                  {t('agent_dialog.integrations_empty')}
+                </p>
               ) : (
                 <div className="checkbox-group">
                   {availableIntegrations.map((integration) => (
@@ -613,7 +629,7 @@ export default function CreateAgentDialog({
                       <span>
                         <strong>{integration.id}</strong>
                         {integration.description && (
-                          <span style={{ color: '#888', marginLeft: '0.5rem' }}>
+                          <span style={{ color: 'var(--co-text-faint)', marginLeft: '0.5rem' }}>
                             - {integration.description}
                           </span>
                         )}

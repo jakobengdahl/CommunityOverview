@@ -9,7 +9,7 @@ describe('applyTheme', () => {
 
     expect(root.style.getPropertyValue('--co-accent')).toBe('#0a7f5c');
     expect(root.style.getPropertyValue('--co-accent-hover')).toBe(
-      'color-mix(in srgb, #0a7f5c 85%, black)'
+      'color-mix(in srgb, #0a7f5c 85%, var(--co-shade-100))'
     );
     expect(root.style.getPropertyValue('--co-surface')).toBe('');
 

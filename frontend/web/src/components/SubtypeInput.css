@@ -6,7 +6,7 @@
   display: block;
   margin-bottom: 4px;
   font-size: 0.85rem;
-  color: #ccc;
+  color: var(--co-text-soft);
 }
 
 .subtype-input-container {
@@ -14,8 +14,8 @@
   flex-wrap: wrap;
   gap: 4px;
   padding: 6px 8px;
-  background: #2a2a2a;
-  border: 1px solid #444;
+  background: var(--co-surface-raised);
+  border: 1px solid var(--co-border);
   border-radius: 6px;
   cursor: text;
   min-height: 38px;
@@ -23,8 +23,8 @@
 }
 
 .subtype-input-container:focus-within {
-  border-color: #666;
-  outline: 1px solid #555;
+  border-color: var(--co-border-strong);
+  outline: 1px solid var(--co-gray-33);
 }
 
 .subtype-chip {
@@ -32,18 +32,18 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  background: #3a3a3a;
-  border: 1px solid #555;
+  background: var(--co-gray-23);
+  border: 1px solid var(--co-gray-33);
   border-radius: 4px;
   font-size: 0.8rem;
-  color: #ddd;
+  color: var(--co-text);
   white-space: nowrap;
 }
 
 .subtype-chip-remove {
   background: none;
   border: none;
-  color: #999;
+  color: var(--co-text-dim);
   cursor: pointer;
   padding: 0 2px;
   font-size: 1rem;
@@ -51,7 +51,7 @@
 }
 
 .subtype-chip-remove:hover {
-  color: #fff;
+  color: var(--co-text-strong);
 }
 
 .subtype-text-input {
@@ -59,14 +59,14 @@
   min-width: 80px;
   border: none;
   background: transparent;
-  color: #ddd;
+  color: var(--co-text);
   font-size: 0.85rem;
   outline: none;
   padding: 2px 0;
 }
 
 .subtype-text-input::placeholder {
-  color: #666;
+  color: var(--co-text-disabled);
 }
 
 .subtype-suggestions {
@@ -76,25 +76,25 @@
   right: 0;
   margin: 4px 0 0;
   padding: 4px 0;
-  background: #2a2a2a;
-  border: 1px solid #444;
+  background: var(--co-surface-raised);
+  border: 1px solid var(--co-border);
   border-radius: 6px;
   list-style: none;
   max-height: 160px;
   overflow-y: auto;
   z-index: 200;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 12px var(--co-shade-40);
 }
 
 .subtype-suggestion-item {
   padding: 6px 12px;
   font-size: 0.85rem;
-  color: #ccc;
+  color: var(--co-text-soft);
   cursor: pointer;
 }
 
 .subtype-suggestion-item:hover,
 .subtype-suggestion-item.selected {
-  background: #3a3a3a;
-  color: #fff;
+  background: var(--co-gray-23);
+  color: var(--co-text-strong);
 }
