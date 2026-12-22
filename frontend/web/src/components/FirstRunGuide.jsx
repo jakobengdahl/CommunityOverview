@@ -84,13 +84,27 @@ function FirstRunGuide({ onDismiss, onEngage, assistantAvailable, focusOnOpen = 
     setIndex((i) => i + 1);
   }, [isLast, onDismiss, onEngage]);
 
+  // Escape closes it from anywhere: shown unasked, the box does not hold focus.
+  // An Escape another part of the page takes (a dialog, a list, a draft) is theirs.
+  useEffect(() => {
+    const onEscape = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const owner =
+        e.target instanceof Element &&
+        e.target.closest('[data-owns-escape], [role="dialog"], [aria-modal="true"]');
+      if (owner && !boxRef.current?.contains(owner)) return;
+      onDismiss();
+    };
+    document.addEventListener('keydown', onEscape);
+    return () => document.removeEventListener('keydown', onEscape);
+  }, [onDismiss]);
+
   const handleKeyDown = useCallback(
     (e) => {
-      if (e.key === 'Escape') onDismiss();
       // On the box itself; a focused button handles its own Enter.
-      else if (e.key === 'Enter' && e.target === e.currentTarget) next();
+      if (e.key === 'Enter' && e.target === e.currentTarget) next();
     },
-    [onDismiss, next]
+    [next]
   );
 
   return (

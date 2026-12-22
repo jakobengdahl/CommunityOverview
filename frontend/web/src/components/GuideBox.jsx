@@ -35,6 +35,7 @@ export function useGuidePlacement(target, measureKey, active = true) {
     }
     let timer;
     let observer;
+    let moveObserver;
     const measure = () => {
       const el = guideTargetElement(target, useGraphStore.getState().nodes);
       const rect = el && isNodeTarget(target) ? el.getBoundingClientRect() : null;
@@ -59,6 +60,15 @@ export function useGuidePlacement(target, measureKey, active = true) {
         useGraphStore.getState().setFocusNodeId(targetNodeId);
         timer = setTimeout(measure, PAN_SETTLE_MS);
       }
+      // A pan or zoom only restyles the canvas viewport, a drag only the node:
+      // neither reaches the store, so follow their transforms here.
+      if (isNodeTarget(target) && !moveObserver) {
+        moveObserver = new MutationObserver(measure);
+        const viewport = el.closest('.react-flow__viewport');
+        if (viewport)
+          moveObserver.observe(viewport, { attributes: true, attributeFilter: ['style'] });
+        moveObserver.observe(el, { attributes: true, attributeFilter: ['style'] });
+      }
       return true;
     };
     // The canvas draws a node a render after it reaches the store: wait for it.
@@ -71,6 +81,7 @@ export function useGuidePlacement(target, measureKey, active = true) {
     return () => {
       clearTimeout(timer);
       observer?.disconnect();
+      moveObserver?.disconnect();
     };
     // nodes: a node target may have moved with the canvas.
   }, [target, measureKey, active, targetNodeId, nodes]);

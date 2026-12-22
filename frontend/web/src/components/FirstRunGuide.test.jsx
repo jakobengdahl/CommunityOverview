@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import FirstRunGuide, { useFirstRunGuide, FIRST_RUN_GUIDE_DISMISSED_KEY } from './FirstRunGuide';
 import useGraphStore from '../store/graphStore';
 import en from '../i18n/en.json';
@@ -69,6 +69,22 @@ describe('FirstRunGuide', () => {
     expect(guideRegion()).not.toBeInTheDocument();
   });
 
+  it('closes on Escape while focus is elsewhere, but not on an Escape a dialog owns', () => {
+    render(
+      <>
+        <div role="dialog">
+          <input aria-label="other" />
+        </div>
+        <Harness />
+      </>
+    );
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'other' }), { key: 'Escape' });
+    expect(guideRegion()).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(guideRegion()).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(FIRST_RUN_GUIDE_DISMISSED_KEY)).toBe('true');
+  });
+
   it('hides when a loaded session fills the canvas, but stays once the visitor steps on', () => {
     const loaded = render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'fill' }));
@@ -105,20 +121,24 @@ describe('FirstRunGuide', () => {
     }
   });
 
-  it('points its node step at the first node on the canvas', () => {
+  it('points its node step at the first node on the canvas and follows a pan', async () => {
     useGraphStore.setState({ nodes: [{ id: 'n1', type: 'Actor' }] });
+    const viewport = document.createElement('div');
+    viewport.className = 'react-flow__viewport';
     const el = document.createElement('div');
     el.className = 'react-flow__node';
     el.dataset.id = 'n1';
+    let top = 120;
     el.getBoundingClientRect = () => ({
       left: 600,
-      top: 120,
+      top,
       right: 800,
-      bottom: 180,
+      bottom: top + 60,
       width: 200,
       height: 60,
     });
-    document.body.appendChild(el);
+    viewport.appendChild(el);
+    document.body.appendChild(viewport);
     render(<Harness canvasEmpty={false} />);
     fireEvent.click(screen.getByRole('button', { name: 'reopen' }));
 
@@ -128,6 +148,14 @@ describe('FirstRunGuide', () => {
     }
     expect(guideRegion().style.left).toBe('204px');
     expect(guideRegion().style.top).toBe('120px');
+
+    // A pan restyles only the viewport; nothing in the store changes.
+    top = 300;
+    await act(async () => {
+      viewport.style.transform = 'translate(0px, 180px) scale(1)';
+    });
+    expect(guideRegion().style.top).toBe('300px');
+    viewport.remove();
   });
 
   it('never shows when the installation turns it off', () => {
