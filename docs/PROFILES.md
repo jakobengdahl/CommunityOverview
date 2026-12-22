@@ -230,8 +230,12 @@ The presentation section controls the UI and AI behavior:
     },
     "prompt_prefix": "You are a knowledge agent for my domain...",
     "prompt_suffix": "Always confirm before making changes.",
+    "coverage_description": "Covers national agencies well; regional bodies are sparse.",
     "default_language": "en",
-    "default_chat_collapsed": false
+    "default_chat_collapsed": false,
+    "first_run_guide": true,
+    "expand_neighbour_threshold": 15,
+    "powered_by_link": true
   }
 }
 ```
@@ -243,8 +247,12 @@ The presentation section controls the UI and AI behavior:
 | `colors` | Color overrides per node type (supplements schema colors) |
 | `prompt_prefix` | Injected at the start of the AI system prompt |
 | `prompt_suffix` | Appended to the AI system prompt |
+| `coverage_description` | Optional short text on what this graph covers well and what it does not (default empty). When set, it is added to both the in-app chat prompt and the MCP server instructions, and `describe_graph` returns it as `coverage_description`. Both assistants are told to base claims about what the graph contains on this text plus their actual search results, and to say when coverage is uncertain. Unset or empty changes nothing; a non-string value is ignored with a warning |
 | `default_language` | Default UI language (`"en"` or `"sv"`) |
 | `default_chat_collapsed` | Whether the assistant panel starts collapsed for a visitor with no stored preference of their own (default `false`, i.e. open). A visitor's own explicit open/collapse choice, once made, is stored in their browser and takes precedence over this on every later visit until they reset it |
+| `first_run_guide` | Whether the web UI shows its short first-run guide over an empty canvas and offers **Getting started** in the session menu (default `true`). Set `false` for an installation that does its own onboarding |
+| `expand_neighbour_threshold` | How many new cards expanding a card adds without asking (default `15`). Past it the web UI asks whether to add all, the first that many, or those linked by chosen relationship types. A value that is not a positive integer falls back to the default with a warning |
+| `powered_by_link` | Whether the web UI's main menu (☰) ends with a small **Powered by CommunityOverview — open source** link to the public repository, with the app version (default `true`). Set `false` to hide it |
 | `theme` | Optional accent colour for the web UI: `accent`, `accent_hover`, `accent_contrast` (see [THEMING.md](THEMING.md)). An unknown key or a value that is not a plain CSS colour is skipped with a warning |
 | `skills_config` | Skills loader settings (see below) |
 
@@ -517,6 +525,7 @@ The metadata model is automatically exposed to MCP clients (like ChatGPT). When 
 - All node types with their descriptions
 - All relationship types
 - The `prompt_prefix` as domain context
+- The `coverage_description`, when set, with the rule to base coverage claims on it and on search results
 
 This means MCP clients understand your custom domain concepts without additional configuration.
 
@@ -849,6 +858,8 @@ entries. Each string is truncated to 256 Unicode characters in the response;
 ordering and counts use the original values, so truncated labels can coincide.
 Types, subtypes and relationships are ordered by name; tags are ordered
 by descending count then name. A self-loop contributes two to degree.
+When `presentation.coverage_description` is set, `describe_graph` and the
+resource also return it as `coverage_description`.
 
 When MCP skills are enabled, each listen stream compares its own authorized
 profile, evaluated with the listen request's own authorization headers,
@@ -871,3 +882,64 @@ one. Notifying from a session's composed view is not yet implemented. The
 notification carries no profile content. With skills disabled the
 bus is absent and no notification is published. Graph content does
 not change skill files or their digests.
+
+### Node type conventions digest
+
+The read-only MCP tool `get_type_conventions(node_type?)` and
+`GET /api/meta/type-conventions?node_type=` return, per node type, a generated
+digest of the type's conventions. Both the in-app chat prompt and the MCP
+instructions tell the assistant to check it before creating or linking nodes;
+the digest itself is never inlined into a prompt. Each entry of `node_types` has:
+
+- `schema`: the type's `description` and `fields`, and the relationships its
+  applicability allows: `outgoing` (with `target_types`) and `incoming` (with
+  `source_types`). An empty rule list or `*` allows any type and is shown as
+  `["*"]`.
+- `usage`, over the nodes and edges the caller can see (as `describe_graph`:
+  archived entities and edges with a hidden endpoint are left out):
+  `node_count`; `subtypes` with counts, each with its own `name_patterns`;
+  `name_patterns` with count, share and one example (`acronym_dash_name` for
+  "SCB - Statistics Sweden", `name_paren_acronym`, `acronym_only`,
+  `name_dash_qualifier`, `plain`); `field_completeness`, the share of nodes
+  with a value in each schema field (a field no node fills is absent);
+  `relationships`, the share of nodes with at least one edge of each direction,
+  relationship type and other type; and `pairs`, per (source type, target type)
+  the edge count and the top relationship types and edge labels with shares.
+  Lists are capped and strings truncated as in the graph content profile.
+- `authored`, only when the type has authored conventions (below): its
+  non-empty rule lists, as written in the profile.
+- `hints`: at most four suggestions, each with `kind` (`relationship`,
+  `subtypes` or `name_pattern`), a `key` and `source: "generated"`. A
+  relationship or naming hint needs at least 30% of the type's nodes, and at
+  least two. Authored rules win on conflict: authored `naming` drops the
+  `name_pattern` hint and authored `preferred_relationships` the
+  `relationship` hints. The web app's create-node dialog lists the authored
+  rules first, then the hints, at most six lines in all.
+
+#### Authored conventions
+
+A node type may carry optional rules written by the profile's author, which
+assistants and the create-node dialog put before the generated patterns:
+
+```json
+"Actor": {
+  "description": "Organisations and agencies",
+  "conventions": {
+    "preferred_relationships": ["Link an actor to the initiatives it leads with BELONGS_TO"],
+    "quality": ["Write the description in one or two sentences"],
+    "naming": ["Acronym, a dash, then the full name: 'SCB - Statistics Sweden'"],
+    "avoid": ["Personal names; model people as contacts, not actors"]
+  }
+}
+```
+
+All four lists are optional. Each holds at most 10 non-empty strings of at
+most 300 characters (surrounding whitespace is trimmed), and no other key is
+accepted. At startup an invalid `conventions` block is logged and ignored and
+the type is kept; a live profile change with one is refused. `GET /api/schema`
+includes `conventions` only for types that have rules; without any, the
+schema, the digest and the generated graph-semantics skill are unchanged.
+
+Results are cached per access scope, dropped on every graph write or reload and
+after 60 seconds (which also covers another instance's writes). A staged
+session's composed view is computed per read, uncached.

@@ -13,6 +13,7 @@ from typing import List, Dict, Any, Optional, TYPE_CHECKING
 from enum import Enum
 
 from backend.config import agent_modes
+from backend.core import system_node_rules
 from backend.config.model_profiles import (
     ModelProfile,
     ProfileResolution,
@@ -351,10 +352,15 @@ class AgentConfig:
     agent_mode: Any = agent_modes.DEFAULT_AGENT_MODE
     built_in_id: Optional[str] = None
     external: Optional[Dict[str, Any]] = None
+    # Why the node's metadata fails the rules every write path applies; such
+    # an agent (stored before them, or imported) never runs.
+    metadata_error: Optional[str] = None
 
     @property
     def runs_in_core(self) -> bool:
         """Whether the core may start a worker for this agent's mode."""
+        if self.metadata_error is not None:
+            return False
         return agent_modes.runs_in_core(self.mode_metadata())
 
     def mode_metadata(self) -> Dict[str, Any]:
@@ -378,6 +384,10 @@ class AgentConfig:
             AgentConfig instance
         """
         metadata = node.metadata or {}
+        metadata_error = system_node_rules.metadata_error("Agent", metadata)
+        if metadata_error is not None:
+            logger.warning("Agent %s will not run: %s", node.id, metadata_error)
+            return cls(agent_id=node.id, name=node.name, metadata_error=metadata_error)
 
         prompts_data = metadata.get("prompts", {})
         if isinstance(prompts_data, str):

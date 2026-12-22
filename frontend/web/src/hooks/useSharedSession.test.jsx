@@ -373,7 +373,7 @@ describe('useSharedSession.loadSessionFromServer', () => {
   // the carried-over UI state (assistant history, experts, node overlays,
   // selection) once, after the canvas is applied — on both the loaded-content
   // path and the empty (404) session path.
-  it('resets session-scoped state after loading resolved content', async () => {
+  it('resets session-scoped state for the loaded session after loading resolved content', async () => {
     const deps = makeDeps();
     api.getSession.mockResolvedValueOnce({
       state: { annotations: [] },
@@ -385,10 +385,11 @@ describe('useSharedSession.loadSessionFromServer', () => {
       await result.current.loadSessionFromServer('1234-5678');
     });
 
-    expect(deps.resetSessionScopedState).toHaveBeenCalledTimes(1);
+    // Named, so the reset restores that session's stored chat thread.
+    expect(deps.resetSessionScopedState).toHaveBeenCalledExactlyOnceWith('1234-5678');
   });
 
-  it('resets session-scoped state when switching into an empty (404) session', async () => {
+  it('resets session-scoped state for the entered session when switching into an empty (404) session', async () => {
     const err = new Error('not found');
     err.status = 404;
     api.getSession.mockRejectedValueOnce(err);
@@ -399,7 +400,7 @@ describe('useSharedSession.loadSessionFromServer', () => {
       await result.current.loadSessionFromServer('1234-5678', { eagerConnect: true });
     });
 
-    expect(deps.resetSessionScopedState).toHaveBeenCalledTimes(1);
+    expect(deps.resetSessionScopedState).toHaveBeenCalledExactlyOnceWith('1234-5678');
   });
 
   it('does not reset session-scoped state when the switch fails atomically', async () => {

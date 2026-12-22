@@ -72,6 +72,7 @@
     "externalLink": "Extern",
     "reasoning_round": "Resonemang · omgång {round}",
     "progress_label": "Chattförlopp",
+    "progress_summary": "Steg ({count})",
     "progress_llm_started": "LLM-omgång {round} startad",
     "progress_tool_started": "Verktyg startat: {tool}",
     "progress_tool_finished": "Verktyg klart: {tool}",
@@ -79,7 +80,8 @@
     "progress_error": "Chatten misslyckades",
     "progress_interrupted": "Anslutningen till chatten avbröts",
     "placeholder": "Ställ en fråga eller begär en åtgärd...",
-    "command_box_hint": "Skriv @ för att hitta noder och nodtyper, eller / för kommandon som att skapa noder eller öppna inställningar.",
+    "command_box_hint": "Skriv @ för att nämna en nod, nodtyp eller mall, / för kommandon (bara / listar alla), eller /hitta och ett namn för att lägga en nod på ytan; Ctrl+K eller / flyttar fokus till rutan. Enter väljer det markerade förslaget: det infogar en omnämning, kör ett kommando eller listar noderna av en typ; Ctrl+Enter (⌘+Enter på Mac) lägger i stället en @-nod på ytan. Tab fyller i, Esc stänger listan och tömmer sedan texten.",
+    "command_box_hint_show": "Tips om kommandorutan",
     "command_box_hint_dismiss": "Stäng tipset",
     "placeholder_with_file": "Beskriv vad du vill göra med dokumentet...",
     "send": "Skicka",
@@ -91,6 +93,10 @@
     "file_context": "\n\n[Uppladdad fil: {filename}]\n\nInnehåll:\n{text}",
     "analyze_document": "Analysera följande dokument:\n{fileContext}",
     "error_prefix": "Fel: {message}",
+    "undo": "Ångra",
+    "undo_aria": "Ångra assistentens ändring i vyn",
+    "undo_done": "Ångrad",
+    "undo_unavailable": "Ändringen är redan ångrad eller finns inte längre i sessionen",
     "form_submit": "Skicka",
     "form_submitted": "Svar skickat",
     "form_required": "Besvara alla obligatoriska frågor.",
@@ -102,6 +108,7 @@
     "confirm_delete": "Ja, ta bort noderna.",
     "delete_cancelled": "Borttagning avbruten.",
     "selected_nodes": "{count} noder markerade",
+    "selected_nodes_one": "{count} nod markerad",
     "minimize": "Minimera",
     "new_conversation": "Nytt samtal",
     "new_conversation_tooltip": "Starta ett nytt samtal; tidigare meddelanden och filinnehåll skickas inte längre",
@@ -120,11 +127,16 @@
     "pending_action_capture_requested": "Sparande begärt. Bekräfta i webbläsaren för att spara vyn.",
     "pending_action_running": "Körs…",
     "pending_action_unknown": "Bekräftelsen gäller inte längre. Skicka begäran igen.",
+    "pending_action_expired": "Bekräftelsen har gått ut och kan inte längre köras. Fråga assistenten igen om du fortfarande vill det.",
+    "pending_action_outcome_unknown": "Sidan laddades om medan åtgärden kördes. Kontrollera grafen för att se om den genomfördes.",
     "pending_action_denied": "Du får inte bekräfta den här åtgärden.",
     "pending_action_failed": "Åtgärden misslyckades: {message}",
-    "pending_action_failed_no_reason": "Åtgärden misslyckades."
+    "pending_action_failed_no_reason": "Åtgärden misslyckades.",
+    "pending_action_view_title": "Ersätta allt i vyn?",
+    "pending_action_view_notice": "Assistenten vill rensa eller ersätta allt i din vy. Inget ändras förrän du bekräftar."
   },
   "detail": {
+    "copy_link": "Kopiera länk till kortet",
     "summary": "Sammanfattning",
     "description": "Beskrivning",
     "tags": "Taggar",
@@ -249,6 +261,7 @@
     "name": "Namn:",
     "description": "Beskrivning:",
     "similar_found": "Liknande noder hittades:",
+    "similar_match": "{percent} % likhet",
     "approve": "Godkänn",
     "reject": "Avvisa"
   },
@@ -385,8 +398,30 @@
     "submit_edit": "Spara ändringar"
   },
   "toolbar": {
+    "heading": "Lägg till i grafen",
     "group": "Grupp",
     "webhook": "Webhook"
+  },
+  "continue_panel": {
+    "title": "Fortsätt där du slutade",
+    "last_opened": "Senast öppnad {time}",
+    "start_new": "Börja nytt"
+  },
+  "powered_by": {
+    "title": "Drivs av CommunityOverview — öppen källkod",
+    "subtitle": "Kör din egen"
+  },
+  "first_run_guide": {
+    "title": "Kom igång",
+    "intro": "Det här är en kunskapsgraf: korten är sakerna i den, och linjerna visar hur de hänger ihop.",
+    "start_assistant": "Börja med att söka efter något du känner till, eller fråga assistenten.",
+    "start_search": "Börja med att söka efter något du känner till.",
+    "expand": "Klicka på + på ett kort för att visa dess grannar.",
+    "toolbar": "Ikonerna till vänster lägger till kort i grafen; ”{annotation}” lägger bara till anteckningar och former i din vy.",
+    "session": "En session är din egen vy: den sparas automatiskt och kan delas med en länk.",
+    "dismiss": "Uppfattat",
+    "close": "Stäng guiden",
+    "menu_item": "Kom igång"
   },
   "node_fields": {
     "identifier": "Länk till underlag (URL)"
@@ -416,9 +451,10 @@
     "language_sv": "Svenska",
     "logout": "Logga ut"
   },
-  "fullscreen": {
-    "enter": "Helskärmsläge för visualisering",
-    "exit": "Lämna helskärmsläget"
+  "presentation": {
+    "enter": "Presentationsläge",
+    "exit": "Avsluta presentationsläge",
+    "enter_tooltip": "Presentationsläge: döljer chatten och verktygen (Ctrl/Cmd+Skift+F, Esc avslutar)"
   },
   "sessions": {
     "title": "Sessioner",
@@ -495,7 +531,7 @@
     "hide_classic_surfaces": "Endast kommandorutan",
     "hide_classic_surfaces_hint": "Döljer sökfältet och knapparna för att lägga till noder och vyer; använd assistentens kommandoruta i stället. Menyerna finns kvar.",
     "hide_classic_surfaces_signed_out": "Logga in för att använda den här inställningen.",
-    "hide_classic_surfaces_no_sign_in": "Inställningen kräver en inloggad användare, och den här instansen har ingen inloggning.",
+    "hide_classic_surfaces_no_sign_in": "Inte tillgänglig här: inställningen sparas per inloggad användare, och den här instansen har ingen inloggning. En administratör kan aktivera inloggning.",
     "hide_classic_surfaces_managed_sign_in": "Inställningen kräver en inloggad användare; inloggningen hanteras av din driftmiljö.",
     "sign_in": "Logga in",
     "hide_classic_surfaces_error": "Inställningen kunde inte sparas. Ditt tidigare val gäller fortfarande."
@@ -547,7 +583,10 @@
     "menu": "Meny",
     "session_id_tooltip": "Sessions-ID — dela med en extern AI för att ansluta den till detta fönster",
     "clear_canvas_tooltip": "Rensa canvas — ta bort alla noder och kanter (eller tryck Esc två gånger)",
-    "clear_canvas_aria": "Rensa canvas"
+    "clear_canvas_aria": "Rensa canvas",
+    "copy_link": "Kopiera länk till den här sessionen",
+    "link_copied": "Länken kopierad",
+    "share": "Dela"
   },
   "clear_confirm": {
     "named_title": "Rensa den här visualiseringen?",
@@ -560,6 +599,10 @@
     "title": "Expert-agenter",
     "toggle_panel": "Lägg till eller ta bort expert-agenter",
     "close": "Stäng expertpanelen"
+  },
+  "node_link": {
+    "not_found": "Kortet hittades inte.",
+    "copied": "Länken till kortet har kopierats"
   },
   "federation": {
     "depth_label": "Djup",
@@ -576,13 +619,15 @@
     "teleport_unknown_node": "Noden kunde inte hittas.",
     "teleport_failed": "Kunde inte avgöra var noden kommer ifrån.",
     "teleport_cross_deployment_confirm": "{graph} är en separat installation. Öppna i en ny flik?",
-    "teleport_returned_from": "Öppnad från {graph}.",
-    "teleport_focus_not_found": "Den länkade noden finns inte i den här grafen."
+    "teleport_returned_from": "Öppnad från {graph}."
   },
   "canvas": {
     "lazy_showing": "Visar {loaded} av {total} noder",
     "lazy_load_more": "Ladda fler",
     "lazy_hidden_connections": "{count} kopplingar till noder som ännu inte laddats är dolda — ladda fler för att visa dem",
+    "offscreen_cards": "{count} till utanför vyn",
+    "offscreen_fit": "Visa alla",
+    "offscreen_dismiss": "Stäng",
     "zoom_in": "Zooma in",
     "zoom_out": "Zooma ut",
     "fit_view": "Visa hela grafen",
@@ -615,6 +660,7 @@
     "select_same_type": "Markera alla noder av samma sort",
     "select_related": "Markera relaterade noder",
     "view_history": "Visa ändringshistorik",
+    "copy_node_link": "Kopiera länk till kortet",
     "organize": "Organisera",
     "auto_tidy": "Städa automatiskt",
     "organize_cluster": "Klustra",
@@ -742,6 +788,14 @@
     "aria_kind_reference_resource": "underlag",
     "aria_kind_reference_broken": "trasigt mål",
     "open_in_source_graph": "Öppna i källgrafen"
+  },
+  "expand_chooser": {
+    "title": "Lägga till {count} kort?",
+    "message": "{name} har {count} relaterade kort som ännu inte finns på ytan.",
+    "by_type": "Eller välj efter relationstyp",
+    "add_types": "Lägg till valda typer ({count})",
+    "add_first": "Lägg till de första {count}",
+    "add_all": "Lägg till alla {count}"
   },
   "annotation_toolbox": {
     "toggle_expand": "Lägg till kommentar",
@@ -900,7 +954,9 @@
     "placeholder": "Sök i grafen...",
     "aria_label": "Sök",
     "local_graph": "Lokal",
-    "in_view_badge": "i vyn"
+    "in_view_badge": "i vyn",
+    "no_close_matches": "Inga nära träffar — prova ett bredare ord eller fråga assistenten",
+    "search_failed": "Sökningen misslyckades — försök igen"
   },
   "mobile_nav": {
     "bottom_nav": "Appnavigering",
@@ -956,6 +1012,10 @@
     "mode_direct": "Direkt",
     "mode_direct_hint": "Ändringar går direkt in i grafen.",
     "pending_count": "{count} väntande ändring(ar)",
+    "recent_badge": "Granskad · {count}",
+    "recent_badge_hint": "{count} ändring(ar) väntar på att slås ihop",
+    "open_notice": "Den här sessionen har {count} ändring(ar) som väntar på att slås ihop",
+    "open_notice_review": "Granska",
     "pending_unknown": "Väntande ändringar kunde inte läsas",
     "review": "Granska ändringar",
     "switch_to_staged": "Byt till granskad…",
@@ -1072,7 +1132,45 @@
       "layer_full": "Sessionen rymmer inte fler väntande ändringar. Slå samman eller kasta några först.",
       "layer_not_empty": "Sessionen har fortfarande väntande ändringar. Slå samman eller kasta dem först."
     },
-    "discard_raced": "Några av ändringarna har ändrats igen sedan du granskade dem; inget kastades. Kontrollera dem och försök igen."
+    "discard_raced": "Några av ändringarna har ändrats igen sedan du granskade dem; inget kastades. Kontrollera dem och försök igen.",
+    "summary": {
+      "line": "{changes}; {decisions}",
+      "new_cards_one": "{count} nytt kort",
+      "new_cards_other": "{count} nya kort",
+      "new_connections_one": "{count} ny koppling",
+      "new_connections_other": "{count} nya kopplingar",
+      "changed_cards_one": "{count} ändrat kort",
+      "changed_cards_other": "{count} ändrade kort",
+      "changed_connections_one": "{count} ändrad koppling",
+      "changed_connections_other": "{count} ändrade kopplingar",
+      "removed_one": "{count} borttagning",
+      "removed_other": "{count} borttagningar",
+      "decisions_none": "inget kräver beslut",
+      "decisions_one": "1 kräver beslut",
+      "decisions_other": "{count} kräver beslut"
+    },
+    "group": {
+      "new_cards": "Nya kort",
+      "new_connections": "Nya kopplingar",
+      "changed_cards": "Ändrade kort",
+      "changed_connections": "Ändrade kopplingar",
+      "removed": "Borttagna"
+    },
+    "field_name": {
+      "name": "Namn",
+      "type": "Typ",
+      "description": "Beskrivning",
+      "tags": "Taggar",
+      "label": "Etikett",
+      "source": "Från",
+      "target": "Till"
+    },
+    "change_before": "Före",
+    "change_after": "Efter",
+    "show_more": "Visa mer",
+    "show_less": "Visa mindre",
+    "show_technical": "Visa tekniska detaljer",
+    "hide_technical": "Dölj tekniska detaljer"
   },
   "node_appearance": {
     "title": "Nodens utseende",
@@ -1197,13 +1295,16 @@
     "session_copy_trigger_url_description": "Kopiera URL:en som skickar pulser till den här sessionen",
     "session_delete_description": "Ta bort den aktuella sessionen",
     "toggle_lock_description": "Lås eller lås upp visualiseringen",
-    "fullscreen_description": "Visa visualiseringen i helskärm",
+    "presentation_description": "Visa vyn i helskärm utan chatt och redigeringsverktyg",
     "add_expert": "Lägg till expert-agent: {name}",
-    "add_expert_description": "Ta med den här expert-agenten i samtalet"
+    "add_expert_description": "Ta med den här expert-agenten i samtalet",
+    "toggle_command_box_only": "Växla till/från endast kommandoruta",
+    "toggle_command_box_only_description": "Slå på eller av layouten med endast kommandorutan"
   },
   "command_box": {
     "label": "Meddelande eller kommando",
-    "help": "Skriv @ och minst två tecken för att infoga en nod- eller mallreferens, eller börja med / för kommandon. Piltangenterna väljer ett förslag, Tab tar det första, Enter tar det valda eller skickar meddelandet, Escape stänger listan.",
+    "help": "Skriv @ och minst två tecken för att nämna en nod, nodtyp eller mall, börja med / för kommandon, eller skriv /hitta och ett namn för att hitta en nod; /hitta type: och en typ, eller Enter på en nodtyp, listar noder av den typen. Det första förslaget är valt och piltangenterna flyttar valet. Enter infogar en nod som omnämning, kör ett kommando eller lägger en /hitta-nod på ytan; {mod}+Enter lägger i stället en nämnd nod på ytan; Skift+Enter infogar en /hitta-nod som omnämning; Tab fyller i valet i texten utan att köra det. Escape stänger listan, tömmer sedan texten och lämnar sedan rutan. Utan lista skickar Enter meddelandet. {mod}+K går tillbaka till rutan.",
+    "help_slash": "Det gör även / utanför ett textfält.",
     "suggestions": "Förslag",
     "kind_node": "Nod",
     "kind_template": "Mall",
@@ -1213,7 +1314,23 @@
     "no_results": "Inga förslag",
     "results": "{count} förslag",
     "search_failed": "Vissa förslag kunde inte hämtas",
-    "command_failed": "Kunde inte köra {label}. Din text finns kvar."
+    "command_failed": "Kunde inte köra {label}. Din text finns kvar.",
+    "find_command": "Hitta en nod och lägg den på ytan",
+    "find_keyword": "hitta",
+    "no_command": "Inget kommando matchar",
+    "find_node_keys": "Enter: lägg på ytan · Skift+Enter: infoga omnämning · Tab: fyll i",
+    "mention_node_keys": "Enter: infoga omnämning · {mod}+Enter: lägg på ytan · Tab: infoga",
+    "node_type_keys": "Enter: lista noder av typen · Tab: infoga typnamnet",
+    "command_keys": "Enter: kör · Tab: fyll i",
+    "insert_keys": "Enter eller Tab: infoga",
+    "group_find": "Hitta",
+    "group_create": "Skapa",
+    "group_session": "Session",
+    "group_view": "Vy och inställningar",
+    "group_annotate": "Anteckna",
+    "group_experts": "Expertagenter",
+    "group_templates": "Mallar",
+    "group_other": "Övrigt"
   },
   "template": {
     "insert_command": "Infoga mall: {name}",
@@ -1236,6 +1353,23 @@
       "annotations_limit": "Mallen har för många anteckningar.",
       "other": "Mallen kunde inte sparas. Försök igen.",
       "revision_conflict": "Sessionen har ändrats. Stäng och öppna dialogen igen för att granska den."
+    }
+  },
+  "create_node": {
+    "hints_title": "Konventioner för {type}",
+    "hint_outgoing": "{share} % har {relationship} → {other}",
+    "hint_incoming": "{share} % länkas med {relationship} från {other}",
+    "hint_subtypes": "Befintliga undertyper: {subtypes}",
+    "hint_name_pattern": "{share} % av namnen följer ”{pattern}”, t.ex. ”{example}”",
+    "authored_preferred_relationships": "Relationer: {rule}",
+    "authored_naming": "Namngivning: {rule}",
+    "authored_quality": "Kvalitet: {rule}",
+    "authored_avoid": "Undvik: {rule}",
+    "patterns": {
+      "acronym_dash_name": "FÖRKORTNING - Namn",
+      "name_paren_acronym": "Namn (FÖRKORTNING)",
+      "acronym_only": "FÖRKORTNING",
+      "name_dash_qualifier": "Namn - tillägg"
     }
   }
 }

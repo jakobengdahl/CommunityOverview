@@ -882,6 +882,46 @@ def get_related_nodes(
 # Similarity
 # ---------------------------------------------------------------------------
 
+EXACT_NAME = "Exact name match"
+EXACT_ALIAS = "Exact alias match"
+
+
+def _lexical_match(
+    node: Node, name_lower: str, threshold: float
+) -> Optional[SimilarNode]:
+    """Score ``node`` against a lowercased query by name, or None below threshold.
+
+    A case-insensitive exact hit on the name or any alias scores 1.0: an
+    entity already in the graph under another name ("SCB" with alias
+    "Statistics Sweden") must not look like a near miss to a duplicate check.
+    """
+    query = name_lower.strip()
+    if query and node.name.strip().lower() == query:
+        return SimilarNode(node=node, similarity_score=1.0, match_reason=EXACT_NAME)
+    if query and any(alias.strip().lower() == query for alias in node.aliases):
+        return SimilarNode(node=node, similarity_score=1.0, match_reason=EXACT_ALIAS)
+
+    node_name_lower = node.name.lower()
+    distance = Levenshtein.distance(name_lower, node_name_lower)
+    max_len = max(len(name_lower), len(node_name_lower))
+    similarity = 1.0 if max_len == 0 else 1.0 - (distance / max_len)
+    if similarity < threshold:
+        return None
+    return SimilarNode(
+        node=node,
+        similarity_score=round(similarity, 2),
+        match_reason=f"Name similarity: {int(similarity * 100)}%",
+    )
+
+
+def _rank(matches: List[SimilarNode], limit: int) -> List[SimilarNode]:
+    """Exact name/alias hits first, then by score."""
+    exact = (EXACT_NAME, EXACT_ALIAS)
+    matches.sort(
+        key=lambda m: (m.match_reason in exact, m.similarity_score), reverse=True
+    )
+    return matches[:limit]
+
 
 def find_similar_nodes(
     nodes: Dict[str, Node],
@@ -902,21 +942,10 @@ def find_similar_nodes(
         if node_type and node.type != node_type:
             continue
 
-        node_name_lower = node.name.lower()
-        distance = Levenshtein.distance(name_lower, node_name_lower)
-        max_len = max(len(name_lower), len(node_name_lower))
-        similarity = 1.0 if max_len == 0 else 1.0 - (distance / max_len)
-
-        if similarity >= threshold:
-            results.append(
-                SimilarNode(
-                    node=node,
-                    similarity_score=round(similarity, 2),
-                    match_reason=f"Name similarity: {int(similarity * 100)}%",
-                )
-            )
+        match = _lexical_match(node, name_lower, threshold)
+        if match is not None:
+            results.append(match)
             seen_node_ids.add(node.id)
-
     vector_threshold = max(0.4, threshold - 0.2)
     vector_results = vector_store.search(
         query_text=name, limit=limit, threshold=vector_threshold
@@ -939,8 +968,7 @@ def find_similar_nodes(
         )
         seen_node_ids.add(node_id)
 
-    results.sort(key=lambda x: x.similarity_score, reverse=True)
-    return results[:limit]
+    return _rank(results, limit)
 
 
 def find_similar_nodes_batch(
@@ -966,21 +994,10 @@ def find_similar_nodes_batch(
         if node_type and node.type != node_type:
             continue
 
-        node_name_lower = node.name.lower()
         for name in unique_names:
-            name_lower = lowered_names[name]
-            distance = Levenshtein.distance(name_lower, node_name_lower)
-            max_len = max(len(name_lower), len(node_name_lower))
-            similarity = 1.0 if max_len == 0 else 1.0 - (distance / max_len)
-
-            if similarity >= threshold:
-                results[name].append(
-                    SimilarNode(
-                        node=node,
-                        similarity_score=round(similarity, 2),
-                        match_reason=f"Name similarity: {int(similarity * 100)}%",
-                    )
-                )
+            match = _lexical_match(node, lowered_names[name], threshold)
+            if match is not None:
+                results[name].append(match)
                 seen_node_ids[name].add(node.id)
 
     vector_threshold = max(0.4, threshold - 0.2)
@@ -1006,8 +1023,7 @@ def find_similar_nodes_batch(
             )
             seen_node_ids[name].add(node_id)
 
-    for matches in results.values():
-        matches.sort(key=lambda x: x.similarity_score, reverse=True)
-        del matches[limit:]
+    for name, matches in results.items():
+        results[name] = _rank(matches, limit)
 
     return results

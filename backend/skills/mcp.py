@@ -76,6 +76,9 @@ class CoreSkillProvider:
             f"metadata:\n  version: '{__version__}'\n---\n"
             "# Working with the graph\n\n"
             "Search broadly first and inspect existing nodes before creating new ones. "
+            "Search a new node's name and its common variants (acronym, English and "
+            "native name), and reuse a node that matches by name or alias instead "
+            "of creating a second one for the same entity. "
             "Use the available graph tools to inspect relationships and verify changes.\n"
         )
         if "describe_graph" in self.enabled_tools:
@@ -561,6 +564,7 @@ def register_skill_tools(mcp, extension, authorization_hook, fallback):
     """Register tools over the extension's validated, shared catalog."""
     from backend.runtime.authorization import GRAPH_ACTION_ADMIN
     from backend.service.access import authorize_graph_access
+    from backend.service.mcp_tools import keep_result_wrapper
 
     extension.authorization_hook = authorization_hook
     publisher: SkillChangePublisher = InProcessSkillChangePublisher(mcp._subscriptions)
@@ -629,3 +633,5 @@ def register_skill_tools(mcp, extension, authorization_hook, fallback):
                 result["file"] = {"uri": file_uri, "text": extension.files[file_uri]}
                 extension.audit_read(file_uri)
             return result
+
+    keep_result_wrapper(mcp)

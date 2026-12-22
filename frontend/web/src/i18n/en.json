@@ -72,6 +72,7 @@
     "externalLink": "External",
     "reasoning_round": "Reasoning · round {round}",
     "progress_label": "Chat progress",
+    "progress_summary": "Steps ({count})",
     "progress_llm_started": "LLM round {round} started",
     "progress_tool_started": "Tool started: {tool}",
     "progress_tool_finished": "Tool finished: {tool}",
@@ -79,7 +80,8 @@
     "progress_error": "Chat failed",
     "progress_interrupted": "Chat connection interrupted",
     "placeholder": "Ask a question or request an action...",
-    "command_box_hint": "Type @ to find nodes and node types, or / for commands such as creating nodes or opening settings.",
+    "command_box_hint": "Type @ to mention a node, node type or template, / for commands (a bare / lists them all), or /find and a name to put a node on the canvas; Ctrl+K or / focuses the box. Enter accepts the highlighted suggestion: it inserts a mention, runs a command, or lists the nodes of a type; Ctrl+Enter (⌘+Enter on Mac) puts an @ node on the canvas instead. Tab completes, Esc closes the list and then clears the text.",
+    "command_box_hint_show": "Command box tips",
     "command_box_hint_dismiss": "Dismiss hint",
     "placeholder_with_file": "Describe what you want to do with the document...",
     "send": "Send",
@@ -91,6 +93,10 @@
     "file_context": "\n\n[Uploaded file: {filename}]\n\nContent:\n{text}",
     "analyze_document": "Analyze the following document:\n{fileContext}",
     "error_prefix": "Error: {message}",
+    "undo": "Undo",
+    "undo_aria": "Undo the assistant's change to the view",
+    "undo_done": "Undone",
+    "undo_unavailable": "This change was already undone or is no longer in the session",
     "form_submit": "Submit",
     "form_submitted": "Response submitted",
     "form_required": "Please answer all required questions.",
@@ -102,6 +108,7 @@
     "confirm_delete": "Yes, delete the nodes.",
     "delete_cancelled": "Deletion cancelled.",
     "selected_nodes": "{count} nodes selected",
+    "selected_nodes_one": "{count} node selected",
     "minimize": "Minimize",
     "new_conversation": "New conversation",
     "new_conversation_tooltip": "Start a new conversation; earlier messages and file content are no longer sent",
@@ -120,11 +127,16 @@
     "pending_action_capture_requested": "Save requested. Confirm in the browser to save the view.",
     "pending_action_running": "Running…",
     "pending_action_unknown": "This confirmation is no longer valid. Send the request again.",
+    "pending_action_expired": "This confirmation expired and can no longer be run. Ask the assistant again if you still want it.",
+    "pending_action_outcome_unknown": "The page was reloaded while this action was running. Check the graph to see whether it was applied.",
     "pending_action_denied": "You are not allowed to confirm this action.",
     "pending_action_failed": "The action failed: {message}",
-    "pending_action_failed_no_reason": "The action failed."
+    "pending_action_failed_no_reason": "The action failed.",
+    "pending_action_view_title": "Replace everything in the view?",
+    "pending_action_view_notice": "The assistant wants to clear or replace everything in your view. Nothing changes until you confirm."
   },
   "detail": {
+    "copy_link": "Copy link to this card",
     "summary": "Summary",
     "description": "Description",
     "tags": "Tags",
@@ -249,6 +261,7 @@
     "name": "Name:",
     "description": "Description:",
     "similar_found": "Similar nodes found:",
+    "similar_match": "{percent}% match",
     "approve": "Approve",
     "reject": "Reject"
   },
@@ -385,8 +398,30 @@
     "submit_edit": "Save changes"
   },
   "toolbar": {
+    "heading": "Add to graph",
     "group": "Group",
     "webhook": "Webhook"
+  },
+  "continue_panel": {
+    "title": "Continue where you left off",
+    "last_opened": "Last opened {time}",
+    "start_new": "Start new"
+  },
+  "powered_by": {
+    "title": "Powered by CommunityOverview — open source",
+    "subtitle": "Run your own"
+  },
+  "first_run_guide": {
+    "title": "Getting started",
+    "intro": "This is a knowledge graph: cards are the things in it, and lines show how they relate.",
+    "start_assistant": "Start by searching for something you know, or ask the assistant.",
+    "start_search": "Start by searching for something you know.",
+    "expand": "Click + on a card to show its neighbours.",
+    "toolbar": "The icons on the left add cards to the graph; “{annotation}” only adds notes and shapes to your view.",
+    "session": "A session is your own view: it saves automatically and can be shared with a link.",
+    "dismiss": "Got it",
+    "close": "Close guide",
+    "menu_item": "Getting started"
   },
   "node_fields": {
     "identifier": "Resource link (URL)"
@@ -416,9 +451,10 @@
     "language_sv": "Svenska",
     "logout": "Log out"
   },
-  "fullscreen": {
-    "enter": "Fullscreen canvas",
-    "exit": "Exit fullscreen canvas"
+  "presentation": {
+    "enter": "Presentation mode",
+    "exit": "Exit presentation mode",
+    "enter_tooltip": "Presentation mode: hides the chat and tools (Ctrl/Cmd+Shift+F, Esc exits)"
   },
   "sessions": {
     "title": "Sessions",
@@ -495,7 +531,7 @@
     "hide_classic_surfaces": "Command box only",
     "hide_classic_surfaces_hint": "Hides the search bar and the add-node and view buttons; use the assistant's command box instead. Menus stay available.",
     "hide_classic_surfaces_signed_out": "Sign in to use this setting.",
-    "hide_classic_surfaces_no_sign_in": "This setting needs a signed-in user, and this instance has no sign-in.",
+    "hide_classic_surfaces_no_sign_in": "Unavailable here: the setting is saved per signed-in user, and this instance has no sign-in. An administrator can enable sign-in.",
     "hide_classic_surfaces_managed_sign_in": "This setting needs a signed-in user; sign-in is managed by your deployment.",
     "sign_in": "Sign in",
     "hide_classic_surfaces_error": "The setting could not be saved. Your previous choice still applies."
@@ -547,7 +583,10 @@
     "menu": "Menu",
     "session_id_tooltip": "Session ID — share with an external AI to connect it to this window",
     "clear_canvas_tooltip": "Clear canvas — remove all nodes and edges (or press Esc twice)",
-    "clear_canvas_aria": "Clear canvas"
+    "clear_canvas_aria": "Clear canvas",
+    "copy_link": "Copy link to this session",
+    "link_copied": "Link copied",
+    "share": "Share"
   },
   "clear_confirm": {
     "named_title": "Clear this visualization?",
@@ -560,6 +599,10 @@
     "title": "Expert Agents",
     "toggle_panel": "Add or remove expert agents",
     "close": "Close experts panel"
+  },
+  "node_link": {
+    "not_found": "Card not found.",
+    "copied": "Link to the card copied"
   },
   "federation": {
     "depth_label": "Depth",
@@ -576,13 +619,15 @@
     "teleport_unknown_node": "This node could not be found.",
     "teleport_failed": "Could not work out where this node comes from.",
     "teleport_cross_deployment_confirm": "{graph} is a separate deployment. Open it in a new tab?",
-    "teleport_returned_from": "Opened from {graph}.",
-    "teleport_focus_not_found": "The linked node is not in this graph."
+    "teleport_returned_from": "Opened from {graph}."
   },
   "canvas": {
     "lazy_showing": "Showing {loaded} of {total} nodes",
     "lazy_load_more": "Load More",
     "lazy_hidden_connections": "{count} connections to nodes not yet loaded are hidden — Load More to reveal them",
+    "offscreen_cards": "{count} more off-screen",
+    "offscreen_fit": "Fit",
+    "offscreen_dismiss": "Dismiss",
     "zoom_in": "Zoom in",
     "zoom_out": "Zoom out",
     "fit_view": "Fit whole graph",
@@ -615,6 +660,7 @@
     "select_same_type": "Select all nodes of the same type",
     "select_related": "Select related nodes",
     "view_history": "View change history",
+    "copy_node_link": "Copy link to this card",
     "organize": "Organize",
     "auto_tidy": "Auto-tidy",
     "organize_cluster": "Cluster",
@@ -742,6 +788,14 @@
     "aria_kind_reference_resource": "supporting material",
     "aria_kind_reference_broken": "broken target",
     "open_in_source_graph": "Open in source graph"
+  },
+  "expand_chooser": {
+    "title": "Add {count} cards?",
+    "message": "{name} has {count} related cards that are not on the canvas yet.",
+    "by_type": "Or pick by relationship type",
+    "add_types": "Add selected types ({count})",
+    "add_first": "Add the first {count}",
+    "add_all": "Add all {count}"
   },
   "annotation_toolbox": {
     "toggle_expand": "Add annotation",
@@ -900,7 +954,9 @@
     "placeholder": "Search graph...",
     "aria_label": "Search",
     "local_graph": "Local",
-    "in_view_badge": "in view"
+    "in_view_badge": "in view",
+    "no_close_matches": "No close matches — try a broader term or ask the assistant",
+    "search_failed": "Search failed — try again"
   },
   "mobile_nav": {
     "bottom_nav": "App navigation",
@@ -956,6 +1012,10 @@
     "mode_direct": "Direct",
     "mode_direct_hint": "Edits go straight into the graph.",
     "pending_count": "{count} pending change(s)",
+    "recent_badge": "Staged · {count}",
+    "recent_badge_hint": "{count} staged change(s) waiting to be merged",
+    "open_notice": "This session has {count} staged change(s) waiting to be merged",
+    "open_notice_review": "Review",
     "pending_unknown": "Pending changes unavailable",
     "review": "Review changes",
     "switch_to_staged": "Switch to staged…",
@@ -1072,7 +1132,45 @@
       "layer_full": "The session holds as many staged changes as it can. Merge or discard some first.",
       "layer_not_empty": "The session still holds staged changes. Merge or discard them first."
     },
-    "discard_raced": "Some of these changes were changed again since you reviewed them; nothing was discarded. Check them and try again."
+    "discard_raced": "Some of these changes were changed again since you reviewed them; nothing was discarded. Check them and try again.",
+    "summary": {
+      "line": "{changes}; {decisions}",
+      "new_cards_one": "{count} new card",
+      "new_cards_other": "{count} new cards",
+      "new_connections_one": "{count} new connection",
+      "new_connections_other": "{count} new connections",
+      "changed_cards_one": "{count} changed card",
+      "changed_cards_other": "{count} changed cards",
+      "changed_connections_one": "{count} changed connection",
+      "changed_connections_other": "{count} changed connections",
+      "removed_one": "{count} removal",
+      "removed_other": "{count} removals",
+      "decisions_none": "nothing needs a decision",
+      "decisions_one": "1 needs a decision",
+      "decisions_other": "{count} need a decision"
+    },
+    "group": {
+      "new_cards": "New cards",
+      "new_connections": "New connections",
+      "changed_cards": "Changed cards",
+      "changed_connections": "Changed connections",
+      "removed": "Removed"
+    },
+    "field_name": {
+      "name": "Name",
+      "type": "Type",
+      "description": "Description",
+      "tags": "Tags",
+      "label": "Label",
+      "source": "From",
+      "target": "To"
+    },
+    "change_before": "Before",
+    "change_after": "After",
+    "show_more": "Show more",
+    "show_less": "Show less",
+    "show_technical": "Show technical details",
+    "hide_technical": "Hide technical details"
   },
   "node_appearance": {
     "title": "Node appearance",
@@ -1197,13 +1295,16 @@
     "session_copy_trigger_url_description": "Copy the URL that sends pulses to this session",
     "session_delete_description": "Delete the current session",
     "toggle_lock_description": "Lock or unlock the visualization",
-    "fullscreen_description": "Show the visualization in fullscreen",
+    "presentation_description": "Present the view full screen without chat or editing tools",
     "add_expert": "Add expert agent: {name}",
-    "add_expert_description": "Bring this expert agent into the conversation"
+    "add_expert_description": "Bring this expert agent into the conversation",
+    "toggle_command_box_only": "Toggle command box only",
+    "toggle_command_box_only_description": "Switch the command-box-only layout on or off"
   },
   "command_box": {
     "label": "Message or command",
-    "help": "Type @ and at least two characters to insert a node or template reference, or start with / for commands. Arrow keys choose a suggestion, Tab accepts the first one, Enter accepts the chosen one or sends the message, Escape closes the list.",
+    "help": "Type @ and at least two characters to mention a node, node type or template, start with / for commands, or type /find and a name to find a node; /find type: and a type, or Enter on a node type, lists nodes of that type. The first suggestion is selected and arrow keys move the selection. Enter inserts a node as a mention, runs a command, or adds a /find node to the canvas; {mod}+Enter adds a mentioned node to the canvas instead; Shift+Enter inserts a /find node as a mention; Tab completes the selection into the text without running it. Escape closes the list, then clears the text, then leaves the box. With no list, Enter sends the message. {mod}+K returns to the box.",
+    "help_slash": "So does / outside a text field.",
     "suggestions": "Suggestions",
     "kind_node": "Node",
     "kind_template": "Template",
@@ -1213,7 +1314,23 @@
     "no_results": "No suggestions",
     "results": "{count} suggestions",
     "search_failed": "Some suggestions could not be loaded",
-    "command_failed": "Could not run {label}. Your text is kept."
+    "command_failed": "Could not run {label}. Your text is kept.",
+    "find_command": "Find a node and add it to the canvas",
+    "find_keyword": "find",
+    "no_command": "No matching command",
+    "find_node_keys": "Enter: add to canvas · Shift+Enter: insert mention · Tab: complete",
+    "mention_node_keys": "Enter: insert mention · {mod}+Enter: add to canvas · Tab: insert",
+    "node_type_keys": "Enter: list nodes of this type · Tab: insert the type name",
+    "command_keys": "Enter: run · Tab: complete",
+    "insert_keys": "Enter or Tab: insert",
+    "group_find": "Find",
+    "group_create": "Create",
+    "group_session": "Session",
+    "group_view": "View and settings",
+    "group_annotate": "Annotate",
+    "group_experts": "Expert agents",
+    "group_templates": "Templates",
+    "group_other": "Other"
   },
   "template": {
     "insert_command": "Insert template: {name}",
@@ -1236,6 +1353,23 @@
       "annotations_limit": "The template has too many annotations.",
       "other": "Could not save the template. Please try again.",
       "revision_conflict": "The session changed. Close and reopen this dialog to review it again."
+    }
+  },
+  "create_node": {
+    "hints_title": "Conventions for {type}",
+    "hint_outgoing": "{share}% have {relationship} → {other}",
+    "hint_incoming": "{share}% are linked by {relationship} from {other}",
+    "hint_subtypes": "Existing subtypes: {subtypes}",
+    "hint_name_pattern": "{share}% of names follow “{pattern}”, e.g. “{example}”",
+    "authored_preferred_relationships": "Relationships: {rule}",
+    "authored_naming": "Naming: {rule}",
+    "authored_quality": "Quality: {rule}",
+    "authored_avoid": "Avoid: {rule}",
+    "patterns": {
+      "acronym_dash_name": "ACRONYM - Name",
+      "name_paren_acronym": "Name (ACRONYM)",
+      "acronym_only": "ACRONYM",
+      "name_dash_qualifier": "Name - qualifier"
     }
   }
 }

@@ -13,6 +13,14 @@ from typing import Optional
 from pathlib import Path
 
 
+def _strict_bool(name: str, default: str) -> bool:
+    """Read a ``true``/``false`` setting (any case); anything else is a startup error."""
+    value = os.getenv(name, default).strip().lower()
+    if value not in ("true", "false"):
+        raise ValueError(f"{name} must be true or false")
+    return value == "true"
+
+
 @dataclass
 class AppConfig:
     """Configuration for the app host server."""
@@ -132,7 +140,9 @@ class AppConfig:
     # without one gets: direct (the default, today's behaviour) or staged.
     # SESSION_LAYER_MAX_ENTRIES caps a layer; unset is 1000.
     # SESSION_MERGE_RECORD_RETENTION_DAYS is how long a deleted session's merge
-    # records are kept; unset is 90.
+    # records are kept; unset is 90. SESSION_EMPTY_RETENTION_HOURS is how long
+    # a session that never held content may sit unopened before it is
+    # deleted; unset is 24, 0 keeps such sessions.
     graph_staged_sessions: Optional[str] = field(
         default_factory=lambda: os.getenv("GRAPH_STAGED_SESSIONS")
     )
@@ -144,6 +154,9 @@ class AppConfig:
     )
     session_merge_record_retention_days: Optional[str] = field(
         default_factory=lambda: os.getenv("SESSION_MERGE_RECORD_RETENTION_DAYS")
+    )
+    session_empty_retention_hours: Optional[str] = field(
+        default_factory=lambda: os.getenv("SESSION_EMPTY_RETENTION_HOURS")
     )
     # Where sessions and templates live: file (the default, under
     # sessions_dir) or postgres (the graph's schema; needs GRAPH_BACKEND=
@@ -276,6 +289,36 @@ class AppConfig:
         )
     )
 
+    # MCP OAuth gateway user assertions (ADR 0017). Verification is configured
+    # when issuer, audience and JWKS (a file path or an https:// URL) are all
+    # set; setting only some of them is a startup error.
+    mcp_gateway_issuer: Optional[str] = field(
+        default_factory=lambda: os.getenv("MCP_GATEWAY_ISSUER") or None
+    )
+    mcp_gateway_audience: Optional[str] = field(
+        default_factory=lambda: os.getenv("MCP_GATEWAY_AUDIENCE") or None
+    )
+    mcp_gateway_jwks: Optional[str] = field(
+        default_factory=lambda: os.getenv("MCP_GATEWAY_JWKS") or None
+    )
+    # Must match the gateway's mode: true when every /mcp call comes through a
+    # gateway in oauth mode (an assertion-less call is then 401), false when
+    # the gateway forwards anonymous callers. Core cannot observe the mode.
+    mcp_gateway_required: bool = field(
+        default_factory=lambda: _strict_bool("MCP_GATEWAY_REQUIRED", "false")
+    )
+    # Decision D1 in the gateway spec. With MCP_GATEWAY_REQUIRED=false, true
+    # lets an assertion-less /mcp call with no credential at all continue as
+    # read-only anonymous even where core Basic/bearer auth is configured
+    # (only invoker IAM in front of core then keeps direct callers out); a
+    # wrong credential stays a 401. Defaults to false (fail closed), keeping
+    # today's 401 for every such call.
+    mcp_gateway_anonymous_with_core_auth: bool = field(
+        default_factory=lambda: _strict_bool(
+            "MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH", "false"
+        )
+    )
+
     # Profile configuration
     config_profile: str = field(
         default_factory=lambda: os.getenv("CONFIG_PROFILE", "default")
@@ -292,6 +335,25 @@ class AppConfig:
             self.assistant_attachment_access, "ASSISTANT_ATTACHMENT_ACCESS"
         )
         validate_attachment_setting(self.mcp_attachment_tools, "MCP_ATTACHMENT_TOOLS")
+        gateway_settings = (
+            self.mcp_gateway_issuer,
+            self.mcp_gateway_audience,
+            self.mcp_gateway_jwks,
+        )
+        if any(gateway_settings) and not all(gateway_settings):
+            raise ValueError(
+                "MCP_GATEWAY_ISSUER, MCP_GATEWAY_AUDIENCE and MCP_GATEWAY_JWKS "
+                "must be set together"
+            )
+        if self.mcp_gateway_required and not self.gateway_verification_configured:
+            raise ValueError(
+                "MCP_GATEWAY_REQUIRED=true needs MCP_GATEWAY_ISSUER, "
+                "MCP_GATEWAY_AUDIENCE and MCP_GATEWAY_JWKS"
+            )
+        if self.mcp_gateway_required and self.mcp_auth_enabled is False:
+            raise ValueError(
+                "MCP_GATEWAY_REQUIRED=true cannot be combined with MCP_AUTH_ENABLED=false"
+            )
         if self.web_static_path is None:
             # Default to frontend/web/dist relative to project root
             project_root = Path(__file__).parent.parent.parent
@@ -301,6 +363,15 @@ class AppConfig:
             # Default to frontend/widget/dist relative to project root
             project_root = Path(__file__).parent.parent.parent
             self.widget_static_path = str(project_root / "frontend" / "widget" / "dist")
+
+    @property
+    def gateway_verification_configured(self) -> bool:
+        """True when core verifies MCP OAuth gateway user assertions."""
+        return bool(
+            self.mcp_gateway_issuer
+            and self.mcp_gateway_audience
+            and self.mcp_gateway_jwks
+        )
 
     @classmethod
     def from_env(cls) -> "AppConfig":

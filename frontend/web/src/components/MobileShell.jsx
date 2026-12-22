@@ -101,6 +101,8 @@ function MobileShell({
   onCopySession,
   onCopyTriggerUrl,
   onOpenSettings,
+  onOpenFirstRunGuide,
+  showPoweredByLink,
   onOpenActivity,
   canvasLocked,
   onToggleLock,
@@ -114,6 +116,7 @@ function MobileShell({
   onSaveView,
   flushBeforeCapture,
   getCaptureState,
+  onUndoActivity,
   onCreateGroup,
   onCreateActiveKnowledgeCollection,
   llmAvailable,
@@ -377,6 +380,14 @@ function MobileShell({
         onCopySession={onCopySession}
         onCopyTriggerUrl={onCopyTriggerUrl}
         onOpenSettings={onOpenSettings}
+        onOpenFirstRunGuide={
+          onOpenFirstRunGuide &&
+          (() => {
+            surface.close();
+            onOpenFirstRunGuide();
+          })
+        }
+        showPoweredByLink={showPoweredByLink}
         onOpenActivity={() => {
           surface.close();
           onOpenActivity?.();
@@ -400,6 +411,7 @@ function MobileShell({
             collectionShortName={akcShortName || undefined}
             flushBeforeCapture={flushBeforeCapture}
             getCaptureState={getCaptureState}
+            onUndoActivity={onUndoActivity}
           />
         </BottomSheet>
       )}

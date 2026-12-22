@@ -8,14 +8,16 @@ import {
   Mortarboard,
 } from 'react-bootstrap-icons';
 import useGraphStore, { isStaleSessionEpoch } from '../store/graphStore';
+import { expectAddedCards } from '../utils/cardPlacement';
 import { useI18n } from '../i18n';
 import * as api from '../services/api';
-import { positionNewNodes } from '@community-graph/ui-graph-canvas';
+import { historyForLLM } from '../services/chatHistory';
 import ExpertAgentSelector from './ExpertAgentSelector';
 import { buildExpertCommands } from '../commands/appCommands';
 import { useRegisterCommands } from '../commands/commandRegistry';
 import ChatComposer from './ChatComposer';
 import CommandBoxHint from './CommandBoxHint';
+import ChatUndoLink from './ChatUndoLink';
 import CollectionForm from './CollectionForm';
 import MarkdownMessage from './MarkdownMessage';
 import PendingActionCard from './PendingActionCard';
@@ -32,17 +34,6 @@ const formatAnswerValue = (value) => {
   return String(value ?? '');
 };
 
-/**
- * The history to send: exactly what earlier requests sent and received, so the
- * server can verify the conversation's signed state (ADR 0010 §5). The welcome
- * text, system notes and display-only entries (error notices, "deletion
- * cancelled") were never sent, so they stay out.
- */
-const historyForLLM = (chatMessages) =>
-  chatMessages
-    .filter((m) => m.role !== 'system' && m.id !== 'welcome' && !m.displayOnly)
-    .map((m) => ({ role: m.role, content: m.llmContent ?? m.content }));
-
 /** Max characters of node context to include with a message to the LLM */
 const MAX_SELECTION_CONTEXT_CHARS = 6000;
 
@@ -50,6 +41,13 @@ const MAX_SELECTION_CONTEXT_CHARS = 6000;
  *  Checks all known locations for the type string to be resilient against
  *  different node-object shapes (plain data object, raw React-Flow node, etc.).
  */
+// A similar node's score as a whole percent, or null when the backend sent
+// none or a non-number, so the list never renders "NaN%".
+const similarityPercent = (sim) => {
+  const score = sim.similarity_score ?? sim.score;
+  return Number.isFinite(score) ? Math.round(score * 100) : null;
+};
+
 const isSkillNode = (node) =>
   node.nodeType === 'Skill' ||
   node.type === 'Skill' ||
@@ -61,6 +59,7 @@ function ChatPanel({
   variant = 'floating',
   flushBeforeCapture,
   getCaptureState,
+  onUndoActivity,
 }) {
   const isSheet = variant === 'sheet';
   const {
@@ -71,7 +70,6 @@ function ChatPanel({
     addChatMessage,
     updateChatMessage,
     nodes,
-    edges,
     publishMembership,
     clearVisualization,
     chatPanelOpen,
@@ -119,6 +117,12 @@ function ChatPanel({
   useEffect(() => {
     setProgressSteps([]);
   }, [sessionEpoch]);
+
+  // A turn's view tools draw cards over the session stream before the reveal
+  // that settles them, so the canvas is told up front that they are an add.
+  useEffect(() => {
+    if (isProcessing) expectAddedCards();
+  }, [isProcessing]);
 
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -181,6 +185,29 @@ function ChatPanel({
     });
   };
 
+  const renderProgressSteps = (steps, live) => (
+    <ol
+      className="chat-progress"
+      aria-live={live ? 'polite' : undefined}
+      aria-label={t('chat.progress_label')}
+    >
+      {steps.map((step, index) =>
+        step.kind === 'reasoning' ? (
+          <li key={index}>
+            <details className="chat-reasoning">
+              <summary>{t('chat.reasoning_round', { round: step.round })}</summary>
+              <div>{step.text}</div>
+            </details>
+          </li>
+        ) : (
+          <li key={index} aria-current={live && index === steps.length - 1 ? 'step' : undefined}>
+            {t(`chat.progress_${step.kind}`, { round: step.round, tool: step.tool })}
+          </li>
+        )
+      )}
+    </ol>
+  );
+
   // Apply the visualization side-effects a chat response's toolResult implies
   // (save view, clear, add/replace/update nodes, marks, guides). Shared by the
   // typed-message path (handleSend) and the form-submit path (handleSubmitForm)
@@ -188,9 +215,14 @@ function ChatPanel({
   const applyToolResultSideEffects = async (toolResult) => {
     if (!toolResult) return;
     // The assistant changed the session's stored layout or annotations; they
-    // arrive over its op stream, which a not-yet-saved session must join.
+    // arrive over its op stream, which a not-yet-saved session must join. The
+    // cards it added there are settled and revealed once drawn (App).
     if (toolResult.session_view_changed) {
-      window.dispatchEvent(new CustomEvent('chat-session-view-changed'));
+      window.dispatchEvent(
+        new CustomEvent('chat-session-view-changed', {
+          detail: toolResult.session_nodes_added || null,
+        })
+      );
     }
     // Merge returned nodes into the current view (additive placement). Shared by
     // the explicit add_to_visualization action and the no-explicit-action default
@@ -198,13 +230,10 @@ function ChatPanel({
     const addNodesToView = (result) => {
       if (!(result.nodes && result.nodes.length > 0)) return;
       const filteredNodes = filterCommunityNodes(result.nodes);
-      const currentNodes = useGraphStore.getState().nodes;
-      const allEdges = [...edges, ...(result.edges || [])];
-      const positionedNodes = positionNewNodes(filteredNodes, currentNodes, allEdges);
       publishMembership(
         'nodes_added',
-        positionedNodes.map((n) => n.id),
-        { nodes: positionedNodes, edges: result.edges || [] }
+        filteredNodes.map((n) => n.id),
+        { nodes: filteredNodes, edges: result.edges || [], placeNear: 'assistant' }
       );
     };
     if (toolResult.action === 'save_view' || toolResult.action === 'save_visualization') {
@@ -283,26 +312,31 @@ function ChatPanel({
     }
   };
 
-  const handleSend = async () => {
+  // `assistantText` is the draft as the assistant reads it (the command box
+  // expands its mentions to node references); the chat shows the draft.
+  const handleSend = async (assistantText) => {
     if ((!inputValue.trim() && !uploadedFile) || isProcessing) return;
 
     let messageContent = inputValue.trim();
+    let assistantContent =
+      typeof assistantText === 'string' ? assistantText.trim() : messageContent;
 
     if (uploadedFile) {
       const fileContext = t('chat.file_context', {
         filename: uploadedFile.filename,
         text: uploadedFile.text,
       });
-      messageContent = messageContent
-        ? messageContent + fileContext
-        : t('chat.analyze_document', { fileContext });
+      const withFile = (text) =>
+        text ? text + fileContext : t('chat.analyze_document', { fileContext });
+      messageContent = withFile(messageContent);
+      assistantContent = withFile(assistantContent);
     }
 
     // Extract Skill-node instructions (sent as system context, not shown in chat)
     const skillsContext = buildSkillsContext();
     // Append regular selected-node context to the user message (not shown in chat bubble)
     const selectionContext = buildSelectionContext();
-    const messageForLLM = selectionContext ? messageContent + selectionContext : messageContent;
+    const messageForLLM = selectionContext ? assistantContent + selectionContext : assistantContent;
 
     const activeSkillNodes = (selectedGraphNodes || []).filter(isSkillNode);
     const userMessage = {
@@ -375,6 +409,7 @@ function ChatPanel({
             }
           : null,
         form: formFromResponse(response),
+        undoActivityIds: toolResult?.session_activity_ids,
       };
       // Record the reply before side effects: the signed state covers it, and a
       // throwing side effect must not drop it from the replayed history.
@@ -478,13 +513,14 @@ function ChatPanel({
 
       if (response.toolResult?.nodes) {
         const filteredNodes = filterCommunityNodes(response.toolResult.nodes);
-        const currentNodes = useGraphStore.getState().nodes;
-        const allEdges = [...edges, ...(response.toolResult.edges || [])];
-        const positionedNodes = positionNewNodes(filteredNodes, currentNodes, allEdges);
         publishMembership(
           'nodes_added',
-          positionedNodes.map((n) => n.id),
-          { nodes: positionedNodes, edges: response.toolResult.edges || [] }
+          filteredNodes.map((n) => n.id),
+          {
+            nodes: filteredNodes,
+            edges: response.toolResult.edges || [],
+            placeNear: 'assistant',
+          }
         );
       }
     } catch (err) {
@@ -643,6 +679,9 @@ function ChatPanel({
         expertAgentId:
           activeExperts.length > 0 ? activeExperts[activeExperts.length - 1] : undefined,
         collectionShortName,
+        // The server holds a clear or replace of a view with content for the
+        // user's confirmation; it knows the view has content only from this.
+        visibleNodeIds: nodes.map((n) => n.id),
       });
 
       if (isStaleSessionEpoch(requestEpoch)) return;
@@ -829,7 +868,7 @@ function ChatPanel({
 
       <div className="chat-messages">
         {chatMessages
-          .filter((m) => !m.expertJoinNotification)
+          .filter((m) => !m.expertJoinNotification && !m.historyOnly)
           .map((msg, idx) => (
             <div
               key={msg.id || idx}
@@ -855,6 +894,10 @@ function ChatPanel({
                   msg.content
                 )}
 
+                {msg.undoActivityIds?.length > 0 && onUndoActivity && (
+                  <ChatUndoLink activityIds={msg.undoActivityIds} onUndo={onUndoActivity} />
+                )}
+
                 {msg.role === 'user' && msg.activeSkillCount > 0 && (
                   <div className="message-skill-tag">
                     <Mortarboard size={10} />
@@ -862,7 +905,7 @@ function ChatPanel({
                   </div>
                 )}
 
-                {msg.role === 'user' && idx === chatMessages.length - 1 && isProcessing && (
+                {msg.role === 'user' && msg === chatMessages.at(-1) && isProcessing && (
                   <div className="message-loading">
                     <div className="loading-dots">
                       <span></span>
@@ -873,38 +916,21 @@ function ChatPanel({
                   </div>
                 )}
 
-                {(msg.progressSteps?.length > 0 ||
-                  (isProcessing &&
-                    idx === chatMessages.length - 1 &&
-                    progressSteps.length > 0)) && (
-                  <ol
-                    className="chat-progress"
-                    aria-live="polite"
-                    aria-label={t('chat.progress_label')}
-                  >
-                    {(msg.progressSteps || progressSteps).map((step, index) =>
-                      step.kind === 'reasoning' ? (
-                        <li key={index}>
-                          <details className="chat-reasoning">
-                            <summary>{t('chat.reasoning_round', { round: step.round })}</summary>
-                            <div>{step.text}</div>
-                          </details>
-                        </li>
-                      ) : (
-                        <li
-                          key={index}
-                          aria-current={
-                            isProcessing && !msg.progressSteps && index === progressSteps.length - 1
-                              ? 'step'
-                              : undefined
-                          }
-                        >
-                          {t(`chat.progress_${step.kind}`, { round: step.round, tool: step.tool })}
-                        </li>
-                      )
-                    )}
-                  </ol>
+                {/* A reply's tool steps stay collapsed; only a running request's
+                    steps show open, as its progress. */}
+                {msg.progressSteps?.length > 0 && (
+                  <details className="chat-progress-log">
+                    <summary>
+                      {t('chat.progress_summary', { count: msg.progressSteps.length })}
+                    </summary>
+                    {renderProgressSteps(msg.progressSteps, false)}
+                  </details>
                 )}
+                {!msg.progressSteps &&
+                  isProcessing &&
+                  msg === chatMessages.at(-1) &&
+                  progressSteps.length > 0 &&
+                  renderProgressSteps(progressSteps, true)}
 
                 {msg.proposal && (
                   <div className="proposal-card">
@@ -932,12 +958,20 @@ function ChatPanel({
                           <strong>{t('proposal.similar_found')}</strong>
                         </p>
                         <ul>
-                          {msg.proposal.similar_nodes.map((sim, i) => (
-                            <li key={i}>
-                              {sim.node?.name || sim.name} (
-                              {Math.round((sim.similarity_score || sim.score) * 100)}% match)
-                            </li>
-                          ))}
+                          {msg.proposal.similar_nodes.map((sim, i) => {
+                            const percent = similarityPercent(sim);
+                            return (
+                              <li key={i}>
+                                {sim.node?.name || sim.name}
+                                {percent !== null && (
+                                  <span className="similar-node-score">
+                                    {' '}
+                                    ({t('proposal.similar_match', { percent })})
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     )}
@@ -1063,7 +1097,12 @@ function ChatPanel({
               {selectionSummary.regularCount > 0 && (
                 <>
                   <span className="selection-indicator-label">
-                    {t('chat.selected_nodes', { count: selectionSummary.regularCount })}
+                    {t(
+                      selectionSummary.regularCount === 1
+                        ? 'chat.selected_nodes_one'
+                        : 'chat.selected_nodes',
+                      { count: selectionSummary.regularCount }
+                    )}
                   </span>
                   <div className="selection-indicator-types">
                     {selectionSummary.types.map(({ type, count, color, names }) => (

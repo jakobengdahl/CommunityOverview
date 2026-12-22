@@ -151,7 +151,7 @@ function names.
 | `save_template`, `update_template`, `delete_template`, `insert_template` (plus `list_templates`, `get_template`) | `templates.*` | as the REST rows in §3 | as in §3 |
 | `summon_session_viewport` | `summon_viewport_sync` | bus only; `_mcp_bucket` | bypass (ephemeral) |
 | `search_graph`, `get_related_nodes`, `clear_visualization` (and other tools using `_push`) | `_push_to_session` → `session_registry.push_command_sync`, `materialize_command` (`get_or_create(initial_op)`), `push_command` → `_publish_command` → `_apply_command_membership` (`_apply_op_sync`, `_add_node_refs` or `_remove_node_refs`) | mem: legacy queue, `_pending_pushes`; seq, state, ring, persist, bus | sync / direct (materialise) |
-| `add_nodes`, `update_node`, `batch_update_nodes`, `delete_nodes`, `delete_edges`, `archive_nodes`, `unarchive_nodes`, `archive_edges`, `unarchive_edges`, plus the system create tools (`create_agent`, `create_event_subscription`, `create_skill`, `create_active_knowledge_collection`, `create_collection_response`; also exposed to chat by `system_nodes.make_system_create_tools`) | `GraphService._write` | as the graph-write REST row | direct (staged) / none |
+| `add_nodes`, `update_node`, `batch_update_nodes`, `delete_nodes`, `update_edge`, `delete_edges`, `archive_nodes`, `unarchive_nodes`, `archive_edges`, `unarchive_edges`, plus the system create tools (`create_agent`, `create_event_subscription`, `create_skill`, `create_active_knowledge_collection`, `create_collection_response`; also exposed to chat by `system_nodes.make_system_create_tools`) | `GraphService._write` | as the graph-write REST row | direct (staged) / none |
 | `merge_staged_changes`, `discard_staged_changes` | `GraphService.*` | as the REST rows in §3 | direct after bypass |
 | `create_session_auto_add_agent`, `list_session_auto_add_agents`, `remove_session_auto_add_agent` | auto-add registry, `session_registry.get_or_create` | mem | n/a |
 | `connect_to_visualization_session`, `get_visualization_session_state`, `get_visualization_layout`, `get_visualization_session`, `list_visualization_sessions`, `list_sticky_notes`, `list_annotations`, `get_session_activity`, `search_reference_target_sessions` | `get_session`, `list_sessions`, `connected_count`, `claimed_elements` (`_claimed_node_ids`), `list_activity`, `session_registry.has_consumer` | read: cached session, roster count, claims, legacy consumers | read (in-process) |
@@ -182,6 +182,7 @@ routes; a session-named route can also explicitly bind its source session.
 | `POST /similar/batch` | `find_similar_nodes_batch` |
 | `GET /stats` | `get_graph_stats` |
 | `GET /meta/subtypes` | `get_subtypes` |
+| `GET /meta/type-conventions` | `get_type_conventions` |
 | `GET /meta/relationship-applicability/audit` | `audit_relationship_applicability` |
 | `GET /export` | `export_graph` |
 | `GET /export_graph` (root) | `export_graph` |
@@ -206,6 +207,7 @@ routes; a session-named route can also explicitly bind its source session.
 | `describe_graph` (and the graph profile resource built from it) | `service._read` |
 | `get_graph_stats` | `get_graph_stats` |
 | `get_subtypes` | `get_subtypes` |
+| `get_type_conventions` | `get_type_conventions` |
 | `audit_relationship_applicability` | `audit_relationship_applicability` |
 | `get_visualization_layout` | `resolve_session_node_semantics` in `reading_in(session_id)` |
 | `summon_session_viewport` | `resolve_session_node_semantics` in `reading_in(session_id)` when resolving nodes |
@@ -450,7 +452,7 @@ Fencing persistence against a deposed owner (§8.2) is §10.
 |---|---|
 | REST session routes (§3) | each `SessionManager` method the handler calls: `create_session`, `copy_session(_async)`, `capture_source`, `get_session`, `roster`, `get_or_create`, `set_write_mode`, `rename_session`, `delete_session`, `apply_ops`, `summon_viewport`, `list_activity`, `lease_holder` (the image-ingest lease pre-check) |
 | MCP tools (§4) | the same methods' sync forms (`apply_layout`, `add_node_refs`, `remove_node_refs`, `upsert_annotation`, `upsert_image_annotation`, `update_annotation`, `delete_annotation`, `set_group_members`, `rename_session_sync`, `describe_session_sync`, `set_write_mode_sync`, `delete_session_sync`, `summon_viewport_sync`), and the reads `get_session`, `connected_count`, `claimed_elements` |
-| Stream (§5) | `get_or_create`, `catch_up`, and `join_presence` and `leave_presence`: the presence, claims and leases `connect` and `disconnect` change, which are the owner's; the subscription itself stays local (§9.2) |
+| Stream (§5) | `get_or_create`, `mark_opened` (also on a REST session read), `catch_up`, and `join_presence` and `leave_presence`: the presence, claims and leases `connect` and `disconnect` change, which are the owner's; the subscription itself stays local (§9.2) |
 | Auto-add reactor and queued pushes (§6) | `materialize_command`, `push_command`, and `push_published` for a push queued on its owner |
 | Undo and redo (§7) | `undo_last_action`, `redo_last_action` |
 | Image ingest | `upsert_image_annotation`; fetch and optimise touch no session state |
@@ -462,6 +464,7 @@ Fencing persistence against a deposed owner (§8.2) is §10.
 | Copy and saved-view destinations | `create_copy`, routed as a new session: the copy's document, staged record and copied entries, and the copy's access assignment (`authorize`, re-derived as `SessionAccess.assign_copy_access`); `discard_copy`, routed by the new session, when a saved view's access assignment fails |
 | Graph reads in a bound session | the session-mode resolution reads `get_session`; the layer store is shared and read where the call runs |
 | Library invalidation | `publish_library_invalidation`, routed per referencing session |
+| Empty-session cleanup | `delete_if_unused`, routed per candidate session; the listing that finds candidates is `list_sessions` (§9.2) |
 
 ### 9.2 Intentionally local
 

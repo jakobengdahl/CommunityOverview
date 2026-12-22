@@ -104,6 +104,7 @@ def test_store_bounds_expiry_copies_and_atomic_consumption(monkeypatch):
     args = {"nested": [1]}
     first, second, third = [store.add("tool", args, {}) for _ in range(3)]
     args["nested"].append(2)
+    assert third["expires_in"] == 10
     assert store.take(first["token"]) is None
     with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(store.take, [second["token"]] * 4))
@@ -259,11 +260,16 @@ def test_confirmation_route_exposes_cards_and_runs_once(fastapi_test_client):
         "/ui/chat", json={"messages": [{"role": "user", "content": "read"}]}
     ).json()
     card = response["pending_actions"][0]
-    confirmed = client.post(
-        "/ui/chat/confirm",
-        json={"token": card["token"], "conversation_id": card["conversation_id"]},
-    ).json()
+    body = {"token": card["token"], "conversation_id": card["conversation_id"]}
+
+    def held(**patch):
+        return client.post("/ui/chat/confirm/status", json={**body, **patch}).json()
+
+    assert held() == {"held": True}
+    assert held(conversation_id="other") == {"held": False}
+    confirmed = client.post("/ui/chat/confirm", json=body).json()
     assert confirmed["outcome"] == "ok" and confirmed["result"]["success"]
+    assert held() == {"held": False}
     assert (
         client.post(
             "/ui/chat/confirm",

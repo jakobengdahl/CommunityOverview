@@ -583,7 +583,23 @@
   cursor: pointer;
 }
 
+.command-box-hint-toggle {
+  align-self: flex-start;
+  margin-bottom: 4px;
+  padding: 2px 6px;
+  background: transparent;
+  border: none;
+  color: #999;
+  font-size: 0.75rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 @media (pointer: coarse) {
+  .command-box-hint-toggle {
+    min-height: 44px;
+  }
+
   .command-box-hint-dismiss {
     min-width: 44px;
     min-height: 44px;
@@ -606,17 +622,51 @@
   right: 0;
   bottom: calc(100% + 4px);
   z-index: 2;
+  display: flex;
+  flex-direction: column;
   max-height: min(20rem, 40vh);
   max-height: min(20rem, 40dvh);
+  background: #1f1f1f;
+  border: 1px solid #444;
+  border-radius: 8px;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.command-box-list {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   margin: 0;
   padding: 4px;
   list-style: none;
-  background: #1f1f1f;
-  border: 1px solid #444;
-  border-radius: 8px;
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.4);
+}
+
+/* The selected item's keys, below the list so every row keeps its name. */
+.command-box-footer,
+.command-box-empty {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  font-size: 0.72rem;
+  color: #999;
+}
+
+.command-box-footer {
+  border-top: 1px solid #333;
+}
+
+.command-box-empty {
+  font-size: 0.85rem;
+  color: #ccc;
+}
+
+.command-box-group {
+  padding: 8px 0.6rem 2px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #888;
 }
 
 .command-box-option {
@@ -641,10 +691,61 @@
   outline: 1px solid var(--co-accent);
 }
 
-.command-box-option-label {
+.command-box-option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.command-box-option-label,
+.command-box-option-description {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.command-box-option-description {
+  font-size: 0.72rem;
+  color: #999;
+}
+
+/* Inserted mentions show as chips: a backdrop under the transparent textarea
+   repeats its text (laid out identically, but invisible) and marks them. */
+.command-box-field {
+  position: relative;
+}
+
+.command-box-field > .chat-input {
+  display: block;
+}
+
+.command-box-backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background-color: #2a2a2a;
+  color: transparent;
+  font-family: inherit;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow: hidden;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.command-box-mention {
+  color: transparent;
+  background: color-mix(in srgb, var(--co-accent) 35%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--co-accent) 35%, transparent);
+}
+
+.command-box-field.has-mentions .chat-input {
+  position: relative;
+  background-color: transparent;
 }
 
 .command-box-option-kind {
@@ -1010,8 +1111,50 @@
   font-weight: 600;
 }
 
+.chat-undo-link {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+}
+
+.chat-undo-link button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.chat-undo-link button:disabled {
+  cursor: default;
+  text-decoration: none;
+  opacity: 0.5;
+}
+
+.chat-undo-link--done,
+.chat-undo-link-reason {
+  opacity: 0.7;
+}
+
+.chat-progress-log {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.chat-progress-log > summary,
 .chat-reasoning summary {
   cursor: pointer;
+}
+
+.chat-progress-log > summary {
+  opacity: 0.75;
 }
 
 .chat-reasoning div {

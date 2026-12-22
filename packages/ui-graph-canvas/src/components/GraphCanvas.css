@@ -3,7 +3,21 @@
   height: 100%;
   position: relative;
   background: #1a1a1a;
+  /* An edge label's box is the canvas colour, so it masks the line without
+     reading as a grey chip; the text is muted next to node text. Staged
+     labels keep the staged amber, darkened on light canvases to stay legible. */
+  --graph-edge-label-text: #999;
+  --graph-edge-label-bg: #1a1a1a;
+  --graph-edge-label-staged: #f0b429;
   overflow: hidden;
+}
+
+/* Read-only (presentation): annotations and groups are part of the picture, not
+   something to edit. ReactFlow puts an inline pointer-events on node wrappers
+   and some annotation parts set their own, hence !important on both. */
+.graph-canvas-container.is-read-only .react-flow__node:not(.react-flow__node-custom),
+.graph-canvas-container.is-read-only .react-flow__node:not(.react-flow__node-custom) * {
+  pointer-events: none !important;
 }
 
 /* Applied to <body> while multi-selecting nodes (shift/ctrl-drag). Prevents the
@@ -249,6 +263,28 @@ body.graph-suppress-selection * {
   stroke-opacity: 1 !important;
 }
 
+.graph-canvas-container .react-flow__edge-text {
+  fill: var(--graph-edge-label-text);
+}
+
+.graph-canvas-container .react-flow__edge.staged-edge .react-flow__edge-text {
+  fill: var(--graph-edge-label-staged);
+}
+
+.graph-canvas-container .react-flow__edge-textbg {
+  fill: var(--graph-edge-label-bg);
+  fill-opacity: 0.85;
+}
+
+/* Edge labels rest muted (inline opacity, see SimpleFloatingEdge) and come
+   up to full opacity with the edge they belong to. */
+.react-flow__edge.selected .react-flow__edge-text,
+.react-flow__edge.selected .react-flow__edge-textbg,
+.react-flow__edge:hover .react-flow__edge-text,
+.react-flow__edge:hover .react-flow__edge-textbg {
+  opacity: 1 !important;
+}
+
 /* Accessibility contrast: a stronger contrast preference backs off both the
    global edge-intensity baseline and any per-object dim so every edge stays
    clearly legible instead of the low-vision default. */
@@ -256,6 +292,27 @@ body.graph-suppress-selection * {
   .react-flow__edge .react-flow__edge-path {
     stroke-opacity: 1 !important;
   }
+
+  /* The inline label opacity follows the dim too, so lift it with the line. */
+  .react-flow__edge .react-flow__edge-text,
+  .react-flow__edge .react-flow__edge-textbg {
+    opacity: 1 !important;
+  }
+}
+
+/* A label too long for the gap between two cards rests hidden instead of
+   showing the fragment the cards leave uncovered (SimpleFloatingEdge); the
+   hover and selection rules below outrank this one. */
+.react-flow__edge .edge-label-unfit .react-flow__edge-text,
+.react-flow__edge .edge-label-unfit .react-flow__edge-textbg {
+  opacity: 0 !important;
+}
+
+.react-flow__edge.selected .edge-label-unfit .react-flow__edge-text,
+.react-flow__edge.selected .edge-label-unfit .react-flow__edge-textbg,
+.react-flow__edge:hover .edge-label-unfit .react-flow__edge-text,
+.react-flow__edge:hover .edge-label-unfit .react-flow__edge-textbg {
+  opacity: 1 !important;
 }
 
 /* Pulse/static animation state for edges carrying an "animated" attribute.
@@ -361,6 +418,9 @@ body.graph-suppress-selection * {
 @media (prefers-color-scheme: light) {
   .graph-canvas-container {
     background: #f5f5f5;
+    --graph-edge-label-text: #555;
+    --graph-edge-label-bg: #f5f5f5;
+    --graph-edge-label-staged: #805400;
   }
 
   .graph-lazy-load-info {
@@ -394,10 +454,16 @@ body.graph-suppress-selection * {
    whatever the page scheme, so its background must match that theme too. */
 .graph-canvas-container.graph-card-theme-dark {
   background: #1a1a1a;
+  --graph-edge-label-text: #999;
+  --graph-edge-label-bg: #1a1a1a;
+  --graph-edge-label-staged: #f0b429;
 }
 
 .graph-canvas-container.graph-card-theme-light {
   background: #f5f5f5;
+  --graph-edge-label-text: #555;
+  --graph-edge-label-bg: #f5f5f5;
+  --graph-edge-label-staged: #805400;
 }
 
 .federation-depth-control {
@@ -1045,4 +1111,48 @@ body.graph-suppress-selection * {
   border: 1px dashed rgba(56, 189, 248, 0.95);
   background: rgba(56, 189, 248, 0.12);
   border-radius: 2px;
+}
+
+/* "N more off-screen — Fit": a reveal that stayed readable rather than show
+   every added card. Placed by GraphCanvas in the middle of the free area. */
+.graph-offscreen-hint {
+  position: absolute;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(24, 24, 24, 0.88);
+  color: #e5e7eb;
+  font-size: 0.85rem;
+}
+
+.graph-offscreen-hint button {
+  border: none;
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.graph-offscreen-hint .graph-offscreen-hint-dismiss {
+  padding: 2px 8px;
+  background: transparent;
+}
+
+@media (prefers-color-scheme: light) {
+  .graph-offscreen-hint {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(0, 0, 0, 0.12);
+    color: #374151;
+  }
+
+  .graph-offscreen-hint button {
+    background: rgba(0, 0, 0, 0.06);
+  }
 }

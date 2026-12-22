@@ -14,6 +14,7 @@ import SessionDrawer from './SessionDrawer';
  */
 function DesktopShell({
   sessionId,
+  sessionName,
   graphName,
   writeModeProps,
   roster,
@@ -34,6 +35,8 @@ function DesktopShell({
   onCopySession,
   onCopyTriggerUrl,
   onOpenSettings,
+  onOpenFirstRunGuide,
+  showPoweredByLink,
   onOpenActivity,
   canvasLocked,
   onToggleLock,
@@ -47,6 +50,7 @@ function DesktopShell({
   onSaveView,
   flushBeforeCapture,
   getCaptureState,
+  onUndoActivity,
   onCreateGroup,
   onCreateActiveKnowledgeCollection,
   llmAvailable,
@@ -61,11 +65,15 @@ function DesktopShell({
         drawerOpen={drawerOpen}
         writeModeProps={writeModeProps}
         sessionId={sessionId}
+        sessionName={sessionName}
         roster={roster}
         currentClientId={currentClientId}
         onClear={onClear}
         onToggleDrawer={onToggleDrawer}
         onSummonEveryone={onSummonEveryone}
+        onEnterPresentation={onEnterFullscreen}
+        onCopyLink={onCopySessionLink && ((id) => onCopySessionLink(id, { notify: false }))}
+        onRename={onRenameSession}
       />
       <SessionDrawer
         graphName={graphName}
@@ -82,6 +90,8 @@ function DesktopShell({
         onCopySession={onCopySession}
         onCopyTriggerUrl={onCopyTriggerUrl}
         onOpenSettings={onOpenSettings}
+        onOpenFirstRunGuide={onOpenFirstRunGuide}
+        showPoweredByLink={showPoweredByLink}
         onOpenActivity={onOpenActivity}
         canvasLocked={canvasLocked}
         onToggleLock={onToggleLock}
@@ -106,6 +116,7 @@ function DesktopShell({
           collectionShortName={akcShortName || undefined}
           flushBeforeCapture={flushBeforeCapture}
           getCaptureState={getCaptureState}
+          onUndoActivity={onUndoActivity}
         />
       )}
     </>

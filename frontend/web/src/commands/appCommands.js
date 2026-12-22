@@ -84,6 +84,17 @@ const TOOLBAR_COMMAND_KEYS = {
   SavedView: { labelKey: 'commands.save_view', descriptionKey: 'commands.save_view_description' },
 };
 
+/** What a toolbar item is called: its label key, params and description key. */
+export function getToolbarItemKeys(schema, nodeType, language) {
+  return (
+    TOOLBAR_COMMAND_KEYS[nodeType] || {
+      labelKey: 'commands.create_node',
+      descriptionKey: 'commands.create_node_description',
+      labelParams: { type: getTypeLabel(schema, nodeType, language) },
+    }
+  );
+}
+
 // The annotation toolbox's tools, labelled and described by its own keys.
 const ANNOTATION_TOOLS = [
   { id: 'select', kind: 'select', key: 'select' },
@@ -110,7 +121,7 @@ const interactive = (context) => context.view === 'interactive';
  * given. `state` carries what decides labels and availability.
  */
 export function buildAppCommands(
-  { schema, language, sessionId, sessionListed, canvasLocked },
+  { schema, language, sessionId, sessionListed, canvasLocked, commandBoxOnlyAvailable },
   handlers
 ) {
   const command = (id, labelKey, descriptionKey, execute, extra = {}) => ({
@@ -125,12 +136,7 @@ export function buildAppCommands(
   const toolbarCommands = getToolbarOrder(schema)
     .filter(Boolean)
     .map((nodeType) => {
-      const keys = TOOLBAR_COMMAND_KEYS[nodeType] || {
-        labelKey: 'commands.create_node',
-        descriptionKey: 'commands.create_node_description',
-        labelParams: { type: getTypeLabel(schema, nodeType, language) },
-      };
-      const { labelKey, descriptionKey, ...extra } = keys;
+      const { labelKey, descriptionKey, ...extra } = getToolbarItemKeys(schema, nodeType, language);
       return command(
         nodeType === 'SavedView' ? 'save-view' : `create:${nodeType}`,
         labelKey,
@@ -159,6 +165,15 @@ export function buildAppCommands(
     command('settings', 'sessions.settings', 'commands.settings_description', () =>
       handlers.onOpenSettings()
     ),
+    // Settings' "Command box only" switch, by keyboard: offered where the
+    // switch is enabled (a signed-in user with the assistant).
+    command(
+      'settings:command-box-only',
+      'commands.toggle_command_box_only',
+      'commands.toggle_command_box_only_description',
+      () => handlers.onToggleCommandBoxOnly(),
+      { isAvailable: (context) => interactive(context) && !!commandBoxOnlyAvailable }
+    ),
     command('new-session', 'sessions.new_session', 'commands.new_session_description', () =>
       handlers.onNewSession()
     ),
@@ -181,7 +196,7 @@ export function buildAppCommands(
       'commands.toggle_lock_description',
       () => handlers.onToggleLock()
     ),
-    command('canvas:fullscreen', 'fullscreen.enter', 'commands.fullscreen_description', () =>
+    command('canvas:fullscreen', 'presentation.enter', 'commands.presentation_description', () =>
       handlers.onEnterFullscreen()
     ),
     ...ANNOTATION_TOOLS.map((tool) =>

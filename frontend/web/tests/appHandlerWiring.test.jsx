@@ -418,14 +418,35 @@ describe('App handler wiring', () => {
 
   it('guards double Escape while the template dialog is open and releases it on close', async () => {
     await renderApp();
+    // The session is stored, so the clear goes to it as an op (D15).
+    const send = vi.spyOn(SessionSyncClient.prototype, 'sendMembership');
     act(() => canvas().onSaveSelectionAsTemplate([]));
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(nodeIds()).toEqual(['a', 'b']);
+    expect(send).not.toHaveBeenCalled();
     act(() => captured.template.onClose());
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(nodeIds()).toEqual([]);
+    expect(send).toHaveBeenCalledWith('nodes_replaced', [], expect.anything());
+  });
+
+  it('presents a read-only canvas under its title and leaves on Escape without clearing', async () => {
+    api.getGraphStats.mockResolvedValueOnce({
+      total_nodes: 0,
+      total_edges: 0,
+      federation: { local_graph_name: 'Policy map' },
+    });
+    await renderApp();
+    fireEvent.click(screen.getByRole('button', { name: en.presentation.enter }));
+    await waitFor(() => expect(canvas().readOnly).toBe(true));
+    expect(canvas().onNodeDoubleClick).toBeUndefined();
+    expect(screen.getByRole('heading', { name: 'Policy map' })).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(canvas().readOnly).toBe(false);
+    expect(screen.queryByRole('heading', { name: 'Policy map' })).toBeNull();
+    expect(nodeIds()).toEqual(['a', 'b']);
   });
 
   it('aborts a template insertion before capture when the session changes during readiness', async () => {
@@ -495,11 +516,10 @@ describe('App handler wiring', () => {
   });
 
   it.each([false, true])(
-    'prepares a newly edited session for templates (edited: %s)',
+    'prepares the stored session for templates (edited: %s)',
     async (edited) => {
       await renderApp();
       if (!edited) act(() => store().clearVisualization());
-      const connect = vi.spyOn(SessionSyncClient.prototype, 'connect');
       act(() => canvas().onSaveSelectionAsTemplate([]));
       const preparation = captured.template.prepare();
       await act(async () => {
@@ -507,15 +527,9 @@ describe('App handler wiring', () => {
         await canvas().onSaveView({ nodes: [], edges: [] });
       });
       const source = await preparation;
-      if (edited) {
-        expect(source).toMatchObject({ id: canvas().sessionKey });
-        expect(connect).toHaveBeenCalled();
-        expect(api.getSession).toHaveBeenCalledWith(canvas().sessionKey, { resolve: true });
-      } else {
-        expect(source).toBeNull();
-        expect(connect).not.toHaveBeenCalled();
-        expect(api.getSession).not.toHaveBeenCalledWith(canvas().sessionKey, { resolve: true });
-      }
+      // Stored on create (D15), an unedited session is read like an edited one.
+      expect(source).toMatchObject({ id: canvas().sessionKey });
+      expect(api.getSession).toHaveBeenCalledWith(canvas().sessionKey, { resolve: true });
       act(() => captured.template.onClose());
       expect(screen.queryByRole('dialog')).toBeNull();
     }
@@ -960,13 +974,25 @@ describe('App handler wiring', () => {
       expect(openSpy).not.toHaveBeenCalled();
     });
 
-    it('loads a session target in-app without opening a window or a missing-link notice', async () => {
+    it('loads a session target in-app, saying staged changes wait there, without a window or missing-link notice', async () => {
       await renderApp();
       api.getSession.mockResolvedValueOnce({
         id: '8244-1742-3391-0057',
         state: {},
         resolved: { nodes: [NODE_B], edges: [] },
         roster: [],
+        write_mode: 'staged',
+      });
+      const staged = {
+        kind: 'node',
+        action: 'create',
+        status: 'clean',
+        fields: {},
+        depends_on: [],
+      };
+      api.getStagedChanges.mockResolvedValueOnce({
+        items: [{ ...staged, entity_id: 'n1' }],
+        count: 1,
       });
       await act(async () => {
         await canvas().onReferenceOpen({ targetKind: 'session', target: '8244-1742-3391-0057' });
@@ -977,6 +1003,8 @@ describe('App handler wiring', () => {
       expect(api.getSession).toHaveBeenCalledWith('8244-1742-3391-0057', { resolve: true });
       expect(canvas().sessionKey).toBe('8244-1742-3391-0057');
       expect(nodeIds()).toEqual(['b']);
+      expect(api.getStagedChanges).toHaveBeenCalledWith('8244-1742-3391-0057');
+      expect(await screen.findByTestId('staged-pending-notice')).toBeInTheDocument();
       expect(screen.queryByText(en.sessions.link_not_found)).toBeNull();
       expect(openSpy).not.toHaveBeenCalled();
     });

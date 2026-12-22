@@ -42,7 +42,7 @@ their default in the open core; the SaaS layer populates them.
 
 | Field | Type | Notes |
 |---|---|---|
-| `session_id` | string | Stable identity, `DDDD-DDDD-DDDD-DDDD` (legacy `DDDD-DDDD` still resolves). The id, never the name, is the identity. |
+| `session_id` | string | Stable identity, `DDDD-DDDD-DDDD-DDDD` (legacy `DDDD-DDDD` still resolves an existing session; a new session is never created under it). The id, never the name, is the identity. |
 | `name` | string \| null | Free-text display name. **Non-unique** (§4). |
 | `description` | string \| null | What the session is for, what has been done and what the next participant should pick up. Session metadata, not canvas state: `clear_visualization` keeps it. |
 | `lifecycle_state` | enum | `active` in the open core. *(reserved)* values `expired`, `deleted` are defined for the SaaS layer; core never emits them. |

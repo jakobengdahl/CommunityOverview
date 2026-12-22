@@ -40,6 +40,14 @@ import {
 import { useRemotePositions } from '../hooks/useRemotePositions';
 import { useAnimatedLayout } from '../hooks/useAnimatedLayout';
 import { useViewportRequest } from '../hooks/useViewportRequest';
+import { useCardPlacer } from '../hooks/useCardPlacer';
+import { REVEALING_BODY_CLASS } from '../utils/tooltipPlacement';
+import {
+  FIT_MAX_ZOOM,
+  awaitingMeasure,
+  boundsOfNodes,
+  viewportForVisibleArea,
+} from '../utils/fitViewport';
 import { useCanvasHistory } from '../hooks/useCanvasHistory';
 import {
   applyLayout,
@@ -289,6 +297,12 @@ function jsonReplacerIgnoringFunctions(_key, value) {
   return typeof value === 'function' ? '\u0000fn' : value;
 }
 
+// Read-only canvases swallow the right-click instead of showing an editing menu
+// or falling through to the browser's own.
+function preventContextMenu(event) {
+  event.preventDefault();
+}
+
 /**
  * Value-equality for two ReactFlow node or edge arrays, used to decide
  * whether a freshly-rebuilt array actually differs from what is already
@@ -455,11 +469,15 @@ function GraphCanvasInner({
   marksLegendInsets,
   // { title, moveLabel, collapseLabel, expandLabel }; English defaults.
   marksLegendLabels = EMPTY_OBJECT,
+  // { top, right, bottom, left } px the host's chrome covers; fitting the view
+  // frames the nodes in the rest of the canvas.
+  fitViewInsets,
   pulsedNodeIds = EMPTY_OBJECT,
   clearGroupsFlag = false,
   onExpand,
   onEdit,
   onViewNodeHistory,
+  onCopyNodeLink,
   onDelete,
   onHide,
   onHideMultiple,
@@ -518,6 +536,8 @@ function GraphCanvasInner({
   // provenance names another graph; ordinary double-click is unaffected.
   onTeleportToSourceGraph,
   focusNodeId = null,
+  // Also make focusNodeId the sole selection once it is drawn.
+  focusSelect = false,
   onFocusComplete,
   createGroupSignal = 0,
   saveViewSignal = 0,
@@ -568,6 +588,9 @@ function GraphCanvasInner({
   lazyLoadShowingLabel = 'Showing {loaded} of {total} nodes',
   lazyLoadMoreLabel = 'Load More',
   lazyLoadHiddenConnectionsLabel = '{count} connections to nodes not yet loaded are hidden — Load More to reveal them',
+  offscreenCardsLabel = '{count} more off-screen',
+  offscreenFitLabel = 'Fit',
+  offscreenDismissLabel = 'Dismiss',
   showMinimap = false,
   schema = null,
   // Session shape selections (docs/design/NODE_SHAPES.md); configured type
@@ -585,11 +608,22 @@ function GraphCanvasInner({
   // region to fit) or `{ viewport }` (exact camera to restore) object per
   // request. See useViewportRequest.
   viewportRequest = null,
+  // Receives `{ place, reveal }` for placing added cards near an anchor and
+  // bringing them into view (see useCardPlacer), like captureNodesRef.
+  cardPlacerRef = null,
+  // Screen px per side the host's floating chrome covers ({top, right, bottom,
+  // left}); a reveal keeps added cards out from under it.
+  chromeInsets = null,
   // Identity of the active visualization session. Changing it signals a session
   // switch: the canvas discards the previous session's live node positions (so a
   // node shared between sessions is not left at the old coordinates) and refits
   // the view to the newly loaded content instead of lingering on the old camera.
   sessionKey = null,
+  // Presentation: pan, zoom, selection and node expand keep working; dragging,
+  // connecting, context menus, annotation editing, paste/drop creation and the
+  // editing shortcuts are off. Entering it refits the view, as does a resize
+  // while it lasts (a fullscreen switch changes the canvas size).
+  readOnly = false,
   nodePreviewEnabled = true,
   contextMenuLabels = {},
   annotationToolboxLabels = {},
@@ -655,6 +689,7 @@ function GraphCanvasInner({
     selectSameType: 'Select all nodes of the same type',
     selectRelated: 'Select related nodes',
     viewHistory: 'View change history',
+    copyNodeLink: 'Copy link to this card',
     organize: 'Organize',
     autoTidy: 'Auto-tidy',
     organizeCluster: 'Cluster',
@@ -992,6 +1027,8 @@ function GraphCanvasInner({
   // the freehand capture already uses.
   const activeToolRef = useRef(activeTool);
   activeToolRef.current = activeTool;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   const eraserActive = activeTool.kind === 'eraser';
   // Any tool that places an object on the canvas: everything except the three
   // modes and `image` (which opens a file picker instead of placing).
@@ -1111,6 +1148,29 @@ function GraphCanvasInner({
     zoomOut,
   } = useReactFlow();
   useViewportRequest({ viewportRequest, fitBounds, setViewport });
+  // Every fit (initial, session switch, Fit view, focus, presentation) frames
+  // the nodes in the part of the canvas the host's chrome leaves visible, and
+  // never zooms past FIT_MAX_ZOOM. Read through a ref so the effects that fit
+  // do not re-run when an input changes identity.
+  const fitInputsRef = useRef(null);
+  fitInputsRef.current = { getFlowNodes, fitView, setViewport, fitViewInsets };
+  const fitToVisibleArea = useCallback((padding, duration) => {
+    const {
+      getFlowNodes: getAll,
+      fitView: fit,
+      setViewport: setVp,
+      fitViewInsets: insets,
+    } = fitInputsRef.current;
+    const bounds = boundsOfNodes(getAll?.());
+    const wrapper = reactFlowWrapper.current;
+    const width = wrapper?.clientWidth || 0;
+    const height = wrapper?.clientHeight || 0;
+    if (bounds && width > 0 && height > 0 && setVp) {
+      setVp(viewportForVisibleArea(bounds, { width, height, insets, padding }), { duration });
+    } else {
+      fit?.({ padding, duration, maxZoom: FIT_MAX_ZOOM });
+    }
+  }, []);
   // Read through refs (updated every render below) inside the freehand
   // pointer-capture effect instead of closing over these directly: some
   // `useReactFlow()` implementations (and this package's own test mocks)
@@ -1123,9 +1183,11 @@ function GraphCanvasInner({
   screenToFlowPositionRef.current = screenToFlowPosition;
   const getViewportRef = useRef(getViewport);
   getViewportRef.current = getViewport;
+  const setViewportRef = useRef(setViewport);
+  setViewportRef.current = setViewport;
   // Last session identity seen by the node-reconciliation effect and the
   // refit-on-switch effect. Seeded with the mount value so the very first render
-  // is not treated as a switch (mount already fits via the ReactFlow fitView prop).
+  // is not treated as a switch (mount fits once its nodes are measured, below).
   const lastSessionKeyRef = useRef(sessionKey);
   const fitOnSessionKeyRef = useRef(sessionKey);
   // The clear signal as the node-reconciliation effect last saw it.
@@ -1495,13 +1557,26 @@ function GraphCanvasInner({
     [inputNodes, hiddenNodeIds]
   );
 
+  // Cards an add revealed are drawn even past the lazy-load slice, or the
+  // camera would have nothing to show (see useCardPlacer).
+  const [revealedNodeIds, setRevealedNodeIds] = useState(() => new Set());
+  const ensureDrawn = useCallback(
+    (ids) =>
+      setRevealedNodeIds((prev) =>
+        ids.every((id) => prev.has(id)) ? prev : new Set([...prev, ...ids])
+      ),
+    []
+  );
+
   // Lazy loading for large graphs
   const nodesToRender = useMemo(() => {
     if (visibleNodes.length <= LAZY_LOAD_THRESHOLD) {
       return visibleNodes;
     }
-    return visibleNodes.slice(0, loadedNodeCount);
-  }, [visibleNodes, loadedNodeCount]);
+    const slice = visibleNodes.slice(0, loadedNodeCount);
+    const revealed = visibleNodes.slice(loadedNodeCount).filter((n) => revealedNodeIds.has(n.id));
+    return revealed.length ? [...slice, ...revealed] : slice;
+  }, [visibleNodes, loadedNodeCount, revealedNodeIds]);
 
   // Filter edges to visible nodes and not hidden edges
   const visibleEdges = useMemo(() => {
@@ -1564,6 +1639,9 @@ function GraphCanvasInner({
       const visuals = resolveEdgeVisuals(edge.metadata);
       const opacity = resolveEdgeOpacity(edgeIntensity, dimmedEdgeIds.includes(edge.id));
       const staged = stagedStates?.edges?.[edge.id] ?? null;
+      // A blank label would draw an empty box, so it falls back to the type.
+      const freeText = typeof edge.label === 'string' ? edge.label.trim() : '';
+      const edgeText = freeText || edge.type || '';
       return {
         id: edge.id,
         source: edge.source,
@@ -1592,9 +1670,11 @@ function GraphCanvasInner({
           metadata: edge.metadata || {},
           stagedState: staged,
         },
-        label: staged ? `${edge.type || ''} · ${stagedLabels[staged] || staged}` : edge.type,
-        labelStyle: { fill: staged ? STAGED_EDGE_COLOR : '#888', fontSize: 10, fontWeight: 500 },
-        labelBgStyle: { fill: '#1a1a1a', fillOpacity: 0.8 },
+        // A free-text label says more than the schema type, so it wins when set.
+        label: staged ? `${edgeText} · ${stagedLabels[staged] || staged}` : edgeText,
+        // Label colours, staged amber included, follow the canvas theme
+        // (GraphCanvas.css); an inline fill would pin them to one theme.
+        labelStyle: { fontSize: 10, fontWeight: 500 },
       };
     });
   }, [visibleEdges, dimmedEdgeIds, edgeIntensity, stagedStates, stagedLabels]);
@@ -1653,7 +1733,7 @@ function GraphCanvasInner({
           stagedLabel,
           previewEnabled: nodePreviewEnabled,
           onExpand: onExpand ? () => onExpand(node.id, node) : null,
-          onEdit: onEdit ? () => onEdit(node.id, node) : null,
+          onEdit: onEdit && !readOnly ? () => onEdit(node.id, node) : null,
           ...shaped?.data,
         },
         position: node._savedPosition || { x: 0, y: 0 },
@@ -1691,6 +1771,7 @@ function GraphCanvasInner({
     activeFocusRootId,
     onExpand,
     onEdit,
+    readOnly,
     highlightedNodeIds,
     dimmedNodeIds,
     nodeMarks,
@@ -1703,6 +1784,50 @@ function GraphCanvasInner({
   ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(reactFlowNodes);
+  const shapedCardSize = useCallback(
+    (node) => {
+      const geometry = nodeShapeLook(node)?.shapeRender.geometry;
+      return geometry ? { width: geometry.width, height: geometry.height } : null;
+    },
+    [nodeShapeLook]
+  );
+  // The layout new cards are placed into: what is drawn (under the focus view,
+  // the layout it was entered from) plus the cards not drawn but positioned —
+  // past the lazy-load slice or hidden — which reappear where they are saved.
+  const getLayoutNodes = useCallback(() => {
+    const base = (activeFocusRootId && preFocusRef.current?.nodes) || getFlowNodes() || [];
+    const known = new Set(base.map((n) => n.id));
+    const undrawn = inputNodes
+      .filter((n) => n._savedPosition && !known.has(n.id))
+      .map((n) => ({
+        id: n.id,
+        type: 'custom',
+        position: n._savedPosition,
+        ...shapedCardSize(n),
+      }));
+    return undrawn.length ? [...base, ...undrawn] : base;
+  }, [activeFocusRootId, getFlowNodes, inputNodes, shapedCardSize]);
+  // The first fit waits for the first measured cards (see the mount fit). On a
+  // canvas that opened empty those come from an addition, which its reveal
+  // frames with the smallest camera move, so an add gives up the first fit.
+  const mountFitPendingRef = useRef(true);
+  const onCardsAdded = useCallback(() => {
+    if (!getFlowNodes()?.length) mountFitPendingRef.current = false;
+  }, [getFlowNodes]);
+  const { revealing, offscreen, fitOffscreen, dismissOffscreen } = useCardPlacer({
+    cardPlacerRef,
+    onAdd: onCardsAdded,
+    nodes,
+    getFlowNodes,
+    getLayoutNodes,
+    ensureDrawn,
+    getViewport,
+    setViewport,
+    wrapperRef: reactFlowWrapper,
+    chromeInsets,
+    focusActive: Boolean(activeFocusRootId),
+    sizeOf: shapedCardSize,
+  });
   const marqueeCleanupRef = useRef(null);
   useEffect(() => () => marqueeCleanupRef.current?.(), []);
   const onSelectionStart = useCallback(
@@ -1919,15 +2044,59 @@ function GraphCanvasInner({
   // Refit the view whenever the session identity changes so switching sessions
   // (e.g. via "recent sessions") frames the newly loaded content instead of
   // leaving the camera on the viewport of the session just left. The mount value
-  // is seeded into the ref, so the initial fit still comes from the ReactFlow
-  // fitView prop and this effect only reacts to real switches. Deferred a frame
-  // so the incoming nodes are committed to the flow before it fits to them.
+  // is seeded into the ref, so the initial fit still comes from the mount fit
+  // below and this effect only reacts to real switches. Deferred a frame so the
+  // incoming nodes are committed to the flow before it fits to them. A session
+  // with any card not measured by then (ReactFlow keeps the size of a node id
+  // the previous session shared) also gets the measured fit below.
   useEffect(() => {
     if (fitOnSessionKeyRef.current === sessionKey) return;
     fitOnSessionKeyRef.current = sessionKey;
-    const raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 800 }));
+    const raf = requestAnimationFrame(() => {
+      fitToVisibleArea(fitPadding, 800);
+      if (awaitingMeasure(fitInputsRef.current.getFlowNodes?.())) mountFitPendingRef.current = true;
+    });
     return () => cancelAnimationFrame(raf);
-  }, [sessionKey, fitView, fitPadding]);
+  }, [sessionKey, fitToVisibleArea, fitPadding]);
+
+  // The first fit, once the first nodes are measured: what ReactFlow's own
+  // fitView prop would do, but framed in the visible area and zoom-capped.
+  useEffect(() => {
+    if (!mountFitPendingRef.current || awaitingMeasure(nodes)) return;
+    mountFitPendingRef.current = false;
+    fitToVisibleArea(fitPadding, 800);
+  }, [nodes, fitToVisibleArea, fitPadding]);
+
+  // The camera the user had before presenting, put back when they leave so the
+  // presentation fit does not cost them their place. Keyed on `readOnly` alone
+  // (functions read through refs) so only the enter/exit transitions act, and
+  // declared before the fit effect so the save happens before the fit.
+  const viewportBeforeReadOnlyRef = useRef(null);
+  useEffect(() => {
+    if (readOnly) {
+      viewportBeforeReadOnlyRef.current = getViewportRef.current?.() ?? null;
+      return;
+    }
+    const saved = viewportBeforeReadOnlyRef.current;
+    viewportBeforeReadOnlyRef.current = null;
+    if (saved) setViewportRef.current?.(saved, { duration: 400 });
+  }, [readOnly]);
+
+  // Entering a read-only presentation frames the whole view, and a resize while
+  // it lasts reframes it (entering browser fullscreen resizes after the switch).
+  useEffect(() => {
+    if (!readOnly) return undefined;
+    let raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
+    const refit = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
+    };
+    window.addEventListener('resize', refit);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', refit);
+    };
+  }, [readOnly, fitToVisibleArea, fitPadding]);
 
   // Entering focus narrows the canvas to a handful of nodes and leaving it
   // widens back out; either way the camera has to reframe or the user is left
@@ -1937,9 +2106,9 @@ function GraphCanvasInner({
   useEffect(() => {
     if (fitOnFocusRef.current === activeFocusRootId) return undefined;
     fitOnFocusRef.current = activeFocusRootId;
-    const raf = requestAnimationFrame(() => fitView({ padding: fitPadding, duration: 400 }));
+    const raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
     return () => cancelAnimationFrame(raf);
-  }, [activeFocusRootId, fitView, fitPadding]);
+  }, [activeFocusRootId, fitToVisibleArea, fitPadding]);
 
   const enterFocusView = useCallback(
     (rootId) => {
@@ -2012,6 +2181,21 @@ function GraphCanvasInner({
     setEdgeContextMenu(null);
     setPaneContextMenu(null);
   }, []);
+
+  // Read-only unmounts the toolbox and blocks its Escape disarm, so a tool
+  // armed before presenting would otherwise keep drawing, placing or erasing
+  // with nothing left to turn it off. Open menus, a pending "Attach to…" pick
+  // and the overlap picker go too: entering read-only from outside the canvas
+  // (header button, shortcut) never triggers their outside-click close, and
+  // each of them still writes to the graph.
+  useEffect(() => {
+    if (!readOnly) return;
+    setFreehandActive(false);
+    setActiveTool({ kind: 'select' });
+    closeAllMenus();
+    setAttachModeId(null);
+    setOverlapPicker(null);
+  }, [readOnly, closeAllMenus]);
 
   const hideSelectedGraphNodes = useCallback(() => {
     const graphNodeIds = selectedNodes
@@ -2144,6 +2328,15 @@ function GraphCanvasInner({
     document.body.classList.toggle('graph-menu-open', anyMenuOpen);
     return () => document.body.classList.remove('graph-menu-open');
   }, [anyMenuOpen]);
+  // Nor while cards are being revealed or pulse: the tooltip of the card under
+  // the pointer would cover the cards the user is being shown.
+  // A hint about the last add means nothing in another session or view.
+  useEffect(dismissOffscreen, [sessionKey, activeFocusRootId, dismissOffscreen]);
+  const cardsRevealing = revealing || Object.keys(pulsedNodeIds).length > 0;
+  useEffect(() => {
+    document.body.classList.toggle(REVEALING_BODY_CLASS, cardsRevealing);
+    return () => document.body.classList.remove(REVEALING_BODY_CLASS);
+  }, [cardsRevealing]);
 
   // Select a node together with every node it is directly connected to.
   const selectRelatedNodes = useCallback(
@@ -2892,7 +3085,7 @@ function GraphCanvasInner({
   // lands at the viewport centre: unlike a drop, a paste carries no cursor
   // position of its own.
   useEffect(() => {
-    if (!onImageIngest) return undefined;
+    if (!onImageIngest || readOnly) return undefined;
     const handlePaste = (event) => {
       const tag = event.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target?.isContentEditable) return;
@@ -2907,7 +3100,7 @@ function GraphCanvasInner({
     };
     document.addEventListener('paste', handlePaste);
     return () => document.removeEventListener('paste', handlePaste);
-  }, [onImageIngest, ingestImageFile, viewportCenterPosition]);
+  }, [onImageIngest, readOnly, ingestImageFile, viewportCenterPosition]);
 
   // Clipboard URL paste (Ctrl/Cmd+V) — the human creation path for a `url`
   // reference (docs/ANNOTATION_CONTRACT.md's "Reference tiles"), guarded the
@@ -2924,6 +3117,7 @@ function GraphCanvasInner({
   // The event is only consumed when something is actually created, leaving
   // every other paste to whatever else would have handled it.
   useEffect(() => {
+    if (readOnly) return undefined;
     const handleUrlPaste = (event) => {
       const tag = event.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || event.target?.isContentEditable) return;
@@ -2990,6 +3184,7 @@ function GraphCanvasInner({
     document.addEventListener('paste', handleUrlPaste);
     return () => document.removeEventListener('paste', handleUrlPaste);
   }, [
+    readOnly,
     createAnnotation,
     viewportCenterPosition,
     showNotification,
@@ -3642,6 +3837,17 @@ function GraphCanvasInner({
     [onNodeDoubleClickCallback]
   );
 
+  // Double-clicking an edge opens its editor, as double-clicking a node does.
+  // `edge.data` holds the domain fields; the React Flow edge's own `type` is
+  // the renderer ('floating') and its `label` the display text.
+  const handleEdgeDoubleClick = useCallback(
+    (event, edge) => {
+      event.preventDefault();
+      onEditEdge?.(edge.id, edge.data);
+    },
+    [onEditEdge]
+  );
+
   // Edge context menu handler. When the right-clicked edge is part of a
   // larger multi-edge selection, dim/restore (and the future bulk actions
   // this same array shape supports) apply to the whole selection — mirroring
@@ -3671,6 +3877,8 @@ function GraphCanvasInner({
   // Kept current via the ref above so the detector's fixed-identity timer
   // always calls the latest closures (fresh selection state, etc.).
   longPressFireRef.current = (payload) => {
+    // Read-only presenting has no context menus, right-click or long-press.
+    if (readOnlyRef.current) return;
     const syntheticEvent = {
       clientX: payload.x,
       clientY: payload.y,
@@ -4007,7 +4215,7 @@ function GraphCanvasInner({
     // spec). Accepting both is what makes the Surface pen's back end work
     // rather than only the one platform that takes the first route.
     const wantsErase = (event) =>
-      isEraserTipEvent(event) || activeToolRef.current?.kind === 'eraser';
+      !readOnlyRef.current && (isEraserTipEvent(event) || activeToolRef.current?.kind === 'eraser');
 
     // Resolve what sits under the pointer through the DOM rather than through
     // ReactFlow's own hit-testing: the eraser has to work against whatever is
@@ -4230,7 +4438,7 @@ function GraphCanvasInner({
 
     const armedPlacement = () => {
       const tool = activeToolRef.current;
-      if (!tool) return null;
+      if (!tool || readOnlyRef.current) return null;
       if (tool.kind === 'select' || tool.kind === 'eraser' || tool.kind === 'freehand') return null;
       if (tool.kind === 'image') return null;
       return tool;
@@ -4751,6 +4959,7 @@ function GraphCanvasInner({
       }
     };
     const handleKeyDown = (e) => {
+      if (readOnly) return;
       const tag = e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) return;
 
@@ -4891,6 +5100,7 @@ function GraphCanvasInner({
     freehandActive,
     attachModeId,
     overlapPicker,
+    readOnly,
   ]);
 
   // Create group when signal changes (triggered from toolbar). Unlike
@@ -5449,11 +5659,21 @@ function GraphCanvasInner({
         duration: 800,
       });
     }
+    if (focusSelect && targetNode) {
+      // Only when the selection differs: the change re-runs this effect.
+      const deselects = nodes.filter((n) => n.selected && n.id !== focusNodeId);
+      if (deselects.length || !targetNode.selected) {
+        onNodesChange([
+          ...deselects.map((n) => ({ id: n.id, type: 'select', selected: false })),
+          { id: focusNodeId, type: 'select', selected: true },
+        ]);
+      }
+    }
     const timer = setTimeout(() => {
       onFocusComplete?.();
     }, 900);
     return () => clearTimeout(timer);
-  }, [focusNodeId, nodes, setCenter, onFocusComplete]);
+  }, [focusNodeId, focusSelect, nodes, setCenter, onNodesChange, onFocusComplete]);
 
   // Every annotation type is wrapped; `custom` (a graph node) deliberately is
   // not. A graph node failing to render is a defect that should be loud, and
@@ -5528,6 +5748,24 @@ function GraphCanvasInner({
     [nodes, annotationContextValue.labels, isReferenceTargetAvailable]
   );
 
+  // An explicit per-node `draggable` overrides the canvas-wide `nodesDraggable`
+  // (annotations carry one), so read-only has to pin it on every node.
+  // Annotations are not selectable either: their edit surfaces open from a
+  // selection, and GraphCanvas.css takes their pointer events away.
+  const flowNodes = useMemo(
+    () =>
+      readOnly
+        ? nodesWithAriaLabels.map((n) => ({
+            ...n,
+            draggable: false,
+            connectable: false,
+            deletable: false,
+            ...(ANNOTATION_TYPES.has(n.type) && { selectable: false }),
+          }))
+        : nodesWithAriaLabels,
+    [nodesWithAriaLabels, readOnly]
+  );
+
   const marksLegend = useMemo(() => {
     const seen = new Map();
     for (const mark of Object.values(nodeMarks)) {
@@ -5548,7 +5786,7 @@ function GraphCanvasInner({
 
   return (
     <AnnotationContext.Provider value={annotationContextValue}>
-      <div className="graph-canvas-container">
+      <div className={`graph-canvas-container${readOnly ? ' is-read-only' : ''}`}>
         {inputNodes.length > 0 &&
           visibleNodes.length > LAZY_LOAD_THRESHOLD &&
           loadedNodeCount < visibleNodes.length && (
@@ -5609,29 +5847,28 @@ function GraphCanvasInner({
           }}
         >
           <ReactFlow
-            nodes={nodesWithAriaLabels}
+            nodes={flowNodes}
             edges={edges}
             onNodesChange={onNodesChange}
             onSelectionStart={onSelectionStart}
             onSelectionEnd={() => marqueeCleanupRef.current?.()}
             onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
+            onConnect={readOnly ? undefined : onConnect}
             onNodeDragStart={onNodeDragStart}
             onNodeDrag={onNodeDrag}
             onNodeDragStop={onNodeDragStop}
-            onPaneContextMenu={onPaneContextMenu}
-            onNodeContextMenu={onNodeContextMenu}
-            onEdgeContextMenu={onEdgeContextMenu}
-            onSelectionContextMenu={onSelectionContextMenu}
+            onPaneContextMenu={readOnly ? preventContextMenu : onPaneContextMenu}
+            onNodeContextMenu={readOnly ? preventContextMenu : onNodeContextMenu}
+            onEdgeContextMenu={readOnly ? preventContextMenu : onEdgeContextMenu}
+            onEdgeDoubleClick={readOnly ? undefined : handleEdgeDoubleClick}
+            onSelectionContextMenu={readOnly ? preventContextMenu : onSelectionContextMenu}
             onNodeDoubleClick={handleNodeDoubleClick}
             onNodeClick={onNodeClick}
             onPaneClick={handlePaneClick}
-            onDragOver={onDragOver}
-            onDrop={onDrop}
+            onDragOver={readOnly ? undefined : onDragOver}
+            onDrop={readOnly ? undefined : onDrop}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            fitView
-            fitViewOptions={{ padding: fitPadding, duration: 800 }}
             minZoom={0.1}
             maxZoom={2}
             defaultEdgeOptions={{ animated: true, style: { strokeWidth: 2 } }}
@@ -5650,13 +5887,15 @@ function GraphCanvasInner({
             // abandons as soon as a second one arrives, which leaves pinch to
             // ReactFlow. Marquee selection IS suppressed: it is what swallowed
             // the press before this gesture existed.
-            panOnDrag={panOnDrag}
+            // Read-only drags pan with any button: there is nothing to marquee-select for.
+            panOnDrag={readOnly ? true : panOnDrag}
             selectionOnDrag={
-              freehandActive || eraserActive || placementArmed ? false : !isTouchMode
+              readOnly || freehandActive || eraserActive || placementArmed ? false : !isTouchMode
             }
             selectionMode={SelectionMode.Partial}
             selectNodesOnDrag={true}
-            nodesDraggable={!freehandActive && !eraserActive}
+            nodesDraggable={!readOnly && !freehandActive && !eraserActive}
+            nodesConnectable={!readOnly}
             // Two-finger pinch zooms. This is ReactFlow's default; it is
             // stated explicitly because the actual fix for pinch lives in CSS
             // (GraphCanvas.css's touch-action rules) and this is the prop a
@@ -5671,7 +5910,22 @@ function GraphCanvasInner({
             proOptions={{ hideAttribution: true }}
           >
             <Background color="#333" gap={16} />
-            {!isCompact && <Controls />}
+            {!isCompact && (
+              <Controls showFitView={false}>
+                {/* ReactFlow's own fit button cannot take the host's insets. */}
+                <button
+                  type="button"
+                  className="react-flow__controls-button react-flow__controls-fitview"
+                  onClick={() => fitToVisibleArea(fitPadding, 400)}
+                  title={compactFitViewLabel}
+                  aria-label={compactFitViewLabel}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 30" aria-hidden="true">
+                    <path d="M3.692 4.63c0-.53.4-.938.939-.938h5.215V0H4.708C2.13 0 0 2.054 0 4.63v5.216h3.692V4.631zM27.354 0h-5.2v3.692h5.17c.53 0 .984.4.984.939v5.215H32V4.631A4.624 4.624 0 0027.354 0zm.954 24.83c0 .532-.4.94-.939.94h-5.215v3.768h5.215c2.577 0 4.631-2.13 4.631-4.707v-5.139h-3.692v5.139zm-23.677.94c-.531 0-.939-.4-.939-.94v-5.138H0v5.139c0 2.577 2.13 4.707 4.708 4.707h5.138V25.77H4.631z" />
+                  </svg>
+                </button>
+              </Controls>
+            )}
             {showMinimap && !isCompact && (
               <MiniMap
                 nodeColor={(node) => node.data?.color || '#9CA3AF'}
@@ -5687,6 +5941,33 @@ function GraphCanvasInner({
             <div className="graph-agent-arranging" role="status" aria-live="polite">
               <span className="graph-agent-arranging-dot" />
               <span className="graph-agent-arranging-label">{agentArrangingLabel}</span>
+            </div>
+          )}
+
+          {offscreen > 0 && (
+            <div
+              className="graph-offscreen-hint"
+              role="status"
+              style={{
+                bottom: (chromeInsets?.bottom || 0) + 16,
+                left: `calc(${chromeInsets?.left || 0}px + (100% - ${
+                  (chromeInsets?.left || 0) + (chromeInsets?.right || 0)
+                }px) / 2)`,
+              }}
+            >
+              <span>{offscreenCardsLabel.replace('{count}', offscreen)}</span>
+              <button type="button" className="graph-offscreen-hint-fit" onClick={fitOffscreen}>
+                {offscreenFitLabel}
+              </button>
+              <button
+                type="button"
+                className="graph-offscreen-hint-dismiss"
+                onClick={dismissOffscreen}
+                aria-label={offscreenDismissLabel}
+                title={offscreenDismissLabel}
+              >
+                ×
+              </button>
             </div>
           )}
 
@@ -5723,7 +6004,7 @@ function GraphCanvasInner({
               <button
                 type="button"
                 className="graph-compact-control"
-                onClick={() => fitView({ padding: fitPadding, duration: 400 })}
+                onClick={() => fitToVisibleArea(fitPadding, 400)}
                 aria-label={compactFitViewLabel}
                 title={compactFitViewLabel}
               >
@@ -5825,7 +6106,7 @@ function GraphCanvasInner({
               AnnotationToolbox instance and the same onCreate/onDragCreate
               handlers below; only where its DOM lands, and its variant,
               differ. */}
-          {!activeFocusRootId && !(isCompact && annotationToolboxPortalContainer) && (
+          {!readOnly && !activeFocusRootId && !(isCompact && annotationToolboxPortalContainer) && (
             <AnnotationToolbox
               onCreate={(kind, options) => createAnnotationAtViewportCenter(kind, options)}
               onSelectTool={handleSelectTool}
@@ -5843,7 +6124,8 @@ function GraphCanvasInner({
               activeKind={activeTool.kind}
             />
           )}
-          {!activeFocusRootId &&
+          {!readOnly &&
+            !activeFocusRootId &&
             isCompact &&
             annotationToolboxPortalContainer &&
             createPortal(
@@ -5967,6 +6249,7 @@ function GraphCanvasInner({
           selectNodesByType={selectNodesByType}
           onSelectRelated={selectRelatedNodes}
           onViewHistory={onViewNodeHistory}
+          onCopyLink={onCopyNodeLink}
           dimmedNodeIds={dimmedNodeIds}
           dimmedEdgeIds={dimmedEdgeIds}
           graphEdges={inputEdges}

@@ -29,6 +29,12 @@ export {
   applyLayout,
   positionNewNodes,
 } from './utils/graphLayout';
+export {
+  placeNearAnchor,
+  resolveGroupPlacement,
+  revealViewport,
+  freeModelRect,
+} from './utils/placement';
 
 // Annotation model utilities
 export {

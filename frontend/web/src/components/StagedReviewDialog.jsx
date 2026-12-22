@@ -10,23 +10,48 @@ import {
   conflictingFields,
   dependants,
   dependencyClosure,
+  describeEntry,
   entryKey,
+  entryLabel,
   entryRef,
   formatValue,
+  groupItems,
+  nodeName,
   itemKey,
-  itemLabel,
   mergeOutcomeUnknown,
   nextMergeAttempt,
   parseManualValue,
   itemFingerprint,
   refusalText,
   reviewDrift,
+  reviewSummary,
   unresolvedKeys,
 } from '../utils/stagedReview';
 import './StagedReviewDialog.css';
 
 function newMergeId() {
   return crypto.randomUUID();
+}
+
+// Fields whose name the readable view shows in the UI language; any other
+// shows as the diff names it.
+const NAMED_FIELDS = ['name', 'type', 'description', 'tags', 'label', 'source', 'target'];
+// Longer values are clipped until expanded.
+const CLIP_LENGTH = 160;
+
+function ClippedValue({ value }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const text = formatValue(value);
+  if (text.length <= CLIP_LENGTH) return <span>{text}</span>;
+  return (
+    <span>
+      {open ? text : `${text.slice(0, CLIP_LENGTH)}…`}{' '}
+      <button type="button" className="staged-review-more" onClick={() => setOpen(!open)}>
+        {t(open ? 'staged.show_less' : 'staged.show_more')}
+      </button>
+    </span>
+  );
 }
 
 /**
@@ -40,6 +65,11 @@ function newMergeId() {
  * each of them as it was ticked. Each entry goes with the version it was
  * reviewed at, so the server refuses (merge_raced) one restaged after that
  * read too (contract §11.4).
+ *
+ * Entries are listed by group (new cards, new connections, changes,
+ * removals) and named by what they are, not by id; `graphEntity(kind, id)`
+ * gives the graph's node or edge for what the diff leaves out. The raw
+ * per-field table is behind "Show technical details".
  */
 function StagedReviewDialog({
   sessionId,
@@ -49,9 +79,11 @@ function StagedReviewDialog({
   onMerged,
   onDiscarded,
   onClose,
-  canvasName,
+  graphEntity,
+  typeLabel = (type) => type,
 }) {
   const { t } = useI18n();
+  const [technical, setTechnical] = useState(false);
   // Ticked entries, each with the fingerprint of the entry as it was on
   // screen when ticked: what the user reviewed is that, not whatever the
   // live diff later turns it into.
@@ -127,7 +159,7 @@ function StagedReviewDialog({
     [items, liveSelected]
   );
 
-  const labelOf = useCallback((item) => itemLabel(item, canvasName), [canvasName]);
+  const labelOf = useCallback((item) => entryLabel(item, items, graphEntity), [items, graphEntity]);
   const labelOfRef = useCallback(
     (ref) => {
       const item = byKey.get(entryKey(ref.kind, ref.entity_id));
@@ -508,6 +540,95 @@ function StagedReviewDialog({
     );
   };
 
+  // Per changed field, what it was and what it becomes; a conflicting field
+  // also shows what the graph holds now. A connection's endpoints show as
+  // node names and a card's type by its label, as in the entry's title.
+  const renderChanges = (item) => {
+    const fields = Object.entries(item.fields || {});
+    if (!fields.length) return null;
+    const shown = (name, value) => {
+      if (typeof value !== 'string' || !value) return value;
+      if (item.kind === 'edge' && (name === 'source' || name === 'target')) {
+        return nodeName(value, items, graphEntity);
+      }
+      if (item.kind !== 'edge' && name === 'type') return typeLabel(value);
+      return value;
+    };
+    return (
+      <dl className="staged-review-changes">
+        {fields.map(([name, diff]) => (
+          <div key={name} className={diff?.conflict ? 'is-conflict' : ''}>
+            <dt>
+              {NAMED_FIELDS.includes(name) ? t(`staged.field_name.${name}`) : name}
+              {diff?.conflict && (
+                <span className="staged-review-conflict-mark">{t('staged.conflict_mark')}</span>
+              )}
+            </dt>
+            <dd>
+              <span className="staged-review-change-label">{t('staged.change_before')}</span>
+              <ClippedValue value={shown(name, diff?.base)} />
+            </dd>
+            <dd>
+              <span className="staged-review-change-label">{t('staged.change_after')}</span>
+              <ClippedValue value={shown(name, diff?.staged)} />
+            </dd>
+            {diff?.conflict && (
+              <dd>
+                <span className="staged-review-change-label">{t('staged.value_main')}</span>
+                <ClippedValue value={shown(name, diff?.main)} />
+              </dd>
+            )}
+          </div>
+        ))}
+      </dl>
+    );
+  };
+
+  // The diff as the server gives it: every field's three values, and ids.
+  const renderTechnical = (item) => (
+    <>
+      {renderFields(item)}
+      {item.depends_on?.length > 0 && (
+        <p className="staged-review-deps">
+          {t('staged.depends_on')} {item.depends_on.map(labelOfRef).join(', ')}
+        </p>
+      )}
+      {item.unstaged_edges?.length > 0 && (
+        <p className="staged-review-deps">
+          {t('staged.unstaged_edges', { count: item.unstaged_edges.length })}{' '}
+          {item.unstaged_edges.join(', ')}
+        </p>
+      )}
+      {(item.staged_by || item.staged_at) && (
+        <p className="staged-review-meta">
+          {t('staged.staged_by', { by: item.staged_by || '?', at: item.staged_at || '' })}
+        </p>
+      )}
+    </>
+  );
+
+  const renderTitle = (item) => {
+    const entry = describeEntry(item, items, graphEntity);
+    if (item.kind === 'edge') {
+      return (
+        <>
+          {entry.source}
+          {entry.relationship && (
+            <span className="staged-review-relationship"> — {entry.relationship}</span>
+          )}
+          {` → ${entry.target}`}
+          {entry.id && <span className="staged-review-type">{entry.id}</span>}
+        </>
+      );
+    }
+    return (
+      <>
+        {entry.name}
+        {entry.type && <span className="staged-review-type">{typeLabel(entry.type)}</span>}
+      </>
+    );
+  };
+
   const renderItem = (item) => {
     const key = itemKey(item);
     // Open unless the user folded it: a change is reviewed by its values.
@@ -531,40 +652,30 @@ function StagedReviewDialog({
             className="staged-review-item-name"
             onClick={() => toggleExpanded(key)}
           >
-            {labelOf(item)}
+            {renderTitle(item)}
           </button>
-          <span className="staged-review-badge">{t(`staged.kind.${item.kind}`)}</span>
-          <span className={`staged-review-badge action-${item.action}`}>
-            {t(`staged.action.${item.action}`)}
-          </span>
+          {technical && (
+            <>
+              <span className="staged-review-badge">{t(`staged.kind.${item.kind}`)}</span>
+              <span className={`staged-review-badge action-${item.action}`}>
+                {t(`staged.action.${item.action}`)}
+              </span>
+            </>
+          )}
           <span className={`staged-review-badge status-badge-${item.status}`}>
             {t(`staged.status.${item.status}`)}
           </span>
         </div>
         {isOpen && (
           <div className="staged-review-item-body">
-            <p className="staged-review-status-hint">{t(`staged.status_hint.${item.status}`)}</p>
-            {renderFields(item)}
-            {item.depends_on?.length > 0 && (
-              <p className="staged-review-deps">
-                {t('staged.depends_on')} {item.depends_on.map(labelOfRef).join(', ')}
-              </p>
+            {(technical || item.status !== 'clean') && (
+              <p className="staged-review-status-hint">{t(`staged.status_hint.${item.status}`)}</p>
             )}
+            {technical ? renderTechnical(item) : item.action === 'update' && renderChanges(item)}
             {item.function_origin && (
               <p className="staged-review-meta">
                 {t('staged.function_origin')}: {item.function_origin.function_id}@
                 {item.function_origin.function_version} · {item.function_origin.run_id}
-              </p>
-            )}
-            {item.unstaged_edges?.length > 0 && (
-              <p className="staged-review-deps">
-                {t('staged.unstaged_edges', { count: item.unstaged_edges.length })}{' '}
-                {item.unstaged_edges.join(', ')}
-              </p>
-            )}
-            {(item.staged_by || item.staged_at) && (
-              <p className="staged-review-meta">
-                {t('staged.staged_by', { by: item.staged_by || '?', at: item.staged_at || '' })}
               </p>
             )}
             {renderResolution(item)}
@@ -573,6 +684,27 @@ function StagedReviewDialog({
       </li>
     );
   };
+
+  // Judged as a merge would judge it; a manual value counts once typed.
+  const summary = reviewSummary(
+    judged,
+    Object.fromEntries(
+      Object.entries(liveResolutions).map(([key, resolution]) => [
+        key,
+        resolution.choice === 'manual' ? { ...resolution, values: manualText[key] } : resolution,
+      ])
+    )
+  );
+  const plural = (count) => (count === 1 ? 'one' : 'other');
+  const summaryText = t('staged.summary.line', {
+    changes: Object.entries(summary.counts)
+      .filter(([, count]) => count)
+      .map(([group, count]) => t(`staged.summary.${group}_${plural(count)}`, { count }))
+      .join(', '),
+    decisions: summary.undecided
+      ? t(`staged.summary.decisions_${plural(summary.undecided)}`, { count: summary.undecided })
+      : t('staged.summary.decisions_none'),
+  });
 
   return (
     <>
@@ -617,12 +749,23 @@ function StagedReviewDialog({
             <p className="staged-review-empty">{t('staged.nothing_pending')}</p>
           ) : (
             <>
+              <p className="staged-review-summary" data-testid="staged-summary">
+                {summaryText}
+              </p>
               <div className="staged-review-select">
                 <button type="button" onClick={selectAll} disabled={busy}>
                   {t('staged.select_all')}
                 </button>
                 <button type="button" onClick={selectNone} disabled={busy}>
                   {t('staged.select_none')}
+                </button>
+                <button
+                  type="button"
+                  className="staged-review-technical-toggle"
+                  aria-pressed={technical}
+                  onClick={() => setTechnical(!technical)}
+                >
+                  {t(technical ? 'staged.hide_technical' : 'staged.show_technical')}
                 </button>
               </div>
               {runs.map(([key, { origin, keys }]) => (
@@ -637,7 +780,17 @@ function StagedReviewDialog({
                   {origin.run_id}
                 </label>
               ))}
-              <ul className="staged-review-list">{judged.map(renderItem)}</ul>
+              <div className="staged-review-list">
+                {groupItems(judged).map(([group, members]) => (
+                  <section key={group} className="staged-review-group">
+                    <h4>
+                      {t(`staged.group.${group}`)}{' '}
+                      <span className="staged-review-group-count">{members.length}</span>
+                    </h4>
+                    <ul>{members.map(renderItem)}</ul>
+                  </section>
+                ))}
+              </div>
             </>
           )}
           <div className="staged-review-actions">

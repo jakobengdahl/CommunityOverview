@@ -6,15 +6,19 @@ OAuth 2.1 Authorization Code + PKCE before forwarding traffic upstream.
 
 Endpoints
 ---------
-GET  /.well-known/oauth-protected-resource     – Protected resource metadata (RFC 9470)
-GET  /.well-known/oauth-authorization-server  – OAuth metadata (discovery)
+GET  /.well-known/oauth-protected-resource{,/mcp,/mcp/sse} – Protected resource metadata (RFC 9728)
+GET  /.well-known/oauth-authorization-server  – OAuth metadata (RFC 8414)
+GET  /.well-known/jwks.json                  – Core assertion public keys (only with
+                                                GATEWAY_CORE_ASSERTION)
 POST /register                                – Dynamic Client Registration (RFC 7591)
 GET  /authorize                               – Start the OAuth flow
 GET  /callback                               – Google OIDC callback
 POST /token                                  – Exchange auth code for JWT
+POST|GET|DELETE /mcp                         – Proxy: MCP Streamable HTTP (auth required)
 GET  /sse                                    – Proxy: SSE stream (auth required)
-GET  /mcp/sse                                – Proxy: MCP SSE stream (auth required)
-POST /mcp/sse{/subpath}                      – Proxy: MCP POST (auth required)
+GET  /mcp/sse{,/}                            – Proxy: MCP SSE stream (auth required)
+POST /mcp/sse                                – Proxy: MCP POST (auth required)
+POST /mcp/sse/messages{,/}                   – Proxy: MCP message POST (auth required)
 POST /messages                               – Proxy: MCP POST (auth required)
 POST /mcp/messages/                          – Proxy: MCP message POST (auth required)
 GET  /.well-known/ard.json                   – Proxy: ARD discovery manifest (no auth; only
@@ -35,6 +39,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
+from starlette.datastructures import MutableHeaders
 from starlette.routing import Route
 
 import auth
@@ -77,21 +82,102 @@ warnings.filterwarnings(
     "ignore", category=jwt.warnings.InsecureKeyLengthWarning
 )
 
-app = FastAPI(title="MCP OAuth Gateway", version="1.0.0")
+_DOCS_PATHS = ("/docs", "/docs/oauth2-redirect", "/redoc")
 
-# CORS – required for browser-based MCP clients (MCPJam, ChatGPT plugin preview, etc.)
-# Credentials cannot be allowed when wildcard origins are used per the CORS spec;
-# a wildcard+credentials combination is a security risk on token endpoints.
-_cors_origins = config.CORS_ALLOWED_ORIGINS
-_allow_credentials = "*" not in _cors_origins
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors_origins,
-    allow_credentials=_allow_credentials,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["*"],
+app = FastAPI(
+    title="MCP OAuth Gateway",
+    version="1.0.0",
+    docs_url="/docs" if config.GATEWAY_ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if config.GATEWAY_ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if config.GATEWAY_ENABLE_API_DOCS else None,
 )
+
+SECURITY_HEADERS = {
+    "strict-transport-security": "max-age=31536000",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+}
+# The gateway serves no HTML of its own. The docs pages, when enabled, load
+# Swagger/ReDoc from a CDN with inline script, so they are served without a CSP.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
+
+
+def _is_unsafe_path(scope) -> bool:
+    """True for a request path that is percent-encoded, has a backslash or a dot segment.
+
+    No route the gateway serves needs any of these, and each is a way to make the
+    decoded path the router matches differ from the one an upstream resolves.
+    """
+    raw = scope.get("raw_path") or scope.get("path", "").encode("utf-8", "surrogateescape")
+    if b"%" in raw or b"\\" in raw:
+        return True
+    return any(segment in (b".", b"..") for segment in raw.split(b"/"))
+
+
+class EdgeHardeningMiddleware:
+    """Refuse unsafe request paths with 404 and set security headers on every response."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        with_csp = not (config.GATEWAY_ENABLE_API_DOCS and scope.get("path") in _DOCS_PATHS)
+
+        started = False
+
+        async def send_with_headers(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers[name] = value
+                if with_csp:
+                    headers["content-security-policy"] = CONTENT_SECURITY_POLICY
+            await send(message)
+
+        if _is_unsafe_path(scope):
+            logger.warning("Refused request with an unsafe path")
+            response = JSONResponse({"detail": "Not Found"}, status_code=404)
+            await response(scope, receive, send_with_headers)
+            return
+        try:
+            await self.app(scope, receive, send_with_headers)
+        except Exception:
+            # Starlette's ServerErrorMiddleware always sits outside user
+            # middleware, so its own 500 would lack the headers. Answer here
+            # and re-raise so it still logs the error (it sends nothing once
+            # a response has started).
+            if not started:
+                response = JSONResponse({"detail": "Internal Server Error"}, status_code=500)
+                await response(scope, receive, send_with_headers)
+            raise
+
+
+# Browser-based MCP clients need CORS; Claude, ChatGPT and Claude Code call the
+# gateway server-side and do not. Only configured origins are allowed, never
+# with credentials: the gateway authenticates with a bearer header, not cookies.
+if config.CORS_ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.CORS_ALLOWED_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "Mcp-Session-Id",
+                       "Mcp-Protocol-Version", "Last-Event-ID"],
+        expose_headers=["Mcp-Session-Id", "WWW-Authenticate"],
+    )
+# Added last so it is the outermost user middleware: CORS preflights, the
+# router's own errors and unhandled exceptions carry the headers too, and an
+# unsafe path never reaches routing.
+app.add_middleware(EdgeHardeningMiddleware)
 
 # In-memory Dynamic Client Registration store (RFC 7591)
 # Keyed by client_id → registration dict
@@ -103,19 +189,20 @@ dcr_clients: dict[str, dict] = {}
 MAX_DCR_CLIENTS = 1000
 DCR_CLIENT_TTL_SECONDS = 30 * 24 * 3600  # 30 days
 
-# Per-client-IP token-bucket rate limit on the unauthenticated /register
-# endpoint so it cannot be flooded (the store cap above bounds memory; this
-# bounds request rate). Legitimate MCP clients register once per connection, so
-# a generous budget never affects them.
-REGISTER_RATE_CAPACITY = 20.0  # burst
-REGISTER_RATE_REFILL_PER_SEC = 0.2  # ~12 registrations/min sustained
-_REGISTER_BUCKET_IDLE_TTL = 3600.0  # drop an IP's bucket after 1 h of silence
-# Hard ceiling on the bucket map so the limiter's own state cannot be grown
+# Per-client-IP token-bucket rate limits on the unauthenticated /register and
+# /authorize endpoints so they cannot be flooded (the store caps bound memory;
+# these bound request rate). Legitimate MCP clients register and authorize a
+# handful of times per connection, so a generous budget never affects them.
+RATE_CAPACITY = 20.0  # burst
+RATE_REFILL_PER_SEC = 0.2  # ~12 requests/min sustained
+_BUCKET_IDLE_TTL = 3600.0  # drop an IP's bucket after 1 h of silence
+# Hard ceiling on each bucket map so the limiter's own state cannot be grown
 # without bound by a many-IP (distributed) flood, where idle eviction alone
 # frees nothing because every bucket is fresh. Mirrors the dcr_clients cap.
-_MAX_REGISTER_BUCKETS = 20_000
+_MAX_BUCKETS = 20_000
 
 _register_buckets: dict[str, tuple[float, float]] = {}  # ip -> (tokens, last_ts)
+_authorize_buckets: dict[str, tuple[float, float]] = {}  # ip -> (tokens, last_ts)
 
 
 def _client_ip(request: Request) -> str:
@@ -135,37 +222,34 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _prune_register_buckets(now: float) -> None:
-    """Bound the bucket map: drop idle keys, then hard-evict oldest if still over."""
-    if len(_register_buckets) < _MAX_REGISTER_BUCKETS:
+def _prune_buckets(buckets: dict[str, tuple[float, float]], now: float) -> None:
+    """Bound a bucket map: drop idle keys, then hard-evict oldest if still over."""
+    if len(buckets) < _MAX_BUCKETS:
         return
-    cutoff = now - _REGISTER_BUCKET_IDLE_TTL
-    for stale in [ip for ip, (_, ts) in _register_buckets.items() if ts < cutoff]:
-        del _register_buckets[stale]
-    if len(_register_buckets) >= _MAX_REGISTER_BUCKETS:
+    cutoff = now - _BUCKET_IDLE_TTL
+    for stale in [ip for ip, (_, ts) in buckets.items() if ts < cutoff]:
+        del buckets[stale]
+    if len(buckets) >= _MAX_BUCKETS:
         # Active many-IP flood: nothing is idle, so evict oldest-seen first.
-        overflow = len(_register_buckets) - _MAX_REGISTER_BUCKETS + 1
-        for ip, _entry in sorted(
-            _register_buckets.items(), key=lambda kv: kv[1][1]
-        )[:overflow]:
-            del _register_buckets[ip]
+        overflow = len(buckets) - _MAX_BUCKETS + 1
+        for ip, _entry in sorted(buckets.items(), key=lambda kv: kv[1][1])[:overflow]:
+            del buckets[ip]
 
 
-def _check_register_rate(request: Request) -> None:
+def _check_rate(
+    buckets: dict[str, tuple[float, float]], request: Request, detail: str
+) -> None:
     """Consume one token for the caller's IP, raising 429 when the budget is spent."""
     now = time.monotonic()
-    _prune_register_buckets(now)
+    _prune_buckets(buckets, now)
 
     ip = _client_ip(request)
-    tokens, last = _register_buckets.get(ip, (REGISTER_RATE_CAPACITY, now))
-    tokens = min(
-        REGISTER_RATE_CAPACITY,
-        tokens + (now - last) * REGISTER_RATE_REFILL_PER_SEC,
-    )
+    tokens, last = buckets.get(ip, (RATE_CAPACITY, now))
+    tokens = min(RATE_CAPACITY, tokens + (now - last) * RATE_REFILL_PER_SEC)
     if tokens < 1.0:
-        _register_buckets[ip] = (tokens, now)
-        raise HTTPException(status_code=429, detail="registration rate limit exceeded")
-    _register_buckets[ip] = (tokens - 1.0, now)
+        buckets[ip] = (tokens, now)
+        raise HTTPException(status_code=429, detail=detail)
+    buckets[ip] = (tokens - 1.0, now)
 
 
 def _prune_dcr_clients() -> None:
@@ -188,36 +272,72 @@ def _prune_dcr_clients() -> None:
             del dcr_clients[cid]
 
 
-def _is_loopback_redirect(redirect_uri: str) -> bool:
-    """Return True for RFC 8252 loopback redirect URIs (localhost / 127.0.0.1)."""
-    host = urllib.parse.urlparse(redirect_uri).hostname or ""
-    return host in ("127.0.0.1", "::1", "localhost")
+def _without_port(redirect_uri: str) -> str:
+    parsed = urllib.parse.urlparse(redirect_uri)
+    host = parsed.hostname or ""
+    netloc = f"[{host}]" if ":" in host else host
+    return urllib.parse.urlunparse(parsed._replace(netloc=netloc))
+
+
+def _redirect_uri_matches(redirect_uri: str, registered: list[str]) -> bool:
+    """Exact match, except that with ``GATEWAY_ALLOW_LOOPBACK`` a loopback URI
+    matches on any port (RFC 8252 §7.3).
+
+    Scheme, host, path and query must still match exactly. A loopback URI
+    carrying userinfo, a backslash or a non-numeric port never matches: browsers
+    read ``\\`` as ``/``, so ``localhost:5\\evil.com`` would change the path.
+    """
+    if redirect_uri in registered:
+        return True
+    if not config.GATEWAY_ALLOW_LOOPBACK:
+        return False
+    if not config.is_loopback_uri(redirect_uri) or "\\" in redirect_uri:
+        return False
+    parsed = urllib.parse.urlparse(redirect_uri)
+    if parsed.username is not None:
+        return False
+    try:
+        parsed.port
+    except ValueError:
+        return False
+    bare = _without_port(redirect_uri)
+    return any(config.is_loopback_uri(r) and _without_port(r) == bare for r in registered)
 
 
 def _redirect_uri_allowed(redirect_uri: str) -> bool:
-    """Return True when the gateway may send an auth code to *redirect_uri*.
+    """Return True when the operator lets the gateway send an auth code to *redirect_uri*.
 
-    Loopback URIs are always allowed (local dev). When
-    ``ALLOWED_REDIRECT_ORIGINS`` is configured, the URI must start with one of
-    the allowed scheme://host[:port] prefixes. When the list is empty the
-    gateway stays permissive (legacy behaviour) but logs a warning, so an
-    operator can lock this down without a code change.
+    The URI must match an entry of ``GATEWAY_REDIRECT_URIS`` exactly; a loopback
+    URI may differ from its entry only in the port, and only with
+    ``GATEWAY_ALLOW_LOOPBACK``. There is no prefix or "accept anything" fallback.
     """
     if not redirect_uri:
         return False
-    if _is_loopback_redirect(redirect_uri):
-        return True
-    if not config.ALLOWED_REDIRECT_ORIGINS:
-        logger.warning(
-            "ALLOWED_REDIRECT_ORIGINS is not set — accepting redirect_uri without "
-            "an allow-list. Set it in production to prevent auth-code interception."
-        )
-        return True
-    normalized = redirect_uri.rstrip("/")
-    return any(
-        normalized == origin or redirect_uri.startswith(origin + "/")
-        for origin in config.ALLOWED_REDIRECT_ORIGINS
-    )
+    return _redirect_uri_matches(redirect_uri, config.GATEWAY_REDIRECT_URIS)
+
+
+def _client_redirect_uri_allowed(client_id: str, redirect_uri: str) -> bool:
+    """Resolve *client_id* and check *redirect_uri* against it and the operator list.
+
+    A registered client is held to its own redirect_uris. An unknown client_id
+    is refused unless ``GATEWAY_ACCEPT_UNKNOWN_CLIENTS`` is on.
+    """
+    if not _redirect_uri_allowed(redirect_uri):
+        return False
+    registration = dcr_clients.get(client_id)
+    if registration is not None and int(time.time()) < registration["client_id_expires_at"]:
+        return _redirect_uri_matches(redirect_uri, registration["redirect_uris"])
+    return config.GATEWAY_ACCEPT_UNKNOWN_CLIENTS
+
+
+def _authorization_redirect(redirect_uri: str, **params: str) -> RedirectResponse:
+    """Redirect to the client, adding *params* and the RFC 9207 ``iss`` to its query."""
+    parsed = urllib.parse.urlparse(redirect_uri)
+    query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    query += [(k, v) for k, v in params.items() if v]
+    query.append(("iss", config.PUBLIC_BASE_URL))
+    destination = urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(query)))
+    return RedirectResponse(url=destination, status_code=302)
 
 
 # ---------------------------------------------------------------------------
@@ -239,10 +359,24 @@ async def register_client(
 
     No client_secret is issued – PKCE (S256) is the security mechanism.
     """
-    _check_register_rate(request)
+    _check_rate(_register_buckets, request, "registration rate limit exceeded")
 
     if not body.redirect_uris:
         raise HTTPException(status_code=400, detail="redirect_uris is required and must not be empty")
+    # RFC 7591 §3.2.2: refused here, not first at /authorize, so a registration
+    # can never name a redirect target the operator has not listed.
+    if not all(_redirect_uri_allowed(uri) for uri in body.redirect_uris):
+        return JSONResponse(
+            {"error": "invalid_redirect_uri",
+             "error_description": "redirect_uris must all be on the gateway's redirect list"},
+            status_code=400,
+        )
+    if body.token_endpoint_auth_method != "none":
+        return JSONResponse(
+            {"error": "invalid_client_metadata",
+             "error_description": "only public clients (token_endpoint_auth_method none) are registered"},
+            status_code=400,
+        )
 
     _prune_dcr_clients()
 
@@ -270,26 +404,35 @@ async def register_client(
 # OAuth metadata discovery
 # ---------------------------------------------------------------------------
 
-@app.get("/.well-known/oauth-protected-resource")
-async def oauth_protected_resource():
-    """Return OAuth Protected Resource Metadata (RFC 9470).
+PRM_PATH = "/.well-known/oauth-protected-resource"
+MCP_PRM_URL = config.PUBLIC_BASE_URL + PRM_PATH + "/mcp"
+MCP_SSE_PRM_URL = config.PUBLIC_BASE_URL + PRM_PATH + "/mcp/sse"
 
-    Claude uses this endpoint to discover the authorization server.
-    """
+
+def _protected_resource_metadata(resource: str) -> dict:
     return {
-        "resource": f"{config.PUBLIC_BASE_URL}/mcp/sse",
+        "resource": resource,
         "authorization_servers": [config.PUBLIC_BASE_URL],
         "bearer_methods_supported": ["header"],
-        "scopes_supported": ["openid", "email", "profile"],
     }
+
+
+@app.get(PRM_PATH)
+@app.get(PRM_PATH + "/mcp")
+async def oauth_protected_resource():
+    """RFC 9728 metadata for the Streamable HTTP resource (path-inserted and root form)."""
+    return _protected_resource_metadata(config.MCP_RESOURCE)
+
+
+@app.get(PRM_PATH + "/mcp/sse")
+async def oauth_protected_resource_sse():
+    """RFC 9728 metadata for the legacy SSE resource, for connectors configured with /mcp/sse."""
+    return _protected_resource_metadata(config.MCP_SSE_RESOURCE)
 
 
 @app.get("/.well-known/oauth-authorization-server")
 async def oauth_metadata() -> JSONResponse:
-    """Return OAuth 2.0 Authorization Server Metadata (RFC 8414).
-
-    ChatGPT fetches this URL to learn how to authenticate with the gateway.
-    """
+    """Return OAuth 2.0 Authorization Server Metadata (RFC 8414)."""
     return JSONResponse(
         {
             "issuer": config.PUBLIC_BASE_URL,
@@ -298,11 +441,23 @@ async def oauth_metadata() -> JSONResponse:
             "registration_endpoint": config.PUBLIC_BASE_URL + "/register",
             "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code"],
-            "scopes_supported": ["openid", "email", "profile"],
             "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none"],
+            # RFC 9207: every authorization response carries iss, which lets
+            # ChatGPT use its stable callback URL.
+            "authorization_response_iss_parameter_supported": True,
         }
     )
+
+
+# Published only while the gateway signs core assertions, so a deployment
+# without signing keys keeps answering this path with 404.
+if config.GATEWAY_CORE_ASSERTION:
+
+    @app.get("/.well-known/jwks.json")
+    async def jwks() -> JSONResponse:
+        """Public keys the core verifies X-CommunityOverview-Gateway-Assertion with."""
+        return JSONResponse(auth.public_jwks())
 
 
 # ---------------------------------------------------------------------------
@@ -317,11 +472,16 @@ async def authorize(
     state: str = "",
     code_challenge: str = "",
     code_challenge_method: str = "",
+    resource: str = "",
+    scope: str = "",
 ) -> RedirectResponse:
     """Begin the OAuth 2.1 Authorization Code + PKCE flow.
 
-    Validates PKCE parameters, then redirects the user to Google for login.
+    Errors before the client and redirect_uri check out are answered here and
+    never redirected; later ones go back to the client with ``iss``.
     """
+    _check_rate(_authorize_buckets, request, "authorization rate limit exceeded")
+
     # PKCE is mandatory
     if not code_challenge:
         raise HTTPException(status_code=400, detail="code_challenge is required")
@@ -330,31 +490,46 @@ async def authorize(
             status_code=400,
             detail="Only code_challenge_method=S256 is supported",
         )
+    if not client_id:
+        raise HTTPException(status_code=400, detail="client_id is required")
 
     # Reject redirect targets the gateway is not allowed to send codes to.
-    if not _redirect_uri_allowed(redirect_uri):
-        raise HTTPException(status_code=400, detail="redirect_uri not permitted")
+    if not _client_redirect_uri_allowed(client_id, redirect_uri):
+        raise HTTPException(status_code=400, detail="redirect_uri not permitted for this client")
+
+    granted_resource = auth.resolve_resource(resource)
+    if granted_resource is None:
+        return _authorization_redirect(
+            redirect_uri, error="invalid_target", state=state,
+            error_description="resource is not served by this gateway",
+        )
 
     # A fresh nonce binds this authorization request to the returned ID token
-    # (OIDC replay defence); it is carried in the gateway state so the callback
-    # can assert the token echoes it back.
+    # (OIDC replay defence). Everything else stays server-side; only the
+    # pending request's opaque id travels through Google as state.
     nonce = str(uuid.uuid4())
+    try:
+        state_id = auth.start_pending_authorization(
+            auth.PendingAuthorization(
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                client_state=state,
+                code_challenge=code_challenge,
+                resource=granted_resource,
+                scope=auth.grant_scope(scope),
+                nonce=nonce,
+            )
+        )
+    except auth.PendingAuthorizationsFull:
+        logger.warning("Pending authorization store full; refusing /authorize")
+        return _authorization_redirect(
+            redirect_uri, error="temporarily_unavailable", state=state,
+            error_description="too many authorizations in progress, try again later",
+        )
 
-    # Encode gateway state so we can recover it in the callback.
-    # Format: <original_state>|<code_challenge>|<redirect_uri>|<nonce>
-    # All parts are URL-encoded individually to avoid delimiter collisions.
-    gateway_state = "|".join(
-        [
-            urllib.parse.quote(state, safe=""),
-            urllib.parse.quote(code_challenge, safe=""),
-            urllib.parse.quote(redirect_uri, safe=""),
-            urllib.parse.quote(nonce, safe=""),
-        ]
-    )
+    google_url = auth.build_google_auth_url(state=state_id, nonce=nonce)
 
-    google_url = auth.build_google_auth_url(state=gateway_state, nonce=nonce)
-
-    logger.info("Redirecting to Google for authorization (state prefix: %s...)", state[:8])
+    logger.info("Redirecting to Google for authorization (client %s)", client_id[:40])
     return RedirectResponse(url=google_url, status_code=302)
 
 
@@ -371,58 +546,46 @@ async def callback(
 ) -> RedirectResponse:
     """Handle the Google OIDC callback.
 
-    1. Exchanges the Google code for an ID token.
-    2. Checks the email against the allowlist.
-    3. Issues a gateway authorization code.
-    4. Redirects to the original redirect_uri with the code and state.
+    1. Takes the pending authorization the state names (single use).
+    2. Exchanges the Google code for a verified identity.
+    3. Checks the email against the allowlist.
+    4. Redirects to the client's redirect_uri with a gateway code, or an error.
     """
-    if error:
-        logger.warning("Google returned an error: %s", error)
-        raise HTTPException(status_code=400, detail=f"Google OAuth error: {error}")
+    pending = auth.take_pending_authorization(state) if state else None
+    if pending is None:
+        raise HTTPException(status_code=400, detail="Unknown or expired authorization request")
 
-    if not code or not state:
-        raise HTTPException(status_code=400, detail="Missing code or state from Google")
-
-    # Decode gateway state: <original_state>|<code_challenge>|<redirect_uri>|<nonce>
-    parts = state.split("|")
-    if len(parts) != 4:
-        raise HTTPException(status_code=400, detail="Invalid state parameter")
-
-    original_state = urllib.parse.unquote(parts[0])
-    code_challenge = urllib.parse.unquote(parts[1])
-    redirect_uri = urllib.parse.unquote(parts[2])
-    nonce = urllib.parse.unquote(parts[3])
-
-    # Re-validate the redirect target: the state is attacker-influenced, so the
-    # allow-list check at /authorize must not be trusted to carry through.
-    if not _redirect_uri_allowed(redirect_uri):
-        raise HTTPException(status_code=400, detail="redirect_uri not permitted")
-
-    # Exchange Google code for user's email, verifying the ID token nonce.
-    email = await auth.exchange_google_code(code, expected_nonce=nonce)
-    if email is None:
-        raise HTTPException(status_code=400, detail="Failed to retrieve user info from Google")
-
-    # Allowlist check
-    if not auth.is_user_allowed(email):
-        logger.warning("Access denied for %s (not in allowlist)", email)
-        raise HTTPException(
-            status_code=403,
-            detail=f"User {email} is not authorized to use this service",
+    def fail(oauth_error: str, description: str) -> RedirectResponse:
+        return _authorization_redirect(
+            pending.redirect_uri, error=oauth_error, error_description=description,
+            state=pending.client_state,
         )
 
-    # Issue a one-time authorization code
+    if error:
+        logger.warning("Google returned an error: %s", error)
+        return fail("access_denied", "the identity provider did not authenticate the user")
+    if not code:
+        return fail("invalid_request", "missing code from the identity provider")
+
+    identity = await auth.exchange_google_code(code, expected_nonce=pending.nonce)
+    if identity is None:
+        return fail("access_denied", "the identity provider did not verify the user")
+
+    if not auth.is_user_allowed(identity.email):
+        logger.warning("Access denied for %s (not in allowlist)", identity.email)
+        return fail("access_denied", "the user is not authorized to use this service")
+
     auth_code = auth.issue_auth_code(
-        email=email,
-        code_challenge=code_challenge,
-        redirect_uri=redirect_uri,
+        identity,
+        code_challenge=pending.code_challenge,
+        redirect_uri=pending.redirect_uri,
+        client_id=pending.client_id,
+        resource=pending.resource,
+        scope=pending.scope,
     )
 
-    # Redirect back to the client (ChatGPT)
-    params = urllib.parse.urlencode({"code": auth_code, "state": original_state})
-    destination = f"{redirect_uri}?{params}"
-    logger.info("Callback complete for %s – redirecting to client", email)
-    return RedirectResponse(url=destination, status_code=302)
+    logger.info("Callback complete for %s – redirecting to client", identity.email)
+    return _authorization_redirect(pending.redirect_uri, code=auth_code, state=pending.client_state)
 
 
 # ---------------------------------------------------------------------------
@@ -459,14 +622,18 @@ async def token(request: Request) -> JSONResponse:
 
     # A JSON body can carry any type; a non-string code would reach the
     # code-store lookup as an unhashable key and surface as a 500.
-    fields = ("grant_type", "code", "code_verifier", "redirect_uri")
+    fields = ("grant_type", "code", "code_verifier", "redirect_uri", "client_id", "resource")
     if any(not isinstance(body.get(f, ""), str) for f in fields):
-        return _invalid_request("grant_type, code, code_verifier and redirect_uri must be strings")
+        return _invalid_request(
+            "grant_type, code, code_verifier, redirect_uri, client_id and resource must be strings"
+        )
 
     grant_type = body.get("grant_type", "")
     code = body.get("code", "")
     code_verifier = body.get("code_verifier", "")
     redirect_uri = body.get("redirect_uri", "")
+    client_id = body.get("client_id", "")
+    resource = body.get("resource", "")
 
     if grant_type != "authorization_code":
         raise HTTPException(status_code=400, detail="grant_type must be authorization_code")
@@ -479,21 +646,25 @@ async def token(request: Request) -> JSONResponse:
     if not redirect_uri:
         raise HTTPException(status_code=400, detail="redirect_uri is required")
 
-    access_token = auth.exchange_code_for_token(
-        code=code, code_verifier=code_verifier, redirect_uri=redirect_uri,
-    )
-    if access_token is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid, expired, or already-used authorization code, PKCE mismatch, or redirect_uri mismatch",
+    if resource and auth.resolve_resource(resource) is None:
+        return JSONResponse({"error": "invalid_target"}, status_code=400)
+
+    try:
+        access_token, scope = auth.exchange_code_for_token(
+            code=code, code_verifier=code_verifier, redirect_uri=redirect_uri,
+            client_id=client_id, resource=resource,
         )
+    except auth.TokenError as exc:
+        return JSONResponse({"error": exc.error}, status_code=400)
 
     return JSONResponse(
         {
             "access_token": access_token,
             "token_type": "Bearer",
             "expires_in": config.ACCESS_TOKEN_TTL_SECONDS,
-        }
+            "scope": scope,
+        },
+        headers={"Cache-Control": "no-store"},  # RFC 6749 §5.1
     )
 
 
@@ -519,27 +690,47 @@ def _matches_static_api_key(token: str | None) -> bool:
     return len(expected) == len(provided) and hmac.compare_digest(provided, expected)
 
 
-def _require_valid_token(request: Request) -> dict:
-    """Validate the Bearer token and return claims/identity, or raise 401."""
+def _unauthorized(detail: str, resource_metadata: str) -> HTTPException:
+    """401 whose challenge points the client at the metadata of the resource it called."""
+    challenge = f'Bearer resource_metadata="{resource_metadata}"'
+    return HTTPException(
+        status_code=401, detail=detail, headers={"WWW-Authenticate": challenge}
+    )
+
+
+def _require_valid_token(request: Request, resource_metadata: str) -> dict:
+    """Validate the Bearer token and return claims/identity, or raise 401.
+
+    The claims are also left on ``request.state`` for the proxy, which mints the
+    core assertion from them.
+    """
     token = _extract_bearer_token(request)
     if token is None:
-        raise HTTPException(status_code=401, detail="Missing Bearer token")
+        raise _unauthorized("Missing Bearer token", resource_metadata)
 
     if _matches_static_api_key(token):
-        return {"sub": "static-api-key", "auth_type": "api_key"}
+        claims = {"sub": "static-api-key", "auth_type": "api_key"}
+        request.state.gateway_claims = claims
+        return claims
 
     claims = auth.validate_token(token)
     if claims is None:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
+        raise _unauthorized("Invalid or expired token", resource_metadata)
 
     # Re-check the allow-list on every request so removing a user from
     # TEST_USERS revokes their access immediately, even though the gateway's
     # access tokens are long-lived and otherwise non-revocable.
-    subject = claims.get("sub", "")
-    if not auth.is_user_allowed(subject):
-        logger.warning("Token subject %s is no longer allow-listed", subject)
-        raise HTTPException(status_code=401, detail="User is no longer authorized")
+    email = auth.token_email(claims)
+    if not auth.is_user_allowed(email):
+        logger.warning("Token subject %s is no longer allow-listed", email)
+        raise _unauthorized("User is no longer authorized", resource_metadata)
 
+    # A token from before identities were namespaced names no provider subject,
+    # so it cannot be asserted to the core; re-authorizing issues one that can.
+    if config.GATEWAY_CORE_ASSERTION and not auth.can_assert_identity(claims):
+        raise _unauthorized("Token predates user assertions; re-authorize", resource_metadata)
+
+    request.state.gateway_claims = claims
     return claims
 
 
@@ -549,7 +740,7 @@ def _require_valid_token(request: Request) -> dict:
 @app.post("/mcp")
 async def mcp_streamable_post(request: Request):
     """Proxy POST /mcp to the upstream Streamable HTTP endpoint (auth required)."""
-    claims = _require_valid_token(request)
+    claims = _require_valid_token(request, MCP_PRM_URL)
     logger.info("MCP streamable POST from sub=%s", claims.get("sub"))
     return await proxy.proxy_streamable_http(request)
 
@@ -557,7 +748,7 @@ async def mcp_streamable_post(request: Request):
 @app.get("/mcp")
 async def mcp_streamable_get(request: Request):
     """Proxy GET /mcp (server-initiated SSE channel) to the upstream (auth required)."""
-    claims = _require_valid_token(request)
+    claims = _require_valid_token(request, MCP_PRM_URL)
     logger.info("MCP streamable GET from sub=%s", claims.get("sub"))
     return await proxy.proxy_streamable_http(request)
 
@@ -565,7 +756,7 @@ async def mcp_streamable_get(request: Request):
 @app.delete("/mcp")
 async def mcp_streamable_delete(request: Request):
     """Proxy DELETE /mcp (session termination) to the upstream (auth required)."""
-    claims = _require_valid_token(request)
+    claims = _require_valid_token(request, MCP_PRM_URL)
     logger.info("MCP streamable DELETE from sub=%s", claims.get("sub"))
     return await proxy.proxy_streamable_http(request)
 
@@ -574,7 +765,7 @@ async def mcp_streamable_delete(request: Request):
 @app.get("/sse")
 async def sse_proxy(request: Request):
     """Proxy SSE stream to the upstream MCP service (auth required)."""
-    claims = _require_valid_token(request)
+    claims = _require_valid_token(request, MCP_SSE_PRM_URL)
     logger.info("SSE proxy request from sub=%s", claims.get("sub"))
     return await proxy.proxy_sse(request)
 
@@ -583,35 +774,39 @@ async def sse_proxy(request: Request):
 @app.get("/mcp/sse")
 async def mcp_sse_get(request: Request):
     """Proxy GET /mcp/sse to upstream SSE stream (auth required)."""
-    claims = _require_valid_token(request)
+    claims = _require_valid_token(request, MCP_SSE_PRM_URL)
     logger.info("MCP SSE GET from sub=%s", claims.get("sub"))
     return await proxy.proxy_sse(request)
 
 
-# POST /mcp/sse – forward POST (Streamable HTTP or sub-path messages)
-@app.post("/mcp/sse")
-async def mcp_sse_post(request: Request):
-    """Proxy POST /mcp/sse to upstream (auth required)."""
-    claims = _require_valid_token(request)
-    logger.info("MCP SSE POST from sub=%s path=%s", claims.get("sub"), request.url.path)
-    return await proxy.proxy_post_mcp(request)
-
-
-# GET|POST /mcp/sse/{subpath} – catch sub-paths like /mcp/sse/messages
-@app.get("/mcp/sse/{subpath:path}")
-async def mcp_sse_subpath_get(request: Request, subpath: str):
-    """Proxy GET /mcp/sse/{subpath} to upstream (auth required)."""
-    claims = _require_valid_token(request)
-    logger.info("MCP SSE subpath GET from sub=%s path=%s", claims.get("sub"), request.url.path)
+# GET /mcp/sse/ – a connector configured with a trailing slash
+@app.get("/mcp/sse/")
+async def mcp_sse_slash_get(request: Request):
+    """Proxy GET /mcp/sse/ to upstream SSE stream (auth required)."""
+    claims = _require_valid_token(request, MCP_SSE_PRM_URL)
+    logger.info("MCP SSE GET from sub=%s", claims.get("sub"))
     return await proxy.proxy_sse(request)
 
 
-@app.post("/mcp/sse/{subpath:path}")
-async def mcp_sse_subpath_post(request: Request, subpath: str):
-    """Proxy POST /mcp/sse/{subpath} to upstream (auth required)."""
-    claims = _require_valid_token(request)
-    logger.info("MCP SSE subpath POST from sub=%s path=%s", claims.get("sub"), request.url.path)
-    return await proxy.proxy_post_mcp(request)
+# POST /mcp/sse – forward POST to the upstream SSE path
+@app.post("/mcp/sse")
+async def mcp_sse_post(request: Request):
+    """Proxy POST /mcp/sse to upstream (auth required)."""
+    claims = _require_valid_token(request, MCP_SSE_PRM_URL)
+    logger.info("MCP SSE POST from sub=%s", claims.get("sub"))
+    return await proxy.proxy_post_mcp(request, proxy.UPSTREAM_SSE_PATH)
+
+
+# POST /mcp/sse/messages{,/} – clients that resolve the message endpoint against
+# the SSE URL. Forwarded to the upstream's message endpoint; no other sub-path
+# of /mcp/sse is served.
+@app.post("/mcp/sse/messages")
+@app.post("/mcp/sse/messages/")
+async def mcp_sse_messages_post(request: Request):
+    """Proxy POST /mcp/sse/messages to the upstream message endpoint (auth required)."""
+    claims = _require_valid_token(request, MCP_SSE_PRM_URL)
+    logger.info("MCP SSE messages POST from sub=%s", claims.get("sub"))
+    return await proxy.proxy_post_mcp(request, proxy.UPSTREAM_MESSAGES_PATH)
 
 
 # POST /messages and /messages/ – the upstream SSE app sends endpoint URLs
@@ -621,7 +816,7 @@ async def mcp_sse_subpath_post(request: Request, subpath: str):
 @app.post("/messages/")
 async def messages_proxy(request: Request):
     """Proxy MCP POST messages to the upstream service (auth required)."""
-    claims = _require_valid_token(request)
+    claims = _require_valid_token(request, MCP_SSE_PRM_URL)
     logger.info("POST /messages from sub=%s", claims.get("sub"))
     return await proxy.proxy_post(request)
 
@@ -633,10 +828,10 @@ async def mcp_messages_proxy(request: Request):
     The SSE endpoint event directs clients to POST here. This route ensures
     those requests are authenticated and forwarded rather than returning 404.
     """
-    claims = _require_valid_token(request)
+    claims = _require_valid_token(request, MCP_SSE_PRM_URL)
     logger.info("MCP messages POST proxy request from sub=%s session=%s",
                 claims.get("sub"), request.query_params.get("session_id"))
-    return await proxy.proxy_post_mcp(request)
+    return await proxy.proxy_post_mcp(request, proxy.UPSTREAM_MESSAGES_PATH)
 
 
 async def ard_manifest(request: Request):

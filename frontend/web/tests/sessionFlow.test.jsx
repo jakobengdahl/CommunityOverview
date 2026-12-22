@@ -24,8 +24,10 @@ vi.mock('@community-graph/ui-graph-canvas', async (importOriginal) => {
     shapeOverrides,
     typeShapes,
     nodeMarks,
+    onAnnotationChange,
   }) {
     canvasProps.baselineEpoch = canvasBaselineEpoch;
+    canvasProps.onAnnotationChange = onAnnotationChange;
     canvasProps.nodeMarks = nodeMarks;
     canvasProps.remoteAnnotationOps = remoteAnnotationOps;
     canvasProps.shapeOverrides = shapeOverrides;
@@ -44,6 +46,7 @@ vi.mock('@community-graph/ui-graph-canvas', async (importOriginal) => {
             label: e.label,
           })),
           groups: [],
+          annotations: canvasProps.viewAnnotations,
         });
       }
     }, [saveViewSignal, onSaveView]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,6 +84,7 @@ vi.mock('../src/services/api', () => {
     setMessageTranslator: vi.fn(),
     getStagedSessionBinding: vi.fn(() => null),
     getStagedChanges: vi.fn(async () => ({ items: [], count: 0 })),
+    getStagedCounts: vi.fn(async () => ({ counts: {} })),
     getDisplayName: vi.fn(() => null),
     listServerSessions: vi.fn(async () => ({ sessions: [] })),
     renameServerSession: vi.fn(async () => ({})),
@@ -106,6 +110,7 @@ vi.mock('../src/services/api', () => {
     }),
     getSchema: vi.fn(async () => ({ node_types: {} })),
     getSubtypes: vi.fn(async () => ({ subtypes: {} })),
+    getTypeConventions: vi.fn(async () => ({ node_types: [] })),
     getPresentation: vi.fn(async () => ({ title: 'Test' })),
     getGraphStats: vi.fn(async () => ({ total_nodes: 0, total_edges: 0 })),
     getUiCapabilities: vi.fn(async () => ({ llm_available: false })),
@@ -243,6 +248,7 @@ describe('Server-backed session lifecycle', () => {
     // Reset, or a leftover value from the previous test satisfies the "canvas
     // has rendered" barrier below and it stops being a barrier at all.
     canvasProps.baselineEpoch = null;
+    canvasProps.viewAnnotations = undefined;
     vi.clearAllMocks();
     defaultMockImplementations.forEach(([fn, impl]) => {
       fn.mockReset();
@@ -282,6 +288,80 @@ describe('Server-backed session lifecycle', () => {
         ),
       { timeout: 3000 }
     );
+  });
+
+  it('the continue panel leaves once the canvas holds only an annotation', async () => {
+    sessionStore.touchSession('5555-6666');
+    const defaultGetSession = api.getSession.getMockImplementation();
+    api.getSession.mockImplementation(async (id, opts) =>
+      id === '5555-6666' && !opts
+        ? { id, state: { node_refs: ['node-b'] }, roster: [] }
+        : defaultGetSession(id, opts)
+    );
+    renderApp();
+    const panel = () => screen.queryByRole('region', { name: 'Continue where you left off' });
+    expect(
+      await screen.findByRole('region', { name: 'Continue where you left off' })
+    ).toBeInTheDocument();
+
+    canvasProps.viewAnnotations = [{ id: 'note-1', type: 'note', text: 'Why' }];
+    act(() => canvasProps.onAnnotationChange('create'));
+    await waitFor(() => expect(panel()).not.toBeInTheDocument());
+  });
+
+  it('retrying the starting session mode keeps the continue panel', async () => {
+    api.getUiCapabilities.mockImplementation(async () => ({
+      llm_available: false,
+      staged_sessions: true,
+    }));
+    // The switch's answer is lost and the re-read fails: the mode is unknown.
+    api.setSessionWriteMode.mockRejectedValue(new TypeError('Failed to fetch'));
+    const defaultGetSession = api.getSession.getMockImplementation();
+    let startId;
+    api.getSession.mockImplementation(async (id, opts) => {
+      if (id === startId && !opts) throw new TypeError('Failed to fetch');
+      if (id === '7777-8888' && !opts) return { id, state: { node_refs: ['node-b'] }, roster: [] };
+      return defaultGetSession(id, opts);
+    });
+    sessionStore.touchSession('7777-8888');
+    renderApp();
+    [startId] = api.setActiveSessionForRequests.mock.calls[0];
+    const panel = () => screen.queryByRole('region', { name: 'Continue where you left off' });
+    await screen.findByRole('region', { name: 'Continue where you left off' });
+    fireEvent.click(await screen.findByTestId('write-mode-direct'));
+    fireEvent.click(screen.getByText('Switch to staged…'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
+    expect(panel()).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByTestId('write-mode-unknown'));
+    await waitFor(() =>
+      expect(api.getSession).toHaveBeenCalledWith(
+        startId,
+        expect.objectContaining({ resolve: true })
+      )
+    );
+    expect(panel()).toBeInTheDocument();
+  });
+
+  it('lists an entry saved before the empty flag only once the server shows content', async () => {
+    window.localStorage.setItem(
+      'graph_sessions_index',
+      JSON.stringify([
+        { id: '1111-2222', name: null, updatedAt: 2 },
+        { id: '3333-4444', name: null, updatedAt: 1 },
+      ])
+    );
+    const defaultGetSession = api.getSession.getMockImplementation();
+    api.getSession.mockImplementation(async (id, opts) =>
+      id === '1111-2222'
+        ? { id, state: { node_refs: ['node-b'] }, roster: [] }
+        : defaultGetSession(id, opts)
+    );
+    renderApp();
+    await waitFor(() =>
+      expect(sessionStore.listSessions().map((s) => s.id)).toEqual(['1111-2222'])
+    );
+    expect(sessionStore.getSession('3333-4444').empty).toBe(true);
   });
 
   it('shows a clear read-only offline state when the network is gone', async () => {
@@ -331,7 +411,7 @@ describe('Server-backed session lifecycle', () => {
       fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
 
       await waitFor(() => {
-        expect(screen.getByText('Save view')).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Save view' })).toBeInTheDocument();
       });
       // The shared round-trip persisted the canvas as incremental ops (step 6),
       // materialising the session on its op stream rather than a full-state PUT.
@@ -375,11 +455,17 @@ describe('Server-backed session lifecycle', () => {
     });
   });
 
-  it('an add naming no nodes does not create the session', async () => {
+  it('the starting session is stored on the server once the start settles', async () => {
     renderApp();
-    act(() => useGraphStore.getState().publishMembership('nodes_added', []));
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    expect(FakeEventSource.instances.filter((es) => es.url.includes('/api/sessions/'))).toEqual([]);
+    const sessionId = new URLSearchParams(window.location.search).get('session');
+    // Its stream connect is what stores it (D15), before anything is added.
+    await waitFor(() => {
+      expect(
+        FakeEventSource.instances.filter((es) =>
+          es.url.includes(`/api/sessions/${sessionId}/stream`)
+        )
+      ).toHaveLength(1);
+    });
   });
 
   // The canvas discards its position undo/redo history on this counter, so the
@@ -439,7 +525,7 @@ describe('Server-backed session lifecycle', () => {
       expect(connectSpy).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(screen.getByText('Save view')).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Save view' })).toBeInTheDocument();
     });
 
     // Second save: a fresh client connects, so the pending ops finally reach the
@@ -788,6 +874,9 @@ describe('Server-backed session lifecycle', () => {
   });
 
   it('MCP command dedup: same command_id is skipped, a different command_id re-applies (R5)', async () => {
+    api.getNodeDetails.mockImplementation(async (id) =>
+      id === 'node-a' ? { node: NODE_A, edges: [] } : { success: false }
+    );
     renderApp();
 
     // The legacy push stream is the fixed, id-less URL (distinct from the
@@ -809,12 +898,9 @@ describe('Server-backed session lifecycle', () => {
         });
       });
 
-    deliver('cmd-1');
-    await waitFor(() => {
-      expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-a']);
-    });
-    // The server applied the push's membership; the browser joins the op
-    // stream, where its broadcast arrives.
+    // The starting session's op stream is open from the start (D15); the
+    // server applied the push's membership, whose broadcast arrives there,
+    // and the push draws the node the session now holds.
     const opSource = await waitFor(() => {
       const found = FakeEventSource.instances.find((es) => es.url.includes('/api/sessions/'));
       expect(found).toBeTruthy();
@@ -831,6 +917,10 @@ describe('Server-backed session lifecycle', () => {
         }),
       })
     );
+    deliver('cmd-1');
+    await waitFor(() => {
+      expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-a']);
+    });
 
     act(() => {
       useGraphStore.getState().removeNode('node-a');
@@ -1030,7 +1120,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1095,7 +1185,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1161,7 +1251,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
     expect(capturedClient).toBeTruthy();
 
     const sessionSource = await waitFor(() => {
@@ -1236,7 +1326,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1301,7 +1391,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1386,7 +1476,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1441,7 +1531,7 @@ describe('Server-backed session lifecycle', () => {
     act(() => useGraphStore.getState().updateVisualization([NODE_A], []));
     const buttons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(buttons[buttons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
     const source = await waitFor(() => {
       const found = FakeEventSource.instances.find(
         (es) => es.url.includes('/api/sessions/') && es.url.includes('/stream')
@@ -1496,7 +1586,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1540,7 +1630,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1660,7 +1750,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
     const sessionSource = await waitFor(() => {
       const found = FakeEventSource.instances.find(
@@ -1755,7 +1845,7 @@ describe('Server-backed session lifecycle', () => {
       });
       const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
       fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-      await waitFor(() => screen.getByText('Save view'));
+      await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
 
       const oldSource = await waitFor(() => {
         const found = FakeEventSource.instances.find(
@@ -1821,7 +1911,8 @@ describe('Server-backed session lifecycle', () => {
     let returningLoads = 0;
     const originalGetSession = api.getSession.getMockImplementation();
     api.getSession.mockImplementation(async (id, opts) => {
-      if (id !== '7777-8888') return originalGetSession(id, opts);
+      // Only loads count; the continue panel's content check is none.
+      if (id !== '7777-8888' || !opts?.resolve) return originalGetSession(id, opts);
       returningLoads += 1;
       const call = returningLoads;
       // 1: first load (seq 3, older than the stream's seq 9) — 2: the resync
@@ -1885,7 +1976,8 @@ describe('Server-backed session lifecycle', () => {
     let returningLoads = 0;
     const originalGetSession = api.getSession.getMockImplementation();
     api.getSession.mockImplementation(async (id, opts) => {
-      if (id !== '7777-8888') return originalGetSession(id, opts);
+      // Only loads count; the continue panel's content check is none.
+      if (id !== '7777-8888' || !opts?.resolve) return originalGetSession(id, opts);
       returningLoads += 1;
       const call = returningLoads;
       // 1: first load (seq 3, older than the stream's seq 9) — 2: the resync
@@ -1949,7 +2041,7 @@ describe('Server-backed session lifecycle', () => {
     });
     const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
     fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-    await waitFor(() => screen.getByText('Save view'));
+    await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
     return waitFor(() => {
       const found = FakeEventSource.instances.find(
         (es) => es.url.includes('/api/sessions/') && es.url.includes('/stream')
@@ -2610,7 +2702,8 @@ describe('Server-backed session lifecycle', () => {
     let returningLoads = 0;
     const originalGetSession = api.getSession.getMockImplementation();
     api.getSession.mockImplementation(async (id, opts) => {
-      if (id !== '7777-8888') return originalGetSession(id, opts);
+      // Only loads count; the continue panel's content check is none.
+      if (id !== '7777-8888' || !opts?.resolve) return originalGetSession(id, opts);
       returningLoads += 1;
       const call = returningLoads;
       // 1: first load (seq 3) — 2: its first-snapshot resync, held — 3: the
@@ -2693,7 +2786,7 @@ describe('Server-backed session lifecycle', () => {
       });
       const toolbarButtons = container.querySelectorAll('.floating-toolbar-item');
       fireEvent.click(toolbarButtons[toolbarButtons.length - 1]);
-      await waitFor(() => screen.getByText('Save view'));
+      await waitFor(() => screen.getByRole('dialog', { name: 'Save view' }));
       const source = await waitFor(() => {
         const found = FakeEventSource.instances.find(
           (es) => es.url.includes('/api/sessions/') && es.url.includes('/stream')
@@ -3273,12 +3366,14 @@ describe('Server-backed session lifecycle', () => {
       // `schema` is a shared module singleton that a prior test may have left
       // populated, so the toolbar can render with stale content for a moment
       // before this test's mocked getSchema() resolves and replaces it.
-      const actorButton = await screen.findByRole('button', { name: 'Actor' });
-      fireEvent.click(actorButton);
+      const toolbar = await screen.findByRole('group', { name: 'Add to graph' });
+      fireEvent.click(within(toolbar).getByRole('button', { name: 'Create Actor' }));
 
       const nameInput = await screen.findByLabelText('Name *');
       fireEvent.change(nameInput, { target: { value: 'Touch Actor' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Create Actor' }));
+      fireEvent.click(
+        within(nameInput.closest('form')).getByRole('button', { name: 'Create Actor' })
+      );
 
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toContain('new-actor-1');
@@ -3657,8 +3752,9 @@ describe('Server-backed session lifecycle', () => {
         expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('9999-0001')
       );
       // No stream has opened since, so a refused rename of the replacement is
-      // not left again, and is logged as the rename it was.
-      openSessionAction('9999-0001', 'Name session');
+      // not left again, and is logged as the rename it was. Still empty, it
+      // is not among the recent sessions: renamed from the header title.
+      fireEvent.click(document.querySelector('.floating-header-title-rename'));
       await screen.findByText('Session name');
       // The edit's save left its own dialog open.
       const renameDialog = [...document.querySelectorAll('.input-dialog')].find(

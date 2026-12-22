@@ -48,9 +48,10 @@ class TestSessionCrud:
         if base is not None:
             assert got.json()["session_url"] == f"/root?session={sid}"
         listed = test_app.get("/api/sessions").json()["sessions"]
-        assert next(item for item in listed if item["id"] == sid)[
-            "session_url"
-        ] == build_session_url(sid)
+        item = next(item for item in listed if item["id"] == sid)
+        assert item["session_url"] == build_session_url(sid)
+        # The GET opened the empty session: empty-session cleanup's clock restarts.
+        assert body["opened_at"] is None and item["opened_at"] is not None
 
     def test_list_sessions(self, test_app: TestClient, monkeypatch):
         a = test_app.post("/api/sessions", json={"name": "a"}).json()["id"]
@@ -114,7 +115,9 @@ class TestSessionCrud:
         monkeypatch.setattr(
             test_app.app.state.session_manager, "rename_session", missing
         )
-        resp = test_app.patch("/api/sessions/9999-9997", json={"name": "renamed"})
+        resp = test_app.patch(
+            "/api/sessions/9999-9997-0000-0000", json={"name": "renamed"}
+        )
         assert resp.status_code == 404
         assert resp.json()["detail"] == "session not found"
 
@@ -124,7 +127,7 @@ class TestSessionCrud:
         """R7: PATCH for an id that only exists client-side (never POSTed) must
         materialise it rather than 404, or the name is lost once it later saves
         with a null server name."""
-        sid = "9999-9997"
+        sid = "9999-9997-0000-0000"
         resp = test_app.patch(f"/api/sessions/{sid}", json={"name": "renamed"})
         assert resp.status_code == 200
         assert resp.json()["name"] == "renamed"
@@ -138,7 +141,7 @@ class TestSessionCrud:
         assert test_app.get(f"/api/sessions/{sid}").status_code == 404
 
     def test_get_unknown_returns_404(self, test_app: TestClient):
-        assert test_app.get("/api/sessions/9999-9999").status_code == 404
+        assert test_app.get("/api/sessions/9999-9999-0000-0000").status_code == 404
 
     def test_invalid_id_returns_400(self, test_app: TestClient):
         assert test_app.get("/api/sessions/not-valid").status_code == 400
@@ -161,7 +164,7 @@ class TestSessionStreamAuthBypass:
         )
         client = TestClient(create_app(config))
 
-        response = client.get("/admin/api/sessions/1234-5678/stream")
+        response = client.get("/admin/api/sessions/1234-5678-0000-0000/stream")
 
         assert response.status_code == 401
 
@@ -178,15 +181,15 @@ class TestSessionLookupRateLimit:
     def test_get_session_returns_429_when_exhausted(self, test_app: TestClient):
         # One token: the first valid-format guess passes (404), the next is 429.
         self._shrink_bucket(test_app, capacity=1)
-        assert test_app.get("/api/sessions/9999-9999").status_code == 404
-        assert test_app.get("/api/sessions/9999-9998").status_code == 429
+        assert test_app.get("/api/sessions/9999-9999-0000-0000").status_code == 404
+        assert test_app.get("/api/sessions/9999-9998-0000-0000").status_code == 429
 
     def test_stream_handshake_returns_429_when_exhausted(self, test_app: TestClient):
         # Zero tokens so the handshake is rejected before the SSE generator
         # (which never returns) starts — a valid id that passed would block.
         self._shrink_bucket(test_app, capacity=0)
         resp = test_app.get(
-            "/api/sessions/1234-5678/stream", params={"client_id": "c1"}
+            "/api/sessions/1234-5678-0000-0000/stream", params={"client_id": "c1"}
         )
         assert resp.status_code == 429
 
@@ -214,28 +217,31 @@ class TestSessionLookupRateLimit:
         # Real client A (last entry, added by the trusted proxy) — first guess ok.
         assert (
             client.get(
-                "/api/sessions/9999-9999", headers={"X-Forwarded-For": "1.1.1.1"}
+                "/api/sessions/9999-9999-0000-0000",
+                headers={"X-Forwarded-For": "1.1.1.1"},
             ).status_code
             == 404
         )
         # Client B — a different real IP has an independent bucket.
         assert (
             client.get(
-                "/api/sessions/9999-9998", headers={"X-Forwarded-For": "2.2.2.2"}
+                "/api/sessions/9999-9998-0000-0000",
+                headers={"X-Forwarded-For": "2.2.2.2"},
             ).status_code
             == 404
         )
         # Client A again — its bucket is now exhausted.
         assert (
             client.get(
-                "/api/sessions/9999-9997", headers={"X-Forwarded-For": "1.1.1.1"}
+                "/api/sessions/9999-9997-0000-0000",
+                headers={"X-Forwarded-For": "1.1.1.1"},
             ).status_code
             == 429
         )
         # A spoofed leading entry does not change A's key, so still throttled.
         assert (
             client.get(
-                "/api/sessions/9999-9996",
+                "/api/sessions/9999-9996-0000-0000",
                 headers={"X-Forwarded-For": "9.9.9.9, 1.1.1.1"},
             ).status_code
             == 429
@@ -261,20 +267,20 @@ class TestLegacyStreamRateLimit:
 
     def test_legacy_stream_returns_429_when_exhausted(self, test_app: TestClient):
         self._shrink_bucket(test_app, capacity=0)
-        resp = test_app.get("/sessions/1234-5678/stream")
+        resp = test_app.get("/sessions/1234-5678-0000-0000/stream")
         assert resp.status_code == 429
 
     def test_legacy_stream_returns_429_when_bucket_was_spent_by_api_lookup(
         self, test_app: TestClient
     ):
         self._shrink_bucket(test_app, capacity=1)
-        assert test_app.get("/api/sessions/9999-9999").status_code == 404
-        assert test_app.get("/sessions/1234-5678/stream").status_code == 429
+        assert test_app.get("/api/sessions/9999-9999-0000-0000").status_code == 404
+        assert test_app.get("/sessions/1234-5678-0000-0000/stream").status_code == 429
 
     def test_legacy_stream_allows_request_within_budget(self, test_app: TestClient):
         self._shrink_bucket(test_app, capacity=1)
         self._stub_legacy_stream(test_app)
-        resp = test_app.get("/sessions/1234-5678/stream")
+        resp = test_app.get("/sessions/1234-5678-0000-0000/stream")
         assert resp.status_code == 200
 
     def test_legacy_stream_rate_limit_keys_on_real_client_behind_proxy(
@@ -308,20 +314,22 @@ class TestLegacyStreamRateLimit:
 
         assert (
             client.get(
-                "/sessions/1111-1111/stream", headers={"X-Forwarded-For": "1.1.1.1"}
+                "/sessions/1111-1111-0000-0000/stream",
+                headers={"X-Forwarded-For": "1.1.1.1"},
             ).status_code
             == 200
         )
         assert (
             client.get(
-                "/sessions/2222-2222/stream", headers={"X-Forwarded-For": "2.2.2.2"}
+                "/sessions/2222-2222-0000-0000/stream",
+                headers={"X-Forwarded-For": "2.2.2.2"},
             ).status_code
             == 200
         )
         # Client A is now exhausted.
         assert (
             client.get(
-                "/sessions/3333-3333/stream",
+                "/sessions/3333-3333-0000-0000/stream",
                 headers={"X-Forwarded-For": "1.1.1.1"},
             ).status_code
             == 429
@@ -329,7 +337,7 @@ class TestLegacyStreamRateLimit:
         # Spoofed leading entry doesn't change A's key — still throttled.
         assert (
             client.get(
-                "/sessions/4444-4444/stream",
+                "/sessions/4444-4444-0000-0000/stream",
                 headers={"X-Forwarded-For": "9.9.9.9, 1.1.1.1"},
             ).status_code
             == 429
@@ -383,7 +391,7 @@ class TestSessionOps:
 
     def test_ops_unknown_session_404(self, test_app: TestClient):
         resp = test_app.post(
-            "/api/sessions/9999-9999/ops",
+            "/api/sessions/9999-9999-0000-0000/ops",
             json={"client_id": "c1", "ops": [{"op": "nodes_added", "node_ids": ["a"]}]},
         )
         assert resp.status_code == 404
@@ -677,13 +685,30 @@ class TestSessionActivityAndUndo:
         resp = test_app.post(f"/api/sessions/{sid}/undo", json={"client_id": "c1"})
         assert resp.status_code == 409
 
+    def test_undo_by_activity_id_reverts_that_assistant_entry(
+        self, test_app: TestClient
+    ):
+        sid = test_app.post("/api/sessions", json={}).json()["id"]
+        self._create_note(test_app, sid, client_id="mcp-agent")
+        (record,) = test_app.get(f"/api/sessions/{sid}/activity").json()["activity"]
+        body = {"client_id": "c1", "activity_id": record["id"]}
+
+        assert test_app.post(f"/api/sessions/{sid}/redo", json=body).status_code == 400
+        resp = test_app.post(f"/api/sessions/{sid}/undo", json=body)
+
+        assert resp.status_code == 200
+        assert resp.json()["undone_activity_id"] == record["id"]
+        assert test_app.get(f"/api/sessions/{sid}").json()["state"]["annotations"] == []
+
     def test_undo_with_no_history_returns_404(self, test_app: TestClient):
         sid = test_app.post("/api/sessions", json={}).json()["id"]
         resp = test_app.post(f"/api/sessions/{sid}/undo", json={"client_id": "c1"})
         assert resp.status_code == 404
 
     def test_undo_unknown_session_404(self, test_app: TestClient):
-        resp = test_app.post("/api/sessions/9999-9999/undo", json={"client_id": "c1"})
+        resp = test_app.post(
+            "/api/sessions/9999-9999-0000-0000/undo", json={"client_id": "c1"}
+        )
         assert resp.status_code == 404
 
 
@@ -1098,7 +1123,7 @@ class TestSessionImageIngestEndpoint:
 
     def test_unknown_session_returns_404(self, test_app: TestClient):
         resp = test_app.post(
-            "/api/sessions/9999-9999/annotations/image",
+            "/api/sessions/9999-9999-0000-0000/annotations/image",
             json={"client_id": "c1", "x": 0, "y": 0, "image_data": _png_data_url()},
         )
         assert resp.status_code == 404
@@ -1732,7 +1757,7 @@ class TestSessionsDirIsolation:
             == app_b.app.state.session_store._backend.directory
         )
 
-        sid = "1234-9999"
+        sid = "1234-9999-0000-0000"
         app_a.app.state.session_manager.get_or_create(sid)
         assert app_b.get(f"/api/sessions/{sid}").status_code == 200
 
@@ -1746,7 +1771,7 @@ class TestSessionsDirIsolation:
         app_a = self._make_app(tmp_path, "app-a")
         app_b = self._make_app(tmp_path, "app-b")
 
-        sid = "1234-5678"
+        sid = "1234-5678-0000-0000"
         app_a.app.state.session_manager.get_or_create(sid)
         resp = app_a.post(
             f"/api/sessions/{sid}/ops",
@@ -1869,7 +1894,7 @@ def test_history_requires_capability_after_appearance_activity_pruned(
 
 def test_implicit_rename_reports_storage_failure(test_app, monkeypatch):
     store = test_app.app.state.session_manager.store
-    sid = "9999-9996"
+    sid = "9999-9996-0000-0000"
 
     def fail(_document):
         raise OSError()
@@ -1935,7 +1960,7 @@ def test_template_route_failure_status(test_app, monkeypatch, code, status):
     monkeypatch.setattr(
         templates, "save_template", lambda *args: {"success": False, "error": code}
     )
-    response = test_app.post("/api/sessions/1234-5678/templates", json={})
+    response = test_app.post("/api/sessions/1234-5678-0000-0000/templates", json={})
     assert response.status_code == status
     assert response.json()["error"] == code
 
@@ -1944,7 +1969,7 @@ def test_template_route_failure_status(test_app, monkeypatch, code, status):
     "method,path,params",
     [
         ("get", "/api/templates", {"limit": "bad"}),
-        ("delete", "/api/templates/1234-5678", {"expected_revision": "bad"}),
+        ("delete", "/api/templates/1234-5678-0000-0000", {"expected_revision": "bad"}),
     ],
 )
 def test_template_invalid_integer_query(test_app, method, path, params):

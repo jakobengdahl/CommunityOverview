@@ -11,12 +11,16 @@ import useUserPreferencesStore from './store/userPreferencesStore';
 import { useI18n } from './i18n';
 import DesktopShell from './components/DesktopShell';
 import MobileShell from './components/MobileShell';
+import { useCommandBoxShortcut } from './components/ChatComposer';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
+import FirstRunGuide, { useFirstRunGuide } from './components/FirstRunGuide';
+import ContinueSessionPanel, { useContinueSessionPanel } from './components/ContinueSessionPanel';
 import ActivityDrawer from './components/ActivityDrawer';
 import AppDialogs from './components/AppDialogs';
 import NodeAppearanceDialog, { appearanceOperation } from './components/NodeAppearanceDialog';
 import ConfirmDialog from './components/ConfirmDialog';
+import ExpandChooserDialog from './components/ExpandChooserDialog';
 import SaveTemplateDialog from './components/SaveTemplateDialog';
 import AppInstallPrompt from './components/AppInstallPrompt';
 import * as api from './services/api';
@@ -35,8 +39,10 @@ import {
 } from './services/sessionSyncClient';
 import { useSyncConnection } from './hooks/useSyncConnection';
 import { useStagedSession } from './hooks/useStagedSession';
+import { useStagedOpenNotice } from './hooks/useStagedOpenNotice';
 import NewSessionDialog from './components/NewSessionDialog';
 import StagedReviewDialog from './components/StagedReviewDialog';
+import StagedPendingNotice from './components/StagedPendingNotice';
 import { useToolResultCommands } from './hooks/useToolResultCommands';
 import { useViewportSummon } from './hooks/useViewportSummon';
 import SummonNotice from './components/SummonNotice';
@@ -44,6 +50,9 @@ import { useViewportMode } from './hooks/useViewportMode';
 import { useFullscreenCanvas } from './hooks/useFullscreenCanvas';
 import FullscreenExitButton from './components/FullscreenExitButton';
 import { decideClearAction } from './utils/clearBoard';
+import { nodeShareUrl, sessionShareUrl } from './utils/sessionShareUrl';
+import { openUrlFocusNode } from './utils/urlFocusNode';
+import { showNodeOnCanvas } from './utils/showNodeOnCanvas';
 import { dropIntoFreshSession, receiveRemoteSessionDeleted } from './utils/sessionLifecycle';
 import {
   agentCreateToCanvas,
@@ -59,6 +68,7 @@ import {
   openAgentEditor,
   persistNewNodes,
   persistNodeUpdates,
+  serialChooser,
   setEdgeType,
 } from './utils/sessionScopedGraphEdits';
 import {
@@ -72,12 +82,13 @@ import { createAnnotationChangeScheduler } from './utils/annotationChangeSchedul
 import { prepareTemplateCapture } from './utils/templateCapture';
 import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
-import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
+import { hasCanvasContent, shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
 import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
+import { setCardPlacerRef, settleAssistantCards } from './utils/cardPlacement';
 import { applyTheme } from './utils/theme';
 import { CommandRegistryContext, createCommandRegistry } from './commands/commandRegistry';
-import { buildAppCommands } from './commands/appCommands';
+import { buildAppCommands, getTypeLabel } from './commands/appCommands';
 import './App.css';
 
 // Ceiling on how long one resyncFromServer call may stay in flight before its
@@ -117,6 +128,11 @@ function readNodeForRemoteOp(nodeId) {
 const _urlParams = new URLSearchParams(window.location.search);
 const _collectShortName = _urlParams.get('collect');
 const _akcShortName = _urlParams.get('akc');
+// Opened without a link that decides what the canvas shows: only then are
+// recent sessions offered to continue.
+const _openedWithoutLink = !['session', 'view', 'node', 'akc', 'collect'].some((key) =>
+  _urlParams.get(key)
+);
 
 // Reflect the active session id in the URL so it can be shared/bookmarked
 // (design 3.6). replaceState avoids polluting history on every switch.
@@ -124,6 +140,18 @@ function reflectSessionUrl(id) {
   try {
     const url = new URL(window.location.href);
     url.searchParams.set('session', id);
+    window.history.replaceState({}, '', url);
+  } catch {
+    // ignore — URL reflection is best-effort
+  }
+}
+
+// A consumed ?node= is dropped, so neither a reload nor a later session switch
+// opens the card again.
+function clearUrlFocusNode() {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('node');
     window.history.replaceState({}, '', url);
   } catch {
     // ignore — URL reflection is best-effort
@@ -176,6 +204,7 @@ function App() {
     presentation,
     setConfig,
     focusNodeId,
+    focusSelect,
     clearFocusNode,
     setFocusNodeId,
     setGuideSearchInput,
@@ -225,8 +254,14 @@ function App() {
   // (handleImageIngest below); see createSelfEchoDedup for why the confirming
   // SSE echo of the same op must be swallowed, not reapplied.
   const selfIngestedImageAnnotationIdsRef = useRef(createSelfEchoDedup());
+  // Presentation mode: the fullscreen canvas plus a read-only canvas and the
+  // session name as a title.
   const { enterFullscreenCanvas, exitFullscreenCanvas, fullscreenCanvasActive } =
     useFullscreenCanvas(appRef);
+  const presentationActiveRef = useRef(false);
+  useLayoutEffect(() => {
+    presentationActiveRef.current = fullscreenCanvasActive;
+  }, [fullscreenCanvasActive]);
   const [notification, setNotification] = useState(null);
   const [isOffline, setIsOffline] = useState(() => window.navigator?.onLine === false);
   const [saveViewDialog, setSaveViewDialog] = useState(null);
@@ -316,9 +351,19 @@ function App() {
     // Before any request is made from the new session: graph requests carry a
     // session's header only while it is the active one and known staged.
     api.setActiveSessionForRequests(id);
+    useGraphStore.getState().bindChatSession(id);
     setSessionIdState(id);
   }, []);
+  // The starting session's stored thread comes back on a reload of the tab.
+  useEffect(() => {
+    useGraphStore.getState().bindChatSession(sessionIdRef.current);
+  }, []);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Set once the user switches session: the continue panel then has done its job.
+  const [userSwitchedSession, setUserSwitchedSession] = useState(false);
+  // Annotations and group boxes live only in the canvas, never in the graph
+  // store, so the last snapshot is where App learns the canvas holds them.
+  const [canvasHasAnnotations, setCanvasHasAnnotations] = useState(false);
   // Independent viewport signals (WAVE 0 mobile-shell enabler) — isMobile is a
   // width breakpoint, isCoarsePointer is an input-type signal; neither implies
   // the other (e.g. a touch-enabled laptop is coarse but not mobile-width).
@@ -350,11 +395,33 @@ function App() {
   const [clearConfirm, setClearConfirm] = useState(null);
   const [sessionsVersion, setSessionsVersion] = useState(0);
   const sessions = useMemo(() => sessionStore.listSessions(), [sessionsVersion]);
+  // Entries saved before the store recorded content stay unlisted until the
+  // server says whether they hold any; a gone session (404) never will.
+  useEffect(() => {
+    sessionStore.unsettledSessionIds().forEach((id) => {
+      api.getSession(id).then(
+        (payload) => {
+          sessionStore.settleSession(
+            id,
+            Boolean(payload?.state?.node_refs?.length || payload?.state?.annotations?.length)
+          );
+          setSessionsVersion((v) => v + 1);
+        },
+        (error) => {
+          if (error?.status !== 404) return;
+          sessionStore.settleSession(id, false);
+          setSessionsVersion((v) => v + 1);
+        }
+      );
+    });
+  }, []);
   // A session is "named" once the user has given it a title; the clear-board
   // guard treats named boards as worth protecting (unnamed ones clear freely).
+  // Read from the whole index: a named session is not listed until it has
+  // content, but its title still shows.
   const currentSessionName = useMemo(
-    () => sessions.find((s) => s.id === sessionId)?.name || '',
-    [sessions, sessionId]
+    () => sessionStore.getSession(sessionId)?.name || '',
+    [sessionsVersion, sessionId] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // ── Realtime sync (design step 6) ───────────────────────────────────────
@@ -392,6 +459,7 @@ function App() {
     writeMode: sessionWriteMode,
     items: stagedItems,
     pendingCount: stagedPendingCount,
+    diffRead: stagedDiffRead,
     diffError: stagedDiffError,
     stagedStates,
     adoptWriteMode,
@@ -414,6 +482,14 @@ function App() {
   // Without the assistant there is no command box to take over their work.
   const hideClassicSurfaces =
     useUserPreferencesStore((state) => state.preferences.hideClassicSurfaces) && llmAvailable;
+  useCommandBoxShortcut(llmAvailable);
+  const preferencesSignedIn = useUserPreferencesStore((state) => state.signedIn);
+  const handleToggleCommandBoxOnly = useCallback(async () => {
+    const { preferences, setHideClassicSurfaces } = useUserPreferencesStore.getState();
+    await setHideClassicSurfaces(!preferences.hideClassicSurfaces);
+    // The box announces a failed save, as for any command.
+    if (useUserPreferencesStore.getState().saveFailed) throw new Error('preference not saved');
+  }, []);
   const sessionWriteModeRef = useRef(sessionWriteMode);
   sessionWriteModeRef.current = sessionWriteMode;
   const setStoreWriteMode = useGraphStore((state) => state.setSessionWriteMode);
@@ -439,6 +515,16 @@ function App() {
   defaultWriteModeRef.current = defaultWriteMode;
   const [newSessionDialogOpen, setNewSessionDialogOpen] = useState(false);
   const [stagedReviewOpen, setStagedReviewOpen] = useState(false);
+  const stagedOpenNotice = useStagedOpenNotice({
+    sessionId,
+    linkedSessionId: sessionStore.isValidSessionId(_urlParams.get('session'))
+      ? _urlParams.get('session')
+      : null,
+    writeMode: sessionWriteMode,
+    pendingCount: stagedPendingCount,
+    diffRead: stagedDiffRead,
+  });
+  const { noteOpened: noteSessionOpened, dismiss: dismissStagedOpenNotice } = stagedOpenNotice;
   const [switchToStagedConfirm, setSwitchToStagedConfirm] = useState(false);
   // Sessions this tab is deleting, so its own delete notice is told apart from
   // one another tab of the same browser (same client id) caused.
@@ -496,20 +582,28 @@ function App() {
   // the legacy SSE push stream. The op-stream `command` events are wired below
   // through syncHandlersRef and route through these same appliers. Pulse
   // commands (external pulse-trigger URLs) share the channel and dedup.
-  // A push the server applied membership for materialised the session: join
-  // its op stream, reloading from seq 0 unless a client already holds a
-  // baseline for it.
-  const joinPushedSession = useCallback(() => {
-    if (syncRef.current?.sessionId === sessionId) {
-      ensureSyncConnected(sessionId);
-      return;
-    }
-    ensureSyncConnected(sessionId)?.setBaseline({}, { seq: 0 });
-  }, [sessionId, syncRef, ensureSyncConnected]);
+  // Join a session's op stream, reloading from seq 0 unless a client already
+  // holds a baseline for it. Connecting stores the session on the server, so
+  // every session the app creates is stored at once (design D15) and the
+  // assistant always finds its state.
+  const connectSessionStream = useCallback(
+    (id) => {
+      if (syncRef.current?.sessionId === id) {
+        ensureSyncConnected(id);
+        return;
+      }
+      ensureSyncConnected(id)?.setBaseline({}, { seq: 0 });
+    },
+    [syncRef, ensureSyncConnected]
+  );
+  // A push the server applied membership for materialised the session.
+  const joinPushedSession = useCallback(
+    () => connectSessionStream(sessionId),
+    [sessionId, connectSessionStream]
+  );
   const { applyToolResultCommand, applyPulseCommand } = useToolResultCommands({
     sessionId,
     opStreamReady,
-    latestViewport,
     syncRef,
     onServerMembership: joinPushedSession,
   });
@@ -1469,6 +1563,17 @@ function App() {
       if (e.key !== 'Escape') return;
       if (e.repeat) return;
       if (dialogOpenRef.current) return;
+      // The command box's list or draft takes that Escape (data-owns-escape).
+      if (e.target instanceof Element && e.target.closest('[data-owns-escape]')) {
+        lastEscapeRef.current = 0;
+        return;
+      }
+      // Escape leaves presentation mode; a quick second press must not then
+      // read as the double-Escape clear.
+      if (presentationActiveRef.current) {
+        lastEscapeRef.current = 0;
+        return;
+      }
       const now = Date.now();
       if (now - lastEscapeRef.current < 400) {
         requestClearRef.current('keyboard');
@@ -1485,7 +1590,7 @@ function App() {
   // ── Session bootstrap (once) ────────────────────────────────────────────
   // Reflect the initial session id in the URL and, when it came from a
   // ?session= share link, load its content from the server. A freshly
-  // generated id has no server content yet — it materialises on first save.
+  // generated id is stored on the server once the start settles (D15).
   useEffect(() => {
     reflectSessionUrl(sessionId);
     const urlSession = _urlParams.get('session');
@@ -1499,7 +1604,9 @@ function App() {
     let settleBootstrapWait;
     if (sessionStore.isValidSessionId(urlSession)) {
       markModeUnknown(urlSession);
-      sessionStore.touchSession(urlSession);
+      // Listed only once the load finds content: a link to a session that was
+      // never filled (or no longer exists) is not one to return to.
+      sessionStore.touchSession(urlSession, { empty: true });
       // This id came in via a ?session= deep link, so a 404 means the linked
       // session is gone/expired (not a brand-new local one) — surface it rather
       // than silently opening an empty canvas (contract §5.3).
@@ -1524,6 +1631,13 @@ function App() {
       });
       // Bound the wait even if fetch never settles. Invalidate the load itself
       // too, so a late reply cannot undo later canvas changes.
+      load
+        .then((hasContent) => {
+          if (!hasContent) return;
+          sessionStore.touchSession(urlSession);
+          setSessionsVersion((v) => v + 1);
+        })
+        .catch(() => {});
       urlSessionBootstrapRef.current = Promise.race([
         load,
         new Promise((resolve) => {
@@ -1669,34 +1783,41 @@ function App() {
     t,
   });
 
-  // Arrive from a teleport: ?node=<id> focuses that node, and ?from_graph
-  // names where the visitor came from. This is the receiving half of the
-  // navigation contract whose outbound half handleTeleportToSourceGraph
-  // builds — the parameter names live in backend/federation/teleport.py, so a
-  // route this app hands out is one it can also consume.
+  // ?node=<id> opens that card: a shared card link (with ?session=, or alone
+  // in a fresh session) or an arrival from a teleport, where ?from_graph names
+  // where the visitor came from. The teleport parameter names live in
+  // backend/federation/teleport.py, so a route this app hands out is one it
+  // can also consume.
   useEffect(() => {
     if (!stats || urlFocusNodeLoadedRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const focusId = params.get('node');
     if (!focusId) return;
     urlFocusNodeLoadedRef.current = true;
+    clearUrlFocusNode();
     const searchContext = params.get('q');
     const fromGraph = params.get('from_graph');
     const startingSession = sessionIdRef.current;
-    (async () => {
-      try {
-        await urlSessionBootstrapRef.current;
-        if (sessionIdRef.current !== startingSession) return;
-        const result = await api.getNodeDetails(focusId);
-        if (!result?.success || !result.node) {
-          showNotification('info', t('federation.teleport_focus_not_found'));
-          return;
-        }
-        publishMembership('nodes_added', [result.node.id], {
-          nodes: [result.node],
-          edges: result.edges || [],
-          onDrawn: () => setFocusNodeId(result.node.id),
-        });
+    const isCurrent = () => sessionIdRef.current === startingSession;
+    openUrlFocusNode({
+      nodeId: focusId,
+      sessionBootstrap: urlSessionBootstrapRef.current,
+      isCurrent,
+      getNodeDetails: api.getNodeDetails,
+      onNotFound: () => showNotification('info', t('node_link.not_found')),
+      showNode: async (node) => {
+        const state = useGraphStore.getState();
+        setDetailNode({ id: node.id, data: node });
+        await showNodeOnCanvas(
+          node,
+          { ...state, setFocusNodeId: (id) => state.setFocusNodeId(id, { select: true }) },
+          isCurrent,
+          { focus: true }
+        );
+      },
+    })
+      .then((node) => {
+        if (!node) return;
         // Carry the sender's search text into the search box so the visitor
         // lands on the node without losing what they were looking for.
         if (searchContext) {
@@ -1705,12 +1826,9 @@ function App() {
         if (fromGraph) {
           showNotification('info', t('federation.teleport_returned_from', { graph: fromGraph }));
         }
-      } catch (err) {
-        console.error('[App] Failed to focus node from URL:', err);
-        showNotification('info', t('federation.teleport_focus_not_found'));
-      }
-    })();
-  }, [stats, publishMembership, setFocusNodeId, setGuideSearchInput, showNotification, t]);
+      })
+      .catch((err) => console.error('[App] Failed to open the linked card:', err));
+  }, [stats, setDetailNode, setGuideSearchInput, showNotification, t]);
 
   useEffect(() => {
     const syncOfflineState = () => setIsOffline(window.navigator?.onLine === false);
@@ -1799,7 +1917,13 @@ function App() {
     [setDetailNode]
   );
 
-  // Callback: Expand node to show related nodes
+  // Callback: Expand node to show related nodes. Past the configured number
+  // of new neighbours the chooser asks which to add; it resolves the pending
+  // promise with the answer (null on cancel) and serialChooser closes it;
+  // concurrent expands queue.
+  const [expandChoice, setExpandChoice] = useState(null);
+  const chooseNeighbours = useMemo(() => serialChooser(setExpandChoice), []);
+  const expandThreshold = presentation?.expand_neighbour_threshold;
   const handleExpand = useCallback(
     (nodeId) =>
       expandNode({
@@ -1807,9 +1931,12 @@ function App() {
         getRelatedNodes: api.getRelatedNodes,
         addNodesToVisualization,
         showNotification,
+        threshold: expandThreshold,
+        chooseNeighbours,
       }),
-    [addNodesToVisualization, showNotification]
+    [addNodesToVisualization, showNotification, expandThreshold, chooseNeighbours]
   );
+  const closeExpandChoice = useCallback((choice) => expandChoice?.resolve(choice), [expandChoice]);
 
   // Callback: Edit node
   const handleEdit = useCallback(
@@ -2033,9 +2160,9 @@ function App() {
   // Persist the current canvas to the server for the active session.
   // viewData carries node positions and groups collected by GraphCanvas;
   // node references come from the store. Session content lives server-side
-  // and is propagated as incremental ops (design step 6). The session is
-  // materialised server-side on the first non-empty save (get-or-create), so a
-  // fresh/shared id needs no eager POST.
+  // and is propagated as incremental ops (design step 6). Its stream connect
+  // stores the session server-side (get-or-create), so a fresh/shared id needs
+  // no eager POST.
   // Whether the active session already exists server-side (a sync client is
   // connected for it). Once true, an empty canvas is real content, not an
   // unmaterialised session to protect (D14 — see design §8.1 R4). Shared by
@@ -2049,6 +2176,12 @@ function App() {
     (viewData) => {
       const state = useGraphStore.getState();
       const targetId = sessionId;
+      setCanvasHasAnnotations(
+        hasCanvasContent({
+          annotationCount: viewData?.annotations?.length ?? 0,
+          groupCount: viewData?.groups?.length ?? 0,
+        })
+      );
       // Suppress only while the session has never materialised server-side: an
       // empty, never-edited session must not register (D13).
       //
@@ -2099,12 +2232,13 @@ function App() {
         annotations: annotationDocument.annotations,
       };
       // Emit the change as incremental ops (design step 6, replacing step 4's
-      // full-state PUT). Connecting here — the first non-empty save — materialises
-      // the session server-side lazily, preserving the "no empty session files"
-      // behaviour of step 4 (an empty, never-edited session never connects).
+      // full-state PUT). The session is normally connected already (D15); a
+      // client whose connect has not happened yet connects here.
       const sync = ensureSyncConnected(targetId);
       sync?.syncState(nextState);
-      sessionStore.touchSession(targetId);
+      sessionStore.touchSession(targetId, {
+        empty: !nextState.node_refs.length && !nextState.annotations.length,
+      });
       setSessionsVersion((v) => v + 1);
     },
     [sessionId, ensureSyncConnected, isSessionMaterialized]
@@ -2212,6 +2346,12 @@ function App() {
   }, []);
 
   const captureNodesRef = useRef(null);
+  // The canvas's card placer, read by every add path (utils/cardPlacement).
+  const cardPlacerRef = useRef(null);
+  useEffect(() => {
+    setCardPlacerRef(cardPlacerRef);
+    return () => setCardPlacerRef(null);
+  }, []);
   const getCaptureState = useCallback(
     () => ({
       baseline: readyBaseline(syncForSession(syncRef.current, sessionIdRef.current)),
@@ -2273,6 +2413,51 @@ function App() {
       requestSessionSnapshot(null);
     }, 1500);
   }, [requestSessionSnapshot, isSessionMaterialized]);
+
+  // Cards the built-in assistant put in the session with its view tools reach
+  // the canvas like a collaborator's, where the server or the assistant placed
+  // them. The browser that asked settles them as every add path does: clear
+  // of the other cards, then revealed and pulsed; the save sends the moves.
+  useEffect(() => {
+    const settle = async (event) => {
+      const adds = event.detail;
+      const client = syncRef.current;
+      if (!client || !adds?.node_ids?.length) return;
+      const generation = sessionGenerationRef.current;
+      const current = () =>
+        generation === sessionGenerationRef.current && syncRef.current === client;
+      try {
+        await client.waitForRevision(adds.revision || 0);
+        await remoteOpsChainRef.current;
+      } catch {
+        return;
+      }
+      if (!current()) return;
+      releaseAfterDraw(() => {
+        if (!current()) return;
+        const { nodes, edges, selectedGraphNodes, pulseNode } = useGraphStore.getState();
+        const { positions, reveal } = settleAssistantCards({
+          addedIds: adds.node_ids,
+          positionedIds: adds.positioned_node_ids,
+          viewNodes: nodes,
+          edges,
+          selectedIds: selectedGraphNodes.map((n) => n.id),
+          at: client.captureBaseline().positions,
+        });
+        if (Object.keys(positions).length) {
+          // Queued after the assistant's own arrange, so it supersedes it.
+          setAnimatedLayout((prev) => [
+            ...(prev || []),
+            { positions, animation: { animate: true, duration_ms: 400, easing: 'ease-in-out' } },
+          ]);
+          scheduleAutoSave();
+        }
+        reveal?.(pulseNode);
+      });
+    };
+    window.addEventListener('chat-session-view-changed', settle);
+    return () => window.removeEventListener('chat-session-view-changed', settle);
+  }, [syncRef, releaseAfterDraw, setAnimatedLayout, scheduleAutoSave]);
 
   // This browser's own membership changes go to the session as explicit ops;
   // the first add materialises it, as a first save would. Removing from a
@@ -2360,19 +2545,20 @@ function App() {
   const historyQueueRef = useRef(null);
   if (!historyQueueRef.current) historyQueueRef.current = createHistoryReplayQueue();
   const replaySessionAction = useCallback(
-    (redo = false) =>
+    (redo = false, activityId = undefined) =>
       historyQueueRef.current(async () => {
         const targetId = sessionId;
         try {
           annotationSchedulerRef.current.clearPending();
           if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
           autoSaveTimerRef.current = null;
-          await replayCanvasHistory({
+          return await replayCanvasHistory({
             sessionId: targetId,
             snapshot: () => new Promise((resolve) => requestSessionSnapshot(resolve)),
             getSync: () => syncRef.current,
             replay: redo ? api.redoSessionAction : api.undoSessionAction,
             clientId: api.getClientId(),
+            activityId,
           });
         } catch (err) {
           showNotification(
@@ -2386,6 +2572,11 @@ function App() {
   );
   const handleSessionUndo = useCallback(() => replaySessionAction(), [replaySessionAction]);
   const handleSessionRedo = useCallback(() => replaySessionAction(true), [replaySessionAction]);
+  // The chat's undo link: one named activity entry, e.g. the assistant's.
+  const handleUndoActivity = useCallback(
+    (activityId) => replaySessionAction(false, activityId),
+    [replaySessionAction]
+  );
   // Keyboard callbacks are fire-and-forget; the shared path reports failures.
   const shortcutUndo = useCallback(() => {
     handleSessionUndo().catch(() => {});
@@ -2820,7 +3011,7 @@ function App() {
   // node overlays and selection carried over from the previous session and bumps
   // the assistant epoch so an in-flight reply can't land in the new session.
   const resetSessionScopedUi = useCallback(
-    () => resetSessionScopedState(t, language),
+    (targetSessionId) => resetSessionScopedState(t, language, targetSessionId),
     [resetSessionScopedState, t, language]
   );
 
@@ -2864,7 +3055,7 @@ function App() {
             await loadSessionFromServer(created.id, { eagerConnect: true });
             setSessionId(created.id);
             reflectSessionUrl(created.id);
-            sessionStore.touchSession(created.id);
+            sessionStore.touchSession(created.id, { empty: true });
             forgetStagedSession(deletedId);
             return true;
           } catch (error) {
@@ -2878,6 +3069,7 @@ function App() {
           resetSessionScopedState: resetSessionScopedUi,
           setSessionId,
           reflectSessionUrl,
+          connectSession: connectSessionStream,
         });
         return true;
       }
@@ -2892,7 +3084,7 @@ function App() {
         await loadSessionFromServer(created.id, { eagerConnect: true });
         setSessionId(created.id);
         reflectSessionUrl(created.id);
-        sessionStore.touchSession(created.id);
+        sessionStore.touchSession(created.id, { empty: true });
         forgetStagedSession(deletedId);
         return true;
       } catch (error) {
@@ -2904,6 +3096,7 @@ function App() {
           resetSessionScopedState: resetSessionScopedUi,
           setSessionId,
           reflectSessionUrl,
+          connectSession: connectSessionStream,
         });
         showNotification('error', t('staged.replacement_failed'));
         return false;
@@ -2917,6 +3110,7 @@ function App() {
       resetSessionScopedUi,
       loadSessionFromServer,
       setSessionId,
+      connectSessionStream,
       showNotification,
       t,
     ]
@@ -2974,7 +3168,12 @@ function App() {
       const startId = startingSessionRef.current;
       if (!startId) return;
       startingSessionRef.current = null;
-      const settleDirect = () => adoptSessionPayload(startId, null);
+      // A start that stays in its browser-made id is stored on the server
+      // now (D15), unless the user has already moved on from it.
+      const settleDirect = () => {
+        adoptSessionPayload(startId, null);
+        if (sessionIdRef.current === startId) connectSessionStream(startId);
+      };
       const stagesByDefault =
         capabilities?.staged_sessions === true &&
         capabilities?.session_write_mode_default === 'staged';
@@ -3014,7 +3213,7 @@ function App() {
       // connects now, so the first staged change shows as it happens.
       setSessionId(created.id);
       reflectSessionUrl(created.id);
-      sessionStore.touchSession(created.id);
+      sessionStore.touchSession(created.id, { empty: true });
       setSessionsVersion((v) => v + 1);
       ensureSyncConnected(created.id)?.setBaseline(
         {},
@@ -3022,7 +3221,7 @@ function App() {
       );
       settleDirect();
     },
-    [adoptSessionPayload, ensureSyncConnected, setSessionId]
+    [adoptSessionPayload, ensureSyncConnected, connectSessionStream, setSessionId]
   );
   settleStartingSessionRef.current = (capabilities) =>
     settleStartingSession(capabilities).finally(() => setSettlingStartId(null));
@@ -3197,6 +3396,7 @@ function App() {
           resetSessionScopedState: resetSessionScopedUi,
           setSessionId,
           reflectSessionUrl,
+          connectSession: connectSessionStream,
         });
         if (!dropped) return; // our own delete — already handled locally
         setSessionsVersion((v) => v + 1);
@@ -3293,6 +3493,7 @@ function App() {
     setRoster,
     setRemoteSelections,
     setRemoteLeases,
+    connectSessionStream,
   ]);
 
   // Switch working session: persist the current one first (ops via the snapshot
@@ -3300,12 +3501,14 @@ function App() {
   // the URL) and load the target's canvas from the server.
   const switchToSession = useCallback(
     (targetId, { register = true, eagerConnect = false, onMissing } = {}) => {
+      // A retry of the current session (onRetryMode) is no switch away from it.
+      if (targetId !== sessionIdRef.current) setUserSwitchedSession(true);
       requestSessionSnapshot(async () => {
         try {
-          await loadSessionFromServer(targetId, { eagerConnect, onMissing });
+          const hasContent = await loadSessionFromServer(targetId, { eagerConnect, onMissing });
           setSessionId(targetId);
           reflectSessionUrl(targetId);
-          if (register) sessionStore.touchSession(targetId);
+          if (register) sessionStore.touchSession(targetId, { empty: !hasContent });
           setSessionsVersion((v) => v + 1);
         } catch {
           showNotification('error', t('sessions.connect_error'));
@@ -3320,17 +3523,18 @@ function App() {
       setNewSessionDialogOpen(true);
       return;
     }
-    switchToSession(api.generateVisualizationSessionId(), { register: false });
+    switchToSession(api.generateVisualizationSessionId(), { register: false, eagerConnect: true });
     showNotification('info', t('sessions.new_session_started'));
   }, [stagedAvailable, switchToSession, showNotification, t]);
 
   const handleSelectSession = useCallback(
     (targetId) => {
       if (targetId !== sessionId) {
+        noteSessionOpened(targetId);
         switchToSession(targetId);
       }
     },
-    [sessionId, switchToSession]
+    [sessionId, switchToSession, noteSessionOpened]
   );
 
   const handleCopySession = useCallback(
@@ -3340,7 +3544,7 @@ function App() {
           await new Promise((resolve) => requestSessionSnapshot(resolve));
           await syncRef.current?.flushPending();
         }
-        const source = sessionStore.listSessions().find((entry) => entry.id === targetId);
+        const source = sessionStore.getSession(targetId);
         const created = await api.copySession(
           targetId,
           // The server caps session names at 200 code points; slicing UTF-16
@@ -3362,16 +3566,21 @@ function App() {
     [sessionId, syncRef, requestSessionSnapshot, switchToSession, showNotification, t]
   );
 
+  // `notify: false` lets a caller confirm the copy itself (the header button).
+  // `nodeId` makes it a link to that card in the session.
   const handleCopySessionLink = useCallback(
-    async (targetId) => {
+    async (targetId, { notify = true, nodeId = null } = {}) => {
       let link;
       try {
         ({ session_url: link } = await api.getSession(targetId));
-        if (!link) throw new Error();
       } catch {
         showNotification('error', t('sessions.link_unavailable'));
-        return;
+        return false;
       }
+      // The server only knows its public URL when one is configured; otherwise
+      // the address this app was opened at is the best shareable link.
+      link ||= sessionShareUrl(targetId);
+      if (nodeId) link = nodeShareUrl(link, nodeId);
       try {
         await navigator.clipboard.writeText(link);
       } catch {
@@ -3385,9 +3594,17 @@ function App() {
           document.body.removeChild(el);
         }
       }
-      showNotification('success', t('sessions.link_copied'));
+      if (notify) {
+        showNotification('success', t(nodeId ? 'node_link.copied' : 'sessions.link_copied'));
+      }
+      return true;
     },
     [showNotification, t]
+  );
+
+  const handleCopyNodeLink = useCallback(
+    (nodeId) => handleCopySessionLink(sessionId, { nodeId }),
+    [handleCopySessionLink, sessionId]
   );
 
   // Mint a pulse-trigger token for the live session and copy the external
@@ -3426,12 +3643,13 @@ function App() {
       }
       setConnectDialogOpen(false);
       if (targetId !== sessionId) {
+        noteSessionOpened(targetId);
         // Explicit connect-by-id is a join, not a locally generated id: connect
         // eagerly even if the session hasn't been saved server-side yet (R1).
         switchToSession(targetId, { eagerConnect: true });
       }
     },
-    [sessionId, switchToSession, showNotification, t]
+    [sessionId, switchToSession, showNotification, t, noteSessionOpened]
   );
 
   // ── Reference tiles (docs/ANNOTATION_CONTRACT.md "Reference tiles") ──────
@@ -3475,6 +3693,7 @@ function App() {
         // following a tile to a session that has since been deleted would move
         // the user off their board onto a blank canvas with no explanation.
         // A reference tile is the same kind of deep link.
+        noteSessionOpened(target);
         switchToSession(target, {
           eagerConnect: true,
           onMissing: () => showNotification('info', t('sessions.link_not_found')),
@@ -3521,7 +3740,15 @@ function App() {
         }
       }
     },
-    [sessionId, switchToSession, showNotification, t, publishMembership, setFocusNodeId]
+    [
+      sessionId,
+      switchToSession,
+      showNotification,
+      t,
+      publishMembership,
+      setFocusNodeId,
+      noteSessionOpened,
+    ]
   );
 
   const handleRenameSession = useCallback(
@@ -3659,7 +3886,10 @@ function App() {
     async (mode) => {
       setNewSessionDialogOpen(false);
       if (mode !== 'staged') {
-        switchToSession(api.generateVisualizationSessionId(), { register: false });
+        switchToSession(api.generateVisualizationSessionId(), {
+          register: false,
+          eagerConnect: true,
+        });
         showNotification('info', t('sessions.new_session_started'));
         return;
       }
@@ -3826,14 +4056,14 @@ function App() {
     [fullscreenCanvasActive, isMobile, chatPanelOpen, drawerOpen, safeArea]
   );
 
-  const stagedCanvasName = useCallback((kind, id) => {
+  const stagedGraphEntity = useCallback((kind, id) => {
     const store = useGraphStore.getState();
-    if (kind === 'node') return store.nodes.find((n) => n.id === id)?.name || null;
-    const edge = store.edges.find((e) => e.id === id);
-    if (!edge) return null;
-    const name = (nid) => store.nodes.find((n) => n.id === nid)?.name || nid;
-    return `${name(edge.source)} → ${name(edge.target)}${edge.type ? ` (${edge.type})` : ''}`;
+    return (kind === 'node' ? store.nodes : store.edges).find((e) => e.id === id) || null;
   }, []);
+  const stagedTypeLabel = useCallback(
+    (type) => getTypeLabel(schema, type, language),
+    [schema, language]
+  );
 
   // Export full graph from backend API
   const handleExportGraph = useCallback(async () => {
@@ -3949,12 +4179,33 @@ function App() {
 
   const handleRequestRenameSession = useCallback(
     (id) => {
-      const entry = sessions.find((s) => s.id === id);
+      const entry = sessionStore.getSession(id);
       setRenameDialog({ id, name: entry?.name || '' });
     },
-    [sessions, setRenameDialog]
+    [setRenameDialog]
   );
   const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
+  const interactiveGuideActive = useGraphStore((state) => state.guide.isActive);
+  const continuePanel = useContinueSessionPanel({
+    // Not while the session drawer is open: it lists the same sessions.
+    enabled: _openedWithoutLink && !interactiveGuideActive && !drawerOpen && !userSwitchedSession,
+    sessions,
+    currentSessionId: sessionId,
+    canvasEmpty: nodes.length === 0 && !canvasHasAnnotations,
+  });
+  const { dismiss: dismissContinuePanel } = continuePanel;
+  const firstRunGuide = useFirstRunGuide({
+    // Off until the presentation has loaded, so an installation that turns it
+    // off never flashes it.
+    enabled: !!presentation && presentation.first_run_guide !== false && !interactiveGuideActive,
+    canvasEmpty: nodes.length === 0,
+    returning: continuePanel.returning,
+  });
+  const { reopen: reopenFirstRunGuide } = firstRunGuide;
+  const handleOpenFirstRunGuide = useCallback(() => {
+    setDrawerOpen(false);
+    reopenFirstRunGuide();
+  }, [reopenFirstRunGuide]);
   const handleOpenConnectSession = useCallback(() => setConnectDialogOpen(true), []);
   const handleToggleLock = useCallback(
     () => setCanvasLocked(!canvasLocked),
@@ -4021,6 +4272,7 @@ function App() {
           sessionId,
           sessionListed: sessions.some((entry) => entry.id === sessionId),
           canvasLocked,
+          commandBoxOnlyAvailable: preferencesSignedIn && llmAvailable,
         },
         {
           onCreateNode: handleCreateNodeForType,
@@ -4031,6 +4283,7 @@ function App() {
           onCreateGroup: handleToolbarCreateGroup,
           onCreateActiveKnowledgeCollection: handleCreateAKC,
           onOpenSettings: handleOpenSettings,
+          onToggleCommandBoxOnly: handleToggleCommandBoxOnly,
           onNewSession: handleNewSession,
           onConnectSession: handleOpenConnectSession,
           onRenameSession: handleRequestRenameSession,
@@ -4049,6 +4302,8 @@ function App() {
       sessionId,
       sessions,
       canvasLocked,
+      preferencesSignedIn,
+      llmAvailable,
       handleCreateNodeForType,
       handleCreateAgent,
       handleCreateSubscription,
@@ -4057,6 +4312,7 @@ function App() {
       handleToolbarCreateGroup,
       handleCreateAKC,
       handleOpenSettings,
+      handleToggleCommandBoxOnly,
       handleNewSession,
       handleOpenConnectSession,
       handleRequestRenameSession,
@@ -4102,6 +4358,7 @@ function App() {
   const shellProps = {
     flushBeforeCapture,
     getCaptureState,
+    onUndoActivity: handleUndoActivity,
     graphName: stats?.federation?.local_graph_name,
     writeModeProps:
       sessionId !== settlingStartId
@@ -4116,6 +4373,7 @@ function App() {
           }
         : null,
     sessionId,
+    sessionName: currentSessionName,
     onSaveView: handleToolbarSaveView,
     onTeleportToSourceGraph: handleTeleportToSourceGraph,
     sessions,
@@ -4129,6 +4387,9 @@ function App() {
     onCopySession: handleCopySession,
     onCopyTriggerUrl: handleCopyTriggerUrl,
     onOpenSettings: handleOpenSettings,
+    onOpenFirstRunGuide:
+      presentation && presentation.first_run_guide !== false ? handleOpenFirstRunGuide : undefined,
+    showPoweredByLink: !!presentation && presentation.powered_by_link !== false,
     canvasLocked,
     onToggleLock: handleToggleLock,
     suspendEscape,
@@ -4142,6 +4403,8 @@ function App() {
     onEnterFullscreen: enterFullscreenCanvas,
     hideClassicSurfaces,
   };
+  const presentationTitle =
+    currentSessionName?.trim() || stats?.federation?.local_graph_name?.trim() || '';
 
   const appContent = (
     <div
@@ -4162,10 +4425,12 @@ function App() {
           marksLegendStorageKey={sessionId}
           marksLegendLabels={marksLegendLabels}
           marksLegendInsets={marksLegendInsets}
+          fitViewInsets={marksLegendInsets}
           pulsedNodeIds={pulsedNodeIds}
           clearGroupsFlag={clearGroupsFlag}
           onExpand={handleExpand}
           onEdit={handleEdit}
+          readOnly={fullscreenCanvasActive}
           onAppearance={openAppearance}
           onDelete={handleDelete}
           onHide={handleHide}
@@ -4184,15 +4449,19 @@ function App() {
           onNodePositionChange={handleNodePositionChange}
           onSaveView={handleSaveView}
           captureNodesRef={captureNodesRef}
+          cardPlacerRef={cardPlacerRef}
+          chromeInsets={marksLegendInsets}
           onDropCreateNode={handleDropCreateNode}
           onImageIngest={handleImageIngest}
           onReferenceOpen={handleReferenceOpen}
           isReferenceTargetAvailable={isReferenceTargetAvailable}
           onShowOnly={handleShowOnly}
           onSelectionChange={handleSelectionChange}
-          onNodeDoubleClick={handleNodeDoubleClick}
+          onNodeDoubleClick={fullscreenCanvasActive ? undefined : handleNodeDoubleClick}
           onViewNodeHistory={handleViewNodeHistory}
+          onCopyNodeLink={handleCopyNodeLink}
           focusNodeId={focusNodeId}
+          focusSelect={focusSelect}
           onFocusComplete={clearFocusNode}
           createGroupSignal={createGroupSignal}
           annotationToolRequest={annotationToolRequest}
@@ -4236,6 +4505,9 @@ function App() {
           lazyLoadShowingLabel={t('canvas.lazy_showing')}
           lazyLoadMoreLabel={t('canvas.lazy_load_more')}
           lazyLoadHiddenConnectionsLabel={t('canvas.lazy_hidden_connections')}
+          offscreenCardsLabel={t('canvas.offscreen_cards')}
+          offscreenFitLabel={t('canvas.offscreen_fit')}
+          offscreenDismissLabel={t('canvas.offscreen_dismiss')}
           showMinimap={showMinimap}
           compactMode={isMobile ? 'on' : 'off'}
           compactZoomInLabel={t('canvas.zoom_in')}
@@ -4265,6 +4537,7 @@ function App() {
             selectSameType: t('context_menu.select_same_type'),
             selectRelated: t('context_menu.select_related'),
             viewHistory: t('context_menu.view_history'),
+            copyNodeLink: t('context_menu.copy_node_link'),
             organize: t('context_menu.organize'),
             autoTidy: t('context_menu.auto_tidy'),
             organizeCluster: t('context_menu.organize_cluster'),
@@ -4452,6 +4725,9 @@ function App() {
           }}
           viewportRequest={viewportRequest}
         />
+        {fullscreenCanvasActive && presentationTitle && (
+          <h1 className="presentation-title">{presentationTitle}</h1>
+        )}
       </div>
 
       {isMobile ? (
@@ -4480,7 +4756,7 @@ function App() {
         />
       )}
       {fullscreenCanvasActive && (
-        <FullscreenExitButton onExit={exitFullscreenCanvas} label={t('fullscreen.exit')} />
+        <FullscreenExitButton onExit={exitFullscreenCanvas} label={t('presentation.exit')} />
       )}
       <ActivityDrawer
         open={activityOpen}
@@ -4490,6 +4766,17 @@ function App() {
         roster={roster}
         onUndo={handleSessionUndo}
       />
+      {expandChoice && (
+        <ExpandChooserDialog
+          key={expandChoice.id}
+          anchorName={nodes.find((n) => n.id === expandChoice.anchorId)?.name || ''}
+          total={expandChoice.total}
+          limit={expandChoice.limit}
+          byType={expandChoice.byType}
+          onChoose={closeExpandChoice}
+          onCancel={() => closeExpandChoice(null)}
+        />
+      )}
       {clearConfirm && (
         <ConfirmDialog
           title={
@@ -4610,7 +4897,18 @@ function App() {
           onMerged={handleStagedLayerChanged}
           onDiscarded={handleStagedLayerChanged}
           onClose={closeStagedReview}
-          canvasName={stagedCanvasName}
+          graphEntity={stagedGraphEntity}
+          typeLabel={stagedTypeLabel}
+        />
+      )}
+      {stagedOpenNotice.visible && !stagedReviewOpen && (
+        <StagedPendingNotice
+          count={stagedPendingCount}
+          onReview={() => {
+            dismissStagedOpenNotice();
+            setStagedReviewOpen(true);
+          }}
+          onDismiss={dismissStagedOpenNotice}
         />
       )}
       <SummonNotice
@@ -4653,6 +4951,7 @@ function App() {
         closeEditingNode={closeEditingNode}
         detailNode={detailNode}
         closeDetailNode={closeDetailNode}
+        onCopyNodeLink={handleCopyNodeLink}
         akcShortName={akcShortName}
         akcConfig={akcConfig}
         akcIntroShown={akcIntroShown}
@@ -4675,6 +4974,20 @@ function App() {
       />
 
       <GuideOverlay />
+      {continuePanel.visible && !firstRunGuide.visible && (
+        <ContinueSessionPanel
+          sessions={continuePanel.sessions}
+          onOpenSession={handleSelectSession}
+          onStartNew={dismissContinuePanel}
+        />
+      )}
+      {firstRunGuide.visible && (
+        <FirstRunGuide
+          onDismiss={firstRunGuide.dismiss}
+          assistantAvailable={llmAvailable}
+          focusOnOpen={firstRunGuide.reopened}
+        />
+      )}
       <AppInstallPrompt />
     </div>
   );

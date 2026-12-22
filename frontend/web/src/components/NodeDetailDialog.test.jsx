@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import NodeDetailDialog from './NodeDetailDialog';
 
 vi.mock('../store/graphStore', () => ({
@@ -65,6 +65,13 @@ describe('NodeDetailDialog', () => {
       <NodeDetailDialog node={{ id: 'd1', data: { type: 'Document' } }} onClose={vi.fn()} />
     );
     expect(screen.getByTestId('attachments-panel').getAttribute('data-allowed')).toBe('true');
+  });
+
+  it('copies a link to the card it shows when a handler is given', () => {
+    const onCopyLink = vi.fn();
+    render(<NodeDetailDialog node={node} onClose={vi.fn()} onCopyLink={onCopyLink} />);
+    fireEvent.click(screen.getByRole('button', { name: 'detail.copy_link' }));
+    expect(onCopyLink).toHaveBeenCalledWith('n1');
   });
 
   it('shows the attachments panel on the details tab only', () => {

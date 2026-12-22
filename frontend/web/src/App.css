@@ -32,11 +32,32 @@
   left: 0;
 }
 
-/* The summon notice stays: a fullscreen viewer is still moved by a summon
-   and must still see who moved them and be able to Return. */
+/* Presentation mode. The summon notice stays: a presenting viewer is still
+   moved by a summon and must still see who moved them and be able to Return.
+   The presentation title lives inside .app-canvas. */
 .app.fullscreen-canvas-mode
   > :not(.app-canvas):not(.fullscreen-canvas-exit):not(.app-summon-notice) {
   display: none !important;
+}
+
+.presentation-title {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: calc(100% - 160px);
+  margin: 0;
+  padding: 8px 20px;
+  overflow: hidden;
+  color: #f3f4f6;
+  font-size: 1.4rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: rgba(17, 24, 39, 0.72);
+  border-radius: 8px;
+  pointer-events: none;
 }
 
 .fullscreen-canvas-exit {

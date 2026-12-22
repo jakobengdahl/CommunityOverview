@@ -4,6 +4,7 @@
  * Calls the backend endpoints exposed by app_host
  */
 
+import { conversationStates } from './chatHistory';
 import {
   SESSION_ID_HEADER,
   directSessionNames,
@@ -553,6 +554,17 @@ export async function getSubtypes(nodeType) {
 }
 
 /**
+ * Get the conventions digest for one node type (or all): schema rules, the
+ * graph's common patterns and a few hints.
+ * @param {string} [nodeType]
+ * @returns {Promise<{node_types: Array}>}
+ */
+export async function getTypeConventions(nodeType) {
+  const params = nodeType ? `?node_type=${encodeURIComponent(nodeType)}` : '';
+  return apiFetch(`${API_BASE}/meta/type-conventions${params}`);
+}
+
+/**
  * Get relationship type metadata
  * @returns {Promise<{relationship_types: Array}>}
  */
@@ -735,11 +747,6 @@ export async function executeTool(toolName, args) {
 
 const UI_API_BASE = getPathRoot() + '/ui';
 
-// Latest signed conversation_state and server conversation_id per conversation
-// key. The server treats a continued conversation without a valid clean state
-// as tainted, and serves only ids it minted (ADR 0010 §5).
-const conversationStates = new Map();
-
 /**
  * Send a chat message to the backend
  * @param {Array} messages - Conversation history, exactly as earlier sent and received
@@ -754,7 +761,18 @@ export async function sendChatMessage(messages, documentContext = null, options 
   const known = conversationStates.get(key);
   const body = { messages, conversation_id: known?.id ?? key };
   if (known?.state) body.conversation_state = known.state;
+  // A card's token lives expires_in seconds from its issue during the turn; a
+  // thread restored after that shows the card expired instead of offering
+  // Confirm. The clock is read before the turn so expiresAt never runs late.
+  const sentAt = Date.now();
   const response = await postChat(body, documentContext, options);
+  if (Array.isArray(response?.pending_actions)) {
+    response.pending_actions = response.pending_actions.map((action) =>
+      Number.isFinite(action?.expires_in)
+        ? { ...action, expiresAt: sentAt + action.expires_in * 1000 }
+        : action
+    );
+  }
   if (response?.conversation_state) {
     conversationStates.set(key, {
       state: response.conversation_state,
@@ -779,6 +797,22 @@ export async function confirmChatAction(token, conversationId) {
       conversation_id: conversationStates.get(conversationId)?.id ?? conversationId,
     }),
   });
+}
+
+/**
+ * Whether the server still holds a pending action for this conversation, so a
+ * card restored after a reload may offer Confirm.
+ * @returns {Promise<boolean>}
+ */
+export async function pendingActionHeld(token, conversationId) {
+  const response = await apiFetch(`${UI_API_BASE}/chat/confirm/status`, {
+    method: 'POST',
+    body: JSON.stringify({
+      token,
+      conversation_id: conversationStates.get(conversationId)?.id ?? conversationId,
+    }),
+  });
+  return response?.held === true;
 }
 
 async function postChat(body, documentContext, options) {
@@ -1235,6 +1269,20 @@ export async function getStagedChanges(sessionId) {
 }
 
 /**
+ * How many staged changes wait in each of the named sessions (contract
+ * §10.1): only sessions this browser already knows are ever asked about, and
+ * only those holding changes the caller may review are answered.
+ * @param {string[]} sessionIds - at most 20
+ * @returns {Promise<{counts: Object<string, number>}>}
+ */
+export async function getStagedCounts(sessionIds) {
+  return apiFetch(`${SESSIONS_BASE()}/staged-counts`, {
+    method: 'POST',
+    body: JSON.stringify({ session_ids: sessionIds }),
+  });
+}
+
+/**
  * Merge staged changes into the graph as one unit (contract §11). A thrown
  * error carries `code` (merge_blocked, merge_raced, merge_incomplete,
  * invalid_merge_request, ...) and `data` (e.g. `items`, `missing`).
@@ -1412,15 +1460,21 @@ export async function getSessionActivity(sessionId, { actor, limit } = {}) {
  * 409 (a mismatched `expected_revision`) exists at the endpoint but not here,
  * since this call never sends that field. The three it can reach are told
  * apart by message in sessionActivity.js's classifyUndoError, since only the
- * first is permanent.
+ * first is permanent. With `activityId` that record is undone instead: the
+ * actor's own or the assistant's, under the same conflict check.
  * @param {string} sessionId
  * @param {string} clientId
+ * @param {string} [activityId]
  * @returns {Promise<{undone_activity_id: string, undone_op: string, applied: Object, revision: number}>}
  */
-export async function undoSessionAction(sessionId, clientId) {
+export async function undoSessionAction(sessionId, clientId, activityId) {
   return apiFetch(`${SESSIONS_BASE()}/${encodeURIComponent(sessionId)}/undo`, {
     method: 'POST',
-    body: JSON.stringify({ client_id: clientId, appearance_version: 1 }),
+    body: JSON.stringify({
+      client_id: clientId,
+      appearance_version: 1,
+      ...(activityId ? { activity_id: activityId } : {}),
+    }),
   });
 }
 

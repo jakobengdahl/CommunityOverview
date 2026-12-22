@@ -21,6 +21,7 @@ const labels = {
   selectSameType: 'Select all nodes of the same type',
   selectRelated: 'Select related nodes',
   viewHistory: 'View change history',
+  copyNodeLink: 'Copy link to this card',
   organize: 'Organize',
   autoTidy: 'Auto-tidy',
   organizeCluster: 'Cluster',
@@ -221,6 +222,27 @@ describe('NodeContextMenu', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /view change history/i }));
     expect(onViewHistory).toHaveBeenCalledWith('n1', node.data);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('offers copying a link to the card only with a handler, passing the node id', () => {
+    const onCopyLink = vi.fn();
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <NodeContextMenu menu={{ x: 0, y: 0, node }} labels={labels} onClose={onClose} />
+    );
+    expect(screen.queryByRole('button', { name: /copy link to this card/i })).toBeNull();
+
+    rerender(
+      <NodeContextMenu
+        menu={{ x: 0, y: 0, node }}
+        labels={labels}
+        onCopyLink={onCopyLink}
+        onClose={onClose}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /copy link to this card/i }));
+    expect(onCopyLink).toHaveBeenCalledWith('n1');
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -1044,6 +1066,25 @@ describe('EdgeContextMenu', () => {
     expect(document.activeElement).toBe(mentionsBtn);
     fireEvent.keyDown(mentionsBtn, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(worksForBtn);
+  });
+
+  it('reads the type from the domain fields and edits with them, not the display label', () => {
+    const onEditEdge = vi.fn();
+    const data = { type: 'WORKS_FOR', label: 'funds', metadata: {} };
+    render(
+      <EdgeContextMenu
+        menu={{ x: 0, y: 0, edge: { id: 'e1', type: 'floating', label: 'funds', data } }}
+        labels={labels}
+        relationshipTypes={relationshipTypes}
+        onSetEdgeType={vi.fn()}
+        onEditEdge={onEditEdge}
+        onClose={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^change type$/i }));
+    expect(screen.getByRole('button', { name: /WORKS_FOR$/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    expect(onEditEdge).toHaveBeenCalledWith('e1', data);
   });
 
   it('ArrowDown/ArrowUp rove focus among the root-level items, wrapping at the ends', () => {

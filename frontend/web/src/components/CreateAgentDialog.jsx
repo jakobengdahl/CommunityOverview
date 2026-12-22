@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, useRef } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
+import { useEscapeToClose } from '../hooks/useEscapeToClose';
 import { getAgentModes } from '../services/api';
 import AgentAvailability, { MODE_ERRORS } from './AgentAvailability';
 import './CreateSubscriptionDialog.css'; // Reuse the same styles
@@ -416,6 +417,8 @@ export default function CreateAgentDialog({
       setSaving(false);
     }
   };
+
+  useEscapeToClose(onClose);
 
   return (
     <div className="dialog-overlay" onClick={onClose}>

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import useGraphStore from '../store/graphStore';
 import StagedEditNotice from './StagedEditNotice';
 import * as api from '../services/api';
+import { useI18n } from '../i18n';
 import SubtypeInput from './SubtypeInput';
 import './CreateNodeDialog.css';
 
@@ -29,7 +30,52 @@ function formatFieldLabel(field) {
   return FIELD_LABELS[field] || field.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+const percent = (share) => Math.round(share * 100);
+
+function hintText(t, hint) {
+  switch (hint.kind) {
+    case 'relationship':
+      return t(
+        hint.direction === 'incoming' ? 'create_node.hint_incoming' : 'create_node.hint_outgoing',
+        {
+          share: percent(hint.share),
+          relationship: hint.relationship_type,
+          other: hint.other_type,
+        }
+      );
+    case 'subtypes':
+      return t('create_node.hint_subtypes', {
+        subtypes: hint.subtypes.map((s) => `${s.subtype} (${s.count})`).join(', '),
+      });
+    case 'name_pattern':
+      return t('create_node.hint_name_pattern', {
+        share: percent(hint.share),
+        pattern: t(`create_node.patterns.${hint.pattern}`, null, hint.pattern),
+        example: hint.example,
+      });
+    default:
+      return null;
+  }
+}
+
+// Authored rules come first and may fill the list: they win over generated hints.
+const AUTHORED_KINDS = ['preferred_relationships', 'naming', 'quality', 'avoid'];
+const MAX_GENERATED_HINTS = 4;
+const MAX_HINTS = 6;
+
+function conventionTexts(t, entry) {
+  const authored = AUTHORED_KINDS.flatMap((kind) =>
+    (entry?.authored?.[kind] || []).map((rule) => t(`create_node.authored_${kind}`, { rule }))
+  );
+  const generated = (entry?.hints || [])
+    .slice(0, MAX_GENERATED_HINTS)
+    .map((hint) => hintText(t, hint))
+    .filter(Boolean);
+  return [...authored, ...generated].slice(0, MAX_HINTS);
+}
+
 function CreateNodeDialog({ nodeType, onClose, onSave }) {
+  const { t } = useI18n();
   const { getNodeColor, getNodeTypeConfig } = useGraphStore();
   const color = getNodeColor(nodeType);
   const typeConfig = getNodeTypeConfig(nodeType);
@@ -45,6 +91,7 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
   });
   const [subtypes, setSubtypes] = useState([]);
   const [existingSubtypes, setExistingSubtypes] = useState([]);
+  const [conventions, setConventions] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -57,6 +104,19 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
       })
       .catch(() => {});
   }, [nodeType]);
+
+  // Hints are optional guidance: a failed fetch just leaves them out.
+  useEffect(() => {
+    api
+      .getTypeConventions(nodeType)
+      .then((data) => {
+        const entry = data.node_types?.find((e) => e.node_type === nodeType);
+        setConventions(entry || null);
+      })
+      .catch(() => setConventions(null));
+  }, [nodeType]);
+
+  const hintTexts = conventionTexts(t, conventions);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -138,6 +198,18 @@ function CreateNodeDialog({ nodeType, onClose, onSave }) {
         </header>
 
         <StagedEditNotice />
+        {hintTexts.length > 0 && (
+          <section
+            className="create-node-hints"
+            aria-label={t('create_node.hints_title', { type: nodeType })}
+          >
+            <ul>
+              {hintTexts.map((text, index) => (
+                <li key={index}>{text}</li>
+              ))}
+            </ul>
+          </section>
+        )}
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label htmlFor="create-name">Name *</label>

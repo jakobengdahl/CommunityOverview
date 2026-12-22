@@ -113,6 +113,10 @@ from . import layer_store
 
 logger = logging.getLogger(__name__)
 
+# How often opening a session may rewrite its opened_at: the cleanup clock is
+# hours long, so a finer mark buys nothing and costs a write per open.
+OPENED_MARK_INTERVAL_SECONDS = 300
+
 _deferred_staging = contextvars.ContextVar("deferred_staging", default=None)
 # The pushing request's continuation, in a one-slot list a push executing
 # here takes it from.
@@ -213,6 +217,9 @@ _DEFAULT_IMAGE_BUCKET_REFILL_PER_SEC = _DEFAULT_LOOKUP_REFILL_PER_SEC
 # genuinely changed server-side state and every *other* client sees it. A
 # distinct marker for this one attribution is required, not optional.
 _UNDO_REPLAY_CLIENT_ID = "undo-replay"
+# Actors whose entries any session participant may undo by activity id: the
+# assistant writes for whoever asked it, so its changes are the user's to undo.
+ASSISTANT_ACTORS = frozenset({"mcp-agent"})
 _STREAM_WITHHELD = frozenset({"base", "staged_by"})
 
 
@@ -454,7 +461,8 @@ class _TokenBucket:
     def capacity(self) -> float:
         return self._capacity
 
-    def consume(self, client_id: str, amount: float) -> bool:
+    def consume(self, client_id: str, amount: float, reserve: float = 0.0) -> bool:
+        """Take ``amount`` tokens if at least ``reserve`` would remain."""
         now = self._time()
         if now - self._last_sweep >= self._sweep_interval:
             self._evict(now)
@@ -462,7 +470,7 @@ class _TokenBucket:
         last = self._last.get(client_id, now)
         tokens = min(self._capacity, tokens + (now - last) * self._refill)
         self._last[client_id] = now
-        if tokens < amount:
+        if tokens < amount + reserve:
             self._tokens[client_id] = tokens
             return False
         self._tokens[client_id] = tokens - amount
@@ -962,6 +970,9 @@ class SessionManager:
         # this keyspace inside the MCP path without changing unlabelled callers.
         self._mcp_bucket = _TokenBucket(bucket_capacity, bucket_refill_per_sec)
         self._locks: Dict[str, asyncio.Lock] = {}
+        # Sessions a viewer left while a write held them; empty-session
+        # cleanup records the open before judging them (delete_if_unused).
+        self._deferred_opens: set[str] = set()
         self._pending_pushes: set[asyncio.Task] = set()
         # Queued pushes another instance follows, by ticket, and the tasks
         # following this instance's pushes queued on their owner.
@@ -975,6 +986,10 @@ class SessionManager:
 
     def set_event_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
+
+    @property
+    def event_loop(self) -> Optional[asyncio.AbstractEventLoop]:
+        return self._loop
 
     def bind_service(
         self,
@@ -1062,15 +1077,20 @@ class SessionManager:
             self._mcp_rate_limit_key(client_id, rate_limit_label), amount
         )
 
-    def check_lookup_rate(self, client_key: str) -> None:
+    def check_lookup_rate(
+        self, client_key: str, lookups: int = 1, reserve: int = 0
+    ) -> None:
         """Throttle unauthenticated session-id lookups by source.
 
-        Consumes one token from ``client_key``'s bucket, raising ``RateLimited``
-        when the source has exhausted its budget. Called by the auth-bypassed
-        ``GET /api/sessions/{id}`` and SSE stream-handshake endpoints so the
-        short session id cannot be brute-forced (see the bucket sizing note).
+        Consumes one token per looked-up id from ``client_key``'s bucket,
+        raising ``RateLimited`` when the source has exhausted its budget.
+        Called by the auth-bypassed ``GET /api/sessions/{id}`` and SSE
+        stream-handshake endpoints, and once per id by the staged-counts batch,
+        so the short session id cannot be brute-forced (see the bucket sizing
+        note). ``reserve`` refuses a lookup that would leave fewer tokens, so
+        a batch never spends what single lookups still need.
         """
-        if not self._lookup_bucket.consume(client_key, 1.0):
+        if not self._lookup_bucket.consume(client_key, float(lookups), float(reserve)):
             raise RateLimited()
 
     @property
@@ -1981,6 +2001,71 @@ class SessionManager:
                 },
             )
         return existed
+
+    @routed(WRITE)
+    def mark_opened(self, session_id: str) -> bool:
+        """Restart the idle clock of empty-session cleanup for ``session_id``
+        (it was loaded or its stream connected). Written at most once per
+        ``OPENED_MARK_INTERVAL_SECONDS``, and only for a session cleanup could
+        remove. Deferred to cleanup while a write holds the session: saving
+        its half-applied state would store a seq nobody was sent."""
+        return self._mark_opened(session_id, OPENED_MARK_INTERVAL_SECONDS)
+
+    def _mark_opened(self, session_id: str, every_seconds: float) -> bool:
+        if self._lock(session_id).locked() or self.store.is_writing(session_id):
+            # Nothing retries the mark, and the write may roll back its
+            # updated_at, so cleanup records it before judging the session.
+            session = self.store.get(session_id)
+            if session is not None and not session.content_seen:
+                self._deferred_opens.add(session_id)
+            return False
+        return self.store.mark_opened(session_id, every_seconds=every_seconds)
+
+    @routed(WRITE)
+    async def delete_if_unused(self, session_id: str, idle_before: str) -> bool:
+        """Delete ``session_id`` if it never held content, holds no staged
+        changes, has no one connected and was neither changed nor opened
+        since ``idle_before``; return whether it was deleted.
+
+        Empty-session cleanup's delete (session_cleanup.py). It takes the
+        lock ``delete_session`` takes, and the store judges the session on
+        its stored document in the transaction that deletes it, so a
+        concurrent write, open or staged change keeps the session.
+        """
+        if not is_valid_session_id(session_id):
+            return False
+        async with self._lock(session_id):
+            if self.presence.count(session_id):
+                return False
+            if session_id in self._deferred_opens:
+                # An open or disconnect during a write left its mark here.
+                if self.store.is_writing(session_id):
+                    return False
+                self._deferred_opens.discard(session_id)
+                self.store.mark_opened(session_id)
+                return False
+            with self.store.fenced(session_id):
+                retired = []
+
+                def retire() -> None:
+                    retired.append(self._retire_for_delete(session_id, False))
+
+                try:
+                    deleted = self.store.delete_if_unused(
+                        session_id, idle_before, before_delete=retire
+                    )
+                except layer_store.LayerNotEmpty:
+                    return False
+        if deleted:
+            self.bus.publish(
+                session_id,
+                {
+                    "type": "session_deleted",
+                    "deleted_by": None,
+                    "write_mode": retired[0] if retired else WRITE_MODE_DIRECT,
+                },
+            )
+        return deleted
 
     @routed(WRITE)
     def rename_session_sync(
@@ -3286,10 +3371,15 @@ class SessionManager:
         client_id: str,
         *,
         expected_revision: Optional[int] = None,
+        activity_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Revert the requesting actor's latest eligible session action."""
+        """Revert the requesting actor's latest eligible session action, or
+        the record ``activity_id`` names: the actor's own or an assistant's."""
         return self._replay_action(
-            session_id, client_id, expected_revision=expected_revision
+            session_id,
+            client_id,
+            expected_revision=expected_revision,
+            activity_id=activity_id,
         )
 
     @routed(WRITE)
@@ -3312,6 +3402,7 @@ class SessionManager:
         *,
         expected_revision: Optional[int] = None,
         redo: bool = False,
+        activity_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Revert the requesting actor's latest eligible action **synchronously**.
 
@@ -3321,7 +3412,9 @@ class SessionManager:
         has — see ``session_activity.undo_conflict_reason``). Only the single
         latest record is considered; a conflicted latest action is reported
         rather than silently falling back to an older one, so the caller
-        decides whether to retry.
+        decides whether to retry. With ``activity_id`` (undo only) that record
+        is the one considered, under the same conflict check; it must be the
+        actor's own or an assistant's (``ASSISTANT_ACTORS``).
 
         Replays the record's stored ``inverse_op`` through the same
         synchronous, lock-guarded path as ``delete_annotation``/``apply_layout``
@@ -3372,6 +3465,21 @@ class SessionManager:
                     ),
                     key=lambda r: r["redo_seq"],
                     default=None,
+                )
+            elif activity_id is not None:
+                record = next(
+                    (
+                        r
+                        for r in session.activity_log
+                        if r.get("id") == activity_id
+                        and (
+                            r.get("actor") == client_id
+                            or r.get("actor") in ASSISTANT_ACTORS
+                        )
+                        and not r.get("undone")
+                        and r.get("inverse_op")
+                    ),
+                    None,
                 )
             else:
                 record = self.store.find_latest_undoable(session, client_id)
@@ -3711,6 +3819,13 @@ class SessionManager:
             self.bus.publish(
                 session_id, {"type": "presence_left", "client_id": client_id}
             )
+        # Presence protects a session only while someone is connected, so a
+        # viewer leaving restarts the idle clock of empty-session cleanup.
+        # Best effort: a failed mark never fails the disconnect.
+        try:
+            self._mark_opened(session_id, 0)
+        except Exception:
+            logger.warning("could not mark session %s opened", session_id)
 
     def library_revision(self) -> Optional[int]:
         """The shape library revision, or ``None`` when it cannot be read.

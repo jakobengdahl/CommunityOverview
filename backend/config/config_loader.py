@@ -17,13 +17,15 @@ import json
 import logging
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Any, Protocol
+from typing import Annotated, Dict, List, Optional, Any, Protocol
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -136,6 +138,40 @@ SYSTEM_NODE_TYPES = {
 }
 
 
+# Authored conventions reach assistant tool results; the caps keep them small.
+MAX_CONVENTION_RULES = 10
+MAX_CONVENTION_RULE_CHARS = 300
+
+ConventionRule = Annotated[
+    str,
+    StringConstraints(
+        strict=True,
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_CONVENTION_RULE_CHARS,
+    ),
+]
+
+
+class TypeConventionsConfig(BaseModel):
+    """Authored rules for creating and linking nodes of one type."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    preferred_relationships: List[ConventionRule] = Field(
+        default_factory=list, max_length=MAX_CONVENTION_RULES
+    )
+    quality: List[ConventionRule] = Field(
+        default_factory=list, max_length=MAX_CONVENTION_RULES
+    )
+    naming: List[ConventionRule] = Field(
+        default_factory=list, max_length=MAX_CONVENTION_RULES
+    )
+    avoid: List[ConventionRule] = Field(
+        default_factory=list, max_length=MAX_CONVENTION_RULES
+    )
+
+
 class NodeTypeConfig(BaseModel):
     """Configuration for a single node type."""
 
@@ -163,6 +199,22 @@ class NodeTypeConfig(BaseModel):
     # (ADR 0008 section 7).
     allows_attachments: bool = False
     shape: Optional[ShapeName] = None
+    conventions: Optional[TypeConventionsConfig] = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_conventions(self, handler):
+        # Dumps of profiles without conventions stay as they were; the
+        # graph-semantics skill digests them.
+        data = handler(self)
+        if self.conventions is None and isinstance(data, dict):
+            data.pop("conventions", None)
+        return data
+
+    def authored_conventions(self) -> Dict[str, List[str]]:
+        """The non-empty authored rule lists, ``{}`` when there are none."""
+        if self.conventions is None:
+            return {}
+        return self.conventions.model_dump(exclude_defaults=True)
 
 
 class RelationshipTypeConfig(BaseModel):
@@ -403,6 +455,9 @@ _CSS_COLOR = re.compile(
 _CSS_COLOR_MAX_LEN = 64
 
 
+DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD = 15
+
+
 class PresentationConfig(BaseModel):
     """Presentation configuration for UI and prompts."""
 
@@ -411,11 +466,21 @@ class PresentationConfig(BaseModel):
     colors: Dict[str, str] = Field(default_factory=dict)
     prompt_prefix: str = ""
     prompt_suffix: str = ""
+    # The operator's short note on what this graph covers well and what it
+    # does not; both assistants base coverage claims on it when set.
+    coverage_description: str = ""
     default_language: str = "en"
     # Whether the chat/assistant panel starts collapsed for a first-time visitor.
     # A visitor's own explicit open/collapse choice (persisted client-side) always
     # takes precedence over this once made.
     default_chat_collapsed: bool = False
+    # Whether the web UI offers its first-run guide over an empty canvas.
+    first_run_guide: bool = True
+    # Expanding a card that would add more new neighbours than this asks the
+    # user which ones to add instead of adding them all at once.
+    expand_neighbour_threshold: int = DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD
+    # Whether the web UI's main menu shows the "Powered by CommunityOverview" link.
+    powered_by_link: bool = True
     language_policy: LanguagePolicyConfig = Field(default_factory=LanguagePolicyConfig)
     widget_url: str = ""  # URL template for the graph widget
     expert_agents: List[ExpertAgentConfig] = Field(default_factory=list)
@@ -423,6 +488,30 @@ class PresentationConfig(BaseModel):
     capabilities: List[CapabilityConfig] = Field(default_factory=list)
     guides: List[GuideConfig] = Field(default_factory=list)
     theme: Dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("expand_neighbour_threshold", mode="before")
+    @classmethod
+    def _default_invalid_threshold(cls, v: Any) -> int:
+        """Fall back to the default instead of failing the whole config."""
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 1:
+            return v
+        logger.warning(
+            "presentation.expand_neighbour_threshold must be a positive integer; "
+            "using %d",
+            DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD,
+        )
+        return DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD
+
+    @field_validator("coverage_description", mode="before")
+    @classmethod
+    def _strip_coverage_description(cls, v: Any) -> str:
+        """Ignore a non-string value instead of failing the whole config."""
+        if v is None:
+            return ""
+        if not isinstance(v, str):
+            logger.warning("presentation.coverage_description must be a string")
+            return ""
+        return v.strip()
 
     @field_validator("theme", mode="before")
     @classmethod
@@ -670,6 +759,17 @@ class ConfigLoader:
             try:
                 NodeTypeConfig.model_validate(entry)
             except ValidationError as exc:
+                if all(err["loc"][:1] == ("conventions",) for err in exc.errors()):
+                    # Optional guidance: a bad rule must not drop the type.
+                    logger.warning(
+                        "Ignoring invalid schema.node_types[%r].conventions: %s",
+                        type_name,
+                        exc,
+                    )
+                    valid[type_name] = {
+                        k: v for k, v in entry.items() if k != "conventions"
+                    }
+                    continue
                 logger.warning(
                     "Skipping invalid schema.node_types[%r]%s: %s",
                     type_name,
@@ -969,6 +1069,11 @@ def get_schema() -> Dict[str, Any]:
                 "labels": cfg.labels,
                 "context_menu": cfg.context_menu,
                 "allows_attachments": cfg.allows_attachments,
+                **(
+                    {"conventions": conventions}
+                    if (conventions := cfg.authored_conventions())
+                    else {}
+                ),
             }
             for name, cfg in schema.node_types.items()
         },
@@ -1057,9 +1162,13 @@ def get_presentation() -> Dict[str, Any]:
     - colors: Dict of node type -> color
     - prompt_prefix: Prefix for LLM system prompt
     - prompt_suffix: Suffix for LLM system prompt
+    - coverage_description: What the graph covers well and what it does not
     - default_language: Default language code
     - default_chat_collapsed: Whether the assistant panel starts collapsed
       for a visitor with no stored preference of their own
+    - first_run_guide: Whether the web UI offers its first-run guide
+    - expand_neighbour_threshold: New neighbours an expand adds without asking
+    - powered_by_link: Whether the web UI's main menu links to the project
     - theme: Design-token overrides for the web UI (keys in THEME_KEYS)
     """
     loader = _get_loader()
@@ -1078,8 +1187,12 @@ def get_presentation() -> Dict[str, Any]:
         "colors": colors,
         "prompt_prefix": pres.prompt_prefix,
         "prompt_suffix": pres.prompt_suffix,
+        "coverage_description": pres.coverage_description,
         "default_language": pres.default_language,
         "default_chat_collapsed": pres.default_chat_collapsed,
+        "first_run_guide": pres.first_run_guide,
+        "expand_neighbour_threshold": pres.expand_neighbour_threshold,
+        "powered_by_link": pres.powered_by_link,
         "language_policy": pres.language_policy.model_dump(),
         "widget_url": pres.widget_url,
         "expert_agents": [agent.model_dump() for agent in pres.expert_agents],
@@ -1088,6 +1201,11 @@ def get_presentation() -> Dict[str, Any]:
         "theme": dict(pres.theme),
         "ui": loader.config.ui.model_dump(),
     }
+
+
+def get_coverage_description() -> str:
+    """The operator's note on what the graph covers; empty when unset."""
+    return _get_loader().config.presentation.coverage_description
 
 
 # Capability every deployment reports whether or not its config declares one, so

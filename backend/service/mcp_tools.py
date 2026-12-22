@@ -23,7 +23,7 @@ import json
 import logging
 import math
 import secrets
-from typing import List, Optional, Dict, Any, Callable, Tuple
+from typing import List, Optional, Dict, Any, Callable, Tuple, get_origin
 
 from contextvars import ContextVar
 
@@ -95,7 +95,7 @@ from backend.core.session_annotations import (
     translate_freehand_points,
     translate_line_endpoints,
 )
-from backend.config.config_loader import build_session_url
+from backend.config.config_loader import build_session_url, get_coverage_description
 from backend.core import layer_store
 from backend.core.write_modes import WriteModeRefused
 from backend.runtime import session_context
@@ -106,6 +106,7 @@ from backend.runtime.authorization import (
 )
 from . import access, graph_merge_plan, session_capture, templates
 from .service import GraphService
+from .session_layout import suggest_layout
 from .staging import refusal_result, session_storage_error
 from .system_nodes import SYSTEM_CREATE_MODELS, make_system_create_tools
 
@@ -125,6 +126,10 @@ _ASSUMED_NODE_SIZE = {"width": 220, "height": 120}
 # takes its width from the shape and its scale instead, so it is not covered.
 # Height wraps with the label, so it has no bound.
 _NODE_WIDTH_BOUNDS = {"min": 150, "max": 250}
+
+# Gaps between cards in get_visualization_layout's suggested_positions: room
+# for edge labels between columns, for wrapped labels between rows.
+_SUGGESTED_GAP = {"x": 110, "y": 60}
 
 # summon_session_viewport: who summoned, when the caller names no one, and the
 # largest node set one summon may frame (the add_nodes_to_session batch size).
@@ -173,6 +178,7 @@ _STAGING_TOOLS = frozenset(
         "add_nodes",
         "update_node",
         "delete_nodes",
+        "update_edge",
         "delete_edges",
         "archive_nodes",
         "unarchive_nodes",
@@ -190,6 +196,7 @@ _COMPOSING_TOOLS = frozenset(
         "get_graph_stats",
         "describe_graph",
         "get_subtypes",
+        "get_type_conventions",
         "audit_relationship_applicability",
         "show_graph_widget",
     }
@@ -462,6 +469,32 @@ def _undelivered_push_warning(
     return (
         prefix + "; ".join([legacy_reason, hub_reason]) + "." + _UNDELIVERED_PUSH_REMEDY
     )
+
+
+def keep_result_wrapper(mcp) -> None:
+    """Publish every dict-returning tool's structured output as ``{"result": ...}``.
+
+    Clients read ``structuredContent.result``. mcp 2.3 wrapped ``Dict[str, Any]``
+    and bare ``dict`` returns; 2.4 publishes the former unwrapped and the latter
+    with no structured output. Idempotent, so it runs after each registration batch.
+    """
+    if not isinstance(mcp, MCPServer):
+        return
+    from pydantic import create_model
+
+    for tool in mcp._tool_manager.list_tools():
+        meta = tool.fn_metadata
+        if meta.wrap_output:
+            continue
+        annotation = inspect.signature(tool.fn).return_annotation
+        if annotation is not dict and get_origin(annotation) is not dict:
+            continue
+        # type(meta) keeps the argument-handling subclasses set at registration.
+        tool.fn_metadata = type(meta)(
+            arg_model=meta.arg_model,
+            output_model=create_model(f"{tool.name}Output", result=annotation),
+            wrap_output=True,
+        )
 
 
 def register_mcp_tools(
@@ -1102,7 +1135,9 @@ def register_mcp_tools(
         visualization_session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Find similar nodes based on name (for duplicate detection)
+        Find similar nodes based on name (for duplicate detection). An exact
+        case-insensitive match on a node's name or alias scores 1.0 and ranks
+        first.
 
         Args:
             name: The name to search for similar nodes
@@ -1431,6 +1466,56 @@ def register_mcp_tools(
         )
 
     @register_tool
+    def update_edge(
+        edge_id: str,
+        updates: Dict[str, Any],
+        event_session_id: Optional[str] = None,
+        event_correlation_id: Optional[str] = None,
+        expected_revision: Optional[int] = None,
+        visualization_session_id: Optional[str] = None,
+        expected_session_seq: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Update an existing edge in place, keeping its id and history
+
+        Use this to relabel or retype a connection instead of deleting and
+        re-adding it, which would give it a new id and lose its history.
+
+        Args:
+            edge_id: ID of the edge to update
+            updates: Dict with fields to update: `label` (free text shown on
+                the canvas), `type` (a relationship type valid between the
+                endpoints; null resets it to RELATES_TO) and `metadata`
+                (replaces the whole metadata object)
+            event_session_id: Optional session ID for webhook loop prevention
+            event_correlation_id: Optional correlation ID for chaining events
+            expected_revision: Optional. The edge's `revision` as you last
+                read it; if it has moved, nothing is written and the result
+                has error="entity_revision_conflict" and `current_revision`.
+            visualization_session_id: Optional. The session to act in. In a
+                staged session the change is held in the session's layer
+                (result has staged=true) and the graph is not changed; in a
+                direct session it lands in the graph as without one. A session
+                that does not exist is refused with session_not_found.
+            expected_session_seq: Optional, with a session: the session
+                sequence number you last read. If another participant changed
+                the session since, nothing is written and the result has
+                error="session_seq_conflict".
+
+        Returns:
+            Dict with the updated edge or error
+        """
+        return service.update_edge(
+            edge_id,
+            updates,
+            event_origin="mcp",
+            event_session_id=event_session_id,
+            event_correlation_id=event_correlation_id,
+            expected_revision=expected_revision,
+            expected_session_seq=expected_session_seq,
+        )
+
+    @register_tool
     def delete_edges(
         edge_ids: List[str],
         confirmed: bool = False,
@@ -1627,15 +1712,24 @@ def register_mcp_tools(
 
     @register_tool
     def describe_graph() -> dict:
-        """Describe visible graph content with deterministic aggregate statistics."""
+        """Describe visible graph content with deterministic aggregate statistics.
+
+        When the operator has described the graph's coverage, the result also
+        has coverage_description: what the graph covers well and what it does
+        not. Base coverage claims on it together with actual search results.
+        """
         from .graph_profile import describe
 
-        return service._read(
+        result = service._read(
             "get_node_details",
             lambda storage: describe(
                 storage, service.authorization_hook, profile_publisher
             ),
         )
+        coverage = get_coverage_description()
+        if coverage and result.get("success", True):
+            result["coverage_description"] = coverage
+        return result
 
     @mcp.resource("graph://profile", mime_type="application/json")
     def graph_profile_resource() -> str:
@@ -1735,6 +1829,37 @@ def register_mcp_tools(
             Dict with subtypes grouped by node type
         """
         return service.get_subtypes(node_type)
+
+    @register_tool
+    def get_type_conventions(
+        node_type: Optional[str] = None, visualization_session_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Get the conventions for a node type (read-only): the relationships and
+        fields the schema allows, and how the visible graph uses the type:
+        the most common relationship types and edge labels per (source type,
+        target type) pair with shares, existing subtypes with counts, common
+        name patterns (e.g. 'acronym_dash_name' for 'SCB - Statistics Sweden')
+        and the share of nodes having each field and each relationship.
+        A type whose profile authors conventions also has `authored`: rule
+        lists (preferred_relationships, quality, naming, avoid) that take
+        precedence over the generated `hints`. Before creating or linking
+        nodes of a type, check it, follow the authored rules first and then
+        the common patterns; reuse existing subtypes.
+
+        Args:
+            node_type: Optional node type (e.g. 'Actor'); all types if omitted.
+                An unknown type returns error="unknown_node_type".
+            visualization_session_id: Optional. The session to read in; one
+                that does not exist is refused with session_not_found, and a
+                staged session is read as composed: the graph with the
+                session's staged changes applied.
+
+        Returns:
+            Dict with node_types: a list of {node_type, schema, usage,
+            authored (only when the profile has rules), hints (generated)}
+        """
+        return service.get_type_conventions(node_type)
 
     @register_tool
     def list_relationship_types() -> Dict[str, Any]:
@@ -1881,7 +2006,7 @@ def register_mcp_tools(
 
         Args:
             visualization_session_id: The browser session ID shown in the header
-                (e.g. "8244-1742")
+                (e.g. "8244-1742-0913-5527")
             expected_revision: If given, the clear is rejected unless it equals
                 the session's current ``revision``. Omit for fire-and-forget
                 live-canvas clears.
@@ -1984,7 +2109,7 @@ def register_mcp_tools(
 
         Args:
             visualization_session_id: The browser session ID shown in the header
-                (e.g. "8244-1742")
+                (e.g. "8244-1742-0913-5527")
             node_types: Node types to match (e.g. ["Actor"]); empty = any type
             keywords: Case-insensitive substrings matched against a node's
                 name/description/summary/tags; empty = any text
@@ -2113,7 +2238,7 @@ def register_mcp_tools(
 
         Args:
             session_id: The session ID shown in the browser header, or the one
-                returned by create_visualization_session (e.g. "8244-1742")
+                returned by create_visualization_session (e.g. "8244-1742-0913-5527")
 
         Returns:
             Dict with connected status, has_stored_state, connected_clients and
@@ -2281,7 +2406,7 @@ def register_mcp_tools(
 
         Args:
             session_id: The session ID shown in the browser header, or the one
-                returned by create_visualization_session (e.g. "8244-1742")
+                returned by create_visualization_session (e.g. "8244-1742-0913-5527")
 
         Returns:
             Dict with visible_node_ids, selected_node_ids, node_count (every
@@ -2354,9 +2479,19 @@ def register_mcp_tools(
         """
         Read the geometry of every node in an open visualization session.
 
-        Returns each node's model-space position *and what it is*, so an AI agent
-        can compute a new arrangement (a left-to-right DAG, a grid, type or status
-        swimlanes) and then call ``apply_visualization_layout`` to move them.
+        Returns each node's model-space position, *what it is* and how the nodes
+        connect, so an AI agent can arrange them and then call
+        ``apply_visualization_layout`` to move them.
+
+        Arranging ("tidy up", "organise"): ``suggested_positions`` is the default
+        arrangement for the visible nodes — each connected cluster laid out by
+        its edges, so a node sits next to what it relates to, unconnected nodes
+        in a compact grid after the clusters, starting where the nodes already
+        are. Pass it (or an adjusted copy) as ``positions``. Columns by type or
+        status lanes separate related nodes; use them only when the user asks
+        for that grouping. ``edges`` are the edges between this session's
+        readable nodes as ``{id, source, target, type}``; only these exist
+        between them, so never describe a connection that is not listed.
 
         Geometry contract (read this before computing positions):
         - Coordinates are **model space**: independent of the user's zoom and pan,
@@ -2402,11 +2537,12 @@ def register_mcp_tools(
           ``edge_intensity`` baseline and the dimmed edge ids.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
 
         Returns:
             Dict with revision, node_count, nodes (id/x/y/hidden/dimmed/type/status),
-            selected_node_ids, assumed_node_size, node_width_bounds (the
+            edges, suggested_positions ({node_id: {x, y}}), selected_node_ids,
+            assumed_node_size, node_width_bounds (the
             rendered min/max outer width of a card node; space columns at
             ``max`` plus a gap to rule out horizontal overlap between card nodes — shaped
             nodes are not covered and height has no bound)
@@ -2442,6 +2578,7 @@ def register_mcp_tools(
                 node_refs,
                 action=GRAPH_ACTION_READ,
                 target="get_visualization_layout",
+                with_edges=True,
             )
         if resolved.get("error") in _SESSION_REFUSALS:
             # A staged session this instance cannot read is refused, never
@@ -2474,11 +2611,29 @@ def register_mcp_tools(
                     ),
                 }
             )
+        edges = resolved.get("edges") or []
+        shown = [n for n in nodes if not n["hidden"]]
+        placed = [n for n in shown if _finite(n["x"]) and _finite(n["y"])]
+        suggested = suggest_layout(
+            [n["id"] for n in shown],
+            [(e["source"], e["target"]) for e in edges],
+            column_pitch=_NODE_WIDTH_BOUNDS["max"] + _SUGGESTED_GAP["x"],
+            row_pitch=_ASSUMED_NODE_SIZE["height"] + _SUGGESTED_GAP["y"],
+            # Arranged where the cards already are, so the camera need not travel.
+            origin={
+                "x": min(n["x"] for n in placed),
+                "y": min(n["y"] for n in placed),
+            }
+            if placed
+            else None,
+        )
         return {
             "session_id": session_id,
             "revision": session.seq,
             "node_count": len(nodes),
             "nodes": nodes,
+            "edges": edges,
+            "suggested_positions": suggested,
             "selected_node_ids": _claimed_node_ids(session_id, node_refs),
             "assumed_node_size": _ASSUMED_NODE_SIZE,
             "node_width_bounds": _NODE_WIDTH_BOUNDS,
@@ -2525,7 +2680,7 @@ def register_mcp_tools(
         ``docs/MCP_VISUALIZATION_LAYOUT_CONTRACT.md`` and ``backend/DEVELOPMENT.md``.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             positions: Absolute targets ``{node_id: {"x": <n>, "y": <n>}}`` in the
                 model space described by ``get_visualization_layout``.
             deltas: Relative moves ``{node_id: {"dx": <n>, "dy": <n>}}`` from each
@@ -2654,7 +2809,7 @@ def register_mcp_tools(
           staged nodes included.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             bounds: Model-space region to frame. Provide this or ``node_ids``.
             node_ids: Nodes to frame. Provide this or ``bounds``.
             display_name: Name shown to the summoned users (max 100 characters).
@@ -2934,7 +3089,7 @@ def register_mcp_tools(
         into the next ``expected_revision``.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             node_ids: Ids of the nodes to add.
             expected_revision: If given, the write is rejected unless it equals
                 the session's current ``revision`` (optimistic concurrency).
@@ -3101,7 +3256,7 @@ def register_mcp_tools(
         budget, charged per distinct id sent, skipped ids included.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             node_ids: Ids of the nodes to remove.
             expected_revision: If given, the write is rejected unless it equals
                 the session's current ``revision`` (optimistic concurrency).
@@ -4074,7 +4229,7 @@ def register_mcp_tools(
         List every sticky note in a visualization session.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
 
         Returns:
             Dict with session_id, revision, notes (id/text/x/y/w/h/color/font_size/
@@ -4137,7 +4292,7 @@ def register_mcp_tools(
         id); omit it to have the server mint one, returned in the result.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             x: Model-space x of the note's top-left corner.
             y: Model-space y of the note's top-left corner.
             text: Note body text.
@@ -4303,7 +4458,7 @@ def register_mcp_tools(
         not check the note's current ``locked`` value before applying a write.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The note's stable id, from ``list_sticky_notes`` or a
                 prior ``create_sticky_note`` result.
             text: New body text, if changing it.
@@ -4484,7 +4639,7 @@ def register_mcp_tools(
         Delete a sticky note by its stable id.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The note's stable id, from ``list_sticky_notes`` or a
                 prior ``create_sticky_note`` result.
             expected_revision: If given, the write is rejected unless it equals
@@ -4667,7 +4822,7 @@ def register_mcp_tools(
         List annotations in a visualization session, across every v1 type.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             types: Optional list of annotation types to include (e.g.
                 ["line", "label"]; "arrow" is accepted as an alias for
                 "line"). Omit to list every type, including notes and groups.
@@ -4825,7 +4980,7 @@ def register_mcp_tools(
         same look a plain `shape` always had.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             type: One of
                 text/label/line/shape/icon/vote_dot/freehand/heatmap/reference
                 ("arrow" accepted as an alias for "line"; "image" is
@@ -5136,7 +5291,7 @@ def register_mcp_tools(
         `x`/`y` = top-left), the same space `list_annotations` reports.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             x: Model-space x of the image's top-left corner.
             y: Model-space y of the image's top-left corner.
             image_data: The image's bytes, as a `data:` URL or bare base64.
@@ -5360,7 +5515,7 @@ def register_mcp_tools(
         (`reorder_annotation`, `set_annotation_lock`).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The annotation's stable id, from `list_annotations`
                 or a prior `create_annotation` result.
             x: New model-space x of the anchor/top-left corner, if moving it.
@@ -5561,7 +5716,7 @@ def register_mcp_tools(
         `note`/`group`).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The annotation's stable id.
             z: The new layer order value.
             expected_revision: If given, the write is rejected unless it
@@ -5696,7 +5851,7 @@ def register_mcp_tools(
         restore it; re-attach manually if that is what you want.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The annotation's stable id.
             locked: True to lock, False to unlock.
             expected_revision: If given, the write is rejected unless it
@@ -5831,7 +5986,7 @@ def register_mcp_tools(
         `note`/`group`).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The stable id of the annotation to duplicate.
             new_annotation_id: Stable id for the copy. Omit to let the
                 server assign one. Rejected if it already names another
@@ -5994,7 +6149,7 @@ def register_mcp_tools(
         `delete_group_annotation` for group boxes).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The annotation's stable id.
             expected_revision: If given, the write is rejected unless it
                 equals the session's current `revision`. Omit for
@@ -6143,7 +6298,7 @@ def register_mcp_tools(
         (including `[]`) to set membership from this call instead.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             x: Model-space x of the group box's top-left corner.
             y: Model-space y of the group box's top-left corner.
             w: Optional width in model-space px (default 320).
@@ -6328,7 +6483,7 @@ def register_mcp_tools(
         annotation writes).
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             group_id: The group annotation's stable id (from
                 `create_group_annotation` or `list_annotations`).
             add_member_node_ids: Optional list of graph node ids to add.
@@ -6502,7 +6657,7 @@ def register_mcp_tools(
         for generic types and `delete_sticky_note` for notes.
 
         Args:
-            session_id: The session ID shown in the browser header (e.g. "8244-1742")
+            session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             group_id: The group annotation's stable id (from
                 `create_group_annotation` or `list_annotations`).
             expected_revision: If given, the write is rejected unless it
@@ -6606,6 +6761,7 @@ def register_mcp_tools(
             "revision": result["revision"],
         }
 
+    keep_result_wrapper(mcp)
     return tools_map
 
 

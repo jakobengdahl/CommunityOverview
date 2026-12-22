@@ -133,7 +133,14 @@ export function useSharedSession({
         // Adopt the mode even from a stale reply: it is a fact about targetId,
         // and adoption never downgrades a session known staged.
         onSessionPayload?.(targetId, payload);
-        if (isStale()) return;
+        // Resolves to whether the session holds content (cards or annotations),
+        // which decides if it is listed among the recent sessions.
+        const hasContent = Boolean(
+          payload?.state?.node_refs?.length ||
+          payload?.resolved?.nodes?.length ||
+          payload?.state?.annotations?.length
+        );
+        if (isStale()) return hasContent;
         // Compute the sync baseline before touching the canvas: it runs the same
         // annotation-transform logic applyServerSession does internally, and
         // applyServerSession itself validates the resolved shape before its first
@@ -145,7 +152,7 @@ export function useSharedSession({
         applyServerSession(payload);
         // The target session's canvas is now loaded — drop any UI state carried
         // over from the previous session before wiring up its realtime stream.
-        resetSessionScopedState?.();
+        resetSessionScopedState?.(targetId);
         // Connect the realtime stream for this existing session and seed the sync
         // baseline from its state so later edits diff against what the server holds.
         // Best-effort from here on: the canvas above already loaded correctly, so a
@@ -155,19 +162,20 @@ export function useSharedSession({
         } catch (syncError) {
           console.error('Error connecting sync client:', syncError);
         }
+        return hasContent;
       } catch (error) {
         if (error?.status === 404) onSessionPayload?.(targetId, null);
         if (isStale()) {
           // Settled direct all the same; the caller decides what that needs.
           if (error?.status === 404) onStaleMissing?.(targetId);
-          return;
+          return false;
         }
         // Session does not exist server-side yet — new / not-yet-saved share URL.
         if (error?.status === 404) {
           clearVisualization();
           // Switching into a brand-new / empty session is still a session switch:
           // reset the carried-over UI state just as the loaded-content path does.
-          resetSessionScopedState?.();
+          resetSessionScopedState?.(targetId);
           if (eagerConnect) {
             // Seq 0: the stream creates the session, so any later seq is
             // another client's write this empty load never saw.
@@ -181,6 +189,7 @@ export function useSharedSession({
           // (contract §5.3). The caller opts in to that notice via onMissing;
           // the empty-session fallback above still runs so nothing breaks.
           onMissing?.(targetId);
+          return false;
         } else {
           console.error('Error loading session:', error);
           throw error;

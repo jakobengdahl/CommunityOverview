@@ -403,3 +403,9 @@ it('corrects pane selection after node changes while preserving card selection',
   expect(flowNodes.find((node) => node.id === 'triangle').selected).toBe(true);
   fireEvent.mouseUp(pane);
 });
+
+it('read-only pins annotations undraggable and unselectable over their own draggable', () => {
+  flowNodes = [];
+  render(<GraphCanvas nodes={[]} edges={[]} annotationsToRestore={NOTE} readOnly />);
+  expect(noteNode()).toMatchObject({ draggable: false, selectable: false });
+});

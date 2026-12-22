@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { placeNewCards } from '../utils/cardPlacement';
+import { clearChatHistory, loadChatHistory, saveChatHistory } from '../services/chatHistory';
 
 const FEDERATION_DEPTH_STORAGE_KEY = 'federation_depth';
 const SHOW_MINIMAP_STORAGE_KEY = 'show_minimap';
@@ -258,6 +260,17 @@ function createWelcomeMessage(presentation, t, language = 'en') {
   };
 }
 
+// The session's stored thread behind the welcome message, or a new conversation.
+function chatStateFor(sessionId, welcomeMessage) {
+  const stored = loadChatHistory(sessionId);
+  return stored
+    ? {
+        chatMessages: [welcomeMessage, ...stored.messages],
+        chatConversationId: stored.conversationId,
+      }
+    : { chatMessages: [welcomeMessage], chatConversationId: crypto.randomUUID() };
+}
+
 /**
  * Zustand store for graph state management
  */
@@ -311,6 +324,7 @@ const useGraphStore = create((set, get) => ({
   // clearVisualization on the line before — so they have already bumped here.
   canvasBaselineEpoch: 0,
   focusNodeId: null, // Node ID to zoom/pan to
+  focusSelect: false, // Whether the canvas also selects focusNodeId
   // Session-scoped, newest-first trail of nodes added to the visualization or
   // navigated to, so the user can jump back through what happened. Distinct from
   // the backend graph-mutation log (ActivityDrawer's Graph tab) and from the canvas
@@ -330,8 +344,11 @@ const useGraphStore = create((set, get) => ({
 
   // Chat state. chatConversationId keys the conversation's signed state in
   // api.sendChatMessage; every reset to the welcome message starts a new one.
+  // chatSessionId is the visualization session the thread is stored under
+  // (services/chatHistory), so a reload of the tab restores it.
   chatMessages: [DEFAULT_WELCOME_MESSAGE],
   chatConversationId: crypto.randomUUID(),
+  chatSessionId: null,
 
   // Monotonic counter bumped on every visualization-session switch. Any handler
   // that awaits a network call captures it first and drops its post-await
@@ -409,13 +426,38 @@ const useGraphStore = create((set, get) => ({
    * has. With no session to send to, the change is applied here at once,
    * drawing with `draw` when given. A replace's `view` layout goes with it to
    * the session; returns whether it was sent, so a caller applies it locally
-   * otherwise.
+   * otherwise. `placeNear` (an add's anchor, see placeNewCards) places the
+   * cards new to the view near it and reveals them once drawn.
    */
   publishMembership: (
     op,
     nodeIds,
-    { nodes = [], edges = [], onDrawn = null, draw = null, view = null } = {}
+    { nodes = [], edges = [], onDrawn = null, draw = null, view = null, placeNear = null } = {}
   ) => {
+    if (op === 'nodes_added' && placeNear && nodes.length) {
+      const before = get();
+      const placed = placeNewCards({
+        nodes,
+        viewNodes: before.nodes,
+        edges: [...before.edges, ...edges],
+        selectedIds: before.selectedGraphNodes.map((n) => n.id),
+        anchor: placeNear,
+      });
+      nodes = placed.nodes;
+      if (placed.reveal) {
+        const drawn = onDrawn;
+        onDrawn = () => {
+          // Only the cards that reached the view: the session can drop some
+          // (membership changed meanwhile), and a reveal waits for every id.
+          const { nodes: inView, pulseNode } = get();
+          placed.reveal(
+            pulseNode,
+            inView.map((n) => n.id)
+          );
+          drawn?.();
+        };
+      }
+    }
     if (membershipPublisher?.(op, nodeIds, { nodes, edges, onDrawn, view })) return true;
     const state = get();
     const dropped =
@@ -813,8 +855,7 @@ const useGraphStore = create((set, get) => ({
     const patch = {
       schema,
       presentation,
-      chatMessages: [welcomeMessage],
-      chatConversationId: crypto.randomUUID(),
+      ...chatStateFor(get().chatSessionId, welcomeMessage),
       configLoaded: true,
       availableExperts: presentation?.expert_agents || [],
     };
@@ -920,9 +961,28 @@ const useGraphStore = create((set, get) => ({
   },
 
   clearChatMessages: (t, language) => {
-    const { presentation } = get();
+    const { presentation, chatSessionId } = get();
+    clearChatHistory(chatSessionId);
     const welcomeMessage = createWelcomeMessage(presentation, t, language);
     set({ chatMessages: [welcomeMessage], chatConversationId: crypto.randomUUID() });
+  },
+
+  // Adopt the session the app is on. A switch has already reset the chat, so a
+  // thread stored for the session is restored; otherwise the thread on screen
+  // (a starting session replaced before anything was drawn) moves with it.
+  bindChatSession: (sessionId) => {
+    const { chatSessionId, chatMessages } = get();
+    if (!sessionId || sessionId === chatSessionId) return;
+    const stored = loadChatHistory(sessionId);
+    set(
+      stored
+        ? {
+            chatSessionId: sessionId,
+            chatMessages: [chatMessages[0], ...stored.messages],
+            chatConversationId: stored.conversationId,
+          }
+        : { chatSessionId: sessionId }
+    );
   },
 
   // Reset all session-scoped UI state when switching visualization sessions so
@@ -936,12 +996,15 @@ const useGraphStore = create((set, get) => ({
   // Bumping sessionEpoch invalidates every request still in flight from the
   // previous session — the assistant's, and App's edge-update and node-delete
   // handlers — so none of their results can land in the new session.
-  resetSessionScopedState: (t, language) => {
+  // targetSessionId, when the caller knows the session being entered, restores
+  // that session's stored thread.
+  resetSessionScopedState: (t, language, targetSessionId) => {
     const { presentation } = get();
     const welcomeMessage = createWelcomeMessage(presentation, t, language);
     set((state) => ({
-      chatMessages: [welcomeMessage],
-      chatConversationId: crypto.randomUUID(),
+      ...(targetSessionId
+        ? { chatSessionId: targetSessionId, ...chatStateFor(targetSessionId, welcomeMessage) }
+        : { chatMessages: [welcomeMessage], chatConversationId: crypto.randomUUID() }),
       activeExperts: [],
       detailNode: null,
       editingNode: null,
@@ -986,18 +1049,19 @@ const useGraphStore = create((set, get) => ({
   // choke point (search results, guided steps, and the node-trail panel all use
   // it), so navigating to a node records a visit on the trail. clearFocusNode
   // only lowers the transient signal and is not a navigation, so it records
-  // nothing.
-  setFocusNodeId: (nodeId) =>
+  // nothing. `select` also makes the node the canvas selection (a ?node= link).
+  setFocusNodeId: (nodeId, { select = false } = {}) =>
     set((state) => {
-      if (!nodeId) return { focusNodeId: nodeId };
+      if (!nodeId) return { focusNodeId: nodeId, focusSelect: false };
       const stored = state.nodes.find((n) => n.id === nodeId);
       const entry = { id: nodeId, ...navNameType(stored, nodeId), action: 'visited' };
       return {
         focusNodeId: nodeId,
+        focusSelect: select,
         navHistory: appendNavEntries(state.navHistory, [entry], new Date().toISOString()),
       };
     }),
-  clearFocusNode: () => set({ focusNodeId: null }),
+  clearFocusNode: () => set({ focusNodeId: null, focusSelect: false }),
   clearNavHistory: () => set({ navHistory: [] }),
 
   // Expert agent actions
@@ -1177,5 +1241,24 @@ const useGraphStore = create((set, get) => ({
  * @returns {boolean}
  */
 export const isStaleSessionEpoch = (epoch) => useGraphStore.getState().sessionEpoch !== epoch;
+
+// Store the thread under its session on every change. A thread showing only
+// the welcome is not stored over the saved one: a session switch resets to it
+// before the new session is bound, and New conversation clears the saved one.
+useGraphStore.subscribe((state, prev) => {
+  if (
+    state.chatMessages === prev.chatMessages &&
+    state.chatConversationId === prev.chatConversationId &&
+    state.chatSessionId === prev.chatSessionId
+  ) {
+    return;
+  }
+  const messages = state.chatMessages.filter((m) => m.id !== 'welcome');
+  if (!state.chatSessionId || !messages.length) return;
+  saveChatHistory(state.chatSessionId, {
+    messages,
+    conversationId: state.chatConversationId,
+  });
+});
 
 export default useGraphStore;

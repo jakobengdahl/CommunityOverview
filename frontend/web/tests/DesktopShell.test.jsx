@@ -5,13 +5,23 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import DesktopShell from '../src/components/DesktopShell';
 
 vi.mock('../src/components/FloatingHeader', () => ({
-  default: ({ sessionId, graphName, writeModeProps, onToggleDrawer, onClear }) => (
+  default: ({
+    sessionId,
+    sessionName,
+    graphName,
+    writeModeProps,
+    onToggleDrawer,
+    onClear,
+    onRename,
+  }) => (
     <div data-testid="floating-header">
       <span>{sessionId}</span>
+      <span>{sessionName}</span>
       <span>{graphName}</span>
       <span>{writeModeProps?.writeMode}</span>
       <button onClick={onToggleDrawer}>toggle-drawer</button>
       <button onClick={onClear}>clear</button>
+      <button onClick={() => onRename(sessionId)}>rename</button>
     </div>
   ),
 }));
@@ -75,11 +85,16 @@ describe('DesktopShell', () => {
   it('renders the floating overlay chrome unconditionally, matching pre-split App.jsx', () => {
     render(
       <DesktopShell
-        {...baseProps({ graphName: 'Example graph', writeModeProps: { writeMode: 'staged' } })}
+        {...baseProps({
+          graphName: 'Example graph',
+          sessionName: 'Named view',
+          writeModeProps: { writeMode: 'staged' },
+        })}
       />
     );
 
     expect(screen.getByText('Example graph')).toBeInTheDocument();
+    expect(screen.getByText('Named view')).toBeInTheDocument();
     expect(screen.getByText('staged')).toBeInTheDocument();
     expect(screen.getByTestId('floating-header')).toBeInTheDocument();
     expect(screen.getByTestId('floating-search')).toBeInTheDocument();
@@ -107,6 +122,14 @@ describe('DesktopShell', () => {
 
     fireEvent.click(screen.getByText('toggle-drawer'));
     expect(onToggleDrawer).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards a header title rename to the shared onRenameSession', () => {
+    const onRenameSession = vi.fn();
+    render(<DesktopShell {...baseProps({ onRenameSession })} />);
+
+    fireEvent.click(screen.getByText('rename'));
+    expect(onRenameSession).toHaveBeenCalledWith('session-1');
   });
 
   it('forwards a toolbar create-node pick to onCreateNodeForType', () => {

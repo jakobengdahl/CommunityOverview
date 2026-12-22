@@ -17,9 +17,11 @@ import subprocess
 import sys
 import time
 import unittest
+import urllib.parse
 from unittest.mock import AsyncMock, patch, MagicMock
 
 import jwt
+import pytest
 
 # Set required env vars before importing config (it reads them at import time)
 os.environ.setdefault("GOOGLE_OAUTH_CLIENT_ID", "test-client-id")
@@ -28,6 +30,7 @@ os.environ.setdefault("GW_JWT_SIGNING_KEY", "test-jwt-key-at-least-32-chars!!")
 os.environ.setdefault("TEST_USERS", "alice@example.com,bob@example.com")
 os.environ.setdefault("UPSTREAM_MCP_BASE_URL", "http://localhost:9000")
 os.environ.setdefault("PUBLIC_BASE_URL", "https://gateway.example.com")
+os.environ.setdefault("GATEWAY_REDIRECT_URIS", "https://chatgpt.com/connector_platform_oauth_redirect,https://claude.ai/api/mcp/auth_callback,https://a/cb")
 os.environ.setdefault("GATEWAY_API_KEY", "static-test-api-key")
 
 import auth
@@ -36,6 +39,35 @@ from fastapi.testclient import TestClient
 from main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_authorize_state():
+    """Every test starts with an empty /authorize rate budget and pending store."""
+    import main
+
+    main._authorize_buckets.clear()
+    auth._pending_store.clear()
+
+
+def _issue_code(email, code_challenge, redirect_uri, client_id="", resource=None, scope=None):
+    """Issue a code for *email* as a Google identity, bypassing /authorize."""
+    identity = auth.VerifiedIdentity("google", "sub-" + email.split("@")[0], email)
+    return auth.issue_auth_code(
+        identity, code_challenge=code_challenge, redirect_uri=redirect_uri, client_id=client_id,
+        resource=resource or config.MCP_RESOURCE, scope=scope or " ".join(config.MCP_SCOPES),
+    )
+
+
+def _exchange(code, verifier, redirect_uri, client_id="", resource=""):
+    """The access token for *code*, or None when the exchange is refused."""
+    try:
+        token, _scope = auth.exchange_code_for_token(
+            code, verifier, redirect_uri, client_id=client_id, resource=resource,
+        )
+    except auth.TokenError:
+        return None
+    return token
 
 
 def _make_pkce_pair():
@@ -64,11 +96,23 @@ from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
 _GOOGLE_TEST_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
+def _private_jwk(kid):
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    jwk = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(ec.generate_private_key(ec.SECP256R1())))
+    return {**jwk, "kid": kid}
+
+
+# An active and a retiring core-assertion key, as GW_SIGNING_KEYS holds them.
+_SIGNING_KEYS = json.dumps([_private_jwk("active"), _private_jwk("retiring")])
+
+
 def _make_google_id_token(**overrides) -> str:
     """Sign a Google-style ID token (RS256) with the test key."""
     now = int(time.time())
     claims = {
         "iss": "https://accounts.google.com",
+        "sub": "1234",
         "aud": config.GOOGLE_OAUTH_CLIENT_ID,
         "email": "alice@example.com",
         "email_verified": True,
@@ -226,54 +270,168 @@ class TestStreamableHttpTransport(unittest.TestCase):
         assert "content-length" not in {k.lower() for k in filtered}
 
 
+CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+
+
+def _authorize(**overrides):
+    _, challenge = _make_pkce_pair()
+    params = {
+        "client_id": "chatgpt",
+        "redirect_uri": CLAUDE_CALLBACK,
+        "state": "client-state",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    params.update(overrides)
+    return client.get("/authorize", params=params, follow_redirects=False)
+
+
+def _redirect_params(resp):
+    query = urllib.parse.urlparse(resp.headers["location"]).query
+    return dict(urllib.parse.parse_qsl(query))
+
+
 class TestAuthorizeEndpoint(unittest.TestCase):
-    """Tests for GET /authorize."""
+    """GET /authorize resolves the client and its redirect URI before going upstream."""
 
-    def test_accepts_external_redirect_uri(self):
-        """External redirect_uri (not the gateway callback) should be accepted."""
-        _, challenge = _make_pkce_pair()
-        resp = client.get(
-            "/authorize",
-            params={
-                "client_id": "chatgpt",
-                "redirect_uri": "https://chatgpt.com/aip/plugin-abc/oauth/callback",
-                "state": "some-state",
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-            },
-            follow_redirects=False,
-        )
-        # Should redirect to Google (302), not reject with 400
+    def setUp(self):
+        import main
+
+        main.dcr_clients.clear()
+
+    def test_listed_redirect_uri_goes_to_google_with_opaque_state(self):
+        resp = _authorize()
         assert resp.status_code == 302
-        assert "accounts.google.com" in resp.headers["location"]
+        assert resp.headers["location"].startswith(config.GOOGLE_AUTH_URL)
+        state_id = _redirect_params(resp)["state"]
+        pending = auth._pending_store[state_id]
+        assert (pending.redirect_uri, pending.client_state) == (CLAUDE_CALLBACK, "client-state")
 
-    def test_accepts_gateway_callback_redirect_uri(self):
-        """The gateway's own callback URL should also still work."""
-        _, challenge = _make_pkce_pair()
-        resp = client.get(
-            "/authorize",
-            params={
-                "client_id": "chatgpt",
-                "redirect_uri": config.PUBLIC_BASE_URL + "/callback",
-                "state": "some-state",
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-            },
-            follow_redirects=False,
-        )
-        assert resp.status_code == 302
+    def test_rejects_missing_pkce_or_client_id(self):
+        assert _authorize(code_challenge="").status_code == 400
+        assert _authorize(client_id="").status_code == 400
 
-    def test_rejects_missing_pkce(self):
-        resp = client.get(
-            "/authorize",
-            params={
-                "client_id": "chatgpt",
-                "redirect_uri": "https://example.com/callback",
-                "state": "s",
-                "code_challenge": "",
-                "code_challenge_method": "S256",
-            },
+    def test_burst_from_one_ip_is_throttled_before_creating_pending_state(self):
+        import main
+
+        for _ in range(int(main.RATE_CAPACITY)):
+            assert _authorize().status_code == 302
+        pending = len(auth._pending_store)
+        assert _authorize().status_code == 429
+        assert len(auth._pending_store) == pending
+
+    def test_full_pending_store_refuses_with_temporarily_unavailable(self):
+        with patch.object(config, "GATEWAY_MAX_PENDING_AUTHORIZATIONS", 1):
+            assert _authorize().status_code == 302
+            resp = _authorize()
+        assert resp.headers["location"].startswith(CLAUDE_CALLBACK)
+        assert _redirect_params(resp)["error"] == "temporarily_unavailable"
+        assert len(auth._pending_store) == 1
+
+    def test_redirect_uri_must_match_a_listed_uri_exactly(self):
+        for uri in ("https://evil.example.com/callback", CLAUDE_CALLBACK + "x",
+                    CLAUDE_CALLBACK + "?a=1", CLAUDE_CALLBACK + "/", "https://claude.ai/attacker",
+                    "http://claude.ai/api/mcp/auth_callback", "https://claude.ai:444/api/mcp/auth_callback",
+                    "https://chatgpt.com/any/attacker/chosen/path", config.PUBLIC_BASE_URL + "/callback"):
+            assert _authorize(redirect_uri=uri).status_code == 400, uri
+
+    def test_loopback_matches_exactly_without_the_flag_and_on_any_port_with_it(self):
+        import main
+
+        listed = config.GATEWAY_REDIRECT_URIS + ["http://localhost/callback", "http://localhost:8765/cb"]
+        with patch.object(config, "GATEWAY_REDIRECT_URIS", listed):
+            assert _authorize(redirect_uri="http://localhost:8765/callback").status_code == 400
+            assert _authorize(redirect_uri="http://localhost/callback").status_code == 302
+            assert _authorize(redirect_uri="http://localhost:8765/cb").status_code == 302
+            assert _authorize(redirect_uri="http://localhost:8766/cb").status_code == 400
+            main.dcr_clients["exact"] = {"client_id": "exact", "redirect_uris": ["http://localhost/callback"],
+                                         "client_id_expires_at": time.time() + 60}
+            assert _authorize(client_id="exact", redirect_uri="http://localhost:8765/cb").status_code == 400
+            with patch.object(config, "GATEWAY_ALLOW_LOOPBACK", True):
+                assert _authorize(redirect_uri="http://localhost:53682/callback").status_code == 302
+                for uri in ("http://localhost:53682/other", "http://localhost:1/x",
+                            "https://localhost:53682/callback", "http://127.0.0.1:53682/callback",
+                            "http://user@localhost:53682/callback", "http://localhost:5\\evil.com/callback",
+                            "http://localhost:x/callback"):
+                    assert _authorize(redirect_uri=uri).status_code == 400, uri
+                resp = client.post("/register", json={"redirect_uris": ["http://localhost:1/x"]})
+                assert resp.status_code == 400
+                main.dcr_clients["cc"] = {"client_id": "cc", "redirect_uris": ["http://localhost/callback"],
+                                          "client_id_expires_at": time.time() + 60}
+                assert _authorize(client_id="cc", redirect_uri="http://localhost:9/callback").status_code == 302
+
+    def test_registered_client_is_held_to_its_own_redirect_uris(self):
+        import main
+
+        main.dcr_clients["reg"] = {"client_id": "reg", "redirect_uris": ["https://a/cb"],
+                                   "client_id_expires_at": time.time() + 60}
+        assert _authorize(client_id="reg", redirect_uri=CLAUDE_CALLBACK).status_code == 400
+        assert _authorize(client_id="reg", redirect_uri="https://a/cb").status_code == 302
+
+    def test_unknown_client_is_refused_when_unknown_clients_are_off(self):
+        with patch.object(config, "GATEWAY_ACCEPT_UNKNOWN_CLIENTS", False):
+            assert _authorize(client_id="never-registered").status_code == 400
+
+    def test_unknown_resource_redirects_invalid_target_with_iss(self):
+        for resource in ("https://elsewhere.example.com/mcp", config.PUBLIC_BASE_URL + "/public/mcp"):
+            resp = _authorize(resource=resource)
+            assert resp.status_code == 302
+            params = _redirect_params(resp)
+            assert resp.headers["location"].startswith(CLAUDE_CALLBACK + "?")
+            assert params["error"] == "invalid_target"
+            assert params["iss"] == config.PUBLIC_BASE_URL
+            assert params["state"] == "client-state"
+
+
+class TestAuthorizationCodeFlow(unittest.TestCase):
+    """authorize -> callback -> token, end to end with the Google exchange faked."""
+
+    ALICE = auth.VerifiedIdentity("google", "1234", "alice@example.com")
+
+    def _callback(self, authorize_resp, identity=ALICE, **params):
+        state_id = _redirect_params(authorize_resp)["state"]
+        with patch("auth.exchange_google_code", new=AsyncMock(return_value=identity)):
+            return client.get("/callback", params={"code": "g", "state": state_id, **params},
+                              follow_redirects=False)
+
+    def test_success_redirect_carries_iss_and_token_is_bound_to_the_resource(self):
+        verifier, _ = _make_pkce_pair()
+        resp = self._callback(_authorize(resource=config.MCP_SSE_RESOURCE, scope="mcp:read"))
+        params = _redirect_params(resp)
+        assert params["iss"] == config.PUBLIC_BASE_URL
+        assert params["state"] == "client-state"
+        token_resp = client.post("/token", data={
+            "grant_type": "authorization_code", "code": params["code"], "code_verifier": verifier,
+            "redirect_uri": CLAUDE_CALLBACK, "client_id": "chatgpt",
+            "resource": config.MCP_SSE_RESOURCE,
+        })
+        assert token_resp.status_code == 200, token_resp.text
+        assert token_resp.headers["cache-control"] == "no-store"
+        claims = auth.validate_token(token_resp.json()["access_token"])
+        assert claims["aud"] == config.MCP_SSE_RESOURCE
+        assert claims["sub"] == "google:1234"
+        assert (claims["scope"], claims["client_id"]) == ("mcp:read", "chatgpt")
+
+    def test_error_redirects_carry_iss_and_state(self):
+        cases = (
+            ({"error": "access_denied"}, self.ALICE),
+            ({}, None),
+            ({}, auth.VerifiedIdentity("google", "9", "mallory@example.com")),
         )
+        for extra, identity in cases:
+            resp = self._callback(_authorize(), identity=identity, **extra)
+            assert resp.status_code == 302, extra
+            params = _redirect_params(resp)
+            assert params["error"] == "access_denied", (extra, identity)
+            assert params["iss"] == config.PUBLIC_BASE_URL
+            assert params["state"] == "client-state"
+            assert "code" not in params
+
+    def test_pending_state_is_single_use_and_unknown_state_is_refused(self):
+        authorize_resp = _authorize()
+        assert self._callback(authorize_resp).status_code == 302
+        assert self._callback(authorize_resp).status_code == 400
+        resp = client.get("/callback", params={"code": "g", "state": "forged"}, follow_redirects=False)
         assert resp.status_code == 400
 
 
@@ -283,7 +441,7 @@ class TestTokenEndpointRedirectUri(unittest.TestCase):
     def _issue_code(self, redirect_uri: str) -> tuple:
         """Helper: issue an auth code with a given redirect_uri and return (code, verifier)."""
         verifier, challenge = _make_pkce_pair()
-        code = auth.issue_auth_code(
+        code = _issue_code(
             email="alice@example.com",
             code_challenge=challenge,
             redirect_uri=redirect_uri,
@@ -398,7 +556,7 @@ class TestTokenEndpointMalformedBody(unittest.TestCase):
     def test_non_string_field_is_invalid_request(self):
         verifier, challenge = _make_pkce_pair()
         redirect = "https://chatgpt.com/callback"
-        code = auth.issue_auth_code(
+        code = _issue_code(
             email="alice@example.com", code_challenge=challenge, redirect_uri=redirect,
         )
         body = {
@@ -417,7 +575,7 @@ class TestTokenEndpointMalformedBody(unittest.TestCase):
     def _issue(self):
         verifier, challenge = _make_pkce_pair()
         redirect = "https://chatgpt.com/callback"
-        code = auth.issue_auth_code(
+        code = _issue_code(
             email="alice@example.com", code_challenge=challenge, redirect_uri=redirect,
         )
         return {
@@ -475,7 +633,7 @@ class TestTokenEndpointMalformedBody(unittest.TestCase):
         verifier = _UNRESERVED
         assert len(verifier) == 66
         for encoding in ("data", "json"):
-            code = auth.issue_auth_code(
+            code = _issue_code(
                 "alice@example.com", auth.compute_s256_challenge(verifier), "https://app/cb",
             )
             resp = client.post("/token", **{encoding: {
@@ -487,7 +645,7 @@ class TestTokenEndpointMalformedBody(unittest.TestCase):
     def test_code_verifier_length_bounds_are_inclusive(self):
         for length in (43, 128):
             verifier = ("aZ09-._~" * 16)[:length]
-            code = auth.issue_auth_code(
+            code = _issue_code(
                 "alice@example.com", auth.compute_s256_challenge(verifier), "https://app/cb",
             )
             resp = client.post("/token", data={
@@ -541,9 +699,13 @@ class TestProxyResponsePassthrough(unittest.TestCase):
         return resp, upstream_post
 
     def test_decoded_body_is_not_labelled_gzip_and_repeats_survive(self):
-        for path in ("/messages", "/mcp/messages/", "/mcp/sse/messages"):
+        upstream = {"/messages": "/mcp/messages", "/mcp/messages/": "/mcp/messages/",
+                    "/mcp/sse/messages": "/mcp/messages/", "/mcp/sse/messages/": "/mcp/messages/",
+                    "/mcp/sse": "/mcp/sse"}
+        for path, upstream_path in upstream.items():
             resp, upstream_post = self._post_through_gateway(path)
             assert resp.status_code == 200, path
+            assert upstream_post.await_args.args[0] == config.UPSTREAM_MCP_BASE_URL + upstream_path
             assert "content-encoding" not in resp.headers, path
             assert resp.json() == {"ok": True}, path
             assert resp.headers.get_list("set-cookie") == ["a=1; Path=/", "b=2; Path=/"], path
@@ -646,10 +808,132 @@ class TestProxyResponsePassthrough(unittest.TestCase):
         assert seen["params"] == [("tag", "x"), ("tag", "y")]
 
 
+def _asgi_request(app_, method, raw_path, headers=()):
+    """Send one request straight to the ASGI app with *raw_path* as uvicorn would.
+
+    HTTP clients normalise dot segments and backslashes before sending, so they
+    cannot produce the paths a hostile client can.
+    """
+    messages = []
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": method, "scheme": "https", "root_path": "", "query_string": b"",
+        "raw_path": raw_path, "path": urllib.parse.unquote(raw_path.decode("latin-1")),
+        "headers": [(b"host", b"gateway.example.com"), *headers],
+        "client": ("203.0.113.9", 4000), "server": ("gateway.example.com", 443),
+    }
+
+    async def receive():
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def send(message):
+        messages.append(message)
+
+    asyncio.run(app_(scope, receive, send))
+    start = messages[0]
+    return start["status"], {k.decode(): v.decode() for k, v in start["headers"]}
+
+
+class TestProxyPathAllowList(unittest.TestCase):
+    """An authenticated request reaches only the fixed upstream MCP paths."""
+
+    AUTH = ((b"authorization", b"Bearer static-test-api-key"),)
+    TRAVERSALS = (
+        b"/mcp/sse/..%2f..%2fapi%2fX", b"/mcp/sse/..%2F..%2Fapi%2FX", b"/mcp/sse/%2e%2e/%2e%2e/api/X",
+        b"/mcp/sse/%2E%2e%2f%2e%2E%2fapi", b"/mcp/sse/..%5c..%5capi%5cX", b"/mcp/sse/..\\..\\api",
+        b"/mcp/sse/%252e%252e%252fapi", b"/mcp/sse/../../api/X", b"/mcp/sse/messages/../../api/X",
+        b"/mcp/sse/./messages", b"/mcp%2fmessages/", b"/mcp/messages/..", b"/mcp/sse/anything",
+        b"/mcp/sse/messages/x",
+    )
+
+    def test_traversal_variants_are_404_and_never_reach_the_upstream(self):
+        import proxy as proxy_module
+
+        calls = {name: AsyncMock() for name in ("post", "send", "stream", "request")}
+        with patch.multiple(proxy_module._client, **calls):
+            for raw_path in self.TRAVERSALS:
+                for method in ("POST", "GET"):
+                    status, headers = _asgi_request(app, method, raw_path, self.AUTH)
+                    assert status in (404, 405), (method, raw_path, status)
+                    assert headers["x-content-type-options"] == "nosniff", raw_path
+            # The exact request from the review, through a real HTTP client.
+            resp = client.post("/mcp/sse/..%2f..%2fapi%2fX", content=b"{}",
+                               headers={"Authorization": "Bearer static-test-api-key"})
+            assert resp.status_code == 404
+        for mock in calls.values():
+            mock.assert_not_called()
+
+    def test_encoded_query_values_still_reach_the_message_endpoint(self):
+        import httpx2 as httpx
+
+        import proxy as proxy_module
+
+        upstream_post = AsyncMock(return_value=httpx.Response(202, content=b""))
+        with patch.object(proxy_module._client, "post", new=upstream_post):
+            resp = client.post("/mcp/messages/?session_id=a%2F..%2Fb", content=b"{}",
+                               headers={"Authorization": "Bearer static-test-api-key"})
+        assert resp.status_code == 202
+        assert upstream_post.await_args.args[0] == config.UPSTREAM_MCP_BASE_URL + "/mcp/messages/"
+        assert list(upstream_post.await_args.kwargs["params"]) == [("session_id", "a/../b")]
+
+    def test_upstream_url_refuses_any_path_off_the_allow_list(self):
+        import proxy as proxy_module
+
+        for path in ("/api/graph", "/mcp/sse/../../api", "/mcp/sse/messages", "/execute_tool"):
+            with self.assertRaises(ValueError):
+                proxy_module._upstream_url(path)
+
+
+class TestEdgeHardening(unittest.TestCase):
+    """API docs are off by default, CORS is limited to configured origins, and
+    every response carries the security headers."""
+
+    def test_security_headers_on_every_kind_of_response(self):
+        import httpx
+        import main
+        import proxy as proxy_module
+
+        unreachable = AsyncMock(side_effect=httpx.ConnectError("upstream down"))
+        with patch.object(proxy_module._client, "post", new=unreachable):
+            crashed = TestClient(app, raise_server_exceptions=False).post(
+                "/messages", headers={"Authorization": "Bearer static-test-api-key"}, content=b"{}")
+        assert crashed.status_code == 500
+        responses = (client.get("/.well-known/oauth-authorization-server"),
+                     client.post("/mcp"), client.get("/no-such-route"), crashed)
+        for resp in responses:
+            for name, value in main.SECURITY_HEADERS.items():
+                assert resp.headers[name] == value, (resp.request.url, name)
+            assert resp.headers["content-security-policy"] == main.CONTENT_SECURITY_POLICY
+
+    def test_docs_are_served_only_with_the_flag(self):
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert client.get(path).status_code == 404, path
+        served = TestClient(_load_gateway_app(GATEWAY_ENABLE_API_DOCS=True))
+        with patch.object(config, "GATEWAY_ENABLE_API_DOCS", True):
+            assert served.get("/openapi.json").status_code == 200
+            docs = served.get("/docs")
+        assert docs.status_code == 200
+        assert "content-security-policy" not in docs.headers
+
+    def test_cors_answers_only_configured_origins_and_never_with_credentials(self):
+        preflight = {"Access-Control-Request-Method": "POST",
+                     "Access-Control-Request-Headers": "authorization"}
+        resp = client.options("/mcp", headers={"Origin": "https://app.example.com", **preflight})
+        assert "access-control-allow-origin" not in resp.headers
+        served = TestClient(_load_gateway_app(CORS_ALLOWED_ORIGINS=["https://app.example.com"]))
+        allowed = served.options("/mcp", headers={"Origin": "https://app.example.com", **preflight})
+        assert allowed.status_code == 200
+        assert allowed.headers["access-control-allow-origin"] == "https://app.example.com"
+        assert "access-control-allow-credentials" not in allowed.headers
+        other = served.options("/mcp", headers={"Origin": "https://evil.example.com", **preflight})
+        assert "access-control-allow-origin" not in other.headers
+
+
 # The only application routes a client may call without a gateway credential.
 _PUBLIC_PATHS = frozenset({
     "/register", "/authorize", "/callback", "/token",
     "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource/mcp/sse",
 })
 
 
@@ -665,9 +949,8 @@ def _proxied_routes(served_app=app, public_paths=_PUBLIC_PATHS):
     for route in served_app.routes:
         if not isinstance(route, APIRoute) or route.path in public_paths:
             continue
-        path = route.path.replace("{subpath:path}", "messages")
         for method in sorted(route.methods - {"HEAD"}):
-            found.append((method, path))
+            found.append((method, route.path))
     return found
 
 
@@ -682,7 +965,7 @@ class TestEveryProxiedRouteRequiresAuth(unittest.TestCase):
         expected = {
             ("POST", "/mcp"), ("GET", "/mcp"), ("DELETE", "/mcp"),
             ("GET", "/sse"), ("GET", "/mcp/sse"), ("POST", "/mcp/sse"),
-            ("GET", "/mcp/sse/messages"), ("POST", "/mcp/sse/messages"),
+            ("GET", "/mcp/sse/"), ("POST", "/mcp/sse/messages"), ("POST", "/mcp/sse/messages/"),
             ("POST", "/messages"), ("POST", "/messages/"), ("POST", "/mcp/messages/"),
         }
         assert expected <= routes, expected - routes
@@ -787,25 +1070,28 @@ class TestEveryProxiedRoutePassthrough(unittest.TestCase):
             assert "accept-encoding" not in headers, (method, path)
 
 
-def _load_gateway_app(ard_passthrough):
-    """A fresh copy of the gateway app built with the ARD pass-through flag set."""
+def _load_gateway_app(**config_overrides):
+    """A fresh copy of the gateway app built with the given config attributes set."""
+    import contextlib
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "main_ard_copy", os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
+        "main_app_copy", os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
     )
     module = importlib.util.module_from_spec(spec)
-    with patch.object(config, "ARD_DISCOVERY_PASSTHROUGH", ard_passthrough):
+    with contextlib.ExitStack() as stack:
+        for name, value in config_overrides.items():
+            stack.enter_context(patch.object(config, name, value))
         spec.loader.exec_module(module)
     return module.app
 
 
-_ARD_APP = _load_gateway_app(ard_passthrough=True)
+_ARD_APP = _load_gateway_app(ARD_DISCOVERY_PASSTHROUGH=True)
 
 
 class TestArdManifestPassthroughOff(unittest.TestCase):
     def test_disabled_gateway_answers_the_path_with_404_and_never_calls_upstream(self):
-        served = TestClient(_load_gateway_app(ard_passthrough=False))
+        served = TestClient(_load_gateway_app(ARD_DISCOVERY_PASSTHROUGH=False))
         for method in ("GET", "HEAD", "POST"):
             with patch("proxy.proxy_ard_manifest", new=AsyncMock()) as relay:
                 resp = served.request(method, "/.well-known/ard.json")
@@ -917,12 +1203,6 @@ class TestArdManifestPassthrough(unittest.TestCase):
                 assert resp.status_code == 405, method
                 assert resp.headers["allow"] == "GET, HEAD", method
                 assert resp.headers["x-content-type-options"] == "nosniff", method
-            # A CORS preflight is answered by the CORS middleware, not the route.
-            preflight = self.client.options("/.well-known/ard.json", headers={
-                "Origin": "https://crawler.example", "Access-Control-Request-Method": "GET"})
-            assert preflight.status_code == 200
-            assert "access-control-allow-methods" in preflight.headers
-            assert "allow" not in preflight.headers
         relay.assert_not_awaited()
 
 
@@ -961,25 +1241,25 @@ class TestAuthModuleRedirectUri(unittest.TestCase):
     def test_exchange_with_correct_redirect_uri(self):
         verifier, challenge = _make_pkce_pair()
         redirect = "https://app.example.com/oauth/done"
-        code = auth.issue_auth_code("alice@example.com", challenge, redirect)
+        code = _issue_code("alice@example.com", challenge, redirect)
 
-        token = auth.exchange_code_for_token(code, verifier, redirect)
+        token = _exchange(code, verifier, redirect)
         assert token is not None
 
     def test_exchange_with_wrong_redirect_uri(self):
         verifier, challenge = _make_pkce_pair()
         redirect = "https://app.example.com/oauth/done"
-        code = auth.issue_auth_code("alice@example.com", challenge, redirect)
+        code = _issue_code("alice@example.com", challenge, redirect)
 
-        token = auth.exchange_code_for_token(code, verifier, "https://evil.com/steal")
+        token = _exchange(code, verifier, "https://evil.com/steal")
         assert token is None
 
     def test_exchange_with_empty_redirect_uri(self):
         verifier, challenge = _make_pkce_pair()
         redirect = "https://app.example.com/oauth/done"
-        code = auth.issue_auth_code("alice@example.com", challenge, redirect)
+        code = _issue_code("alice@example.com", challenge, redirect)
 
-        token = auth.exchange_code_for_token(code, verifier, "")
+        token = _exchange(code, verifier, "")
         assert token is None
 
 
@@ -993,9 +1273,9 @@ class TestPkceVerifierValidation(unittest.TestCase):
 
     def test_exchange_with_non_ascii_verifier_returns_none_and_keeps_code(self):
         verifier, challenge = _make_pkce_pair()
-        code = auth.issue_auth_code("alice@example.com", challenge, "https://app/cb")
-        assert auth.exchange_code_for_token(code, verifier + "\u00e9", "https://app/cb") is None
-        assert auth.exchange_code_for_token(code, verifier, "https://app/cb") is not None
+        code = _issue_code("alice@example.com", challenge, "https://app/cb")
+        assert _exchange(code, verifier + "\u00e9", "https://app/cb") is None
+        assert _exchange(code, verifier, "https://app/cb") is not None
 
     def test_ascii_verifier_outside_rfc7636_is_rejected_even_when_challenge_matches(self):
         # The challenge is computed from the bad verifier itself, so only the
@@ -1005,8 +1285,8 @@ class TestPkceVerifierValidation(unittest.TestCase):
             with self.subTest(verifier=bad):
                 challenge = auth.compute_s256_challenge(bad)
                 assert auth.verify_pkce(bad, challenge) is False
-                code = auth.issue_auth_code("alice@example.com", challenge, "https://app/cb")
-                assert auth.exchange_code_for_token(code, bad, "https://app/cb") is None
+                code = _issue_code("alice@example.com", challenge, "https://app/cb")
+                assert _exchange(code, bad, "https://app/cb") is None
                 assert not auth._code_store[code].used
 
     def test_unicode_lookalike_verifier_is_rejected_without_raising(self):
@@ -1014,8 +1294,8 @@ class TestPkceVerifierValidation(unittest.TestCase):
         for c in _UNICODE_LOOKALIKES:
             with self.subTest(char=repr(c)):
                 assert auth.verify_pkce(c * 43, challenge) is False
-                code = auth.issue_auth_code("alice@example.com", challenge, "https://app/cb")
-                assert auth.exchange_code_for_token(code, c * 43, "https://app/cb") is None
+                code = _issue_code("alice@example.com", challenge, "https://app/cb")
+                assert _exchange(code, c * 43, "https://app/cb") is None
                 assert not auth._code_store[code].used
 
 
@@ -1029,19 +1309,20 @@ class TestGatewayJwt(unittest.TestCase):
 
     def test_issued_token_validates_and_carries_claims(self):
         verifier, challenge = _make_pkce_pair()
-        code = auth.issue_auth_code("alice@example.com", challenge, "https://app/cb")
-        token = auth.exchange_code_for_token(code, verifier, "https://app/cb")
+        code = _issue_code("alice@example.com", challenge, "https://app/cb")
+        token = _exchange(code, verifier, "https://app/cb")
         assert token is not None
 
         claims = auth.validate_token(token)
         assert claims is not None
-        assert claims["sub"] == "alice@example.com"
-        assert claims["aud"] == config.PUBLIC_BASE_URL
+        assert claims["sub"] == "google:sub-alice"
+        assert claims["email"] == "alice@example.com"
+        assert claims["aud"] == config.MCP_RESOURCE
 
     def test_validate_token_rejects_wrong_signing_key(self):
         verifier, challenge = _make_pkce_pair()
-        code = auth.issue_auth_code("bob@example.com", challenge, "https://app/cb")
-        token = auth.exchange_code_for_token(code, verifier, "https://app/cb")
+        code = _issue_code("bob@example.com", challenge, "https://app/cb")
+        token = _exchange(code, verifier, "https://app/cb")
 
         with patch.object(config, "GW_JWT_SIGNING_KEY", "a-different-signing-key-32-chars!!"):
             assert auth.validate_token(token) is None
@@ -1078,8 +1359,8 @@ class TestGatewayJwt(unittest.TestCase):
 
         with patch("auth.httpx.AsyncClient", return_value=mock_client):
             with patch("auth._get_google_jwks_client", return_value=jwks_client):
-                email = asyncio.run(auth.exchange_google_code("google-auth-code"))
-        assert email == "alice@example.com"
+                identity = asyncio.run(auth.exchange_google_code("google-auth-code"))
+        assert identity == auth.VerifiedIdentity("google", "1234", "alice@example.com")
 
     def test_exchange_google_code_rejects_unverified_email(self):
         id_token = _make_google_id_token(email_verified=False)
@@ -1087,8 +1368,8 @@ class TestGatewayJwt(unittest.TestCase):
 
         with patch("auth.httpx.AsyncClient", return_value=mock_client):
             with patch("auth._get_google_jwks_client", return_value=jwks_client):
-                email = asyncio.run(auth.exchange_google_code("google-auth-code"))
-        assert email is None
+                identity = asyncio.run(auth.exchange_google_code("google-auth-code"))
+        assert identity is None
 
     def test_exchange_google_code_rejects_bad_signature(self):
         """A token signed with a different key must be rejected."""
@@ -1097,6 +1378,7 @@ class TestGatewayJwt(unittest.TestCase):
         id_token = jwt.encode(
             {
                 "iss": "https://accounts.google.com",
+                "sub": "1234",
                 "aud": config.GOOGLE_OAUTH_CLIENT_ID,
                 "email": "alice@example.com",
                 "email_verified": True,
@@ -1110,8 +1392,8 @@ class TestGatewayJwt(unittest.TestCase):
 
         with patch("auth.httpx.AsyncClient", return_value=mock_client):
             with patch("auth._get_google_jwks_client", return_value=jwks_client):
-                email = asyncio.run(auth.exchange_google_code("google-auth-code"))
-        assert email is None
+                identity = asyncio.run(auth.exchange_google_code("google-auth-code"))
+        assert identity is None
 
     def test_exchange_google_code_rejects_wrong_audience(self):
         id_token = _make_google_id_token(aud="some-other-client")
@@ -1119,8 +1401,8 @@ class TestGatewayJwt(unittest.TestCase):
 
         with patch("auth.httpx.AsyncClient", return_value=mock_client):
             with patch("auth._get_google_jwks_client", return_value=jwks_client):
-                email = asyncio.run(auth.exchange_google_code("google-auth-code"))
-        assert email is None
+                identity = asyncio.run(auth.exchange_google_code("google-auth-code"))
+        assert identity is None
 
     def test_exchange_google_code_enforces_nonce(self):
         id_token = _make_google_id_token(nonce="expected-nonce")
@@ -1138,7 +1420,7 @@ class TestGatewayJwt(unittest.TestCase):
                         "google-auth-code", expected_nonce="different-nonce"
                     )
                 )
-        assert good == "alice@example.com"
+        assert good.email == "alice@example.com"
         assert bad is None
 
 
@@ -1198,12 +1480,15 @@ class TestShortSigningKeyWarning(unittest.TestCase):
     _TOKEN_SCRIPT = (
         "import main\n"
         "import auth\n"
+        "import config\n"
         "import base64, hashlib, sys\n"
         "verifier = 'test-verifier-that-is-long-enough-for-pkce-requirements'\n"
         "digest = hashlib.sha256(verifier.encode('ascii')).digest()\n"
         "challenge = base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')\n"
-        "code = auth.issue_auth_code('alice@example.com', challenge, 'https://app/cb')\n"
-        "token = auth.exchange_code_for_token(code, verifier, 'https://app/cb')\n"
+        "identity = auth.VerifiedIdentity('google', '1', 'alice@example.com')\n"
+        "code = auth.issue_auth_code(identity, challenge, 'https://app/cb', client_id='c',\n"
+        "                            resource=config.MCP_RESOURCE, scope='mcp:read')\n"
+        "token, _ = auth.exchange_code_for_token(code, verifier, 'https://app/cb', client_id='c')\n"
         "sys.exit(0 if token and auth.validate_token(token) else 4)\n"
     )
     # The same round-trip without main.py, so no filter is installed. It is the
@@ -1380,102 +1665,56 @@ class TestShortSigningKeyWarning(unittest.TestCase):
     def test_short_key_still_signs_and_verifies_tokens(self):
         with patch.object(config, "GW_JWT_SIGNING_KEY", self.SHORT_KEY):
             verifier, challenge = _make_pkce_pair()
-            code = auth.issue_auth_code("alice@example.com", challenge, "https://app/cb")
-            token = auth.exchange_code_for_token(code, verifier, "https://app/cb")
+            code = _issue_code("alice@example.com", challenge, "https://app/cb")
+            token = _exchange(code, verifier, "https://app/cb")
             assert token is not None
             claims = auth.validate_token(token)
             assert claims is not None
-            assert claims["sub"] == "alice@example.com"
+            assert claims["sub"] == "google:sub-alice"
         # The short key itself signed it: it verifies under that key and no other.
         decoded = jwt.decode(
-            token, self.SHORT_KEY, algorithms=["HS256"], audience=config.PUBLIC_BASE_URL
+            token, self.SHORT_KEY, algorithms=["HS256"], audience=config.MCP_RESOURCE
         )
-        assert decoded["sub"] == "alice@example.com"
+        assert decoded["sub"] == "google:sub-alice"
         assert auth.validate_token(token) is None
 
 
-class TestCorsConfiguration(unittest.TestCase):
-    """Tests that CORS credentials are disabled when allow_origins is wildcard."""
+class TestStartupGuards(unittest.TestCase):
+    """Configurations the gateway refuses to start with."""
 
-    def test_wildcard_origins_disables_credentials(self):
-        """When CORS_ALLOWED_ORIGINS is '*', allow_credentials must be False."""
-        with patch.dict(os.environ, {"CORS_ALLOWED_ORIGINS": "*"}):
-            import importlib
-            import config as cfg
-            importlib.reload(cfg)
-            allow_credentials = "*" not in cfg.CORS_ALLOWED_ORIGINS
-        self.assertFalse(allow_credentials)
+    def _import_config(self, **env):
+        base = {k: v for k, v in os.environ.items()
+                if k not in ("GATEWAY_REDIRECT_URIS", "ALLOWED_REDIRECT_ORIGINS",
+                             "CORS_ALLOWED_ORIGINS", "TRUSTED_PROXY_HOPS", "GATEWAY_ALLOW_LOOPBACK")}
+        result = subprocess.run(
+            [sys.executable, "-c", "import config"],
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+            env={**base, **env}, capture_output=True, timeout=60,
+        )
+        return result.returncode
 
-    def test_specific_origins_enables_credentials(self):
-        """When CORS_ALLOWED_ORIGINS lists specific origins, allow_credentials is True."""
-        with patch.dict(os.environ, {"CORS_ALLOWED_ORIGINS": "https://app.example.com,https://other.example.com"}):
-            import importlib
-            import config as cfg
-            importlib.reload(cfg)
-            allow_credentials = "*" not in cfg.CORS_ALLOWED_ORIGINS
-        self.assertTrue(allow_credentials)
-        self.assertEqual(cfg.CORS_ALLOWED_ORIGINS, ["https://app.example.com", "https://other.example.com"])
+    def test_only_an_exact_redirect_list_lets_it_start(self):
+        assert self._import_config() != 0
+        assert self._import_config(ALLOWED_REDIRECT_ORIGINS="https://chatgpt.com") != 0
+        assert self._import_config(GATEWAY_REDIRECT_URIS=CLAUDE_CALLBACK) == 0
 
-    def test_default_cors_origins_is_wildcard(self):
-        """Without CORS_ALLOWED_ORIGINS set, the default is ['*']."""
-        env = {k: v for k, v in os.environ.items() if k != "CORS_ALLOWED_ORIGINS"}
-        with patch.dict(os.environ, env, clear=True):
-            import importlib
-            import config as cfg
-            importlib.reload(cfg)
-        self.assertEqual(cfg.CORS_ALLOWED_ORIGINS, ["*"])
+    def test_loopback_flag_without_a_listed_loopback_uri_refuses_to_start(self):
+        on = {"GATEWAY_ALLOW_LOOPBACK": "true"}
+        assert self._import_config(GATEWAY_REDIRECT_URIS=CLAUDE_CALLBACK, **on) != 0
+        assert self._import_config(
+            GATEWAY_REDIRECT_URIS=CLAUDE_CALLBACK + ",http://localhost/callback", **on) == 0
 
+    def test_wildcard_cors_or_zero_proxy_hops_refuses_to_start(self):
+        ok = {"GATEWAY_REDIRECT_URIS": CLAUDE_CALLBACK}
+        assert self._import_config(**ok, CORS_ALLOWED_ORIGINS="https://app.example.com") == 0
+        assert self._import_config(**ok, CORS_ALLOWED_ORIGINS="https://app.example.com,*") != 0
+        assert self._import_config(**ok, TRUSTED_PROXY_HOPS="0") != 0
 
-class TestRedirectOriginAllowList(unittest.TestCase):
-    """Tests for the ALLOWED_REDIRECT_ORIGINS enforcement at /authorize."""
-
-    def test_disallowed_origin_rejected_when_list_configured(self):
-        _, challenge = _make_pkce_pair()
-        with patch.object(config, "ALLOWED_REDIRECT_ORIGINS", ["https://chatgpt.com"]):
-            resp = client.get(
-                "/authorize",
-                params={
-                    "client_id": "c",
-                    "redirect_uri": "https://evil.example.com/callback",
-                    "state": "s",
-                    "code_challenge": challenge,
-                    "code_challenge_method": "S256",
-                },
-                follow_redirects=False,
-            )
-        assert resp.status_code == 400
-
-    def test_allowed_origin_accepted_when_list_configured(self):
-        _, challenge = _make_pkce_pair()
-        with patch.object(config, "ALLOWED_REDIRECT_ORIGINS", ["https://chatgpt.com"]):
-            resp = client.get(
-                "/authorize",
-                params={
-                    "client_id": "c",
-                    "redirect_uri": "https://chatgpt.com/aip/plugin-abc/oauth/callback",
-                    "state": "s",
-                    "code_challenge": challenge,
-                    "code_challenge_method": "S256",
-                },
-                follow_redirects=False,
-            )
-        assert resp.status_code == 302
-
-    def test_loopback_always_allowed(self):
-        _, challenge = _make_pkce_pair()
-        with patch.object(config, "ALLOWED_REDIRECT_ORIGINS", ["https://chatgpt.com"]):
-            resp = client.get(
-                "/authorize",
-                params={
-                    "client_id": "c",
-                    "redirect_uri": "http://127.0.0.1:8765/callback",
-                    "state": "s",
-                    "code_challenge": challenge,
-                    "code_challenge_method": "S256",
-                },
-                follow_redirects=False,
-            )
-        assert resp.status_code == 302
+    def test_api_key_with_core_assertions_refuses_to_start(self):
+        env = {"GATEWAY_REDIRECT_URIS": CLAUDE_CALLBACK, "GATEWAY_CORE_ASSERTION": "true",
+               "GATEWAY_CORE_AUDIENCE": "https://core.example.com", "GW_SIGNING_KEYS": _SIGNING_KEYS}
+        assert self._import_config(**{**env, "GATEWAY_API_KEY": ""}) == 0
+        assert self._import_config(**{**env, "GATEWAY_API_KEY": "k"}) != 0
 
 
 class TestAllowListRevocation(unittest.TestCase):
@@ -1594,7 +1833,7 @@ class TestRegisterRateLimit(unittest.TestCase):
         headers = {"X-Forwarded-For": "203.0.113.7"}
         body = {"redirect_uris": ["https://a/cb"]}
         # The burst capacity worth of requests succeed...
-        for _ in range(int(main.REGISTER_RATE_CAPACITY)):
+        for _ in range(int(main.RATE_CAPACITY)):
             assert client.post("/register", json=body, headers=headers).status_code == 201
         # ...the next one, before the bucket refills, is throttled.
         assert client.post("/register", json=body, headers=headers).status_code == 429
@@ -1627,6 +1866,24 @@ class TestRegisterRateLimit(unittest.TestCase):
             headers={"X-Forwarded-For": "9.9.9.9, 203.0.113.9"},
         )
         assert resp.status_code == 429
+
+    def test_client_ip_is_the_entry_the_outermost_trusted_proxy_appended(self):
+        import main
+
+        cases = (
+            (1, "203.0.113.9", "203.0.113.9"),
+            (1, "6.6.6.6, 203.0.113.9", "203.0.113.9"),
+            (2, "203.0.113.9, 10.0.0.1", "203.0.113.9"),
+            (2, "6.6.6.6, 7.7.7.7, 203.0.113.9, 10.0.0.1", "203.0.113.9"),
+            (2, "203.0.113.9", "203.0.113.9"),
+            (1, "", "testclient"),
+        )
+        for hops, forwarded, expected in cases:
+            request = MagicMock()
+            request.headers = {"x-forwarded-for": forwarded} if forwarded else {}
+            request.client.host = "testclient"
+            with patch.object(config, "TRUSTED_PROXY_HOPS", hops):
+                assert main._client_ip(request) == expected, (hops, forwarded)
 
     def test_trusted_proxy_hops_selects_entry_from_the_right(self):
         # With two trusted hops the real client is the 2nd-from-right entry, so a
@@ -1666,10 +1923,10 @@ class TestRegisterBucketBounds(unittest.TestCase):
         now = _time.monotonic()
         # Simulate an active many-IP flood: every bucket is fresh (not idle), so
         # idle eviction frees nothing and the hard cap must kick in.
-        for i in range(main._MAX_REGISTER_BUCKETS + 500):
+        for i in range(main._MAX_BUCKETS + 500):
             main._register_buckets[f"ip-{i}"] = (0.0, now)
-        main._prune_register_buckets(now)
-        assert len(main._register_buckets) < main._MAX_REGISTER_BUCKETS
+        main._prune_buckets(main._register_buckets, now)
+        assert len(main._register_buckets) < main._MAX_BUCKETS
         main._register_buckets.clear()
 
     def test_prune_drops_idle_buckets_first(self):
@@ -1678,14 +1935,184 @@ class TestRegisterBucketBounds(unittest.TestCase):
 
         now = _time.monotonic()
         # Fill to the cap with idle entries plus a few fresh ones.
-        for i in range(main._MAX_REGISTER_BUCKETS):
-            main._register_buckets[f"idle-{i}"] = (5.0, now - main._REGISTER_BUCKET_IDLE_TTL - 10)
+        for i in range(main._MAX_BUCKETS):
+            main._register_buckets[f"idle-{i}"] = (5.0, now - main._BUCKET_IDLE_TTL - 10)
         main._register_buckets["fresh"] = (5.0, now)
-        main._prune_register_buckets(now)
+        main._prune_buckets(main._register_buckets, now)
         # The fresh key survives; idle keys are reclaimed.
         assert "fresh" in main._register_buckets
-        assert len(main._register_buckets) < main._MAX_REGISTER_BUCKETS
+        assert len(main._register_buckets) < main._MAX_BUCKETS
         main._register_buckets.clear()
+
+
+class TestDiscovery(unittest.TestCase):
+    """RFC 9728 / RFC 8414 metadata and the 401 challenge that points at it."""
+
+    def test_each_metadata_document_names_its_own_resource(self):
+        cases = {"/.well-known/oauth-protected-resource": config.MCP_RESOURCE,
+                 "/.well-known/oauth-protected-resource/mcp": config.MCP_RESOURCE,
+                 "/.well-known/oauth-protected-resource/mcp/sse": config.MCP_SSE_RESOURCE}
+        for path, resource in cases.items():
+            body = client.get(path).json()
+            assert body["resource"] == resource, path
+            assert body["authorization_servers"] == [config.PUBLIC_BASE_URL], path
+            # Core does not enforce scopes yet (ADR 0017), so none are advertised.
+            assert "scopes_supported" not in body, path
+
+    def test_authorization_server_metadata_advertises_rfc9207(self):
+        body = client.get("/.well-known/oauth-authorization-server").json()
+        assert "scopes_supported" not in body
+        assert body["authorization_response_iss_parameter_supported"] is True
+        assert body["code_challenge_methods_supported"] == ["S256"]
+
+    def test_401_on_each_route_points_to_its_own_resource_metadata(self):
+        import main
+
+        routes = _proxied_routes()
+        assert routes
+        for method, path in routes:
+            resp = client.request(method, path)
+            assert resp.status_code == 401, (method, path)
+            expected = main.MCP_PRM_URL if path == "/mcp" else main.MCP_SSE_PRM_URL
+            challenge = resp.headers["www-authenticate"]
+            assert challenge == f'Bearer resource_metadata="{expected}"', (method, path)
+
+
+class TestResourceBinding(unittest.TestCase):
+    """RFC 8707 resource checks at /token and on proxied routes."""
+
+    def _code(self, resource=None):
+        verifier, challenge = _make_pkce_pair()
+        code = _issue_code("alice@example.com", challenge, "https://a/cb", client_id="c",
+                           resource=resource)
+        return {"grant_type": "authorization_code", "code": code, "code_verifier": verifier,
+                "redirect_uri": "https://a/cb", "client_id": "c"}
+
+    def test_unknown_or_unauthorized_resource_is_invalid_target(self):
+        body = self._code()
+        for resource in ("https://elsewhere.example.com/mcp", config.MCP_SSE_RESOURCE):
+            resp = client.post("/token", data={**body, "resource": resource})
+            assert resp.json() == {"error": "invalid_target"}, resource
+        assert client.post("/token", data={**body, "resource": config.MCP_RESOURCE}).status_code == 200
+
+    def test_client_id_mismatch_is_invalid_grant_and_keeps_the_code(self):
+        body = self._code()
+        assert client.post("/token", data={**body, "client_id": "other"}).json() == {
+            "error": "invalid_grant"}
+        assert client.post("/token", data=body).status_code == 200
+
+    def test_token_for_either_resource_works_on_both_route_families(self):
+        for resource in config.MCP_RESOURCES:
+            token = client.post("/token", data=self._code(resource)).json()["access_token"]
+            with patch.multiple("proxy", proxy_sse=AsyncMock(return_value=MagicMock(status_code=200)),
+                                proxy_streamable_http=AsyncMock(return_value=MagicMock(status_code=200))):
+                for path in ("/mcp", "/mcp/sse"):
+                    resp = client.get(path, headers={"Authorization": f"Bearer {token}"})
+                    assert resp.status_code == 200, (resource, path)
+
+    def test_token_issued_before_resource_binding_still_validates(self):
+        now = int(time.time())
+        legacy = jwt.encode({"sub": "alice@example.com", "aud": config.PUBLIC_BASE_URL,
+                             "iat": now, "exp": now + 60},
+                            config.GW_JWT_SIGNING_KEY, algorithm=config.JWT_ALGORITHM)
+        assert auth.validate_token(legacy)["sub"] == "alice@example.com"
+
+
+class TestRegistrationRedirectUris(unittest.TestCase):
+    def setUp(self):
+        import main
+
+        main.dcr_clients.clear()
+        main._register_buckets.clear()
+
+    def test_unlisted_redirect_or_confidential_client_is_refused_at_registration(self):
+        import main
+
+        for body in ({"redirect_uris": ["https://a/cb", "https://evil.example.com/cb"]},
+                     {"redirect_uris": ["https://a/cb"], "token_endpoint_auth_method": "client_secret_basic"}):
+            assert client.post("/register", json=body).status_code == 400, body
+        assert main.dcr_clients == {}
+
+
+class TestCoreAssertion(unittest.TestCase):
+    """X-CommunityOverview-Gateway-Assertion carries the token's user to the core."""
+
+    HEADER = "x-communityoverview-gateway-assertion"
+
+    def setUp(self):
+        keys = config._load_signing_keys(_SIGNING_KEYS)
+        self._patches = [patch.object(config, "GATEWAY_CORE_ASSERTION", True),
+                         patch.object(config, "GW_SIGNING_KEYS", keys),
+                         patch.object(config, "GATEWAY_CORE_AUDIENCE", "https://core.example.com")]
+        for p in self._patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+
+    def _forwarded_headers(self, authorization):
+        import httpx2 as httpx
+        import proxy as proxy_module
+
+        upstream_post = AsyncMock(return_value=httpx.Response(200, json={}))
+        with patch.object(proxy_module._client, "post", new=upstream_post), \
+             patch.object(config, "GATEWAY_API_KEY", "static-test-api-key"):
+            resp = client.post("/messages", content=b"{}", headers={
+                "Authorization": authorization, self.HEADER: "forged"})
+        return resp, upstream_post.await_args.kwargs["headers"] if upstream_post.await_args else None
+
+    def _user_token(self):
+        verifier, challenge = _make_pkce_pair()
+        code = _issue_code("alice@example.com", challenge, "https://a/cb", scope="mcp:read")
+        return _exchange(code, verifier, "https://a/cb")
+
+    def test_user_request_carries_a_verifiable_assertion_and_never_the_forged_one(self):
+        resp, headers = self._forwarded_headers(f"Bearer {self._user_token()}")
+        assert resp.status_code == 200
+        assertion = headers[self.HEADER]
+        header = jwt.get_unverified_header(assertion)
+        assert (header["typ"], header["kid"], header["alg"]) == ("co-gw+jwt", "active", "ES256")
+        assert client.get("/.well-known/jwks.json").status_code == 404  # built with assertions off
+        served = TestClient(_load_gateway_app(ARD_DISCOVERY_PASSTHROUGH=False))  # built with them on
+        published = {k["kid"]: k for k in served.get("/.well-known/jwks.json").json()["keys"]}
+        assert set(published) == {"active", "retiring"}
+        assert all("d" not in k for k in published.values())
+        claims = jwt.decode(assertion, jwt.PyJWK(published["active"]).key, algorithms=["ES256"],
+                            audience="https://core.example.com", issuer=config.PUBLIC_BASE_URL)
+        assert (claims["sub"], claims["email"], claims["idp"], claims["scope"]) == (
+            "google:sub-alice", "alice@example.com", "google", "mcp:read")
+        assert claims["exp"] - claims["iat"] == config.CORE_ASSERTION_TTL_SECONDS
+
+    def test_api_key_request_is_forwarded_without_an_assertion(self):
+        resp, headers = self._forwarded_headers("Bearer static-test-api-key")
+        assert resp.status_code == 200
+        assert self.HEADER not in {k.lower() for k in headers}
+
+    def test_token_without_a_provider_identity_must_reauthorize(self):
+        now = int(time.time())
+        legacy = jwt.encode({"sub": "alice@example.com", "aud": config.PUBLIC_BASE_URL,
+                             "iat": now, "exp": now + 60},
+                            config.GW_JWT_SIGNING_KEY, algorithm=config.JWT_ALGORITHM)
+        resp, headers = self._forwarded_headers(f"Bearer {legacy}")
+        assert resp.status_code == 401
+        assert headers is None
+
+    def test_forged_header_is_dropped_with_assertions_off(self):
+        with patch.object(config, "GATEWAY_CORE_ASSERTION", False):
+            resp, headers = self._forwarded_headers(f"Bearer {self._user_token()}")
+        assert resp.status_code == 200
+        assert self.HEADER not in {k.lower() for k in headers}
+
+    def test_malformed_signing_keys_are_refused(self):
+        bad = ([], [_private_jwk("a")] * 3, [{**_private_jwk("a"), "crv": "P-384"}],
+               [{k: v for k, v in _private_jwk("a").items() if k != "d"}],
+               [_private_jwk("same"), _private_jwk("same")])
+        for keys in bad:
+            with self.assertRaises(RuntimeError):
+                config._load_signing_keys(json.dumps(keys))
+        with self.assertRaises(RuntimeError):
+            config._load_signing_keys("not json")
 
 
 if __name__ == "__main__":

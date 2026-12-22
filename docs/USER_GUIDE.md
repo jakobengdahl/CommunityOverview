@@ -56,13 +56,41 @@ The application is divided into four main areas:
 | **Top bar** | Search, session menu (☰), and session ID for connecting external AI clients |
 | **Chat panel** | Conversational AI assistant (right side, collapsible via the → arrow) |
 
+**Getting started guide.** The first time you open the app on an empty canvas, a
+short card explains what the graph is, how to start (search, or ask the assistant),
+that **+** on a card shows its neighbours, and that a session is your own view that
+saves automatically and can be shared by link. Choose **Got it** or **×** to close
+it; your browser remembers that. Reopen it any time from **Getting started** in the
+session menu (☰). An installation can turn the guide off (see
+[PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
+
+**Continue where you left off.** When you open the app without a session link and
+this browser has used sessions before, it still starts a new, empty session, but a
+small card lists your most recent sessions (by name, or by ID if unnamed) with when
+each was last opened. Each session is listed once, and only sessions that still
+hold content are offered. Click one to open it, or choose **Start new** (or press
+**Esc**) to close the card and keep the new session. With the keyboard, the card
+takes focus when it appears: **↓** / **↑** (or **Tab**) move between its entries
+and **Start new**, and **Enter** picks one. Nothing opens by itself. The card disappears once
+you open a session or put something on the canvas, and it replaces the Getting
+started guide for returning visitors (the guide can still be opened from the menu).
+
+**Powered by CommunityOverview.** The bottom of the session menu (☰) links to the
+open-source project the app is built on, with the app version, so you can run your
+own instance. The link opens in a new tab. An installation can hide it
+(`presentation.powered_by_link`).
+
 ---
 
 ## 2. Working with the graph
 
 ### 2.1 Creating nodes
 
-Click a node type icon in the left toolbar to open the creation dialog.
+Click a node type icon in the left toolbar (headed **Add to graph**) to open the
+creation dialog. Hovering or tabbing to an icon shows its name, such as
+**Create Actor**; in the mobile **Create** panel the name is shown next to the icon. The
+**Add annotation** toolbox at the bottom is different: it adds notes, shapes and
+drawings to your view only, not nodes to the graph.
 
 ![Toolbar with node type icons](images/toolbar.png)
 *The left toolbar. Each icon represents a node type defined by the active profile. Domain types are listed first; system types (Agent, EventSubscription, Skill, etc.) appear below a divider.*
@@ -72,6 +100,15 @@ Fill in the node fields and click **Save**. The node appears in the canvas immed
 **Subtypes** — most node types support an optional subtype tag (e.g. "Government agency"
 for an Actor, or "Research project" for an Initiative). The field autocompletes based on
 subtypes already in the graph, helping maintain consistent terminology across the team.
+
+**Conventions hints** — above the form, the dialog first lists any rules the profile
+defines for the type (preferred relationships, naming, quality, things to avoid), then
+up to four short hints drawn
+from how the graph you can see already uses the type: relationships most nodes of
+the type have (with their share), the most used existing subtypes, and a common naming
+pattern with an example (such as "ACRONYM - Name"); at most six lines in all. A
+profile rule about naming or relationships replaces the matching hint. They are
+suggestions only; a type with no rules and too little data shows none.
 
 ![Create node dialog](images/create-node.png)
 *The node creation dialog. Fields shown depend on the node type and active profile.*
@@ -109,7 +146,15 @@ node. A dialog lets you select the relationship type.
 ![Edge creation](images/create-edge.png)
 *Hover over a node to reveal the connection handle (small circle), then drag to the target node to create an edge.*
 
-**Edge appearance:** Right-click an edge → **Edit** to open the connection dialog.
+**Edge labels:** Each edge shows its label along the line, or its relationship type when
+it has no label. Labels are small and faded so nodes stay in front; hovering or selecting
+the edge shows its label in full, and labels are hidden when you zoom far out. A label too
+long for the gap between two close cards is hidden too, rather than showing a cut-off
+fragment; hover or select the edge to read it.
+
+**Editing an edge:** Double-click an edge, or right-click it → **Edit**, to open the
+connection dialog. Changing the type or label there updates the same edge: it keeps its
+id and its **History** tab. In a staged session the change is staged like any other edit.
 Besides the relationship type and label, the **Appearance** section
 lets you control how the edge is drawn on the canvas:
 
@@ -177,12 +222,46 @@ Right-clicking a node opens the context menu:
 - **View change history** — open the node's detail dialog straight to its **History** tab,
   showing the read-only change log for that node (see [5.2](#52-recent-activity-audit-log)).
   When the deployment retains no history for the node, the tab shows a "no history" message.
+- **Copy link to this card** — copy a link to the current session that also opens this card
+  (see [section 5](#5-session-menu-and-settings)); the node's detail dialog has the same button
 - **Custom actions** — schema-defined items per node type, e.g. "Open in SSPCloud" that
   substitutes a field value into a URL and opens it in a new tab
 - **Delete** — remove the node permanently (shown in red, requires confirmation)
 
-Newly added nodes (for example from **Expand**) are placed next to the node you expanded
-from, rather than stacking at the top-left corner.
+Newly added nodes are placed in rings around where they belong, in free space and never on
+top of another node, and nodes already on the canvas stay where they are:
+
+- **Expand (+)** — around the node you expanded, growing toward its open side.
+- **The assistant** — around the selected node, if any; otherwise around the nodes the new
+  ones connect to; otherwise in the middle of the visible canvas. When the assistant lays the
+  new nodes out itself, they keep its arrangement, shifted together (and then one by one) just
+  far enough that none covers another node.
+- **Search** — in the middle of the visible canvas.
+
+The view then moves as little as it can so the new nodes and the node they were placed
+around are visible beside the toolbar and chat panel: it keeps your zoom when they fit,
+otherwise pans first and zooms out only as far as needed — never so far that card text
+becomes unreadable. If not all of them fit at that zoom, it shows the node you expanded
+and the new nodes nearest to it, and a small **N more off-screen — Fit** hint at the
+bottom of the canvas; **Fit** zooms out to show all of them. The new nodes pulse briefly
+so even a single one is easy to spot. The same holds for the first nodes added to an empty canvas, for
+example by the assistant: only opening a session frames all of its content.
+
+A card's name shows at most three lines; rest the pointer on the card for its full name
+and details. That tooltip opens after a short pause, never while new nodes are being
+shown, and on the side of the card with free space so it does not cover its neighbours.
+
+When **Expand** (or a card's **+** button) would add more than 15 new cards, a small
+dialog asks first: **Add all**, **Add the first 15** (in the order the graph returns
+them), or tick one or more relationship types — each listed with how many cards it
+reaches — and add only those. Cancel adds nothing. An installation can change the
+number with `presentation.expand_neighbour_threshold` ([PROFILES.md](PROFILES.md)).
+
+**Fit view** (the frame button among the zoom controls), opening the canvas and
+switching or reopening a session all frame the cards in the part of the canvas the
+toolbar and the chat panel leave visible (the chat panel counts only while it is open),
+and never zoom in past natural size, so a session with a single card shows it at
+normal size rather than filling the screen.
 
 ![Context menu](images/context-menu.png)
 *Context menu on a ProductionSolution node. "Open in SSPCloud" is a custom action defined in the schema's `context_menu` configuration.*
@@ -583,7 +662,11 @@ copying the box alone would not be a real duplicate.
 Right-click a node, or any annotation except a group box, and its menu provides the usual
 controls.
 
-The header shows the graph name and session controls. Recent nodes appear under the
+The header shows the session's name once it has one (otherwise the graph name), the
+session ID and session controls; a long name is shortened, and hovering shows it in
+full. Click the name (its tooltip adds "click to rename") to rename the session; the header updates straight
+away. The **Share** button beside the session ID copies a link to the session that you can
+share; "Link copied" confirms it. When the header is narrow, Share shows only its link icon. Recent nodes appear under the
 clock button when there is navigation history; choose a node to return to it. A staged
 session has an amber header and a pending-change count: select the count to review
 changes. Where staged sessions are available, the pencil button in a direct session
@@ -709,6 +792,16 @@ federation is enabled).
 **Tips:**
 - Searches are fuzzy — partial words and approximate spellings are matched.
 - Results show the node type alongside the name.
+- Press **Enter** to add the highlighted result (the first one by default) to the
+  canvas; pressed while you are still typing, it searches at once and takes the
+  first result.
+- When nothing matches, or no result has every word of your term in its name,
+  aliases or type (for example only a description mentions it, or the results are
+  only related in meaning), the list says *No close matches* above any results.
+  Case and accents do not matter, so *skane* matches *Skåne*. No result is
+  highlighted then, so Enter does not pick one for you: use the arrow keys or
+  click to choose one, try a broader term, or ask the assistant. If the search
+  itself fails, the list says so instead.
 - Any node can carry **aliases / synonyms** (set them in the node editor). A node
   is found by its aliases too, so an abbreviation or alternate spelling still
   surfaces it — an alias match ranks just below a match on the node's real name.
@@ -734,7 +827,8 @@ Type any question in natural language. The assistant has full access to the grap
 
 While a request runs, an animation and progress list show each LLM round and
 each tool starting and finishing, including its name. The final answer appears
-when the chat finishes. If the provider supplies separate reasoning, a collapsed
+when the chat finishes, and the list folds into a collapsed **Steps (n)** line
+under it; click it to see the steps again. If the provider supplies separate reasoning, a collapsed
 **Reasoning** dropdown appears for that round; click it to read the text. Each
 round is limited to 12,000 characters. Reasoning stays in memory for the open
 chat and is never included in later prompts or saved to graph/session history.
@@ -760,7 +854,28 @@ card says the confirmation is no longer valid, send the request again. The
 without this restriction; earlier messages and file text are no longer sent. The same applies in
 collection kiosks, where a new conversation starts each time the kiosk is opened.
 
+The conversation survives reloading the page in the same browser tab: the last
+50 messages (fewer if they are very long) come back for the session you are in,
+and you can carry on where you left off. It is kept only for that tab and is
+gone when the tab is closed, so other people using the same browser never see
+it. A confirmation card whose time ran out while the page reloaded, or that
+the server no longer holds (for example after a restart), shows as expired
+instead of offering **Confirm and run**; ask the assistant again.
+**New conversation** also forgets the kept conversation.
+
 ![Pending action card in the chat](images/chat-pending-action.png)
+
+#### How the assistant changes your view
+
+Answering a question does not by itself change what you see: the assistant
+puts nodes in the view when you ask to see, show or add them, or agree when it
+offers. It adds a focused selection of the most relevant nodes, says what it
+left out and offers to add more; ask for "all" to get everything.
+
+Clearing or replacing everything in a view that has content never happens
+directly. The assistant's request appears as a card titled **Replace everything
+in the view?**; only **Confirm and run** on that card changes the view, and
+**Dismiss** leaves it as it is. This applies with and without sign-in.
 
 The assistant responds in whatever language you write in — switch mid-conversation freely.
 
@@ -769,31 +884,61 @@ rendered properly.
 
 #### Suggestions and commands in the chat input
 
-The chat input also suggests things as you type. Type **@** to insert a reference: after **@** and two more characters it lists
+The chat input also suggests things as you type. Type **@** to mention something: after **@** and two more characters it lists
 matching nodes, node types and templates above the input, and the name may contain spaces (`@labour force`). An
 **@** inside a word, as in an e-mail address, does not trigger suggestions.
-Start with **/** to list commands instead, such as creating a node, saving a view or the session actions
-(**/** alone lists them all). Commands are only offered after **/**, so ordinary
-text never runs one.
+Start with **/** to list commands instead, such as creating a node, saving a view or the session actions.
+**/** alone lists them all, grouped (Find, Create, Session, View and settings,
+Annotate, …) with a one-line description each; a command name that matches
+nothing shows **No matching command**. Commands are only offered after **/**, so ordinary
+text never runs one. Type **/find** and a name (in Swedish also **/hitta**) to
+find a node and put it on the canvas without the search bar; **/find type:Actor**
+and optional text lists nodes of that type only.
 
-- **↓** / **↑** choose a suggestion; **Tab** accepts the first one; **Enter**
-  accepts the chosen one; **Esc** closes the list and keeps your text. On a
-  touch screen, tap a row.
-- A node replaces the **@** and what you typed after it with a reference such
-  as `[Labour Force Survey](node:…)`, which the assistant can look up; a node
-  type is inserted as its name. A template inserts a reference containing its ID.
-  These selections do not send the message or create anything.
+**Ctrl+K** (**⌘K** on a Mac) moves the cursor to the chat input from
+anywhere. With **Command box only** on, **/** when you are not typing in a
+field does the same (otherwise it opens the search bar), and the input has the
+cursor when the app opens.
+
+The list highlights its first suggestion, as the search bar does (and, like it,
+highlights nothing when **/find** has only weak matches), and the keys work the
+same way:
+
+- **↓** / **↑** move the highlight, stopping at the ends. **Enter** (or **Send**)
+  takes the highlighted suggestion; **Tab** writes it into the input without
+  running it, so you can check or edit it and then press **Enter**. **Esc**
+  closes the list and keeps your text; with no list open, **Esc** clears the
+  text, and pressing it again leaves the input. The keys for the highlighted
+  suggestion are shown at the bottom of the list, and each node row shows the
+  node's type (Actor, Initiative, …).
 - A command opens the same dialog or action as its button elsewhere, including
-  any confirmation. If it cannot run, your text is kept.
-- With no suggestion chosen, **Enter** and **Send** send your text as a chat
-  message exactly as typed, even when it starts with **/**. **Shift+Enter**
-  adds a new line.
+  any confirmation. If it cannot run, your text is kept. When a dialog opened
+  this way closes (Settings, Create node and the other create dialogs), the
+  cursor returns to the input.
+- A node found with **@** is inserted with **Enter** (or a tap) as a mention: the
+  input shows it as a highlighted **@Labour Force Survey** in place of the **@**
+  and what you typed after it, and the assistant receives a reference it can
+  look up. **Ctrl+Enter** (**⌘+Enter** on a Mac) instead adds the node to the
+  canvas and removes what you typed to find it.
+- A node found with **/find** is added to the canvas with **Enter**, as from the
+  search bar; **Shift+Enter** inserts it as a mention instead.
+- **Enter** on a node type (for example **@act** → **Actor**) lists the nodes of
+  that type in place (`@Actor:`); type more to narrow the list, then pick one.
+  **Tab** on a node type inserts its name, and a template is inserted as a
+  mention. These selections do not send the message or create anything.
+- With no suggestion list open, **Enter** and **Send** send your text as a chat
+  message exactly as typed, even when it starts with **/**; press **Esc** first
+  to send text that has suggestions open. **/find** text is never sent as a
+  message. **Shift+Enter** adds a new line.
 
 Collection kiosks have no suggestions or commands.
 
 With **Settings → Command box only** switched on (see [Settings dialog](#settings-dialog)),
 the chat input is the one place to search and create: a short hint above it
-explains **@** and **/** the first time, until you close it.
+explains **@** and **/** the first time. Once you close it, it shrinks to a
+**Command box tips** link that shows it again. To switch the mode off by
+keyboard, run **/Toggle command box only**; in Settings the switch also toggles
+with **Space**.
 
 ![Command suggestions above the chat input](images/chat-command-box.png)
 
@@ -884,12 +1029,22 @@ The assistant can also **organise the view** for you:
 
 > *"Add the initiatives about open data and organise the view into a clear overview."*
 
-It puts the relevant nodes in the view, moves them into rows, columns or clusters (for
-example by theme or process step), draws a titled group box around each cluster and
-can add a sticky note explaining the structure. Everyone with the session open sees the
-nodes move. Positions, group boxes and notes are part of the session, not the graph,
+It puts the relevant nodes in the view and groups them by how they connect, so each node
+sits next to the nodes it relates to. It groups nodes by type, status or theme, and draws group
+boxes or notes, only when you ask for that. When it adds nodes that have no connection to
+the ones in the view, it says so. Everyone with the session open sees the nodes move. The assistant moves nodes that were already in the view only when you ask it to
+organise or rearrange the view; when it just adds nodes, the existing ones stay where they
+are. Positions, group boxes and notes are part of the session, not the graph,
 and you can move or remove them afterwards like any you made yourself. Unlike marks,
 they stay when you refresh the page.
+
+A reply that moved nodes or created, changed or deleted a group box or note has
+a small **Undo** link under it. It reverts that reply's changes, and only
+those, through the same session undo as the activity panel: everyone with the
+session open sees them reverted. If you or someone else has changed the same
+item since, the link is disabled with the reason instead of overwriting that
+later change. Nodes the assistant added stay in the view; any it placed that
+had no position before go back to the view's origin.
 
 ### 4.6 Document upload
 
@@ -950,11 +1105,19 @@ Copy insertion into a staged session is not yet supported: it returns
 `staged_target_not_supported` (HTTP 409) without making changes. Reference
 insertion remains available in staged sessions.
 
-The session menu includes **Fullscreen canvas**, which hides application chrome
-while preserving the current canvas, selection, assistant, and drawer state.
-Use the subtle return button or Escape to leave it. The shortcut is
-Ctrl+Shift+F on Windows/Linux and Cmd+Shift+F on macOS. If browser fullscreen is
-unavailable or denied, the same action automatically uses an in-app focus mode.
+**Presentation mode** shows the current view cleanly in a meeting. Start it from
+the easel button in the header, from **Presentation mode** in the session menu,
+or with Ctrl+Shift+F on Windows/Linux and Cmd+Shift+F on macOS. It hides the
+assistant, toolbar, search, header and annotation tools, shows the session name
+(or the graph name for an unnamed session) as a title, and fits the view to the
+screen. The canvas is read-only while presenting: you can pan, zoom, select and
+use a node's **+** button to show related nodes, but nodes cannot be moved,
+connected, edited or deleted, annotations cannot be changed, and right-click
+menus (including touch and pen long-press menus) are off. Leave with the return
+button in the corner or Escape; pressing Escape twice to leave does not clear the
+board. Leaving returns the canvas to the pan and zoom you had before presenting,
+and the selection, assistant and drawer are as you left them. If browser fullscreen is unavailable or denied,
+presentation mode runs inside the browser window instead.
 
 Use **Create a copy** in a session's context menu to open a separate copy of
 the whole session, named “Copy of <name>” (“Kopia av <name>” in Swedish). The
@@ -994,8 +1157,9 @@ AI apps:
 |------|--------|
 | **Start new session** | Saves the current session automatically and opens a fresh, empty one |
 | **Search previous sessions** | Filters the recent-session list by name or ID |
+| **Getting started** | Reopens the first-run guide (shown only when the installation has it on) |
 | **Connect to session (via ID)** | Joins an existing session by entering its ID (format `1234-5678-9012-3456`) |
-| **Recent sessions** | The most recently used sessions — shown by name if you have named them, otherwise by ID. Click one to load it; the current session is saved automatically first. Hover a row and open the **⋮** menu for per-session actions: **Name session**, **Create a copy** (opens a separate copy of the session), **Copy link** (copies the shareable `?session=…` URL to the clipboard), **Copy pulse-trigger URL** (on the session you are currently in — see [8.4](#84-external-pulse-triggers)), and **Delete session**. |
+| **Recent sessions** | The most recently used sessions that have content — shown by name if you have named them, otherwise by ID. A new session appears here once something is put on its canvas. Click one to load it; the current session is saved automatically first. Hover a row and open the **⋮** menu for per-session actions: **Name session**, **Create a copy** (opens a separate copy of the session), **Copy link** (copies the shareable `?session=…` URL to the clipboard — the installation's public address when one is configured, otherwise the address you opened the app at), **Copy pulse-trigger URL** (on the session you are currently in — see [8.4](#84-external-pulse-triggers)), and **Delete session**. |
 | **Recent activity** | Opens the activity panel — this session's annotation/canvas activity with undo, plus a read-only audit log of graph changes (see [5.2](#52-recent-activity-audit-log)) |
 | **Lock / Unlock visualization** | Guards the current board against accidental clearing. While locked, **Esc × 2** does nothing at all, and the top-bar **clear** button asks for an emphatic confirmation warning that everything on the board will be removed. The setting is remembered in your browser. |
 | **Settings** | Opens the Settings dialog (see below) |
@@ -1008,10 +1172,19 @@ of recently visited sessions stays local to your browser; only the session
 *content* lives on the server. The canvas is saved automatically while you work
 and restored when you return to a session.
 
-Switching sessions starts a fresh graph-assistant conversation: the chat history
-and any active skills or experts from the previous session are cleared, and any
-selected or opened node is reset, so nothing from one session carries over into
-another.
+To point someone at one card, use **Copy link to this card** in the node's context
+menu or detail dialog. The link is the session link plus the card
+(`?session=1234-5678-9012-3456&node=<id>`). Opening it loads the session, adds the
+card to the view if it is not already there, selects and centres it, and opens its
+detail dialog. A link with only `?node=<id>` does the same in a fresh session. If the
+card does not exist, or you do not have access to it, a short "Card not found" notice
+appears instead and the canvas is left as it was.
+
+Switching sessions leaves the previous session's graph-assistant conversation
+behind: the chat shows the new session's own conversation from earlier in this
+tab, or a fresh one, any active skills or experts from the previous session are
+cleared, and any selected or opened node is reset, so nothing from one session
+carries over into another.
 
 Deleting a session removes its content for everyone. If you delete the session
 you are currently in, a fresh empty session is created and you are switched into
@@ -1020,6 +1193,15 @@ session you are in. Either way the new session starts clean in exactly the way
 described above — no chat history, experts, or open node from the deleted session
 follow you into it. When other people are connected to a session you delete, the
 confirmation warns you how many are currently in it.
+
+Every new session is saved on the server as soon as it is created, so its link
+works and the assistant can arrange, group, title and remove cards in it from the
+first message. A session that never held anything (no cards, annotations or
+staged changes) is deleted automatically once nobody has opened it for 24 hours;
+opening it through its link or from the session list restarts that clock. A
+session that has ever held content is never deleted automatically, even after
+you empty it. The installation can change the 24 hours
+(`SESSION_EMPTY_RETENTION_HOURS`).
 
 ### 5.1 Collaborating in a session
 
@@ -1192,7 +1374,9 @@ a layer change, distinct from locking or unlocking it.
 
 - **Undo** appears only on *your own* most recent undoable action — you can
   never undo someone else's change. The same action is also available as
-  **Undo my last action** above the list.
+  **Undo my last action** above the list. The one exception is the AI
+  assistant's changes (marked *via MCP*): the **Undo** link on the assistant's
+  chat reply reverts them.
 - If the item you are trying to undo has changed since (someone else edited it,
   or you did something else to it first), undo fails with a clear conflict
   message instead of silently overwriting that later change.
@@ -1265,7 +1449,7 @@ change the schema — editing the metamodel is not part of the open-source core.
 | **Show node preview popup** | Toggle the hover info popup that previews a node's details. Turn it off if the popup gets in the way. |
 | **Edge intensity** | A slider setting the baseline visibility for every connection in this session. Dimmed connections (see [2.4](#24-right-click-context-menu)) always render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
 | **Assistant panel open** | Toggle the chat panel between expanded and collapsed. Your choice is remembered in the browser and used every time you return, overriding this deployment's configured startup default. Click **Reset to default** underneath to forget your choice and go back to that default. |
-| **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option says so and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
+| **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option explains that the setting is saved per signed-in user and that an administrator can enable sign-in, and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
 
 #### Your presence
 
@@ -1326,11 +1510,34 @@ session appear for you as they happen.
 ![Staged session bar and markers](images/staged-session.png)
 *A staged session: the pending count and a node changed in the session.*
 
-**Reviewing.** Select the staged session chip to open the list of staged changes. For each
-one it shows what kind of change it is, its status, and per field the value
-**Before** (when it was first staged), in **This session**, and in the **Graph
-now** — so you can see when someone changed the same thing in the graph
-meanwhile. The status tells you whether it can go in as it is:
+**Changes waiting in other sessions.** Anyone who has a staged session's link —
+who created it, opened the link or visited it before — can see that changes wait
+in it and merge them; there is no list of other people's sessions. Under
+**Recent sessions** in the session menu, and in the *Continue where you left
+off* card, a session holding staged changes carries a small amber
+**Staged · N** badge with the number waiting. Opening such a session from a link,
+the recents or **Connect to session (via ID)** shows the staged chip and a short notice,
+*This session has N staged changes waiting to be merged*, with **Review** to
+open the review. An installation may restrict who sees or may merge staged
+changes; a session you may not review shows no badge or notice.
+
+![Staged badge in recent sessions](images/staged-session-recents.png)
+*A recent session with staged changes waiting to be merged.*
+
+**Reviewing.** Select the staged session chip to open the list of staged changes. A
+summary line at the top counts them, for example *2 new cards, 5 new connections,
+1 changed card; nothing needs a decision*. The changes are grouped under **New cards**, **New
+connections**, **Changed cards**, **Changed connections** and **Removed**. A card
+is shown by its name and type, and a connection as *Source — relationship →
+Target*, using names from the session and the graph. If a name cannot be found,
+the id is shown instead; a connection whose ends cannot be found shows *?* for
+them, followed by the connection's id. For a changed card, each changed field shows **Before**
+and **After**. If the graph changed the same field since, it also shows **Graph
+now**. Long values are cut short; select **Show more** to read all of the value.
+**Show technical details** shows the full table instead: every field's value
+**Before** (when it was first staged), in **This session** and in the **Graph
+now**, with what each change depends on and who staged it. Each change has a
+status that tells you whether it can be merged as it is:
 
 | Status | Meaning |
 |---|---|
@@ -1426,7 +1633,7 @@ Four cases are handled explicitly:
 | "&lt;Graph&gt; cannot be reached right now" | The graph is unknown, offline, disabled, or has no usable address for its interface |
 | "This node is already in the current graph" | The node is local, so there is nowhere to travel to |
 
-Arriving from a teleport, the app focuses the node named in the link, tells you which
+Arriving from a teleport, the app opens the node named in the link as a card link does (see [section 5](#5-session-menu-and-settings)), tells you which
 graph you came from, and — when the link carries search text — puts it back in the search
 box.
 
@@ -1471,7 +1678,7 @@ interface.
 | `search_graph` | Search nodes by query string |
 | `get_node_details` | Get full details for a specific node |
 | `get_related_nodes` | Get nodes connected to a given node |
-| `find_similar_nodes` | Find nodes with similar names/descriptions |
+| `find_similar_nodes` | Find nodes with similar names/descriptions; a node whose name or alias matches exactly comes first |
 | `add_nodes` | Add new nodes and edges |
 | `create_agent` | Create an enabled Agent with its internal subscription |
 | `create_event_subscription` | Create a subscription for a public HTTP(S) webhook |
@@ -1480,7 +1687,7 @@ interface.
 | `create_collection_response` | Store answers linked to a collection by ID |
 | `update_node` | Update node properties |
 | `delete_nodes` | Delete nodes by ID |
-| `describe_graph` | Describe visible graph content and relationship patterns |
+| `describe_graph` | Describe visible graph content and relationship patterns, plus the coverage description when one is configured |
 | `get_graph_stats` | Get summary statistics about the graph |
 | `preview_graph_merge` | Preview what merging a small graph document into the graph would add, overwrite, skip or reject — writes nothing (see [DATA_MANAGEMENT.md](DATA_MANAGEMENT.md#previewing-a-merge-import)) |
 | `save_session_view` | Save a session at a specified revision and return its link |
@@ -1698,6 +1905,7 @@ leaving you in it without the controls to get out.
 | **Ctrl+Shift+Z** / **Cmd+Shift+Z** / **Ctrl+Y** | Redo your most recently undone canvas action |
 | **Space + drag** | Pan the canvas |
 | **Scroll wheel** | Zoom in/out |
+| **Ctrl+Shift+F** / **Cmd+Shift+F** | Start or leave presentation mode (Escape also leaves it) |
 
 ---
 

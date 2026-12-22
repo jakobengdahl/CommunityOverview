@@ -4,12 +4,9 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 from functools import partial
 from typing import Dict, List, Literal, Optional
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 from pydantic import (
-    BaseModel,
-    ConfigDict,
     Field,
     JsonValue,
     ValidationError,
@@ -19,18 +16,18 @@ from pydantic import (
 
 from backend.config import agent_modes
 from backend.core import layer_store
-from backend.core.events.delivery import is_safe_url
 from backend.runtime import session_context
 from backend.runtime.authorization import GRAPH_ACTION_MUTATE, GRAPH_OPERATION_STAGE
 
 from . import access
 from .staging import refusal_result
-
-
-class CreateInput(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid", str_strip_whitespace=True, strict=True, allow_inf_nan=False
-    )
+from backend.core.system_node_rules import (
+    CreateInput,
+    FiltersInput,
+    NodePermissions,
+    public_webhook_error,
+    server_written,
+)
 
 
 class NamedInput(CreateInput):
@@ -39,31 +36,6 @@ class NamedInput(CreateInput):
     summary: str = Field(default="", max_length=300)
     tags: List[str] = Field(default_factory=list)
     aliases: List[str] = Field(default_factory=list)
-
-
-class TargetInput(CreateInput):
-    entity_kind: Literal["node", "edge", "schema"] = "node"
-    node_types: List[str] = Field(default_factory=list)
-    relationship_types: List[str] = Field(default_factory=list)
-
-
-class KeywordInput(CreateInput):
-    any: List[str] = Field(default_factory=list)
-
-
-class FederationInput(CreateInput):
-    scope: Literal["local_only", "local_and_federated"] = "local_only"
-    include_graph_ids: List[str] = Field(default_factory=list)
-    max_distance: Optional[int] = Field(default=None, ge=0)
-
-
-class FiltersInput(CreateInput):
-    target: TargetInput = Field(default_factory=TargetInput)
-    operations: List[Literal["create", "update", "delete"]] = Field(
-        default_factory=lambda: ["create", "update", "delete"], min_length=1
-    )
-    keywords: KeywordInput = Field(default_factory=KeywordInput)
-    federation: FederationInput = Field(default_factory=FederationInput)
 
 
 class ExternalAgentInput(CreateInput):
@@ -124,12 +96,6 @@ class SkillInput(NamedInput):
     effort: str = ""
     # Lists the skill in a public ARD manifest; never grants read access.
     discoverable: bool = False
-
-
-class NodePermissions(CreateInput):
-    create: bool = False
-    update: bool = False
-    delete: bool = False
 
 
 class ActiveKnowledgeCollectionInput(NamedInput):
@@ -217,13 +183,9 @@ def _assemble(config, storage, graph_access):
         )
 
     if isinstance(config, EventSubscriptionInput):
-        parsed = urlsplit(config.webhook_url)
-        # Accessing port also validates malformed/out-of-range port values.
-        parsed.port
-        if parsed.username or parsed.password or not is_safe_url(config.webhook_url):
-            raise ValueError(
-                "webhook_url must be a public HTTP(S) URL; use create_agent for internal delivery"
-            )
+        error = public_webhook_error(config.webhook_url)
+        if error:
+            raise ValueError(error)
         node_type = "EventSubscription"
         metadata = {
             "filters": config.filters.model_dump(),
@@ -328,22 +290,24 @@ def _create(
                 nodes, edges, node_id = _assemble(
                     parsed, storage, decision.graph_access
                 )
-                if staging is not None:
-                    result = service.add_nodes(
-                        nodes=nodes,
-                        edges=edges,
-                        expect_absent=True,
-                        expected_session_seq=expected_session_seq,
-                        event_origin=event_origin,
-                    )
-                else:
-                    result = service._add_nodes_resolved(
-                        None,
-                        nodes=nodes,
-                        edges=edges,
-                        expect_absent=True,
-                        event_origin=event_origin,
-                    )
+                # The node was assembled here, response metadata included.
+                with server_written():
+                    if staging is not None:
+                        result = service.add_nodes(
+                            nodes=nodes,
+                            edges=edges,
+                            expect_absent=True,
+                            expected_session_seq=expected_session_seq,
+                            event_origin=event_origin,
+                        )
+                    else:
+                        result = service._add_nodes_resolved(
+                            None,
+                            nodes=nodes,
+                            edges=edges,
+                            expect_absent=True,
+                            event_origin=event_origin,
+                        )
                 if result.get("success"):
                     result["created_node_id"] = node_id
                 return result

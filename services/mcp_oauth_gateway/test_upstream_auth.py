@@ -19,6 +19,7 @@ os.environ.setdefault("GW_JWT_SIGNING_KEY", "test-jwt-key-at-least-32-chars!!")
 os.environ.setdefault("TEST_USERS", "alice@example.com")
 os.environ.setdefault("UPSTREAM_MCP_BASE_URL", "http://localhost:9000")
 os.environ.setdefault("PUBLIC_BASE_URL", "https://gateway.example.com")
+os.environ.setdefault("GATEWAY_REDIRECT_URIS", "https://chatgpt.com/connector_platform_oauth_redirect,https://claude.ai/api/mcp/auth_callback,https://a/cb")
 
 import config
 import proxy
@@ -125,7 +126,7 @@ class UpstreamHeaderTests(unittest.TestCase):
         source = open(os.path.join(os.path.dirname(proxy.__file__), "proxy.py")).read()
         body = source[source.index("async def proxy_sse") : source.index("def _forward_headers")]
         self.assertNotIn("_forward_headers(request)", body)
-        self.assertEqual(body.count("await _upstream_headers(request)"), 4)
+        self.assertEqual(body.count("await _upstream_headers(request)"), 3)
 
 
 if __name__ == "__main__":

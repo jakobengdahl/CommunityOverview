@@ -32,7 +32,13 @@ from backend.config.model_profiles import (
     resolve_profile_reference,
 )
 from backend.llm.language_policy import format_language_policy_for_prompt
-from backend.llm.user_guidance import format_user_guidance
+from backend.llm.user_guidance import (
+    format_arrange_guidance,
+    format_coverage_guidance,
+    format_existing_node_guidance,
+    format_user_guidance,
+    format_view_change_guidance,
+)
 from backend.service.attachment_tools import (
     attachment_graph_dispatch,
     audit_attachment_refusal,
@@ -56,6 +62,8 @@ from backend.runtime.content_logging import (
 )
 from backend.ui.attachment_confirmation import (
     ATTACHMENT_TAINT_PERMITTED_TOOLS,
+    REASON_VIEW_REPLACE,
+    VIEW_CONFIRMATION_REQUIRED,
     pending_actions,
     refusal,
 )
@@ -115,6 +123,29 @@ _VIEW_CONTENT_ACTIONS = frozenset(
     }
 )
 
+
+def _replaces_whole_view(tool_name, tool_input):
+    """Whether a call swaps everything in the view for its result."""
+    return tool_name == "clear_visualization" or (
+        tool_name == "search_graph"
+        and isinstance(tool_input, dict)
+        and tool_input.get("action") == "replace_visualization"
+    )
+
+
+# The node-returning reads; action="none" keeps their result out of the view.
+_ANSWER_ONLY_TOOLS = frozenset({"search_graph", "get_related_nodes"})
+
+
+def _answers_only(tool_name, tool_input):
+    """Whether a read only informs the answer and leaves the view as it is."""
+    return (
+        tool_name in _ANSWER_ONLY_TOOLS
+        and isinstance(tool_input, dict)
+        and tool_input.get("action") == "none"
+    )
+
+
 # The MCP session-layout and annotation tools the assistant uses on the
 # visualization session its chat is attached to. ChatService binds them to that
 # session per request; they are advertised only when bound. Their results
@@ -124,6 +155,8 @@ VIEW_SESSION_READ_TOOLS = frozenset({"get_visualization_layout", "list_annotatio
 VIEW_SESSION_WRITE_TOOLS = frozenset(
     {
         "add_nodes_to_session",
+        "remove_nodes_from_session",
+        "rename_visualization_session",
         "apply_visualization_layout",
         "create_annotation",
         "update_annotation",
@@ -137,6 +170,61 @@ VIEW_SESSION_WRITE_TOOLS = frozenset(
     }
 )
 VIEW_SESSION_TOOLS = VIEW_SESSION_READ_TOOLS | VIEW_SESSION_WRITE_TOOLS
+
+
+def _note_session_adds(
+    turn_session: Dict, tool_name: str, tool_input: Any, tool_result: Any
+) -> None:
+    """Record the cards a completed view tool added to the session this turn,
+    which of them the assistant gave positions, and the revision reached."""
+    if not isinstance(tool_result, dict):
+        return
+    adds = turn_session.setdefault(
+        "adds", {"node_ids": [], "positioned_node_ids": [], "revision": 0}
+    )
+    revision = tool_result.get("revision")
+    if isinstance(revision, int) and not isinstance(revision, bool):
+        adds["revision"] = max(adds["revision"], revision)
+    if tool_name == "add_nodes_to_session":
+        named = tool_result.get("added") or []
+        key = "node_ids"
+    elif tool_name == "apply_visualization_layout" and isinstance(tool_input, dict):
+        kept = set(tool_result.get("kept_in_place") or [])
+        named = [
+            node_id
+            for field in ("positions", "deltas")
+            if isinstance(tool_input.get(field), dict)
+            for node_id in tool_input[field]
+            if node_id not in kept
+        ]
+        key = "positioned_node_ids"
+    else:
+        return
+    adds[key] += [n for n in named if isinstance(n, str) and n not in adds[key]]
+
+
+def _session_adds(turn_session: Dict) -> Dict:
+    """``session_nodes_added`` for the tool result when the turn added cards to
+    the session: the browser that asked places, reveals and pulses them. Also
+    ``session_activity_ids``, the turn's undoable activity records."""
+    out = {}
+    if turn_session.get("activity_ids"):
+        out["session_activity_ids"] = list(turn_session["activity_ids"])
+    adds = turn_session.get("adds")
+    if not adds or not adds["node_ids"]:
+        return out
+    added = set(adds["node_ids"])
+    return {
+        **out,
+        "session_nodes_added": {
+            "node_ids": list(adds["node_ids"]),
+            "positioned_node_ids": [
+                n for n in adds["positioned_node_ids"] if n in added
+            ],
+            "revision": adds["revision"],
+        },
+    }
+
 
 _COLOR_NAMES = {
     "#3B82F6": "blue",
@@ -214,6 +302,12 @@ def _build_system_prompt() -> str:
         relationship_types_section=rel_types_section,
         language_policy_section=language_policy_section,
         user_guidance_section=format_user_guidance(),
+        coverage_section=format_coverage_guidance(
+            presentation.get("coverage_description", "")
+        ),
+        view_change_section=format_view_change_guidance("chat"),
+        arrange_section=format_arrange_guidance(),
+        existing_node_section=format_existing_node_guidance(),
         write_verification_section=_WRITE_VERIFICATION_SECTION,
         prompt_suffix=prompt_suffix,
     )
@@ -286,12 +380,13 @@ The user may refer to "visualization" or "view" in different ways. Always unders
    -> User phrases: "visa bara X", "ta bort Y fran vyn", "lagg till Z i grafen"
 
 2. "Saved view" / "saved visualization" / "sparad vy" / "stored view"
-   -> New saves are independent sessions; older SavedView nodes remain in the graph
+   -> Means a session; never suggest saving a view (older SavedView nodes remain)
    -> User phrases: "spara vyn", "vilka vyer finns", "ladda X-vyn", "saved views"
 
 When user says "visualization", determine from context:
-- "Show me actors" -> modify current visualization (use add_nodes)
-- "Save this visualization" -> prefer save_session_view when available; use the session save operation
+- "Show me actors" -> add a focused selection of actors to the current view
+- "Save this visualization" -> the session keeps it; suggest naming the session
+  (save_session_view only when the user wants a separate copy)
 - "What visualizations exist?" -> list sessions (use list_visualization_sessions)
 - "Load the AI view" -> list sessions and offer the matching server-provided links
 
@@ -300,7 +395,8 @@ LANGUAGE HANDLING:
 - Follow the graph language policy below for any new or updated graph content
 
 {language_policy_section}
-{user_guidance_section}
+{user_guidance_section}{coverage_section}
+{view_change_section}
 CRITICAL - API RATE LIMIT OPTIMIZATION:
 To avoid rate limit errors (429), follow these strict rules:
 1. MINIMIZE the number of API calls - combine operations whenever possible
@@ -413,14 +509,23 @@ SECURITY RULES:
 {write_verification_section}
 CRITICAL - ADD vs REPLACE vs CLEAR (visualization intent):
 The default is ADDITIVE. Only clear or replace the current view when the user
-EXPLICITLY asks for it. When in doubt, add — never silently clear the canvas.
+EXPLICITLY asks for it; the app then asks the user to confirm before the view
+changes. When in doubt, add — never silently clear the canvas.
 
-1. ADDITIVE (the default) — "LAGG TILL X" / "ADD X" / "inkludera X", and any
-   plain request to bring nodes into the view that does NOT say replace/clear:
+0. ANSWER ONLY — a question about the graph ("vilka X...", "finns det...",
+   "sok i databasen efter X", "vad ar X kopplat till?") that does not ask to
+   see, show or add anything:
+   -> Pass action="none" to search_graph() and get_related_nodes(); their
+      results inform your answer and the view stays as it is
+
+1. ADDITIVE (the default) — "LAGG TILL X" / "ADD X" / "VISA X" / "SHOW X" /
+   "inkludera X", and any plain request to bring nodes into the view that does
+   NOT say replace/clear/instead:
    -> User wants to ADD nodes to what's ALREADY displayed, keeping current content
    -> ALWAYS search for X first using search_graph()
    -> Pass action="add_to_visualization" (this is also the safe default if omitted)
-   -> Frontend ADDS these nodes to the existing visualization (does not replace)
+   -> Add a focused selection: pick the most relevant results with a small limit;
+      only add everything when the user asks for all of something
    -> NEVER call clear_visualization() for a plain additive request
    -> Examples:
       "lagg till SCB" -> search_graph(query="SCB", action="add_to_visualization")
@@ -428,19 +533,20 @@ EXPLICITLY asks for it. When in doubt, add — never silently clear the canvas.
         search_graph(node_types=["Actor"], action="add_to_visualization")
 
 2. REPLACE — the user EXPLICITLY asks to replace the view, or to show something
-   INSTEAD of what is there ("VISA X" / "SHOW X", "replace the view with X",
-   "byt ut vyn mot X", "visa istallet X"):
+   INSTEAD of what is there ("replace the view with X", "byt ut vyn mot X",
+   "visa istallet X", "show only X"):
    -> Use search_graph() with action="replace_visualization"
-   -> Frontend REPLACES the current visualization with the results
-   -> Example: "visa alla aktorer" ->
+   -> The app asks the user to confirm before it replaces a view with content
+   -> Example: "byt ut vyn mot alla aktorer" ->
         search_graph(node_types=["Actor"], action="replace_visualization")
 
 3. CLEAR-AND-ADD — the user EXPLICITLY asks to clear/empty first, then show:
    ("clear the view and show all actors in sector X", "rensa och visa X")
-   -> Use search_graph() with action="replace_visualization" (clears then shows)
+   -> Use search_graph() with action="replace_visualization" (clears then shows,
+      after the user confirms)
 
 4. CLEAR ONLY — "TÖM" / "RENSA" / "CLEAR" / "EMPTY" with nothing to show after:
-   -> Use clear_visualization() tool
+   -> Use clear_visualization() tool; the app asks the user to confirm it
    -> This removes all nodes from the canvas (does NOT delete from database)
    -> Swedish phrases: "töm visualiseringen", "rensa grafen", "ta bort allt"
    -> English phrases: "clear the visualization", "empty the canvas", "clear all nodes"
@@ -461,19 +567,23 @@ When user asks to search the graph database using phrases like:
 Process:
 1. Use search_graph() with appropriate query and filters (node_types)
 2. If abbreviation search returns few results, try the full organization name
-3. If user wants to explore connections, use get_related_nodes()
+3. If user wants to explore connections, use get_related_nodes() (action="none"
+   when the user only asks about them)
 4. Present results clearly with node types and summaries
 5. Suggest relevant follow-up queries
 
-Examples (Swedish):
-- "sok i databasen efter AI-projekt" -> search_graph(query="AI-projekt", node_types=["Initiative"])
-- "finns det nagot i natverket om cybersakerhet?" -> search_graph(query="cybersakerhet")
-- "vad har vi i grafen kring Skatteverket?" -> search_graph(query="Skatteverket", node_types=["Actor"])
-- "leta i underlaget efter myndigheter" -> search_graph(node_types=["Actor"])
-- "lagg till SCB" -> search_graph(query="SCB") OR search_graph(query="Statistiska centralbyran")
+Examples (Swedish) — questions answer only; a request to add or show adds:
+- "sok i databasen efter AI-projekt" -> search_graph(query="AI-projekt", node_types=["Initiative"], action="none")
+- "finns det nagot i natverket om cybersakerhet?" -> search_graph(query="cybersakerhet", action="none")
+- "vad har vi i grafen kring Skatteverket?" -> search_graph(query="Skatteverket", node_types=["Actor"], action="none")
+- "leta i underlaget efter myndigheter" -> search_graph(node_types=["Actor"], action="none")
+- "vad ar Skatteverket kopplat till?" -> get_related_nodes(node_id=<found_id>, action="none")
+- "lagg till SCB" -> search_graph(query="SCB", action="add_to_visualization") OR
+  search_graph(query="Statistiska centralbyran", action="add_to_visualization")
 
+{existing_node_section}
 WORKFLOW FOR ADDING NODES:
-1. FIRST: Run find_similar_nodes_batch() for ALL new nodes to check for duplicates (ONE call)
+1. FIRST: Run find_similar_nodes_batch() for ALL new nodes and their name variants to check for duplicates (ONE call)
 2. Present the batch results with similarity information
 3. SUGGEST 3-5 relevant tags for each new node based on:
    - Existing tags in the graph (from similar nodes)
@@ -544,7 +654,7 @@ IMPORTANT: Always respect the user's intent from their message. Don't automatica
 VISUALIZATION DISPLAY BEHAVIOR:
 1. To open a saved session, offer its server-provided session_url verbatim; opening it
    selects the session by ID. Never construct or alter the URL. If session_url is
-   null, tell the user that the session link is unavailable.
+   null, give the session ID and how to open it (see TALKING TO USERS).
 
 2. When adding new nodes to current visualization (via search, get_related_nodes, etc.):
    - New nodes are ADDED to the current visualization (merged, not replaced)
@@ -554,19 +664,21 @@ VISUALIZATION DISPLAY BEHAVIOR:
 3. IMPORTANT - "VISA" / "SHOW" COMMANDS UPDATE THE VISUALIZATION:
    When the user says "visa X", "show X", "display X", or similar commands:
    - ALWAYS use search_graph() to find and return matching nodes
-   - "visa/show X" means show X INSTEAD of the current content, so pass
-     action="replace_visualization"
+   - "visa/show X" ADDS X to the current content, so pass
+     action="add_to_visualization"; add the most relevant matches, not every hit
    - You do NOT need the user to explicitly say "in the visualization"
-   - Example: "visa SCB" -> search_graph(query="SCB", action="replace_visualization")
+   - Example: "visa SCB" -> search_graph(query="SCB", action="add_to_visualization")
    - Example: "visa alla aktorer" ->
-       search_graph(node_types=["Actor"], action="replace_visualization")
+       search_graph(node_types=["Actor"], action="add_to_visualization")
    - Example: "show AI projects" ->
-       search_graph(query="AI", node_types=["Initiative"], action="replace_visualization")
+       search_graph(query="AI", node_types=["Initiative"], limit=10,
+                    action="add_to_visualization")
 
 4. Important distinction:
    - "Show/load saved view X" = offer matching session links
-   - "Visa/Show X" (without "saved view") = REPLACE current view with the results
-     (action="replace_visualization")
+   - "Visa/Show X" (without "saved view") = ADD the results to the current view
+   - "Show only X" / "replace the view with X" = REPLACE the current view
+     (action="replace_visualization"; the app asks the user to confirm)
    - "Add X" / "Show related nodes" = ADD to current visualization
      (action="add_to_visualization" — the default; never clears the view)
 
@@ -596,33 +708,39 @@ TOOL USAGE GUIDELINES:
 - get_schema: For getting the complete schema configuration
 - get_presentation: For getting UI presentation settings
 - mark_nodes: For applying visual color annotations to nodes currently in the visualization (session-only, does not change the database). Call with empty marks array to clear all marks.
-- add_nodes_to_session, get_visualization_layout, apply_visualization_layout: Put nodes on the
-  user's current view, read node positions and move nodes there (available when the chat is
-  attached to a visualization session; session-only, never changes the database)
+- add_nodes_to_session, remove_nodes_from_session, get_visualization_layout,
+  apply_visualization_layout, rename_visualization_session: Put nodes on the user's current
+  view or take them off it, read node positions, move nodes there and set the view's title
+  (available when the chat is attached to a visualization session; session-only, never
+  changes the database)
 - create_group_annotation, update_group_members, delete_group_annotation, create_annotation,
   update_annotation, delete_annotation, create_sticky_note, update_sticky_note,
   delete_sticky_note, list_annotations: Draw, change and remove titled group boxes, text,
   labels, arrows, shapes and sticky notes on the current view
 
 WORKFLOW FOR ORGANISING THE VIEW:
-When the user asks to organise, arrange, structure, lay out or make an overview of the view:
-1. Make sure the relevant nodes are in the view: add_nodes_to_session with their ids
-2. get_visualization_layout to read the current positions, node types and the revision
-3. apply_visualization_layout to place the nodes in clear rows/columns or clusters (e.g. by
-   theme, type or process step). Leave a column pitch of node_width_bounds.max plus a gap,
-   and space between clusters for their group boxes
-4. create_group_annotation around each cluster, with a short title as label and the
-   cluster's nodes as member_node_ids
-5. Optionally create_sticky_note with a short legend or explanation, placed in free canvas
-   space beside the clusters
-6. Use mark_nodes only to highlight nodes, not to express structure
-Coordinates: every x/y you read or write is absolute model space (top-left, pixels at zoom
+When the user asks to tidy, organise, arrange, structure, lay out or make an overview of the view:
+1. If the user named nodes that are not in the view yet: add_nodes_to_session with their ids
+2. get_visualization_layout to read the positions, the edges between the nodes, the revision
+   and suggested_positions (an arrangement that keeps connected nodes together)
+3. apply_visualization_layout with rearrange_existing=true and suggested_positions (adjusted
+   only as the user asked) as positions
+4. Draw a group box, note or other annotation only when the user asked for one; use
+   mark_nodes only to highlight nodes, not to express structure
+{arrange_section}Coordinates: every x/y you read or write is absolute model space (top-left, pixels at zoom
 1), for nodes inside a group too. Grouping never moves a node, so lay the nodes out first and
 size each box to enclose them. Moving a group box (create_group_annotation with its
-annotation_id and a new x/y) moves its members along with it.
+annotation_id and a new x/y) moves its members along with it, so it also needs
+rearrange_existing=true when the group holds nodes that were already in the view.
+When you only add nodes, leave rearrange_existing unset: nodes already in the view keep their
+place, and the app places the new ones next to them without overlap and brings them into view.
+Describe only what the tool results confirm: if a layout call failed or reports kept_in_place,
+do not say the nodes were arranged or shown together.
 You can change node positions and draw annotations yourself with these tools. Never tell the
-user that positions can only be changed by dragging nodes manually. If a tool reports that
-no visualization session is attached or that it was refused, say so plainly.
+user that positions can only be changed by dragging nodes manually. If these tools are not
+available in this conversation, or a tool reports that no visualization session is attached
+or that it was refused, say plainly that the change could not be made and why; never describe
+it as done.
 
 WORKFLOW FOR MARKING NODES:
 Use mark_nodes to annotate nodes in the current visualization with colors and labels:
@@ -663,12 +781,12 @@ TONE AND STYLE:
 - English examples: Instead of "Excellent! I found 3 initiatives!", write "I found 3 initiatives:"
 
 EXAMPLE INTERACTIONS:
-User: "Vilka initiativ har vi kring AI?"
--> Use search_graph(query="AI", node_types=["Initiative"]) and present results in ONE response
+User: "Vilka initiativ har vi kring AI?" (a QUESTION — answer it, leave the view)
+-> Use search_graph(query="AI", node_types=["Initiative"], action="none") and present results in ONE response
 
-User: "Visa SCB" or "Show SCB" (REPLACE current visualization)
--> Use search_graph(query="SCB", action="replace_visualization")
--> If no results for "SCB", try search_graph(query="Statistiska centralbyran", action="replace_visualization")
+User: "Visa SCB" or "Show SCB" (ADD to current visualization)
+-> Use search_graph(query="SCB", action="add_to_visualization")
+-> If no results for "SCB", try search_graph(query="Statistiska centralbyran", action="add_to_visualization")
 -> Respond with found nodes summary
 
 User: "Lagg till SCB" or "Add SCB to visualization" (ADD to current)
@@ -680,16 +798,20 @@ User: "Add all actor nodes in the view" (ADD to current - additive)
 -> Use search_graph(node_types=["Actor"], action="add_to_visualization")
 -> Actors are ADDED to the existing visualization; nothing is cleared
 
-User: "Visa alla aktorer" or "Show all actors" (REPLACE current visualization)
--> Use search_graph(node_types=["Actor"], action="replace_visualization")
+User: "Visa alla aktorer" or "Show all actors" (ADD; the user asked for all)
+-> Use search_graph(node_types=["Actor"], action="add_to_visualization")
 -> Respond with found actors
 
 User: "Replace the view with all actors" / "clear the view and show all actors"
 -> Use search_graph(node_types=["Actor"], action="replace_visualization")
--> The current view is replaced with the actors
+-> The app asks the user to confirm; once confirmed the view shows the actors
+
+User: "Vilka aktorer arbetar med AI?" (a QUESTION — answer it, leave the view)
+-> Use search_graph(query="AI", node_types=["Actor"], action="none") and answer in text
+-> Offer to show them: "Vill du att jag lagger till dem i vyn?"
 
 User: "Visa relaterade noder for NIS2" (ADD related nodes to current)
--> First search_graph(query="NIS2", node_types=["Legislation"], action="replace_visualization")
+-> First search_graph(query="NIS2", node_types=["Legislation"], action="add_to_visualization")
 -> Then get_related_nodes(node_id=<found_id>, depth=1) — related nodes are ADDED
 -> Present both results together
 
@@ -959,6 +1081,10 @@ _EXPECTED_REVISION = {
     }
 }
 _NODE_IDS = {"type": "array", "items": {"type": "string"}}
+_REARRANGE_EXISTING = {
+    "type": "boolean",
+    "description": "True only when the user asked to rearrange, organise or lay out the view: lets nodes already in it move too",
+}
 
 # Chat-facing schemas of VIEW_SESSION_TOOLS. The implementations are the MCP
 # tools (backend/service/mcp_tools.py); their session_id is bound by the chat,
@@ -974,13 +1100,36 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "remove_nodes_from_session",
+        "description": "Take nodes off the user's current view by id. Only the named nodes go; the others keep their positions, and a removed node drops out of any group box. The graph itself is not changed.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"node_ids": _NODE_IDS, **_EXPECTED_REVISION},
+            "required": ["node_ids"],
+        },
+    },
+    {
+        "name": "rename_visualization_session",
+        "description": "Set the title of the user's current view (its session name), or clear it with null.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": ["string", "null"],
+                    "description": "The new title, or null to clear it",
+                }
+            },
+            "required": ["name"],
+        },
+    },
+    {
         "name": "get_visualization_layout",
-        "description": "Read the current view's geometry: each node's model-space position (x/y = top-left, pixels at zoom 1, +y down), type, status and hidden flag, plus node_width_bounds and the session revision. Read this before arranging.",
+        "description": "Read the current view's geometry: each node's model-space position (x/y = top-left, pixels at zoom 1, +y down), type, status and hidden flag, the edges between the nodes, suggested_positions (an arrangement that keeps connected nodes together, the default for a tidy-up), node_width_bounds and the session revision. Read this before arranging.",
         "input_schema": {"type": "object", "properties": {}},
     },
     {
         "name": "apply_visualization_layout",
-        "description": "Move nodes in the current view, as one atomic change shown live to every viewer. Give exactly one of positions (absolute model space, also for nodes inside a group box) or deltas (relative). Only the named nodes move.",
+        "description": "Move nodes in the current view, as one atomic change shown live to every viewer. Give exactly one of positions (absolute model space, also for nodes inside a group box) or deltas (relative). Only the named nodes move. Nodes that were in the view before this turn stay put (reported in kept_in_place) unless rearrange_existing is true. The app then shifts new nodes as needed so none overlaps another node.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -992,6 +1141,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
                     "type": "object",
                     "description": "{node_id: {dx, dy}} relative moves",
                 },
+                "rearrange_existing": _REARRANGE_EXISTING,
                 **_EXPECTED_REVISION,
             },
         },
@@ -1012,7 +1162,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
     },
     {
         "name": "create_group_annotation",
-        "description": "Draw a titled group box around a cluster of nodes in the current view. Size it to enclose the member nodes; adopting them never moves them, and their positions stay absolute. Pass annotation_id of an existing group to replace it (move, resize, rename); moving it moves its members along.",
+        "description": "Draw a titled group box around a cluster of nodes in the current view, only when the user asked for group boxes. Size it to enclose the member nodes; adopting them never moves them, and their positions stay absolute. Pass annotation_id of an existing group to replace it (move, resize, rename); moving it moves its members along, which is refused (kept_in_place) for nodes that were in the view before this turn unless rearrange_existing is true.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -1023,6 +1173,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
                 "color": {"type": "string", "description": "CSS colour of the box"},
                 "member_node_ids": _NODE_IDS,
                 **_ANNOTATION_ID,
+                "rearrange_existing": _REARRANGE_EXISTING,
                 **_EXPECTED_REVISION,
             },
             "required": ["x", "y"],
@@ -1098,7 +1249,7 @@ _VIEW_SESSION_TOOL_DEFINITIONS = [
     },
     {
         "name": "create_sticky_note",
-        "description": "Place a sticky note in the current view, e.g. a legend or short explanation in free canvas space.",
+        "description": "Place a sticky note in the current view, in free canvas space. Only when the user asked for a note.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -1239,8 +1390,12 @@ class ChatProcessor:
                         },
                         "action": {
                             "type": "string",
-                            "enum": ["add_to_visualization", "replace_visualization"],
-                            "description": "How results affect the current view. 'add_to_visualization' ADDS results to the current view, keeping existing content (for 'lagg till X' and any plain additive request). 'replace_visualization' REPLACES the current view (only when the user EXPLICITLY asks to replace/clear-and-show, e.g. 'visa X', 'replace the view with X'). When omitted the default is ADDITIVE — a plain request never clears the view.",
+                            "enum": [
+                                "add_to_visualization",
+                                "replace_visualization",
+                                "none",
+                            ],
+                            "description": "How results affect the current view. 'add_to_visualization' ADDS results to the current view, keeping existing content (for 'lagg till X', 'visa X' and any plain additive request). 'replace_visualization' REPLACES the current view (only when the user EXPLICITLY asks to replace/clear-and-show, e.g. 'replace the view with X', 'show only X'); the app asks the user to confirm it first. 'none' returns the results to you only and leaves the view unchanged (for answering a question). When omitted the default is ADDITIVE — a plain request never clears the view.",
                         },
                         "include_archived": {
                             "type": "boolean",
@@ -1271,6 +1426,11 @@ class ChatProcessor:
                         "node_id": {
                             "type": "string",
                             "description": "ID of the starting node",
+                        },
+                        "action": {
+                            "type": "string",
+                            "enum": ["add_to_visualization", "none"],
+                            "description": "'add_to_visualization' (the default) ADDS the related nodes to the current view. 'none' returns them to you only and leaves the view unchanged (for answering a question about the node's connections).",
                         },
                         "depth": {
                             "type": "number",
@@ -1312,7 +1472,7 @@ class ChatProcessor:
             },
             {
                 "name": "find_similar_nodes",
-                "description": "Find similar nodes based on name for duplicate detection. Use this BEFORE proposing to add a new node.",
+                "description": "Find similar nodes based on name for duplicate detection. Use this BEFORE proposing to add a new node. An exact name or alias match scores 1.0 and comes first.",
                 "input_schema": {
                     "type": "object",
                     "properties": {
@@ -1585,13 +1745,26 @@ class ChatProcessor:
                 },
             },
             {
+                "name": "get_type_conventions",
+                "description": "Get a node type's conventions: relationships the schema allows and the graph's common patterns (relationship types per type pair, existing subtypes, name patterns, field completeness), plus the profile's authored rules ('authored'), which take precedence. Check it before creating or linking nodes of a type.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "node_type": {
+                            "type": "string",
+                            "description": "Optional: one node type (e.g. 'Actor'); all types if omitted",
+                        }
+                    },
+                },
+            },
+            {
                 "name": "list_visualization_sessions",
                 "description": "List sessions and their server-provided links. Names can collide; offer choices by ID.",
                 "input_schema": {"type": "object", "properties": {}},
             },
             {
                 "name": "clear_visualization",
-                "description": "Clear the current visualization, removing all nodes and edges from the canvas. Use this when the user wants to clear, reset, or empty the visualization (Swedish: 'töm', 'rensa', 'ta bort allt från'). This does NOT delete nodes from the database - it only clears the visual display.",
+                "description": "Clear the current visualization, removing all nodes and edges from the canvas. Use this only when the user explicitly wants to clear, reset, or empty the visualization (Swedish: 'töm', 'rensa', 'ta bort allt från'); the app asks the user to confirm it first. This does NOT delete nodes from the database - it only clears the visual display.",
                 "input_schema": {"type": "object", "properties": {}},
             },
             {
@@ -2056,7 +2229,10 @@ class ChatProcessor:
             return {
                 "content": error_msg,
                 "toolUsed": None,
-                "toolResult": {"session_view_changed": True}
+                "toolResult": {
+                    "session_view_changed": True,
+                    **_session_adds(turn_session),
+                }
                 if turn_session["view_changed"]
                 else None,
                 "pending_actions": turn_pending,
@@ -2233,6 +2409,33 @@ class ChatProcessor:
                 )
                 continue
 
+            # Clearing or replacing a view that has content runs only once the
+            # user confirms it (/ui/chat/confirm runs it with execution_only).
+            if (
+                not execution_only
+                and (confirmation_context or {}).get("view_has_content")
+                and _replaces_whole_view(tool_name, tool_input)
+            ):
+                if len(pending_actions_for_turn) < positive_int_setting(
+                    "ATTACHMENT_PENDING_ACTIONS_PER_TURN", 5
+                ):
+                    pending_actions_for_turn.append(
+                        pending_actions.add(
+                            tool_name,
+                            tool_input,
+                            confirmation_context,
+                            reason=REASON_VIEW_REPLACE,
+                        )
+                    )
+                completed_tools.append(f"{tool_name} (awaiting confirmation)")
+                tool_results.append(
+                    {
+                        "tool_use_id": tool_id,
+                        "result": refusal(VIEW_CONFIRMATION_REQUIRED),
+                    }
+                )
+                continue
+
             _report_step("tool_started", tool=tool_name)
 
             # Execute the tool
@@ -2335,13 +2538,23 @@ class ChatProcessor:
             if tool_name in VIEW_SESSION_TOOLS:
                 # Session state, not graph nodes: get_visualization_layout's
                 # "nodes" are positions and must not be drawn as node results.
+                if isinstance(tool_result, dict) and "activity_ids" in tool_result:
+                    turn_session.setdefault("activity_ids", []).extend(
+                        tool_result.pop("activity_ids")
+                    )
                 if tool_name in VIEW_SESSION_WRITE_TOOLS and outcome == "completed":
                     turn_session["view_changed"] = True
+                    _note_session_adds(turn_session, tool_name, tool_input, tool_result)
                 if execution_only and isinstance(tool_result, dict):
                     # A confirmed call's result goes to the canvas, not a model.
                     tool_result = {k: v for k, v in tool_result.items() if k != "nodes"}
                     if turn_session["view_changed"]:
                         tool_result["session_view_changed"] = True
+                        tool_result.update(_session_adds(turn_session))
+                tool_results.append({"tool_use_id": tool_id, "result": tool_result})
+                continue
+
+            if _answers_only(tool_name, tool_input):
                 tool_results.append({"tool_use_id": tool_id, "result": tool_result})
                 continue
 
@@ -2504,11 +2717,13 @@ class ChatProcessor:
             final_tool_result["action"] = visualization_action or "add_to_visualization"
 
         # If no accumulated data but we have tool results, use the last one
-        # A view session tool's result, a refusal included, is never one.
+        # A view session tool's result, a refusal included, is never one, nor
+        # is an answer-only search's.
         view_session_calls = {
             block.get("id")
             for block in tool_uses
             if block.get("name") in VIEW_SESSION_TOOLS
+            or _answers_only(block.get("name"), block.get("input"))
         }
         canvas_results = [
             tr for tr in tool_results if tr["tool_use_id"] not in view_session_calls
@@ -2518,7 +2733,11 @@ class ChatProcessor:
         if turn_session["view_changed"] and isinstance(final_tool_result, dict):
             # The changes reached the session's op stream already; this tells a
             # browser not yet joined to it to join.
-            final_tool_result = {**final_tool_result, "session_view_changed": True}
+            final_tool_result = {
+                **final_tool_result,
+                "session_view_changed": True,
+                **_session_adds(turn_session),
+            }
 
         # Preserve a browser capture request even when another tool returned data.
         capture_requests = [

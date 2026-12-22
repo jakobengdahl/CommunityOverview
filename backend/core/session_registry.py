@@ -3,7 +3,7 @@ Visualization Session Registry.
 
 Manages browser sessions that external AI clients can push visualization
 commands to via MCP.  Each session is identified by a short ID generated in
-the browser (e.g. "8244-1742") and backed by a bounded asyncio.Queue.  While
+the browser (e.g. "8244-1742-0913-5527") and backed by a bounded asyncio.Queue.  While
 a browser holds the session's SSE connection open it receives a pushed
 command immediately.  While nothing holds it, the command waits in the queue
 (oldest dropped first once full), and a browser that opens the session before

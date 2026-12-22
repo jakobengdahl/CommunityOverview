@@ -209,7 +209,7 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `GRAPH_FILE` | `data/active/graph.json` | Path to graph data file |
+| `GRAPH_FILE` | `graph.json`; a relative path resolves to `<repo root>/<path>` when that file exists or the path contains `data/`, else to `backend/<path>`, never the working directory (`start-dev.sh` sets `data/active/graph.json`, the Docker image `/data/graph.json`) | Path to graph data file |
 | `EMBEDDINGS_FILE` | `<graph stem>.embeddings.bin` next to the graph | Path to the binary embedding sidecar; a relative value resolves against the graph file's directory |
 | `GRAPH_BACKEND` | `file` | Which backend holds the graph: `file` or `postgres`. An unrecognised value fails at boot rather than falling back |
 | `GRAPH_POSTGRES_DSN` | *(unset)* | libpq connection string; required when `GRAPH_BACKEND=postgres` |
@@ -222,6 +222,7 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 | `EXPORT_REQUIRES_ADMIN` | `false` | `true` makes whole-graph export (`/api/export`, `/api/export/archive`, `/export_graph`) also require the hook's `admin` action (`403` otherwise); `false` lets every reader export. Reported to the web app as `export_requires_admin` in `/ui/capabilities` |
 | `SESSION_LAYER_MAX_ENTRIES` | `1000` | Most entries one staged session's layer holds; a staging write that would exceed it is refused with `layer_full`. Anything but up to 18 digits (`+5`, `1_000`, `1e3`), or less than 1, fails at boot |
 | `SESSION_MERGE_RECORD_RETENTION_DAYS` | `90` | Days a deleted staged session's merge records are kept before they are purged; while the session exists they are always kept. Purged at start and every 6 hours, at most 10,000 per run, in batches of 500; each purged merge id is logged at INFO, JSON-encoded, with its session id. Anything but up to 18 digits (`+30`, `1_0`, `30.0`), or outside 1 to 36500, fails at boot. Set the same value on every instance sharing a store: each one purges with its own, so the smallest wins |
+| `SESSION_EMPTY_RETENTION_HOURS` | `24` | Hours a session that never held nodes, annotations or staged changes may go unchanged and unopened (`GET /api/sessions/{id}` or its stream) before it is deleted; a session that ever held content is never deleted by it. Checked every hour, the first time an hour after start (so browsers have reconnected), at most 500 deletes per run; each delete is re-judged on the stored session in the transaction that deletes it, so a change on any instance keeps the session. A session someone is connected to through the instance running the delete is kept; presence is per instance, so with several instances sharing a store and the default `LocalSessionRouter`, another instance sees only the `opened_at` written at connect and disconnect, and deletes a session viewed elsewhere for longer than the retention (route sessions to one owner, or run one instance, to keep it). `0` keeps such sessions; anything but up to 18 digits, or above 87600, fails at boot |
 | `ATTACHMENT_DIR` | `<graph stem>.attachments` next to the graph | Root of the node attachment store. Required for attachments with `GRAPH_BACKEND=postgres` (every instance serving the schema must share it); without it the attachment routes answer `503 attachments_unavailable` |
 | `ATTACHMENT_NAMESPACE` | graph file stem, or `pg:<GRAPH_POSTGRES_SCHEMA>` | Separates graphs sharing one attachment root; keep it for the graph's life |
 | `ATTACHMENT_BACKEND` | `file` | Attachment store backend; an unrecognised value fails at boot |
@@ -235,11 +236,16 @@ uvicorn backend.api_host.server:get_app --factory --host 0.0.0.0 --port 8000
 | `ATTACHMENT_CONVERSATION_STATE_KEY` | random per process | HMAC-SHA-256 key signing chat `conversation_state`. A process serves only `conversation_id`s it minted, so whatever this key, a conversation moving process or outliving a restart gets a new id and, while `ATTACHMENT_CONTENT_ACCESS` is not `off`, counts as tainted (use one worker or sticky routing) |
 | `ATTACHMENT_CONVERSATION_STATE_TTL_SECONDS` | `86400` | Age after which a `conversation_state` no longer vouches for a clean conversation |
 | `ASSISTANT_ATTACHMENT_ACCESS` | `off` | Attachment tool grant for interactive chat: `off`, `read`, `read_write`. Unknown values fail at boot; an API key override grants no attachment tools |
-| `MCP_ATTACHMENT_TOOLS` | `off` | Attachment tools registered in both MCP and `/execute_tool`: `off`, `read`, `read_write`. Unknown values fail at boot. Enabling requires active authentication with no `MCP_AUTH_ENABLED` bypass |
+| `MCP_ATTACHMENT_TOOLS` | `off` | Attachment tools registered in both MCP and `/execute_tool`: `off`, `read`, `read_write`. Unknown values fail at boot. Enabling requires active authentication with no `MCP_AUTH_ENABLED` bypass, or gateway verification with `MCP_GATEWAY_REQUIRED=true`; it is refused while gateway verification lets assertion-less `/mcp` calls through as anonymous |
+| `MCP_GATEWAY_ISSUER` | *(unset)* | MCP OAuth gateway issuer (its `PUBLIC_BASE_URL`). Gateway verification is configured when this, `MCP_GATEWAY_AUDIENCE` and `MCP_GATEWAY_JWKS` are all set; setting only some fails at boot |
+| `MCP_GATEWAY_AUDIENCE` | *(unset)* | The `aud` this core expects in gateway assertions (the gateway's `GATEWAY_CORE_AUDIENCE`) |
+| `MCP_GATEWAY_JWKS` | *(unset)* | Gateway public keys: a file path or an `https://` URL (the gateway's `/.well-known/jwks.json`), loaded at boot (missing or malformed fails the boot) and refetched at most once a minute on an unknown `kid` |
+| `MCP_GATEWAY_REQUIRED` | `false` | `true` or `false` (anything else fails at boot); must match the gateway mode. `true` answers an assertion-less `/mcp` call 401 whatever other credential it carries; it needs gateway verification configured and fails at boot with `MCP_AUTH_ENABLED=false` |
+| `MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH` | `false` | Decision D1 of the [gateway spec](../docs/specs/mcp-oauth-gateway-connector-auth.md). With `MCP_GATEWAY_REQUIRED=false`, `true` lets an assertion-less `/mcp` call with no `Authorization` header through as anonymous even where core Basic or bearer auth is configured (only invoker IAM then keeps direct callers out). Such a caller is read-only: a `tools/call` outside the read tools `/execute_tool` serves without auth (`SAFE_TOOLS`), so every write and attachment tool, is 401. A wrong credential, the Cloud Run ID token included, is 401 either way. `false` keeps the 401 such calls get without a gateway |
 | `HISTORY_MAX_EVENTS` | `100000` | Mutation-history records retained (file backend only — a non-file `GRAPH_BACKEND` keeps no history); `0` removes the count cap (age trimming, if configured, still applies) |
 | `HISTORY_MAX_AGE_DAYS` | *(unset)* | Drop history records older than this many days (file backend only); unset keeps them regardless of age |
 | `API_PREFIX` | `/api` | REST API URL prefix |
-| `MCP_NAME` | `community-graph` | MCP server name |
+| `MCP_NAME` | `community-knowledge-graph` | MCP server name |
 | `OPENAI_API_KEY` | - | OpenAI API key (for chat) |
 | `ANTHROPIC_API_KEY` | - | Anthropic API key (for chat) |
 | `LLM_PROVIDER` | auto-detect | Force LLM provider: `openai` or `claude` |
@@ -271,7 +277,7 @@ subprocess is started for them, including for a `stdio` entry with a `command`.
 
 | Caller | Tools | Needs | Default status | When it is missing |
 |---|---|---|---|---|
-| Assistant | Graph read/write (`search_graph`, `get_node_details`, `get_related_nodes`, `find_similar_nodes(_batch)`, `get_graph_stats`, `add_nodes`, `update_node`, delete/archive tools, `list_node_types`, `get_subtypes`, `get_schema`, `get_presentation`, `list_visualization_sessions`), system-node create tools, `propose_new_node`, `mark_nodes`, `clear_visualization`, `present_form` | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Working | The chat replies with the name of the missing key variable |
+| Assistant | Graph read/write (`search_graph`, `get_node_details`, `get_related_nodes`, `find_similar_nodes(_batch)`, `get_graph_stats`, `add_nodes`, `update_node`, delete/archive tools, `list_node_types`, `get_subtypes`, `get_type_conventions`, `get_schema`, `get_presentation`, `list_visualization_sessions`), system-node create tools, `propose_new_node`, `mark_nodes`, `clear_visualization`, `present_form` | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Working | The chat replies with the name of the missing key variable |
 | Assistant | View-session tools (layout, groups, annotations, sticky notes) | Chat attached to a visualization session | Working | Not offered |
 | Assistant | `save_collection_response` | An active collection | Working | Not offered outside collection mode |
 | Assistant | Attachment tools | `ATTACHMENT_CONTENT_ACCESS` and `ASSISTANT_ATTACHMENT_ACCESS` | Off by default | Not offered |
@@ -592,6 +598,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | GET | `/api/nodes/{id}/history` | Mutation history for a single node |
 | GET | `/api/edges/{id}/history` | Mutation history for a single edge |
 | GET | `/api/stats` | Get graph statistics |
+| GET | `/api/meta/type-conventions` | Conventions digest per node type (`node_type` optional; `404` for an unknown type): `node_types`, each `{node_type, schema, usage, authored, hints}` (`authored`, the profile's rules, only when the type has some; they win over the generated `hints`). Usage is computed over the nodes and edges the caller can see; cached per access scope, dropped on every graph write or reload and after 60 s. MCP tool `get_type_conventions` returns the same. See [PROFILES.md](../docs/PROFILES.md#node-type-conventions-digest) |
 | POST | `/api/similar` | Find similar nodes |
 | POST | `/api/similar/batch` | Batch similarity search |
 | GET, HEAD | `/.well-known/ard.json` | ARD discovery manifest at the origin root, outside `API_PREFIX`; exists only when `discovery.mode` in the profile's `discovery_config.json` is `listed` or `public`, and is then served without authentication. See [Authentication and the unauthenticated read surface](#authentication-and-the-unauthenticated-read-surface) and [PROFILES.md](../docs/PROFILES.md#ard-discovery-discovery_configjson) |
@@ -1061,7 +1068,8 @@ entity main no longer holds) or `none`; `revision` is main's, or `0` for
 `created` and `orphaned`. The reads that compose are `POST /api/search`
 (lexical and semantic), `GET /api/nodes/{id}`, `POST /api/nodes/{id}/related`,
 `POST /api/similar` and `/api/similar/batch`, `GET /api/stats`,
-`GET /api/meta/subtypes`, `GET /api/meta/relationship-applicability/audit`,
+`GET /api/meta/subtypes`, `GET /api/meta/type-conventions`,
+`GET /api/meta/relationship-applicability/audit`,
 `GET /api/export` and `/export_graph`,
 the config-driven typed interfaces, their MCP tools (`show_graph_widget` and
 `describe_graph` with `graph://profile` included)
@@ -1108,9 +1116,9 @@ session, with `session_id` in the context.
 
 #### Reviewing, merging and discarding staged changes
 
-docs/SESSION_OVERLAY_CONTRACT.md §10–§12. The three routes name their session
-in the path; a header naming another session is `400 session_mismatch`, and an
-unknown or deleted session is `404`. Each asks the hook first, under the name of
+docs/SESSION_OVERLAY_CONTRACT.md §10–§12. The diff, merge and discard routes
+name their session in the path; a header naming another session is
+`400 session_mismatch`, and an unknown or deleted session is `404`. Each asks the hook first, under the name of
 its MCP twin (`get_staged_changes` as `read`; `merge_staged_changes` and
 `discard_staged_changes` as `mutate`, with `graph_operation` `merge` /
 `discard`), so a refused caller learns nothing about the session.
@@ -1118,6 +1126,7 @@ its MCP twin (`get_staged_changes` as `read`; `merge_staged_changes` and
 | Method | Path | MCP tool | Description |
 |---|---|---|---|
 | GET | `/api/sessions/{id}/staged` | `get_staged_changes` | The diff: one item per staged entry - `kind`, `entity_id`, `action`, `base_revision`, `main_revision`, `fields` (per field, and per `metadata.<key>`: `base`, `staged`, `main`, `conflict`), `status` (`clean`, `conflict`, `orphaned`, `id_taken`, `dangling`), `depends_on`, `session_seq`, `version` (opaque; what a merge or discard names to bind itself to the reviewed entry), `staged_by`, `staged_at`, and, when recorded, `function_origin` (function id, version, run id and optional correlation id); a node delete also lists its `unstaged_edges`, the main edges to the node the layer does not tombstone (added since, or missed). A direct session answers an empty list |
+| POST | `/api/sessions/staged-counts` | - | `{session_ids: [id, ...]}` (at most 20; each id costs one session-lookup token, and a batch that would leave fewer than 20 is `429`). Answers `{counts: {id: n}}` for the named sessions holding staged changes the caller may review, each `n` the diff's `count` for that caller; direct, unknown, refused and empty sessions are left out alike. There is no route that lists sessions with pending changes (docs/SESSION_OVERLAY_CONTRACT.md §10.1, which also documents the hook targets a host uses for visibility and approval policy) |
 | POST | `/api/sessions/{id}/staged/merge` | `merge_staged_changes` | `{merge_id, entries: "all" \| [{kind, entity_id, version?}], resolutions?: [{kind, entity_id, choice, values?}]}`. `version` is the opaque one the diff gave the entry: an entry restaged since refuses the merge (`merge_raced`), checked in the merge unit. Applies the selected entries to the graph and removes them from the layer as one unit, or nothing. `choice` is `take_session`, `keep_main`, `as_new` (nodes) or `manual` (updates; `values` gives the final value of every conflicting field). Repeating a `merge_id` returns the first result (`replayed: true`) and writes nothing. Graph events fire as for direct writes, with `event_origin` `session-merge`, the merge id as correlation id and `staged_by` |
 | POST | `/api/sessions/{id}/staged/discard` | `discard_staged_changes` | `{entries: "all" \| [{kind, entity_id, version?}]}`. Removes entries from the layer (an entry restaged since its named `version` refuses the discard with `merge_raced`); the graph does not change and no graph event fires. Answers the keys actually removed |
 
@@ -1246,15 +1255,15 @@ node content is rehydrated from the graph on load via `?resolve=true`.
 | GET | `/api/templates/{id}` | Read a template; MCP: `get_template` |
 | PATCH | `/api/templates/{id}` | Update `name`, `description`, or `tags` at `expected_revision`; optional `replace_from` contains `session_id`, `expected_revision`, and optional selections. Capture failures identify `field: replace_from`; MCP: `update_template` |
 | DELETE | `/api/templates/{id}` | Delete at query parameter `expected_revision`; MCP: `delete_template` |
-| GET | `/api/sessions` | List session metadata, including server-provided `session_url` (null without a public base URL) |
-| GET | `/api/sessions/{id}` | Get a session (meta + state + presence roster and `session_url`); `?resolve=true` also returns rehydrated nodes/edges |
+| GET | `/api/sessions` | List session metadata, including server-provided `session_url` (null without a public base URL), `content_seen` (whether it ever held nodes, annotations or staged changes; true for a session stored before the field existed) and `opened_at` (when it was last opened, or null) |
+| GET | `/api/sessions/{id}` | Get a session (meta + state + presence roster and `session_url`); `?resolve=true` also returns rehydrated nodes/edges. Opening a session that never held content restarts its `SESSION_EMPTY_RETENTION_HOURS` clock, as joining its stream does |
 | PATCH | `/api/sessions/{id}` | Rename a session (`{name, client_id?}`). get-or-create: materialises the session server-side if it only existed client-side; a session materialised this way (or by joining its stream) is always `direct`, whatever `SESSION_WRITE_MODE_DEFAULT` says. Routed through the op protocol as a `session_renamed` state op, so the rename is sequenced and visible to `since_seq` catch-up, not just a full snapshot — design §8.2 R7/R8. With `write_mode`: switch an existing session `direct` → `staged` (asks the hook as `set_session_write_mode`; fans out as a `write_mode_changed` op); `staged` → `direct` is `409 write_mode_irreversible`. A storage I/O failure is `503 storage_error` |
 | DELETE | `/api/sessions/{id}` | Delete a session (`?client_id=` names the deleter in the broadcast, which carries the session's `write_mode`, as does the answer `{deleted, id, write_mode}`). A staged session holding staged changes is `409 layer_not_empty` unless `?discard_staged=true`; deleting a staged session retires its id for good (asks the hook under the session lock as `delete_visualization_session`, with `graph_operation=discard` when discarding) |
 | POST | `/api/sessions/{id}/ops` | Apply an ordered op batch (`{client_id, base_seq, ops}` → `{applied, seq}`); server-ordered LWW, monotonic `seq`. Bounded per batch by op count (≤ 500) **and** body size (≤ 256 KB → `413` — an op carrying a validated embedded image is budgeted separately instead, per "Image annotation tool" below), plus the session's cumulative image/document totals checked after each batch, plus a per-client token bucket (200 burst, 100 ops/s refill → `429`; a batch of more ops than the full burst can never be admitted however long the client waits, so it is refused as `413` without drawing from the bucket; the browser client chunks its queue at that burst so it never sends one) — design §3.9. An op that would update/delete an annotation another client currently holds a live **edit lease** on is rejected whole-batch (`409`, `LeaseConflict`) rather than silently overriding it — this is the browser write path; the synchronous MCP write path checks the same lease at its own mutation boundary too (the MCP annotation edit-lease guard), surfaced there as `lease_conflict` rather than an HTTP status — see docs/ANNOTATION_CONTRACT.md's "Operation timing and leases" section. Server-emitted ops (`session_described` and the staged-change ops) are refused as unknown (`400`). The batch also handles `edit_lease_acquired`/`edit_lease_released` themselves (exclusive annotation edit leases): first-actual-editor-wins, unlike the advisory `selection_claimed`/`selection_released` presence pair — see "Edit leases vs. selection claims" below  Appearance operations `node_shape_set` and `type_shape_set` require `appearance_version: 1` on the batch and session mutation permission; see [the appearance operation contract](../docs/design/NODE_SHAPES.md#shared-sessions) for version, operation ID and target revision fields. Incompatible writers to appearance-enabled sessions and stale appearance revisions receive `409`. |
 | POST | `/api/sessions/{id}/annotations/image` | Human GUI clipboard-paste / file-upload image ingest (`{client_id, x, y, image_data\|image_url, ...}` → `{annotation, revision}`). Runs the same `image_ingest.py` validate/optimize/embed pipeline and `SessionManager.upsert_image_annotation` budgets as the MCP `create_image_annotation` tool — see "Image annotation tool" below. Body is checked against a pre-parse `Content-Length` cap (2× `DEFAULT_MAX_SOURCE_IMAGE_BYTES` → `413`) before it is buffered, the same reasoning as `POST .../ops` above; `image_ingest.py`'s own checks apply the tight per-image bound once the body is decoded. The response is informational only: the annotation is attributed to a dedicated `human-image-ingest` client id (not the caller's `client_id`) so the pasting browser's own SSE subscription receives and applies the embedded result instead of the echo being dropped as a self-authored op. Replacing an existing image annotation another client holds a live edit lease on is rejected the same way (`409`), checked against the posting browser's real `client_id` before the marker substitution above applies. That pre-check only catches a lease that already existed before the (awaited) fetch/optimize step; the authoritative check inside `SessionManager.upsert_image_annotation` itself catches one acquired by another client during that step too, surfaced as the same `409`/`LeaseConflict` — see docs/ANNOTATION_CONTRACT.md's "Operation timing and leases" section. Because that marker is the same string for every human upload, the `429` token bucket here is keyed on the request source (the spoof-resistant key `GET /api/sessions/{id}` already throttles on) rather than on the marker or on the caller-supplied `client_id` — the former would put every user on the server in one bucket, the latter is a browser-held value a caller could rotate to mint fresh budgets. It is a bucket of its own, not the `/ops` one, so the two keyspaces cannot collide. This depends on `TRUSTED_PROXY_HOPS` being set to match the deployment: left at `0` behind a reverse proxy, every request resolves to the proxy's own address and the per-user separation collapses back into one bucket — the same caveat docs/MULTI_USER_SESSIONS_DESIGN.md records for the lookup throttle |
 | GET | `/api/sessions/{id}/stream` | SSE fan-out: presence, applied ops, selection claims, edit leases, and broadcast MCP commands (`{"type": "command", ...}` — every connected client applies these, not just one browser). Query `client_id`, `name`, `since_seq` (op catch-up or full-snapshot fallback). A slow consumer whose queue overflows is sent a fresh full snapshot rather than diverging. EventSource-opened, so it bypasses Basic Auth (protected by the unguessable session id — design §3.9) |
 | GET | `/api/sessions/{id}/activity` | Recent per-session annotation/canvas activity, newest first (`?actor=`, `?limit=` up to 500) — `backend/core/session_activity.py`, persisted with the session, bounded to 500 other records plus 500 node-membership records / 7 days (membership stores a count and at most 100 IDs, once). Covers the `UNDOABLE_OPS` kinds (annotation create/update/delete, node move, layout apply, node show/hide) plus the `RECORDED_ONLY_OPS` (staged-change discard/merge), which carry no inverse and are never undone; node additions/removals the server applies (MCP add/remove tools and every visualization push to a stored session, including auto-add agent additions, actor `auto-add-agent:<agent_id>`) and a browser's explicit `nodes_added`/`nodes_removed`/`nodes_replaced` ops are recorded once per change without undo (a replace or clear is one record); other state ops (edges_*, group/session renames and descriptions) are out of scope for this log |
-| POST | `/api/sessions/{id}/undo` | Revert the requesting actor's own latest not-yet-undone activity record (`{client_id, expected_revision?}` → `{undone_activity_id, undone_op, applied, revision}`), replaying its stored inverse op through the same synchronous op path as a direct write (broadcast over the stream like any other op). `404` if the actor has nothing eligible, `409` if the affected state changed since (conflict), if the annotation the inverse op would touch is held by another client's live edit lease (`LeaseConflict` — undo is a browser write and answers to the same rule as `POST /ops`; actor-scoping does not cover it, since the action is the caller's own but the annotation may have come under another client's lease since — retryable, unlike the state-changed conflict), or the session is mid-write (retry), `429` rate-limited. A mismatched `expected_revision` is a fourth `409` (`expected revision N, session is at M`). All four are distinguished only by their prose `detail`; the web UI branches on it in `classifyUndoError` so the retryable ones do not read as permanent — it never sends `expected_revision`, so it handles three of the four. Surfaced in the web UI as the Activity drawer's Session tab (`frontend/web/src/components/ActivityDrawer.jsx`) |
+| POST | `/api/sessions/{id}/undo` | Revert the requesting actor's own latest not-yet-undone activity record (`{client_id, expected_revision?, activity_id?}` → `{undone_activity_id, undone_op, applied, revision}`). With `activity_id`, that record instead — the actor's own or the AI assistant's (`mcp-agent`), under the same conflict check; the chat's undo link uses it with the `session_activity_ids` a chat reply returns. `/redo` rejects `activity_id` with `400`, replaying its stored inverse op through the same synchronous op path as a direct write (broadcast over the stream like any other op). `404` if the actor has nothing eligible, `409` if the affected state changed since (conflict), if the annotation the inverse op would touch is held by another client's live edit lease (`LeaseConflict` — undo is a browser write and answers to the same rule as `POST /ops`; actor-scoping does not cover it, since the action is the caller's own but the annotation may have come under another client's lease since — retryable, unlike the state-changed conflict), or the session is mid-write (retry), `429` rate-limited. A mismatched `expected_revision` is a fourth `409` (`expected revision N, session is at M`). All four are distinguished only by their prose `detail`; the web UI branches on it in `classifyUndoError` so the retryable ones do not read as permanent — it never sends `expected_revision`, so it handles three of the four. Surfaced in the web UI as the Activity drawer's Session tab (`frontend/web/src/components/ActivityDrawer.jsx`) |
 | POST | `/api/sessions/{id}/redo` | Reapply the requesting actor's most recently undone activity (`{client_id, expected_revision?}` → `{redone_activity_id, redone_op, applied, revision}`). Uses the same persistence, stream broadcast, revision, lease, rate-limit and conflict checks as undo. A fresh action invalidates that actor's redo future; older records without a stored forward op cannot be redone. |
 | POST | `/api/sessions/{id}/summon` | "Bring everyone here" (`{client_id, bounds: {x, y, width, height}}` → `{bounds, connected_clients}`): broadcasts an ephemeral `{"type": "viewport_summoned", client_id, summoned_by, bounds}` stream event asking every client connected to *that* session to fit the model-space region (x/y = top-left, pixels at zoom 1). Never persisted, sequenced or replayed, so a client joining later is not moved. `summoned_by` is the display name the request's `client_id` joined presence with (no free-text name is accepted; like `/ops`, `client_id` is self-asserted, so the name is a label, not an authenticated identity). Asks the hook as a mutate under its MCP twin's name `summon_session_viewport`, draws from the `/ops` token bucket. `400` invalid bounds (each value a finite number within ±1e7, width/height positive), `403`, `404` unknown session (never created), `429` rate-limited |
 | GET | `/api/user-preferences` | `{signed_in, preferences: {hideClassicSurfaces}}` for the user principal the auth middleware authenticated; a missing value is its default. Anonymous requests and the shared instance token get `signed_in: false` and the defaults, never a stored value |
@@ -1353,6 +1362,18 @@ middleware that wraps this app in-process (`app.add_middleware` after
 as a reverse proxy that can be bypassed or that forwards client headers, any
 client could choose its actor.
 
+Behind the MCP OAuth gateway with gateway verification configured
+(`MCP_GATEWAY_*` above, [ADR 0017](../docs/adr/0017-gateway-user-assertion.md)),
+`/mcp` and `/mcp/*` are decided first by the gateway's signed user assertion in
+`X-CommunityOverview-Gateway-Assertion`: a verified one authenticates the
+request as its `sub` with auth source `gateway`, and its `sub`, `email`, `idp`
+and `scope` are left in the request scope under
+`communityoverview.gateway_identity`; one that fails is 401, never a fall-through
+to anonymous or to core credentials. Every other path keeps the handling it has
+without the gateway. The header is removed from every request by the outermost
+middleware whether or not verification is configured, so nothing in the app
+ever reads a client-sent copy.
+
 When auth is **not** active (the default standalone posture), the instance is an
 open read/write surface by design:
 
@@ -1414,7 +1435,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `show_graph_widget` | Search nodes projected to canvas fields and edges, returned with an MCP Apps UI link (`_meta.ui.resourceUri` → `ui://community-graph/graph-widget.html`) so Claude/ChatGPT render the interactive widget; MCP only, not in the chat/REST tool map |
 | `get_node_details` | Get full details for a node |
 | `get_related_nodes` | Get nodes connected through visible nodes only |
-| `find_similar_nodes` | Find nodes with similar names |
+| `find_similar_nodes` | Find nodes with similar names; an exact case-insensitive name or alias match scores 1.0 (`match_reason` says which) and ranks first |
 | `add_nodes` | Add new nodes and edges. A node `id` that is neither a UUID nor an existing node's is a placeholder: the server assigns the id, edges in the same call (and a SavedView's `metadata.node_ids`) follow it, and `id_mapping` maps placeholder to id. The in-app assistant does the same; REST `POST /api/nodes` keeps supplied ids |
 | `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship; `agent_mode` `manual` (default, `task_prompt`), `built_in` (`built_in_id`) or `external` (`external.connector_id`, `external.secret_ref`) |
 | `get_agent_modes` | Agent modes and their configured choices; with `agent_id`, that Agent's availability (MCP only) |
@@ -1425,15 +1446,16 @@ generic mutation tools remain available for editing and legacy configurations.
 | `update_node` | Update node properties |
 | `batch_update_nodes` | Update many nodes in one call (max 100); partial success — one node failing (not found, conflict, forbidden) does not stop the others; rejects the whole call on over-cap or duplicate ids; result is compact with per-node status but no full node bodies |
 | `delete_nodes` | Delete nodes by ID |
+| `update_edge` | Update an edge's `label`, `type` or `metadata` in place; keeps its id and history, stages in a staged session, `expected_revision` optional |
 | `archive_nodes` / `unarchive_nodes` | Hide/restore nodes via the `archived` flag (see Archived lifecycle) |
 | `archive_edges` / `unarchive_edges` | Hide/restore edges via the `archived` flag |
-| `describe_graph` | Describe visible graph content and relationship patterns |
+| `describe_graph` | Describe visible graph content and relationship patterns, plus the coverage description when one is configured |
 | `get_graph_stats` | Get graph statistics |
 | `connect_to_visualization_session` | Check that a session id resolves, and how many clients are watching it (`connected_clients`) |
 | `get_session_activity` | Read retained session annotation/canvas activity, newest first, with the same read authorization as session state. `session_id`, `limit` (1–500, default 50), `offset` (nonnegative, default 0), optional `action` (exact op name, filtered before paging). Returns `activity` with prior annotation/inverse data, `total` matches and nullable `next_offset`. No writes; retention is 500 membership records plus 500 other records / 7 days. New records can shift offset pages. |
 | `get_visualization_session_state` | Read a session's visible and selected node ids. `node_count` counts every node the session references, hidden ones included (the same meaning as in `get_visualization_layout`, `add_nodes_to_session` and the session resource); `visible_node_count` counts `visible_node_ids` only |
 | `clear_visualization` | Clear the canvas in the browsers displaying a session (refuses unless a client is on the op stream or draining the legacy push channel; a leftover registry entry does not count, see below) |
-| `get_visualization_layout` | Read every node's model-space position, type and status in an open session, plus the current selection (for an agent to compute a new arrangement); a group member is reported absolute, though stored relative to its group as the canvas keeps it |
+| `get_visualization_layout` | Read every node's model-space position, type and status in an open session, the edges between its nodes, a suggested arrangement by connection and the current selection (for an agent to arrange the nodes); a group member is reported absolute, though stored relative to its group as the canvas keeps it |
 | `apply_visualization_layout` | Move nodes in an open session by absolute positions or deltas (a group member's absolute target is stored relative to its group); applied atomically, animated on the canvas, and mirrored live to all connected browsers |
 | `summon_session_viewport` | Move every client connected to a session to one model-space region — `bounds` `{x, y, width, height}` or the bounding box of `node_ids` on the session's canvas (each must be placed and readable by the caller; in a staged session, the composed view; a group member's parent-relative position is offset by its group's origin). Ephemeral (nothing stored; later joiners are not moved), animated unless the viewer prefers reduced motion; the viewer sees who summoned them (`display_name`, default "AI assistant") with a Return action. Asks the hook as a mutate; draws from its own MCP rate budget; returns `connected_clients` |
 | `add_nodes_to_session` | Put a known set of nodes on a session's canvas by id (additive, skips ids the caller may not add) |
@@ -1661,6 +1683,8 @@ positions and the annotations themselves are untouched.
 | `nodes[].hidden` | bool | Hidden in the session. The visible set is the nodes with `hidden` false. |
 | `nodes[].type` | string \| null | Graph node type, e.g. `"Initiative"`. `null` when the reference does not resolve to a node this caller may read. |
 | `nodes[].status` | string \| null | The node's `metadata["status"]` when the deployment stores one as a non-blank string, whitespace-trimmed; `null` otherwise. |
+| `edges` | object[] | `{ id, source, target, type }` for each edge between two of the session's nodes the caller may read. |
+| `suggested_positions` | object | `{ node_id: { x, y } }` for every visible node: the default arrangement, by connection (see below). |
 | `selected_node_ids` | string[] | Currently selected **nodes**, same value as `get_visualization_session_state`. Selection claims are taken on elements, so edge claims are filtered out — every id here is one of this response's `nodes`. |
 | `assumed_node_size` | object | `{ width, height }` of a typical node box; not a bound. |
 | `node_width_bounds` | object | `{ min, max }` rendered outer width of a card node; a column pitch of `max` plus a gap never overlaps card nodes horizontally. Nodes drawn with a configured shape are not covered; height has no bound. |
@@ -1690,6 +1714,14 @@ to the session's node references: an id read from it can always be passed back
 into a node argument such as `apply_visualization_layout`'s positions map.
 
 #### Arranging a session (agent recipes)
+
+**Default ("tidy up").** Pass `suggested_positions` as `positions`. Each connected
+cluster is laid out left to right in breadth-first layers from its best-connected
+node, so a node sits one column from the nodes it links to. Clusters go side by side,
+largest first, with an empty column between them, and unconnected nodes form a
+compact grid after them. The arrangement starts at the top-left of the nodes'
+current positions. Columns by type and status lanes (below) separate related nodes;
+use them only when the user asks for that grouping.
 
 Coordinates are model space with `x`/`y` at the node **top-left**, so spacing is
 computed from the node size plus a gap — offset by the full size, not half, to
@@ -2084,9 +2116,10 @@ own.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/ui/chat` | Process chat with conversation history. Optional `visualization_session_id` names the session the browser canvas shows (a session bound only by the `x-communityoverview-session-id` header counts too). Outside a collection (kiosk) chat the assistant then also gets the MCP layout and annotation tools (`add_nodes_to_session`, `get_visualization_layout`, `apply_visualization_layout`, `list_annotations` and the create/update/delete tools for annotations, group boxes and sticky notes) bound to that session, with their MCP authorization and refusals; a session bound by the `x-communityoverview-session-id` header must be the same one (`session_mismatch`). A first successful write stores a session the browser has not saved yet (a failed one leaves none behind), and a response after a successful write carries `toolResult.session_view_changed`. A pending write from a tainted turn is confirmed in the session that turn was attached to; a confirmed view session result omits layout `nodes` |
+| POST | `/ui/chat` | Process chat with conversation history. Optional `visualization_session_id` names the session the browser canvas shows (a session bound only by the `x-communityoverview-session-id` header counts too). Outside a collection (kiosk) chat the assistant then also gets the MCP layout and annotation tools (`add_nodes_to_session`, `remove_nodes_from_session`, `rename_visualization_session`, `get_visualization_layout`, `apply_visualization_layout`, `list_annotations` and the create/update/delete tools for annotations, group boxes and sticky notes) bound to that session, with their MCP authorization and refusals; a session bound by the `x-communityoverview-session-id` header must be the same one (`session_mismatch`). A first successful write stores a session the browser has not saved yet (a failed one leaves none behind), and a response after a successful write carries `toolResult.session_view_changed`. A pending write from a tainted turn is confirmed in the session that turn was attached to; a confirmed view session result omits layout `nodes` |
 | POST | `/ui/chat/stream` | POST SSE: LLM rounds, optional capped reasoning, tool start/finish, final chat response; 15-second keep-alive comments |
-| POST | `/ui/chat/confirm` | Execute one bound pending action with `{ "token": "…", "conversation_id": "…" }` under the confirming request's authorization; returns `{ "outcome": "ok" \| "failed", "message", "result" }` (`result` is the raw tool result; refusals also carry `error_code`) |
+| POST | `/ui/chat/confirm` | Execute one bound pending action with `{ "token": "…", "conversation_id": "…" }` under the confirming request's authorization; returns `{ "outcome": "ok" \| "failed", "message", "result" }` (`result` is the raw tool result; refusals also carry `error_code`). A pending action's `reason` is `attachment` (a write after file content, needs an authenticated principal) or `view_replace` (a chat `clear_visualization` or `search_graph` with `action="replace_visualization"` while the browser reports a non-empty view; confirmable without sign-in, as it writes nothing). MCP clients are not held |
+| POST | `/ui/chat/confirm/status` | `{ "held": true \| false }` for the same body as `/ui/chat/confirm`: whether that conversation's pending action can still be confirmed (not run, expired or dropped). The web app asks before offering Confirm on a card restored after a reload |
 | POST | `/ui/chat/simple` | Simple chat with single message |
 | POST | `/ui/propose-nodes` | Extract entities from text (returns proposals) |
 | POST | `/ui/upload` | Upload and analyze document |
@@ -2098,7 +2131,9 @@ own.
 Chat replies include ordered `pending_actions` cards when a tool result marks the
 turn as containing untrusted file content. Only the fixed read/view tool set runs
 subsequently; other calls return `confirmation_required` to the model. Tokens and
-bound arguments appear only in the API cards. Each card also carries its
+bound arguments appear only in the API cards. Each card also carries `expires_in`, the token's lifetime in seconds at
+issue (`ATTACHMENT_CONFIRMATION_TTL_SECONDS`), so a client restoring the card
+later can show it expired, and its
 `conversation_id`: pass the current conversation ID on `/ui/chat` or
 `/ui/chat/stream`, or use the server-minted ID returned on the card. Confirm with
 both the token and that conversation ID. The route rejects extra fields,
@@ -2168,7 +2203,7 @@ The routes that reach the graph (`/ui/chat`, `/ui/chat/simple`,
 `/ui/propose-nodes`, `/ui/upload`, `/ui/info`) bind the caller's request
 authorization exactly like the REST graph routes, so the service authorization
 hook evaluates the assistant's tool calls as the caller, `find_similar_nodes`,
-`find_similar_nodes_batch` and `get_subtypes` included, which narrow to the
+`find_similar_nodes_batch`, `get_subtypes` and `get_type_conventions` included, which narrow to the
 caller's visible graphs as `search_graph` does. A denied tool call comes back to the model as an
 `access_denied` tool result and nothing is written. A collection-mode chat
 whose collection lookup is denied runs with every write denied; a collection

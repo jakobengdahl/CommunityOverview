@@ -1,8 +1,9 @@
+// covers: frontend/web/src/components/FloatingToolbar.jsx
 /**
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import FloatingToolbar from './FloatingToolbar';
 
@@ -18,7 +19,7 @@ vi.mock('../store/graphStore', () => ({
 }));
 
 vi.mock('../i18n', () => ({
-  useI18n: () => ({ t: (key) => key }),
+  useI18n: () => ({ t: (key, params) => (params?.type ? `Create ${params.type}` : key) }),
 }));
 
 // A minimal fake MediaQueryList — mirrors the one in useViewportMode.test.jsx
@@ -52,7 +53,7 @@ describe('FloatingToolbar touch behavior', () => {
     const onCreateNode = vi.fn();
     render(<FloatingToolbar onCreateNode={onCreateNode} />);
 
-    const button = screen.getByRole('button', { name: 'Actor' });
+    const button = screen.getByRole('button', { name: 'Create Actor' });
     // Native HTML5 drag never fires on a touch pointer, so the item must not
     // rely on it: draggable is off, and a plain tap (click) creates directly.
     expect(button).toHaveAttribute('draggable', 'false');
@@ -66,8 +67,8 @@ describe('FloatingToolbar touch behavior', () => {
     setPointer({ coarse: true });
     render(<FloatingToolbar onCreateNode={vi.fn()} />);
 
-    const button = screen.getByRole('button', { name: 'Actor' });
-    expect(button).toHaveTextContent('Actor');
+    const button = screen.getByRole('button', { name: 'Create Actor' });
+    expect(button).toHaveTextContent('Create Actor');
     expect(button.querySelector('.floating-toolbar-item-label')).not.toBeNull();
   });
 
@@ -77,7 +78,7 @@ describe('FloatingToolbar touch behavior', () => {
     const onCreateNode = vi.fn();
     render(<FloatingToolbar onCreateNode={onCreateNode} />);
 
-    const button = screen.getByRole('button', { name: 'Actor' });
+    const button = screen.getByRole('button', { name: 'Create Actor' });
     expect(button).toHaveAttribute('draggable', 'true');
 
     // Click-to-create keeps working on desktop too — the two paths coexist.
@@ -87,5 +88,19 @@ describe('FloatingToolbar touch behavior', () => {
     // The label element is always in the DOM (CSS hides it on hover-capable
     // devices); the hover-only portal tooltip remains the desktop affordance.
     expect(button.querySelector('.floating-toolbar-item-label')).not.toBeNull();
+  });
+
+  it('names each item by its action and shows that name on keyboard focus, not only hover', async () => {
+    setPointer({ coarse: false });
+    const user = userEvent.setup();
+    render(<FloatingToolbar onCreateNode={vi.fn()} />);
+
+    await user.tab();
+    const button = screen.getByRole('button', { name: 'Create Actor' });
+    expect(button).toHaveFocus();
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Create Actor');
+
+    act(() => button.blur());
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 });

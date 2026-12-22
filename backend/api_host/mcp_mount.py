@@ -16,7 +16,13 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from backend.config import config_loader
 from backend.llm.language_policy import format_language_policy_for_prompt
-from backend.llm.user_guidance import format_user_guidance
+from backend.llm.user_guidance import (
+    format_arrange_guidance,
+    format_coverage_guidance,
+    format_existing_node_guidance,
+    format_user_guidance,
+    format_view_change_guidance,
+)
 from backend.runtime.authorization import use_request_authorization
 from backend.runtime.session_context import current_session_id
 
@@ -87,13 +93,15 @@ SEARCH STRATEGY:
 - When users ask about a concept that matches a node type name, search for that type.
 
 DATA MANAGEMENT:
-- ALWAYS check for existing nodes using 'find_similar_nodes' before creating new ones.
 - When adding nodes, use the correct type from the metadata model above.
 - Use 'get_subtypes' to find existing sub-classifications before adding new ones.
 - Follow the graph language policy below for any new or updated graph content.
 
+{format_existing_node_guidance()}
 {language_policy_section}
-{format_user_guidance(default_write_mode)}
+{format_user_guidance(default_write_mode)}{format_coverage_guidance(presentation.get("coverage_description", ""))}
+{format_view_change_guidance("mcp")}
+{format_arrange_guidance()}
 VISUALIZATION:
 - If the user asks to see the graph visually or mentions "widget", "canvas", or "visualize",
   call 'show_graph_widget'; clients that support interactive MCP UI render it in the chat.

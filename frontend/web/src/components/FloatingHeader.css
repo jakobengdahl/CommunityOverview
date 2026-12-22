@@ -170,7 +170,9 @@
   cursor: default;
 }
 
+.floating-header-copy-link,
 .floating-header-summon,
+.floating-header-present,
 .floating-header-clear {
   background: transparent;
   border: none;
@@ -196,6 +198,76 @@
   color: #b3b8ff;
 }
 
+.floating-header-present:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ddd;
+}
+
+/* A labelled, outlined button: the bare icon went unnoticed by new users. */
+.floating-header-copy-link {
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid #444;
+  color: #ccc;
+  font: inherit;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.floating-header-copy-link:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+/* After the base rule: same specificity, so source order decides. */
+@media (max-width: 600px) {
+  .floating-header-share-label {
+    display: none;
+  }
+
+  .floating-header-copy-link {
+    padding: 4px;
+    border-color: transparent;
+  }
+}
+
+/* The title opens the rename dialog; it keeps the plain title look. */
+.floating-header-title-rename {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  user-select: none;
+  cursor: pointer;
+}
+
+.floating-header-title-rename:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.floating-header-copy-link-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* Out of flow so the confirmation never widens the bar. */
+.floating-header-link-copied {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(26, 26, 26, 0.92);
+  border: 1px solid #333;
+  color: #fff;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .floating-header-clear:hover {
   background: rgba(229, 115, 115, 0.15);
   color: #e57373;
@@ -211,13 +283,17 @@
    the bar's height, and therefore that clearance, unchanged. */
 @media (pointer: coarse) {
   .floating-header-hamburger,
+  .floating-header-copy-link,
   .floating-header-summon,
+  .floating-header-present,
   .floating-header-clear {
     position: relative;
   }
 
   .floating-header-hamburger::after,
+  .floating-header-copy-link::after,
   .floating-header-summon::after,
+  .floating-header-present::after,
   .floating-header-clear::after {
     content: '';
     position: absolute;
@@ -231,6 +307,10 @@
 
 .floating-header-title {
   max-width: 14ch;
+}
+/* Session names run longer than graph names; still truncated by the ellipsis. */
+.floating-header-title.is-session-name {
+  max-width: 28ch;
 }
 /* The name yields space to the search and write-mode control. */
 .floating-header-title.is-expanded {
@@ -266,6 +346,13 @@
 }
 .app.session-drawer-open:not(.is-mobile) .floating-header-app-icon {
   display: none;
+}
+/* The docked drawer narrows the row: Share collapses to its icon. */
+.app.session-drawer-open:not(.is-mobile) .floating-header-share-label {
+  display: none;
+}
+.app.session-drawer-open:not(.is-mobile) .floating-header-copy-link {
+  padding: 4px;
 }
 .app.session-drawer-open:not(.is-mobile) .floating-header-session-id {
   min-width: 0;

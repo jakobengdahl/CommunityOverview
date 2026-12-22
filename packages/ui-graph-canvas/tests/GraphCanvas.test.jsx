@@ -2,17 +2,34 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
-import { nodeShapeAreaValues } from '../src/utils/nodeShapes';
+import { contrastRatio, nodeShapeAreaValues } from '../src/utils/nodeShapes';
+import { EDGE_LABEL_OPACITY } from '../src/utils/constants';
+import { readFileSync } from 'node:fs';
+import { URL as NodeURL } from 'node:url';
 
 vi.mock('../src/utils/nodeShapes', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, nodeShapeAreaValues: vi.fn(actual.nodeShapeAreaValues) };
 });
 
-const hoisted = vi.hoisted(() => ({ onNodesChange: null, selectionOnChange: null }));
+const hoisted = vi.hoisted(() => ({
+  onNodesChange: null,
+  selectionOnChange: null,
+  flowProps: null,
+  fitView: vi.fn(),
+  getViewport: vi.fn(() => ({ x: 0, y: 0, zoom: 1 })),
+  setViewport: vi.fn(),
+}));
 
 vi.mock('reactflow', () => {
-  const MockReactFlow = ({ children, nodes, edges, onEdgeContextMenu, onNodeContextMenu }) => (
+  const MockFlowView = ({
+    children,
+    nodes,
+    edges,
+    onEdgeContextMenu,
+    onEdgeDoubleClick,
+    onNodeContextMenu,
+  }) => (
     <div data-testid="react-flow" className="react-flow">
       <div data-testid="nodes">
         {nodes?.map((node) => (
@@ -41,7 +58,9 @@ vi.mock('reactflow', () => {
             data-edge-opacity-var={String(edge.style?.['--edge-opacity'] ?? '')}
             data-marker-end={edge.markerEnd ? String(edge.markerEnd.type) : ''}
             data-marker-start={edge.markerStart ? String(edge.markerStart.type) : ''}
+            data-label-fill={edge.labelStyle?.fill ?? ''}
             onContextMenu={(event) => onEdgeContextMenu?.(event, edge)}
+            onDoubleClick={(event) => onEdgeDoubleClick?.(event, edge)}
           >
             {edge.label || edge.type}
           </div>
@@ -50,6 +69,11 @@ vi.mock('reactflow', () => {
       {children}
     </div>
   );
+
+  const MockReactFlow = (props) => {
+    hoisted.flowProps = props;
+    return MockFlowView(props);
+  };
 
   return {
     default: MockReactFlow,
@@ -61,7 +85,9 @@ vi.mock('reactflow', () => {
     },
     useEdgesState: (initialEdges) => [initialEdges || [], vi.fn(), vi.fn()],
     useReactFlow: () => ({
-      fitView: vi.fn(),
+      fitView: hoisted.fitView,
+      getViewport: hoisted.getViewport,
+      setViewport: hoisted.setViewport,
       getNodes: () => [],
       getEdges: () => [],
       setNodes: vi.fn(),
@@ -393,6 +419,66 @@ describe('GraphCanvas', () => {
     expect(edge.className).toContain('rf-edge-pulse');
   });
 
+  it("shows an edge's label over its type and double-click edits the domain edge", () => {
+    const onEditEdge = vi.fn();
+    const labelled = [{ ...sampleEdges[0], label: 'funds' }];
+    render(<GraphCanvas nodes={sampleNodes} edges={labelled} onEditEdge={onEditEdge} />);
+    const edge = screen.getByTestId('edge-edge-1');
+    expect(edge.textContent).toBe('funds');
+    fireEvent.doubleClick(edge);
+    expect(onEditEdge).toHaveBeenCalledWith(
+      'edge-1',
+      expect.objectContaining({ type: 'RELATES_TO', label: 'funds' })
+    );
+  });
+
+  it("draws an edge's type, staged or not, legible at rest on the canvas in every theme", () => {
+    const staged = { ...sampleEdges[0], id: 'edge-2', source: 'node-2', target: 'node-1' };
+    render(
+      <GraphCanvas
+        nodes={sampleNodes}
+        edges={[{ ...sampleEdges[0], label: '  ' }, staged]}
+        stagedStates={{ nodes: {}, edges: { 'edge-2': 'created' } }}
+      />
+    );
+    const edge = screen.getByTestId('edge-edge-1');
+    expect(edge.textContent).toBe('RELATES_TO');
+    // An inline fill would pin the colour to one theme over the CSS below.
+    expect(edge.dataset.labelFill).toBe('');
+    const stagedEdge = screen.getByTestId('edge-edge-2');
+    expect(stagedEdge.dataset.labelFill).toBe('');
+    expect(stagedEdge.classList.contains('staged-edge')).toBe(true);
+
+    const css = readFileSync(
+      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
+      'utf8'
+    );
+    expect(css).toMatch(
+      /\.staged-edge \.react-flow__edge-text \{\s*fill: var\(--graph-edge-label-staged\);/
+    );
+    const themes = [...css.matchAll(/\.graph-canvas-container[\w.-]* \{([^}]*)\}/g)]
+      .map(([, body]) => body)
+      .filter((body) => body.includes('--graph-edge-label-text'));
+    const value = (body, prop) =>
+      body.match(new RegExp(`${prop}: (#\\w+)`))[1].replace(/^#(\w)(\w)(\w)$/, '#$1$1$2$2$3$3');
+    const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const blend = (fg, bg, alpha) =>
+      `#${rgb(fg)
+        .map((c, i) => Math.round(c * alpha + rgb(bg)[i] * (1 - alpha)))
+        .map((c) => c.toString(16).padStart(2, '0'))
+        .join('')}`;
+    // Dark default, the light media query and both pinned themes.
+    expect(themes).toHaveLength(4);
+    for (const body of themes) {
+      const canvas = value(body, 'background');
+      expect(value(body, '--graph-edge-label-bg')).toBe(canvas);
+      for (const prop of ['--graph-edge-label-text', '--graph-edge-label-staged']) {
+        const text = blend(value(body, prop), canvas, EDGE_LABEL_OPACITY);
+        expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(2.5);
+      }
+    }
+  });
+
   it('suppresses text selection while modifier-clicking to multi-select', () => {
     render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
     const wrapper = screen.getByTestId('react-flow').parentElement;
@@ -647,6 +733,64 @@ describe('GraphCanvas', () => {
     expect(onViewNodeHistory.mock.calls[0][1].description).toBe(description);
   });
 
+  it('read-only keeps expand but turns off every editing path, and frames the view', () => {
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb();
+      return 1;
+    });
+    const onExpand = vi.fn();
+    const props = {
+      nodes: sampleNodes,
+      edges: sampleEdges,
+      onExpand,
+      onEdit: vi.fn(),
+      onDeleteMultiple: vi.fn(),
+    };
+    const { rerender } = render(<GraphCanvas {...props} />);
+    expect(screen.getByTestId('annotation-toolbox')).toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByTestId('node-node-1'));
+    const sameType = { name: /select all nodes of the same type/i };
+    expect(screen.getByRole('button', sameType)).toBeInTheDocument();
+    hoisted.fitView.mockClear();
+
+    rerender(<GraphCanvas {...props} readOnly />);
+    expect(screen.queryByRole('button', sameType)).toBeNull();
+    expect(hoisted.fitView).toHaveBeenCalledTimes(1);
+    act(() => window.dispatchEvent(new Event('resize')));
+    expect(hoisted.fitView).toHaveBeenCalledTimes(2);
+
+    const flow = hoisted.flowProps;
+    expect(flow.nodesDraggable).toBe(false);
+    expect(flow.nodesConnectable).toBe(false);
+    expect(flow.onConnect).toBeUndefined();
+    expect(flow.onDrop).toBeUndefined();
+    expect(flow.nodes.every((n) => n.draggable === false)).toBe(true);
+    const graphNode = flow.nodes.find((n) => n.id === 'node-1');
+    expect(graphNode.data.onEdit).toBeNull();
+    graphNode.data.onExpand();
+    expect(onExpand).toHaveBeenCalledWith('node-1', expect.anything());
+
+    fireEvent.contextMenu(screen.getByTestId('node-node-1'));
+    expect(screen.queryByRole('button', sameType)).toBeNull();
+    expect(screen.queryByTestId('annotation-toolbox')).toBeNull();
+  });
+
+  it('leaving read-only restores the viewport the user had before entering it', () => {
+    const before = { x: 120, y: -40, zoom: 1.7 };
+    hoisted.getViewport.mockReturnValue(before);
+    hoisted.setViewport.mockClear();
+    const props = { nodes: sampleNodes, edges: sampleEdges };
+    const { rerender } = render(<GraphCanvas {...props} />);
+
+    rerender(<GraphCanvas {...props} readOnly />);
+    hoisted.getViewport.mockReturnValue({ x: 0, y: 0, zoom: 0.5 });
+    expect(hoisted.setViewport).not.toHaveBeenCalled();
+
+    rerender(<GraphCanvas {...props} />);
+    expect(hoisted.setViewport).toHaveBeenCalledTimes(1);
+    expect(hoisted.setViewport.mock.calls[0][0]).toEqual(before);
+  });
+
   it('selects every node of the same type from a single node context menu', () => {
     render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
 
@@ -660,6 +804,20 @@ describe('GraphCanvas', () => {
         { id: 'node-2', type: 'select', selected: false },
       ])
     );
+  });
+
+  it('makes a focused node the sole selection only when focusSelect is set', () => {
+    const { rerender } = render(
+      <GraphCanvas nodes={sampleNodes} edges={sampleEdges} focusNodeId="node-2" />
+    );
+    expect(hoisted.onNodesChange).not.toHaveBeenCalled();
+
+    rerender(
+      <GraphCanvas nodes={sampleNodes} edges={sampleEdges} focusNodeId="node-2" focusSelect />
+    );
+    expect(hoisted.onNodesChange).toHaveBeenCalledWith([
+      { id: 'node-2', type: 'select', selected: true },
+    ]);
   });
 
   it('selects same-type nodes that were not part of the original selection', () => {

@@ -133,6 +133,41 @@ class TestGetVisualizationLayout:
         assert by_id["beta"]["x"] is None and by_id["beta"]["hidden"] is False
         assert result["assumed_node_size"] == {"width": 220, "height": 120}
 
+    def test_reports_edges_and_suggests_an_arrangement_that_keeps_them_together(
+        self, layout_tools
+    ):
+        tools_map, manager = layout_tools
+        real = tools_map["add_nodes"](
+            nodes=[
+                {"id": "plan", "type": "Initiative", "name": "Plan"},
+                {"id": "office", "type": "Actor", "name": "Office"},
+                {"id": "guide", "type": "Resource", "name": "Guide"},
+            ],
+            edges=[{"source": "plan", "target": "guide", "type": "PRODUCES"}],
+        )["id_mapping"]
+        ids = [real["plan"], real["office"], real["guide"]]
+        session = _session_with_nodes(manager, ids)
+        manager.apply_layout(
+            session.id, "mcp-agent", positions={real["office"]: {"x": 100, "y": 50}}
+        )
+
+        result = tools_map["get_visualization_layout"](session_id=session.id)
+
+        assert [(e["source"], e["target"]) for e in result["edges"]] == [
+            (real["plan"], real["guide"])
+        ]
+        suggested = result["suggested_positions"]
+        assert set(suggested) == set(ids)
+        # Laid out from where the cards already are.
+        assert min(p["x"] for p in suggested.values()) == 100
+        assert min(p["y"] for p in suggested.values()) == 50
+
+        def gap(a, b):
+            pa, pb = suggested[real[a]], suggested[real[b]]
+            return abs(pa["x"] - pb["x"]) + abs(pa["y"] - pb["y"])
+
+        assert gap("plan", "guide") < min(gap("plan", "office"), gap("guide", "office"))
+
     def test_node_width_bounds_match_the_canvas_node_box(self, layout_tools):
         """The advertised width bounds are the outer box the canvas CSS renders."""
         css_path = (

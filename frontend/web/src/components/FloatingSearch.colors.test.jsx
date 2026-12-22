@@ -41,6 +41,7 @@ const SCHEMA = {
   node_types: {
     Questionnaire: { color: '#7C3AED' },
     Capability: { color: '#F59E0B' },
+    Actor: { labels: { en: 'Organisation' } },
   },
 };
 
@@ -114,6 +115,9 @@ describe('FloatingSearch result colors', () => {
 
     const dot = container.querySelector('.floating-search-result-dot');
     expect(dot.style.backgroundColor).toBe('rgb(124, 58, 237)'); // #7C3AED
+    // The type label keeps the shared readable text color; a dark type color
+    // stays on the dot and icon only.
+    expect(container.querySelector('.floating-search-result-type').style.color).toBe('');
   });
 
   it('uses the schema color for a legacy type the profile recolors, matching the toolbar', async () => {
@@ -165,5 +169,125 @@ describe('FloatingSearch async behavior', () => {
     });
 
     expect(container.querySelector('.floating-search-spinner')).toBeFalsy();
+  });
+});
+
+describe('FloatingSearch Enter and weak-match hint', () => {
+  async function typeAndEnter(response, value = 'census') {
+    vi.useFakeTimers();
+    const store = makeStore();
+    if (response instanceof Error) api.searchGraph.mockRejectedValue(response);
+    else api.searchGraph.mockResolvedValue(response);
+    api.getRelatedNodes.mockResolvedValue({ edges: [] });
+    const view = render(<FloatingSearch />);
+    const input = view.container.querySelector('input');
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await act(async () => {
+      vi.advanceTimersByTime(0);
+    });
+    return { ...view, input, store };
+  }
+
+  it('Enter before the debounce searches once at once and adds the first result', async () => {
+    const { container, store } = await typeAndEnter({
+      nodes: [
+        { id: 'n1', name: 'Census 2030', type: 'Capability' },
+        { id: 'n2', name: 'Census frame', type: 'Capability' },
+      ],
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(api.searchGraph).toHaveBeenCalledTimes(1);
+    expect(store.publishMembership).toHaveBeenCalledWith('nodes_added', ['n1'], expect.anything());
+    expect(container.querySelector('.floating-search-hint')).toBeFalsy();
+  });
+
+  it.each([
+    [
+      'a name match ranked below a description-only hit',
+      {
+        nodes: [
+          { id: 'd1', name: 'Population register' },
+          { id: 'n1', name: 'Census frame' },
+        ],
+      },
+    ],
+    [
+      'a federated name match after a local semantic fallback',
+      {
+        semantic: true,
+        nodes: [
+          { id: 'd1', name: 'Population register' },
+          { id: 'f1', name: 'Census frame', metadata: { origin_graph_id: 'peer' } },
+        ],
+      },
+    ],
+    ['a hit of the queried type', { nodes: [{ id: 'd1', name: 'Steward', type: 'Role' }] }, 'role'],
+    [
+      "a hit of the type's shown label",
+      { nodes: [{ id: 'd1', name: 'Statistics Office', type: 'Actor' }] },
+      'organisation',
+    ],
+    [
+      'a name with every query word',
+      { nodes: [{ id: 'd1', name: 'Census frame' }] },
+      'frame census',
+    ],
+    [
+      'a name that differs only in accents',
+      { nodes: [{ id: 'd1', name: 'Region Skåne' }] },
+      'skane',
+    ],
+  ])(
+    '%s is a close match: no hint, Enter adds the first result',
+    async (_label, response, query) => {
+      const { container, store } = await typeAndEnter(response, query);
+
+      expect(store.publishMembership).toHaveBeenCalledWith(
+        'nodes_added',
+        ['d1'],
+        expect.anything()
+      );
+      expect(container.querySelector('.floating-search-hint')).toBeFalsy();
+    }
+  );
+
+  it('weak hits show the hint and Enter adds none until the user highlights one', async () => {
+    const { container, input, store } = await typeAndEnter({
+      nodes: [{ id: 'r1', name: 'R package census', type: 'Capability' }],
+      semantic: true,
+    });
+
+    expect(container.querySelector('.floating-search-hint')).toBeTruthy();
+    expect(container.querySelectorAll('.floating-search-result')).toHaveLength(1);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(store.publishMembership).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(store.publishMembership).toHaveBeenCalledWith('nodes_added', ['r1'], expect.anything());
+  });
+
+  it.each([
+    ['no results', { nodes: [] }, 'floating_search.no_close_matches'],
+    ['a failed search', new Error('offline'), 'floating_search.search_failed'],
+  ])('%s show the matching hint', async (_label, response, key) => {
+    const { container } = await typeAndEnter(response);
+
+    expect(container.querySelector('.floating-search-hint').textContent).toBe(key);
+    expect(container.querySelector('.floating-search-result')).toBeFalsy();
+  });
+
+  it('a whitespace-only query never searches', async () => {
+    const { store } = await typeAndEnter({ nodes: [{ id: 'x', name: 'Any' }] }, '   ');
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(api.searchGraph).not.toHaveBeenCalled();
+    expect(store.publishMembership).not.toHaveBeenCalled();
   });
 });

@@ -43,6 +43,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from backend.config import agent_modes
+from backend.core import system_node_rules
 from backend.core.storage_backends import (
     EntityRevisionConflict,
     GraphWriteFailed,
@@ -265,7 +266,14 @@ def _validate_backup_replace(
                 agent_modes.set_default_mode(node)
             try:
                 agent_modes.check_write(live, node)
-            except agent_modes.AgentModeError as exc:
+                # A restore carries stored responses; the replacement graph is
+                # where a collection short_name must be unique.
+                with system_node_rules.server_written():
+                    system_node_rules.check_write(live, node, validation.nodes)
+            except (
+                agent_modes.AgentModeError,
+                system_node_rules.SystemNodeInvalid,
+            ) as exc:
                 agent_errors.append(ImportIssue(f"nodes[{index}]", str(exc)))
         if agent_errors.total:
             return (

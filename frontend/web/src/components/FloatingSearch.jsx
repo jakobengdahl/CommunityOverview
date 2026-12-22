@@ -2,8 +2,8 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react
 import { Search, BoxArrowUpRight } from 'react-bootstrap-icons';
 import useGraphStore from '../store/graphStore';
 import { resolveIcon, resolveColor } from './FloatingToolbar';
-import * as api from '../services/api';
-import { searchVisibleNodes } from '../commands/commandSuggestions';
+import { searchVisibleNodeMatches } from '../commands/commandSuggestions';
+import { showNodeOnCanvas } from '../utils/showNodeOnCanvas';
 import './FloatingSearch.css';
 import { useI18n } from '../i18n';
 import { isFederatedNode, originGraphName } from '@community-graph/ui-graph-canvas';
@@ -28,6 +28,11 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
   const [collapsed, setCollapsed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [results, setResults] = useState([]);
+  const [weakMatch, setWeakMatch] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  // The query Enter was pressed for before its results arrived; it searches at
+  // once and selects the first result when they land.
+  const [enterQuery, setEnterQuery] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   // The query whose results are rendered, so tests can wait on the applied outcome.
   const [resultsQuery, setResultsQuery] = useState(null);
@@ -37,6 +42,8 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
   const containerRef = useRef(null);
   const debounceRef = useRef(null);
   const activeSearchRef = useRef(0);
+  // The pending debounced search, so Enter can run it at once.
+  const runSearchRef = useRef(null);
   const selectionRef = useRef(0);
 
   useLayoutEffect(() => {
@@ -190,7 +197,8 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
 
   // Debounced search
   useEffect(() => {
-    if (query.length < 2) {
+    if (query.trim().length < 2) {
+      runSearchRef.current = null;
       activeSearchRef.current += 1;
       setResults([]);
       setResultsQuery(null);
@@ -202,35 +210,50 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
     // Set when the query or depth changes, so a response that settles afterwards
     // cannot repopulate results the user has already typed past or cleared.
     let cancelled = false;
-    clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
+    const run = async () => {
+      clearTimeout(debounceRef.current);
+      runSearchRef.current = null;
       const searchId = activeSearchRef.current + 1;
       activeSearchRef.current = searchId;
       setIsLoading(true);
       try {
-        const nodes = await searchVisibleNodes(query, { limit: 10, federationDepth });
+        const { nodes, weak } = await searchVisibleNodeMatches(query, {
+          limit: 10,
+          federationDepth,
+          typeLabel: getTypeLabel,
+        });
         if (cancelled || activeSearchRef.current !== searchId) return;
         setResults(nodes);
+        setWeakMatch(weak);
+        setSearchFailed(false);
         setResultsQuery(query);
-        setSelectedIndex(0);
-        setShowDropdown(nodes.length > 0);
+        // Nothing is highlighted among weak matches, so Enter never picks one.
+        setSelectedIndex(weak ? -1 : 0);
+        setShowDropdown(true);
       } catch (err) {
         if (cancelled || activeSearchRef.current !== searchId) return;
         console.error('Search error:', err);
         setResults([]);
+        setWeakMatch(false);
+        setSearchFailed(true);
         setResultsQuery(query);
+        setShowDropdown(true);
       } finally {
         if (!cancelled && activeSearchRef.current === searchId) {
           setIsLoading(false);
         }
       }
-    }, 300);
+    };
+    runSearchRef.current = run;
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(run, 300);
 
     return () => {
       cancelled = true;
+      runSearchRef.current = null;
       clearTimeout(debounceRef.current);
     };
-  }, [query, federationDepth]);
+  }, [query, federationDepth, getTypeLabel]);
 
   // Click outside to close
   useEffect(() => {
@@ -284,38 +307,18 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
     async (node) => {
       const selectionId = selectionRef.current + 1;
       selectionRef.current = selectionId;
-      const existsInViz = vizNodes.some((n) => n.id === node.id);
-      const isHidden = hiddenNodeIds.includes(node.id);
-
-      if (existsInViz && !isHidden) {
-        setFocusNodeId(node.id);
-      } else if (existsInViz && isHidden) {
-        const { toggleNodeVisibility } = useGraphStore.getState();
-        toggleNodeVisibility(node.id);
-        setTimeout(() => setFocusNodeId(node.id), 100);
-      } else {
-        // Add node and fetch edges connecting it to existing visualization nodes
-        publishMembership('nodes_added', [node.id], { nodes: [node] });
-        try {
-          const related = await api.getRelatedNodes(node.id, { depth: 1 });
-          if (selectionRef.current !== selectionId) return;
-          if (related.edges && related.edges.length > 0) {
-            const vizNodeIds = new Set(vizNodes.map((n) => n.id));
-            vizNodeIds.add(node.id);
-            const relevantEdges = related.edges.filter(
-              (e) => vizNodeIds.has(e.source) && vizNodeIds.has(e.target)
-            );
-            if (relevantEdges.length > 0) {
-              addNodesToVisualization([], relevantEdges);
-            }
-          }
-        } catch (err) {
-          if (selectionRef.current !== selectionId) return;
-          console.error('Error loading edges for node:', err);
-        }
-        if (selectionRef.current !== selectionId) return;
-        setTimeout(() => setFocusNodeId(node.id), 100);
-      }
+      await showNodeOnCanvas(
+        node,
+        {
+          nodes: vizNodes,
+          hiddenNodeIds,
+          addNodesToVisualization,
+          publishMembership,
+          setFocusNodeId,
+        },
+        () => selectionRef.current === selectionId
+      );
+      if (selectionRef.current !== selectionId) return;
 
       setQuery('');
       setResults([]);
@@ -325,7 +328,28 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
     [vizNodes, hiddenNodeIds, addNodesToVisualization, publishMembership, setFocusNodeId]
   );
 
+  // Enter pressed before the results arrived: pick the first one once they do,
+  // unless they are all weak, where the list and hint let the user choose.
+  useEffect(() => {
+    if (enterQuery === null || isLoading || resultsQuery !== enterQuery) return;
+    setEnterQuery(null);
+    if (results.length > 0 && !weakMatch) selectResult(results[0]);
+  }, [enterQuery, isLoading, resultsQuery, results, weakMatch, selectResult]);
+
   const handleKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (query.trim().length < 2) return;
+      if (resultsQuery !== query || isLoading) {
+        setEnterQuery(query);
+        runSearchRef.current?.();
+      } else if (showDropdown && results[selectedIndex]) {
+        selectResult(results[selectedIndex]);
+      } else {
+        setShowDropdown(true);
+      }
+      return;
+    }
     if (!showDropdown) return;
 
     if (e.key === 'ArrowDown') {
@@ -334,17 +358,14 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setSelectedIndex((prev) => Math.max(prev - 1, 0));
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (results[selectedIndex]) {
-        selectResult(results[selectedIndex]);
-      }
     } else if (e.key === 'Escape') {
       setShowDropdown(false);
       setQuery('');
       inputRef.current?.blur();
     }
   };
+
+  const showHint = (weakMatch || searchFailed) && resultsQuery === query && !isLoading;
 
   return (
     <div
@@ -374,14 +395,17 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
           placeholder={t('floating_search.placeholder')}
           aria-label={t('floating_search.aria_label')}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setEnterQuery(null);
+          }}
           onKeyDown={(e) => {
             handleKeyDown(e);
             if (e.key === 'Escape') setExpanded(false);
           }}
           onFocus={() => {
             requestCloseMenus();
-            if (results.length > 0) setShowDropdown(true);
+            if (resultsQuery !== null) setShowDropdown(true);
           }}
         />
         {isLoading && <div className="floating-search-spinner" />}
@@ -395,8 +419,15 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
         </div>
       )}
 
-      {showDropdown && results.length > 0 && (
+      {showDropdown && (results.length > 0 || showHint) && (
         <div className="floating-search-dropdown">
+          {showHint && (
+            <div className="floating-search-hint" role="status">
+              {t(
+                searchFailed ? 'floating_search.search_failed' : 'floating_search.no_close_matches'
+              )}
+            </div>
+          )}
           {results.map((node, index) => {
             const Icon = resolveIcon(node.type, schema);
             const color = resolveColor(node.type, schema);
@@ -420,9 +451,7 @@ function FloatingSearch({ variant = 'floating', onTeleport }) {
                   <span className="floating-search-result-dot" style={{ backgroundColor: color }} />
                   {Icon && <Icon size={14} style={{ color, flexShrink: 0 }} />}
                   <span className="floating-search-result-name">{getResultLabel(node)}</span>
-                  <span className="floating-search-result-type" style={{ color }}>
-                    {getTypeLabel(node.type)}
-                  </span>
+                  <span className="floating-search-result-type">{getTypeLabel(node.type)}</span>
                   {isInViz && (
                     <span className="floating-search-result-badge">
                       {t('floating_search.in_view_badge')}

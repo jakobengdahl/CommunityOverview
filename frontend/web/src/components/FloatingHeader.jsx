@@ -1,10 +1,20 @@
-import { List, Feather, XCircle, BroadcastPin } from 'react-bootstrap-icons';
+import { useEffect, useState } from 'react';
+import {
+  List,
+  Feather,
+  XCircle,
+  BroadcastPin,
+  Easel,
+  Link45deg,
+  Check2,
+} from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import './FloatingHeader.css';
 import WriteModeBar from './WriteModeBar';
 import NodeHistoryPanel from './NodeHistoryPanel';
 
 const MAX_VISIBLE_DOTS = 5;
+const LINK_COPIED_MS = 2000;
 
 function initialFor(name) {
   const trimmed = (name || '').trim();
@@ -57,18 +67,32 @@ function FloatingHeader({
   drawerOpen,
   writeModeProps,
   sessionId,
+  sessionName,
   roster,
   currentClientId,
   onClear,
   onToggleDrawer,
   onSummonEveryone,
+  onEnterPresentation,
+  onCopyLink,
+  onRename,
 }) {
   const { t } = useI18n();
-  const heading = graphName?.trim() || title || t('header.title');
+  const [linkCopied, setLinkCopied] = useState(false);
+  useEffect(() => {
+    if (!linkCopied) return undefined;
+    const timer = setTimeout(() => setLinkCopied(false), LINK_COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [linkCopied]);
+  // A named session is shown by its name so users can tell views apart; the
+  // id chip stays beside it for copying.
+  const name = sessionName?.trim();
+  const heading = name || graphName?.trim() || title || t('header.title');
   // Summoning only makes sense with someone else to bring along.
   const hasOthers = (Array.isArray(roster) ? roster : []).some(
     (m) => m.client_id !== currentClientId
   );
+  const titleClass = `floating-header-title${name ? ' is-session-name' : ''}${drawerOpen ? ' is-expanded' : ''}`;
   return (
     <div className="floating-header" id="guide-target-header">
       <div
@@ -83,15 +107,42 @@ function FloatingHeader({
         >
           <List size={20} />
         </button>
-        <span
-          className={`floating-header-title${drawerOpen ? ' is-expanded' : ''}`}
-          title={heading}
-        >
-          {heading}
-        </span>
+        {sessionId && onRename ? (
+          <button
+            className={`${titleClass} floating-header-title-rename`}
+            onClick={() => onRename(sessionId)}
+            title={heading}
+          >
+            {heading}
+          </button>
+        ) : (
+          <span className={titleClass} title={heading}>
+            {heading}
+          </span>
+        )}
         {sessionId && (
           <span className="floating-header-session-id" title={t('header.session_id_tooltip')}>
             {sessionId}
+          </span>
+        )}
+        {sessionId && onCopyLink && (
+          <span className="floating-header-copy-link-wrap">
+            <button
+              className="floating-header-copy-link"
+              onClick={async () => setLinkCopied(!!(await onCopyLink(sessionId)))}
+              title={t('header.copy_link')}
+              aria-label={t('header.share')}
+            >
+              {linkCopied ? <Check2 size={15} /> : <Link45deg size={15} />}
+              {/* Hidden by CSS at narrow widths; aria-label keeps the name. */}
+              <span className="floating-header-share-label">{t('header.share')}</span>
+            </button>
+            {/* Floats below the bar so it never widens the row at narrow widths. */}
+            {linkCopied && (
+              <span className="floating-header-link-copied" role="status">
+                {t('header.link_copied')}
+              </span>
+            )}
           </span>
         )}
         {writeModeProps && <WriteModeBar {...writeModeProps} />}
@@ -105,6 +156,16 @@ function FloatingHeader({
             aria-label={t('summon.bring_everyone')}
           >
             <BroadcastPin size={15} />
+          </button>
+        )}
+        {onEnterPresentation && (
+          <button
+            className="floating-header-present"
+            onClick={() => onEnterPresentation()}
+            title={t('presentation.enter_tooltip')}
+            aria-label={t('presentation.enter')}
+          >
+            <Easel size={15} />
           </button>
         )}
         <button

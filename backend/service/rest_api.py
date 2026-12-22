@@ -553,6 +553,23 @@ class MergeStagedRequest(BaseModel):
     )
 
 
+# One recents panel's worth; each id costs one session-lookup token.
+STAGED_COUNTS_MAX_SESSIONS = 20
+# Lookup tokens a counts batch must leave behind, so badges never starve
+# opening a session (GET /api/sessions/{id}, the stream handshake).
+STAGED_COUNTS_LOOKUP_RESERVE = 20
+
+
+class StagedCountsRequest(BaseModel):
+    """Request model for the staged-change counts of named sessions (§10.1)."""
+
+    session_ids: List[str] = Field(
+        ...,
+        max_length=STAGED_COUNTS_MAX_SESSIONS,
+        description="Session ids the caller already holds (its recents)",
+    )
+
+
 class DiscardStagedRequest(BaseModel):
     """Request model for discarding a staged session's changes (§12)."""
 
@@ -617,6 +634,12 @@ class UndoSessionActionRequest(BaseModel):
     appearance_version: Optional[int] = Field(None, strict=True)
     expected_revision: Optional[int] = Field(
         None, description="Client's last-known seq; conflicts if the session moved on"
+    )
+    activity_id: Optional[str] = Field(
+        None,
+        min_length=1,
+        max_length=64,
+        description="Undo this record (own or the assistant's) instead of the latest",
     )
 
 
@@ -1289,6 +1312,20 @@ def _register_metadata_endpoints(router: APIRouter, service: GraphService) -> No
         _raise_for_access_denied(result)
         return result
 
+    @router.get("/meta/type-conventions")
+    async def get_type_conventions(
+        request: Request,
+        node_type: Optional[str] = Query(None, description="Limit to one node type"),
+    ) -> Dict[str, Any]:
+        """Get the conventions digest per node type: schema rules, authored
+        rules and the common patterns of the graph the caller can see."""
+        with use_request_authorization(headers=request.headers):
+            result = service.get_type_conventions(node_type)
+        _raise_for_access_denied(result)
+        if result.get("error") == "unknown_node_type":
+            raise HTTPException(status_code=404, detail=result["message"])
+        return result
+
     @router.get("/schema")
     async def get_schema() -> Dict[str, Any]:
         """Get the complete schema configuration (node types, relationship types)."""
@@ -1390,14 +1427,18 @@ def _register_session_endpoints(
         if denied:
             raise HTTPException(status_code=403, detail=denied.get("message"))
 
-    def _rate_limit_lookup(http_request: Request) -> None:
+    def _rate_limit_lookup(
+        http_request: Request, lookups: int = 1, reserve: int = 0
+    ) -> None:
         """Throttle auth-bypassed session-id lookups by client address.
 
         Guards the enumeration oracle these endpoints expose (200/404 for
         get, session creation for the stream handshake) against brute force.
         """
         try:
-            session_manager.check_lookup_rate(_lookup_rate_key(http_request))
+            session_manager.check_lookup_rate(
+                _lookup_rate_key(http_request), lookups, reserve
+            )
         except RateLimited:
             raise HTTPException(status_code=429, detail="rate limit exceeded")
 
@@ -1807,6 +1848,14 @@ def _register_session_endpoints(
             ]
         }
 
+    def _mark_opened(session_id: str) -> None:
+        # Opening restarts empty-session cleanup's idle clock. Best effort:
+        # a mark that fails is retried by the next open and never fails it.
+        try:
+            session_manager.mark_opened(session_id)
+        except Exception:
+            logger.warning("could not mark session %s opened", session_id)
+
     @router.get("/sessions/{session_id}")
     async def get_session(
         http_request: Request,
@@ -1821,6 +1870,7 @@ def _register_session_endpoints(
         session = session_manager.get_session(session_id)
         if session is None:
             raise HTTPException(status_code=404, detail="session not found")
+        _mark_opened(session_id)
         return _session_payload(
             session,
             resolve=resolve,
@@ -1947,6 +1997,25 @@ def _register_session_endpoints(
         with use_request_authorization(headers=http_request.headers):
             result = service.get_staged_changes(session_id)
         return _staged_answer(result)
+
+    @router.post("/sessions/staged-counts")
+    async def get_staged_change_counts(
+        request: StagedCountsRequest, http_request: Request
+    ) -> Dict[str, Any]:
+        """Pending staged changes per session the caller names (§10.1): only
+        those, never a list of others, so a session's id stays what gives
+        access to it."""
+        if not all(is_valid_session_id(sid) for sid in request.session_ids):
+            raise HTTPException(status_code=400, detail="invalid session_id format")
+        if request.session_ids:
+            _rate_limit_lookup(
+                http_request,
+                len(set(request.session_ids)),
+                reserve=STAGED_COUNTS_LOOKUP_RESERVE,
+            )
+        with use_request_authorization(headers=http_request.headers):
+            counts = service.staged_change_counts(request.session_ids)
+        return {"counts": counts}
 
     @router.post("/sessions/{session_id}/staged/merge")
     async def merge_staged_changes(
@@ -2314,16 +2383,21 @@ def _register_session_endpoints(
                     status_code=409, detail={"error": "appearance_version_required"}
                 )
             _authorize_session_change(http_request, "apply_session_ops", session_id)
+        redo = http_request.url.path.endswith("/redo")
+        if redo and request.activity_id is not None:
+            raise HTTPException(status_code=400, detail="activity_id is undo-only")
         try:
-            replay = (
-                session_manager.redo_last_action
-                if http_request.url.path.endswith("/redo")
-                else session_manager.undo_last_action
-            )
-            return replay(
+            if redo:
+                return session_manager.redo_last_action(
+                    session_id,
+                    request.client_id,
+                    expected_revision=request.expected_revision,
+                )
+            return session_manager.undo_last_action(
                 session_id,
                 request.client_id,
                 expected_revision=request.expected_revision,
+                activity_id=request.activity_id,
             )
         except SessionNotFound:
             raise HTTPException(status_code=404, detail="session not found")
@@ -2367,6 +2441,7 @@ def _register_session_endpoints(
         except SessionNotFound:
             # Retired after the binding middleware looked.
             raise HTTPException(status_code=404, detail="session not found")
+        _mark_opened(session_id)
 
         subscription, _member = session_manager.connect(session_id, client_id, name)
         disconnected = False

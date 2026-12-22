@@ -2,6 +2,7 @@
 
 import base64
 import html
+import json
 import logging
 import re
 import secrets
@@ -9,6 +10,7 @@ import secrets
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -23,7 +25,14 @@ from backend.runtime.request_context import (
 from .config import AppConfig
 from .diagnostics import PUBLIC_READINESS_PATH, PUBLIC_STARTUP_DIAGNOSTICS_PATH
 from .discovery_routes import ARD_MANIFEST_PATH
+from .gateway_assertion import (
+    GATEWAY_ASSERTION_SCOPE_KEY,
+    GATEWAY_IDENTITY_SCOPE_KEY,
+    GatewayAssertionVerifier,
+    UnknownKeyId,
+)
 from .session_auth import request_has_valid_session
+from .tool_routes import SAFE_TOOLS
 
 
 class RuntimeExtensionsMiddleware:
@@ -259,10 +268,64 @@ def compute_auth_active(config: AppConfig) -> bool:
     )
 
 
+def _is_mcp_path(path: str) -> bool:
+    return path == "/mcp" or path.startswith("/mcp/")
+
+
+def _reject_duplicate_keys(pairs: list) -> dict:
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate JSON key")
+    return dict(pairs)
+
+
+def _calls_only_read_tools(body: bytes) -> bool:
+    """Whether a JSON-RPC body calls no tool outside ``SAFE_TOOLS``.
+
+    Anything this cannot parse unambiguously (invalid JSON, duplicate keys a
+    different parser might resolve otherwise, a non-object message) is False.
+    """
+    try:
+        payload = json.loads(body, object_pairs_hook=_reject_duplicate_keys)
+    except ValueError:
+        return False
+    messages = payload if isinstance(payload, list) else [payload]
+    for message in messages:
+        if not isinstance(message, dict):
+            return False
+        if message.get("method") == "tools/call":
+            params = message.get("params")
+            name = params.get("name") if isinstance(params, dict) else None
+            if name not in SAFE_TOOLS:
+                return False
+    return True
+
+
+async def _verify_gateway_assertion(
+    verifier: GatewayAssertionVerifier, token: str
+) -> dict | None:
+    try:
+        return verifier.verify(token)
+    except UnknownKeyId:
+        pass
+    # A key rotation shows up as an unknown kid; refetch (rate-limited, off
+    # the event loop) and try once more.
+    if await run_in_threadpool(verifier.refresh):
+        try:
+            return verifier.verify(token)
+        except UnknownKeyId:
+            return None
+    return None
+
+
 def add_auth_middleware(
-    app: FastAPI, config: AppConfig, *, discovery_mode: str = "off"
+    app: FastAPI,
+    config: AppConfig,
+    *,
+    discovery_mode: str = "off",
+    gateway_verifier: GatewayAssertionVerifier | None = None,
 ) -> None:
-    """Install the HTTP auth middleware when auth is active.
+    """Install the HTTP auth middleware when auth is active or gateway assertions are verified.
 
     Supports two schemes on all guarded endpoints:
       - Basic <base64(user:pass)>  — for browsers and MCP clients that support Basic
@@ -274,8 +337,20 @@ def add_auth_middleware(
 
     ``discovery_mode`` is the validated ``discovery.mode``, fixed at app
     construction; anything but ``off`` lets exactly the ARD manifest through.
+
+    With ``gateway_verifier``, ``/mcp`` and ``/mcp/*`` are decided first by the
+    MCP OAuth gateway's user assertion (ADR 0017): a verified one authenticates
+    as its subject, a failing one is 401, and a missing one is 401 with
+    ``MCP_GATEWAY_REQUIRED=true``, otherwise anonymous on a core without its
+    own auth and, where core auth is active, subject to core's credentials.
+    There, only with ``MCP_GATEWAY_ANONYMOUS_WITH_CORE_AUTH=true`` does a call
+    with no credential at all continue as anonymous, and then read-only: a
+    ``tools/call`` outside ``SAFE_TOOLS`` (every write and attachment tool) is
+    401. A wrong credential is 401 either way. Every other path keeps exactly
+    the handling it has without the gateway.
     """
-    if not compute_auth_active(config):
+    core_auth_active = compute_auth_active(config)
+    if not core_auth_active and gateway_verifier is None:
         return
     discovery_bypass = discovery_mode != "off"
     ard_manifest_raw_path = ARD_MANIFEST_PATH.encode("ascii")
@@ -299,6 +374,37 @@ def add_auth_middleware(
             return await call_next(request)
 
         if request.method == "OPTIONS":
+            return await call_next(request)
+
+        anonymous_fallback = False
+        if gateway_verifier is not None and _is_mcp_path(request.url.path):
+            assertion = request.scope.get(GATEWAY_ASSERTION_SCOPE_KEY)
+            if assertion is not None:
+                identity = await _verify_gateway_assertion(gateway_verifier, assertion)
+                if identity is None:
+                    # Never a fall-through to anonymous or core credentials.
+                    return _unauthorized(request, "Invalid gateway assertion")
+                request.scope[GATEWAY_IDENTITY_SCOPE_KEY] = identity
+                request.scope[AUTHENTICATED_PRINCIPAL_SCOPE_KEY] = {
+                    "kind": "user",
+                    "id": identity["sub"],
+                }
+                request.scope[AUTHENTICATED_ACTOR_SCOPE_KEY] = {
+                    "actor_id": identity["sub"],
+                    "auth_source": "gateway",
+                }
+                return await call_next(request)
+            if config.mcp_gateway_required:
+                return _unauthorized(request, "Gateway assertion required")
+            if not core_auth_active:
+                return await call_next(request)
+            # Core credentials still authenticate as today; with the D1
+            # opt-in, a call with none at all continues as read-only anonymous
+            # instead of 401. A non-matching credential stays a 401.
+            anonymous_fallback = config.mcp_gateway_anonymous_with_core_auth
+
+        # Without core auth only the gateway rules above apply.
+        if not core_auth_active:
             return await call_next(request)
 
         # Public routes — always bypass auth
@@ -440,6 +546,13 @@ def add_auth_middleware(
             return await call_next(request)
 
         if not auth_header:
+            if anonymous_fallback:
+                # Decision D1: anonymous callers get read access only.
+                if request.method == "POST" and not _calls_only_read_tools(
+                    await request.body()
+                ):
+                    return _unauthorized(request, "Authentication required")
+                return await call_next(request)
             return _unauthorized(request, "Authentication required")
 
         try:

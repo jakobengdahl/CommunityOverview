@@ -8,6 +8,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import ChatPanel from './ChatPanel';
 import useGraphStore from '../store/graphStore';
 import * as api from '../services/api';
+import { setCardPlacerRef } from '../utils/cardPlacement';
 
 vi.mock('../i18n', () => ({
   useI18n: () => ({ t: (key) => key, language: 'en' }),
@@ -100,7 +101,7 @@ describe('ChatPanel session-switch epoch guard', () => {
     expect(useGraphStore.getState().chatMessages).toHaveLength(1);
   });
 
-  it('shows live ordered steps and preserves them with the final answer', async () => {
+  it('shows live ordered steps and keeps them collapsed with the final answer', async () => {
     let finish;
     api.sendChatMessage.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
     render(<ChatPanel />);
@@ -118,6 +119,8 @@ describe('ChatPanel session-switch epoch guard', () => {
       finish({ content: 'answer', toolResult: null });
     });
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    // The finished reply's steps are kept, collapsed until opened.
+    expect(document.querySelector('details.chat-progress-log').open).toBe(false);
     expect(useGraphStore.getState().chatMessages.at(-1).progressSteps).toEqual([
       { kind: 'llm_started', round: 1 },
       { kind: 'tool_started', tool: 'search_graph' },
@@ -144,6 +147,20 @@ describe('ChatPanel session-switch epoch guard', () => {
       { role: 'assistant', content: 'answer' },
       { role: 'user', content: 'follow up' },
     ]);
+  });
+
+  it('tells the canvas before a turn that the cards it brings are an addition', async () => {
+    const placer = { expect: vi.fn() };
+    setCardPlacerRef({ current: placer });
+    api.sendChatMessage.mockImplementation(() => {
+      // Cards a turn's view tools add are drawn before it answers.
+      expect(placer.expect).toHaveBeenCalledTimes(1);
+      return Promise.resolve({ content: 'answer', toolResult: null });
+    });
+    render(<ChatPanel />);
+    await sendMessage('add the guides');
+    setCardPlacerRef(null);
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
   });
 
   it('appends the response normally when no session switch happens', async () => {

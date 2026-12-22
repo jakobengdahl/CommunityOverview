@@ -52,6 +52,11 @@ numpy>=1.24.0
 # no-op elsewhere.
 google-cloud-secret-manager>=2.16.0
 
+# PyJWT with crypto - verifies the MCP OAuth gateway's ES256 user assertion
+# (backend/api_host/gateway_assertion.py). Already present transitively via
+# mcp; declared because core imports it directly.
+PyJWT[crypto]>=2.10.1
+
 # jsonschema - validates the assistant's tool-call arguments against the tools'
 # own input_schema in the evaluation harness (backend/evaluation/scoring.py).
 # Already present transitively via mcp; declared here because the harness

@@ -10,6 +10,7 @@ export const STAGED_OPS = new Set([
 ]);
 
 const EMPTY_STATES = { nodes: {}, edges: {} };
+const NO_DIFF = { sessionId: null, items: [], error: null };
 const REFRESH_DEBOUNCE_MS = 250;
 
 /**
@@ -33,7 +34,8 @@ const REFRESH_DEBOUNCE_MS = 250;
  */
 export function useStagedSession(sessionId) {
   const [modes, setModes] = useState({});
-  const [diff, setDiff] = useState({ sessionId: null, items: [], error: null });
+  const [diff, setDiff] = useState(NO_DIFF);
+  const [diffFor, setDiffFor] = useState(sessionId);
   const activeRef = useRef(sessionId);
   activeRef.current = sessionId;
   const modesRef = useRef(modes);
@@ -167,7 +169,19 @@ export function useStagedSession(sessionId) {
     [adoptWriteMode, scheduleRefresh]
   );
 
-  const items = useMemo(() => (diff.sessionId === sessionId ? diff.items : []), [diff, sessionId]);
+  // A switch drops the last diff in this very render, so returning to a
+  // session read earlier (A -> B -> A) is not "read" until it is read again.
+  let shown = diff;
+  if (diffFor !== sessionId) {
+    setDiffFor(sessionId);
+    setDiff(NO_DIFF);
+    shown = NO_DIFF;
+  }
+
+  const items = useMemo(
+    () => (shown.sessionId === sessionId ? shown.items : []),
+    [shown, sessionId]
+  );
   const stagedStates = useMemo(
     () => (items.length ? stagedStatesFromDiff(items) : EMPTY_STATES),
     [items]
@@ -177,7 +191,10 @@ export function useStagedSession(sessionId) {
     writeMode,
     items,
     pendingCount: items.length,
-    diffError: diff.sessionId === sessionId ? diff.error : null,
+    // Whether the active session's diff has been read (or refused) since it
+    // became active: until then pendingCount says nothing.
+    diffRead: shown.sessionId === sessionId,
+    diffError: shown.sessionId === sessionId ? shown.error : null,
     stagedStates,
     adoptWriteMode,
     adoptSessionPayload,

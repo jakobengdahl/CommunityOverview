@@ -114,7 +114,7 @@ class TestConnectToVisualizationSession:
             "/execute_tool",
             json={
                 "tool_name": "connect_to_visualization_session",
-                "arguments": {"session_id": "9999-9999"},
+                "arguments": {"session_id": "9999-9999-0000-0000"},
             },
         )
         assert response.status_code == 200
@@ -125,7 +125,7 @@ class TestConnectToVisualizationSession:
     def test_returns_connected_for_open_session(
         self, test_app: TestClient, open_browser
     ):
-        session_id = "5678-1234"
+        session_id = "5678-1234-0000-0000"
         open_browser(session_id)
         _add_nodes(test_app, session_id, ["n1"])
 
@@ -158,7 +158,7 @@ class TestConnectToVisualizationSession:
         must say so: ``has_stored_state`` false, and no claim that those tools
         work.
         """
-        session_id = "5555-6666"
+        session_id = "5555-6666-0000-0000"
         open_browser(session_id)
 
         data = test_app.post(
@@ -195,7 +195,7 @@ class TestGetVisualizationSessionState:
             "/execute_tool",
             json={
                 "tool_name": "get_visualization_session_state",
-                "arguments": {"session_id": "0000-0000"},
+                "arguments": {"session_id": "0000-0000-0000-0000"},
             },
         )
         assert response.status_code == 200
@@ -204,7 +204,7 @@ class TestGetVisualizationSessionState:
     def test_returns_server_owned_state_for_open_session(
         self, test_app: TestClient, open_browser
     ):
-        session_id = "2222-3333"
+        session_id = "2222-3333-0000-0000"
         open_browser(session_id)
         _add_nodes(test_app, session_id, ["node-1", "node-2"])
         # The current selection is expressed as an advisory claim (design §3.8).
@@ -234,7 +234,7 @@ class TestGetVisualizationSessionState:
     def test_hidden_nodes_are_excluded_from_visible_node_ids(
         self, test_app: TestClient, open_browser
     ):
-        session_id = "2222-4444"
+        session_id = "2222-4444-0000-0000"
         open_browser(session_id)
         _add_nodes(test_app, session_id, ["node-1", "node-2"])
         test_app.post(
@@ -433,7 +433,7 @@ class TestClearVisualization:
         "exists but unwatched"."""
         clear = test_app.app.state.tools_map["clear_visualization"]
 
-        data = clear(visualization_session_id="0000-1111")
+        data = clear(visualization_session_id="0000-1111-0000-0000")
 
         assert data["success"] is False
         assert "not found" in data["error"].lower()
@@ -471,7 +471,7 @@ class TestClearVisualization:
         # The push transport itself is covered by the search_graph push tests; a
         # direct call has no running loop to enqueue on, so assert the tool's own
         # gating: an open session clears successfully.
-        session_id = "3333-4444"
+        session_id = "3333-4444-0000-0000"
         open_browser(session_id)
 
         clear = test_app.app.state.tools_map["clear_visualization"]
@@ -515,7 +515,7 @@ class TestVisualizationSessionIdPush:
     def test_search_graph_with_session_id_enqueues_command(
         self, test_app: TestClient, open_browser
     ):
-        session_id = "7777-8888"
+        session_id = "7777-8888-0000-0000"
         open_browser(session_id)
 
         response = test_app.post(
@@ -540,7 +540,7 @@ class TestVisualizationSessionIdPush:
     def test_get_related_nodes_with_session_id_enqueues_command(
         self, test_app: TestClient, open_browser
     ):
-        session_id = "4444-5555"
+        session_id = "4444-5555-0000-0000"
         open_browser(session_id)
 
         response = test_app.post(
@@ -565,7 +565,7 @@ class TestVisualizationSessionIdPush:
     def test_get_saved_view_with_session_id_enqueues_command(
         self, test_app: TestClient, open_browser
     ):
-        session_id = "6666-7777"
+        session_id = "6666-7777-0000-0000"
         open_browser(session_id)
         response = test_app.post(
             "/execute_tool",

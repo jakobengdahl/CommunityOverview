@@ -15,6 +15,7 @@ from backend.llm.llm_providers import (
     TOOL_CALLS_NOT_RUN_MESSAGE,
     DEFAULT_CHAT_MAX_ROUNDS,
 )
+from backend.llm.user_guidance import format_user_guidance
 from backend.ui.chat_logic import _EMPTY_REPLY_RETRY_INSTRUCTION, _NO_ANSWER_MESSAGE
 from backend.ui.chat_logic import _NO_TEXT_WITH_TOOL_CALLS_MESSAGE
 
@@ -89,10 +90,8 @@ def test_session_listing_offers_server_links_for_duplicate_names(
         "offer its server-provided session_url verbatim"
         in service._processor.system_prompt
     )
-    assert (
-        "If session_url is\n   null, tell the user that the session link is unavailable"
-        in service._processor.system_prompt
-    )
+    # The null-link fallback comes from the shared user guidance.
+    assert format_user_guidance() in service._processor.system_prompt
     assert {item["session_id"]: item["session_url"] for item in result["sessions"]} == {
         a.id: build_session_url(a.id),
         b.id: build_session_url(b.id),
@@ -2412,6 +2411,24 @@ class TestVisualizationActionSemantics:
         assert tr["action"] == "add_to_visualization"
         assert any(n.get("name") == "Additive Agency" for n in tr.get("nodes", []))
 
+    @pytest.mark.parametrize("tool", ["search_graph", "get_related_nodes"])
+    def test_answer_only_read_leaves_the_view_unchanged(self, chat_service, tool):
+        service, mock_llm = chat_service
+        added = service.graph_service.add_nodes(
+            nodes=[{"type": "Actor", "name": "Answer Agency"}], edges=[]
+        )
+        args = {
+            "search_graph": {"query": "Answer Agency"},
+            "get_related_nodes": {"node_id": added["added_node_ids"][0]},
+        }[tool]
+        mock_llm.mock_tool_calls = [{"name": tool, "input": {**args, "action": "none"}}]
+        mock_llm.mock_text_response = "One agency matches."
+
+        result = service.process_message([{"role": "user", "content": "which?"}])
+
+        assert not (result["toolResult"] or {}).get("nodes")
+        assert (result["toolResult"] or {}).get("action") is None
+
     def test_replace_action_is_preserved(self, chat_service):
         service, mock_llm = chat_service
         service.graph_service.add_nodes(
@@ -3210,6 +3227,7 @@ class TestViewSessionTools:
                     "input": {
                         "session_id": other.id,
                         "positions": {"a": {"x": 40, "y": 80}},
+                        "rearrange_existing": True,
                     },
                 }
             ],
@@ -3230,6 +3248,103 @@ class TestViewSessionTools:
         # Layout rows are positions, not graph nodes for the canvas to draw.
         assert "nodes" not in result["toolResult"]
         assert result["toolResult"]["session_view_changed"] is True
+        # The turn names its own undoable activity entry, recorded as the
+        # assistant's, for the chat's undo link; the model is not shown it.
+        (record,) = manager.list_activity(session.id, actor="mcp-agent")
+        assert result["toolResult"]["session_activity_ids"] == [record["id"]]
+        sent = [
+            json.loads(block["content"])
+            for message in mock_llm.received_messages[-1]
+            if isinstance(message.get("content"), list)
+            for block in message["content"]
+            if block.get("type") == "tool_result"
+        ]
+        assert sent and not any("activity_ids" in payload for payload in sent)
+
+    def test_layout_moves_cards_in_view_only_when_asked_to_rearrange(
+        self, view_session_chat
+    ):
+        """Cards in the stored view stay put, also when the browser reports
+        none or a moved group would carry them, unless rearrange_existing is
+        passed; the result names the cards the turn added (not those the
+        browser already shows) and those it positioned."""
+        service, mock_llm, manager = view_session_chat
+        session = _stored_session(manager, ["a"])
+        new_id = service.graph_service.add_nodes(
+            nodes=[{"type": "Actor", "name": "New Agency"}], edges=[]
+        )["added_node_ids"][0]
+        moves = {"a": {"x": 900, "y": 900}, new_id: {"x": 40, "y": 80}}
+        group = {"annotation_id": "g", "member_node_ids": ["a", new_id]}
+        mock_llm.mock_tool_call_sequence = [
+            [{"name": "add_nodes_to_session", "input": {"node_ids": [new_id]}}],
+            [{"name": "apply_visualization_layout", "input": {"positions": moves}}],
+            [{"name": "create_group_annotation", "input": {**group, "x": 0, "y": 0}}],
+            [{"name": "create_group_annotation", "input": {**group, "x": 500, "y": 0}}],
+        ]
+
+        result = service.process_message(
+            [{"role": "user", "content": "add the new agency"}],
+            visualization_session_id=session.id,
+        )
+
+        positions = manager.get_session(session.id).state["positions"]
+        assert "a" not in positions
+        assert positions[new_id] == {"x": 40, "y": 80}
+        layout, created, moved = (
+            json.loads(m["content"][0]["content"])
+            for m in mock_llm.received_messages[-1][-5::2]
+        )
+        assert layout["kept_in_place"] == ["a"]
+        assert created["success"] is True
+        assert moved["error"] == "existing_cards_kept"
+        assert moved["kept_in_place"] == ["a"]
+        (box,) = manager.get_session(session.id).state["annotations"]
+        assert box["geometry"]["x"] == 0
+        adds = result["toolResult"]["session_nodes_added"]
+        assert adds["node_ids"] == [new_id]
+        assert adds["positioned_node_ids"] == [new_id]
+        assert adds["revision"] == manager.get_session(session.id).seq
+
+        later_id, shown_id = service.graph_service.add_nodes(
+            nodes=[
+                {"type": "Actor", "name": "Later Agency"},
+                {"type": "Actor", "name": "Shown Agency"},
+            ],
+            edges=[],
+        )["added_node_ids"]
+        mock_llm.reset()
+        mock_llm.mock_tool_call_sequence = [
+            [
+                {
+                    "name": "add_nodes_to_session",
+                    "input": {"node_ids": [later_id, shown_id]},
+                }
+            ],
+            [
+                {
+                    "name": "apply_visualization_layout",
+                    "input": {"positions": moves, "rearrange_existing": True},
+                }
+            ],
+            [
+                {
+                    "name": "create_group_annotation",
+                    "input": {**group, "x": 500, "y": 0, "rearrange_existing": True},
+                }
+            ],
+        ]
+        result = service.process_message(
+            [{"role": "user", "content": "add one more and rearrange the view"}],
+            visualization_session_id=session.id,
+            # Shown by the browser, its add not stored yet: not new to the view.
+            visible_node_ids=["a", new_id, shown_id],
+        )
+
+        assert result["toolResult"]["session_nodes_added"]["node_ids"] == [later_id]
+        positions = manager.get_session(session.id).state["positions"]
+        assert positions["a"] == {"x": 900, "y": 900}
+        (box,) = manager.get_session(session.id).state["annotations"]
+        assert box["geometry"]["x"] == 500
 
     def test_writes_refused_in_read_only_mode(self, view_session_chat, monkeypatch):
         from backend.runtime.authorization import AUTHORIZATION_MODE_ENV
@@ -3240,7 +3355,10 @@ class TestViewSessionTools:
         mock_llm.mock_tool_calls = [
             {
                 "name": "apply_visualization_layout",
-                "input": {"positions": {"a": {"x": 1, "y": 2}}},
+                "input": {
+                    "positions": {"a": {"x": 1, "y": 2}},
+                    "rearrange_existing": True,
+                },
             },
             {"name": "create_sticky_note", "input": {"x": 0, "y": 0, "text": "n"}},
             {"name": "add_nodes_to_session", "input": {"node_ids": ["a"]}},
@@ -3248,7 +3366,7 @@ class TestViewSessionTools:
 
         result = service.process_message(
             [{"role": "user", "content": "arrange"}],
-            visualization_session_id="9999-0001",
+            visualization_session_id="9999-0001-0000-0000",
         )
         service.process_message(
             [{"role": "user", "content": "arrange"}],
@@ -3256,7 +3374,7 @@ class TestViewSessionTools:
         )
 
         assert all(r.get("success") is False for r in _tool_result_payloads(mock_llm))
-        assert manager.get_session("9999-0001") is None
+        assert manager.get_session("9999-0001-0000-0000") is None
         stored = manager.get_session(session.id)
         assert stored.state.get("positions", {}) == {}
         assert stored.state.get("annotations", {}) in ({}, [])
@@ -3274,10 +3392,12 @@ class TestViewSessionTools:
 
         service.process_message(
             [{"role": "user", "content": "add it"}],
-            visualization_session_id="9999-0002",
+            visualization_session_id="9999-0002-0000-0000",
         )
 
-        assert manager.get_session("9999-0002").state["node_refs"] == [node_id]
+        assert manager.get_session("9999-0002-0000-0000").state["node_refs"] == [
+            node_id
+        ]
 
     def test_a_failed_write_leaves_no_unsaved_session_stored(self, view_session_chat):
         service, mock_llm, manager = view_session_chat
@@ -3298,13 +3418,42 @@ class TestViewSessionTools:
             mock_llm.mock_tool_calls = [tool]
             service.process_message(
                 [{"role": "user", "content": "go"}],
-                visualization_session_id="9999-0005",
+                visualization_session_id="9999-0005-0000-0000",
             )
             payloads += _tool_result_payloads(mock_llm)
 
         assert len(payloads) == 3
         assert all(p.get("error") or p.get("success") is False for p in payloads)
-        assert manager.get_session("9999-0005") is None
+        assert manager.get_session("9999-0005-0000-0000") is None
+
+    def test_chat_groups_titles_and_removes_cards_in_a_fresh_session(
+        self, view_session_chat
+    ):
+        """A session the web app stored on create, holding only the cards the
+        browser added, can be grouped, titled and pruned from the chat."""
+        service, mock_llm, manager = view_session_chat
+        session, _ = manager.get_or_create("9999-0003-0000-0000")
+        manager.store.apply_state_op(
+            session, {"op": "nodes_added", "node_ids": ["a", "b"]}
+        )
+        manager.store.persist(session)
+        group = {"annotation_id": "g", "member_node_ids": ["a", "b"], "label": "Pair"}
+        mock_llm.mock_tool_call_sequence = [
+            [{"name": "get_visualization_layout", "input": {}}],
+            [{"name": "create_group_annotation", "input": {**group, "x": 0, "y": 0}}],
+            [{"name": "rename_visualization_session", "input": {"name": "Overview"}}],
+            [{"name": "remove_nodes_from_session", "input": {"node_ids": ["b"]}}],
+        ]
+
+        service.process_message(
+            [{"role": "user", "content": "group, title, then drop b"}],
+            visualization_session_id=session.id,
+        )
+
+        stored = manager.get_session(session.id)
+        assert stored.name == "Overview"
+        assert stored.state["node_refs"] == ["a"]
+        assert [a["id"] for a in stored.state["annotations"]] == ["g"]
 
     def test_only_a_write_to_an_unsaved_valid_session_materialises(
         self, view_session_chat
@@ -3313,7 +3462,7 @@ class TestViewSessionTools:
         existing = _stored_session(manager, ["a"])
         write = {"name": "create_sticky_note", "input": {"x": 0, "y": 0}}
         calls = [
-            ("9999-0004", {"name": "get_visualization_layout", "input": {}}),
+            ("9999-0004-0000-0000", {"name": "get_visualization_layout", "input": {}}),
             ("not a session id", write),
             (existing.id, write),
         ]
@@ -3329,7 +3478,7 @@ class TestViewSessionTools:
                 )
 
         get_or_create.assert_not_called()
-        assert manager.get_session("9999-0004") is None
+        assert manager.get_session("9999-0004-0000-0000") is None
 
     def test_kiosk_chat_gets_no_view_session_tools(self, view_session_chat):
         from backend.ui.chat_logic import VIEW_SESSION_TOOLS
@@ -3349,7 +3498,7 @@ class TestViewSessionTools:
 
         service, mock_llm, manager = view_session_chat
         session = _stored_session(manager, [])
-        with session_context.bind_session("9999-0003"):
+        with session_context.bind_session("9999-0003-0000-0000"):
             result = service.process_message(
                 [{"role": "user", "content": "hi"}],
                 visualization_session_id=session.id,
@@ -3368,7 +3517,7 @@ class TestViewSessionTools:
         service._processor.tools_map["get_schema"] = lambda: {"untrusted_content": True}
         move = {
             "name": "apply_visualization_layout",
-            "input": {"positions": {"a": {"x": 7, "y": 9}}},
+            "input": {"positions": {"a": {"x": 7, "y": 9}}, "rearrange_existing": True},
         }
         with use_request_authorization(
             actor_id="owner", authenticated_principal={"kind": "user", "id": "owner"}
@@ -3415,7 +3564,10 @@ class TestViewSessionTools:
         mock_llm.mock_tool_calls = [
             {
                 "name": "apply_visualization_layout",
-                "input": {"positions": {"a": {"x": 1, "y": 2}}},
+                "input": {
+                    "positions": {"a": {"x": 1, "y": 2}},
+                    "rearrange_existing": True,
+                },
             }
         ]
         answer = mock_llm.create_completion
@@ -3432,7 +3584,11 @@ class TestViewSessionTools:
             visualization_session_id=session.id,
         )
 
-        assert result["toolResult"] == {"session_view_changed": True}
+        (record,) = manager.list_activity(session.id, actor="mcp-agent")
+        assert result["toolResult"] == {
+            "session_view_changed": True,
+            "session_activity_ids": [record["id"]],
+        }
 
     def test_prompt_names_the_organising_tools(self, chat_service):
         from backend.ui.chat_logic import VIEW_SESSION_TOOLS

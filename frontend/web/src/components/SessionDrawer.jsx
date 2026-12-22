@@ -14,12 +14,16 @@ import {
   LockFill,
   UnlockFill,
   ArrowsFullscreen,
+  QuestionCircle,
 } from 'react-bootstrap-icons';
 import { useI18n } from '../i18n';
 import { useViewportMode } from '../hooks/useViewportMode';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { useAppInstallPrompt } from '../pwa/useAppInstallPrompt';
+import { useStagedCounts } from '../hooks/useStagedCounts';
 import SessionContextMenu from './SessionContextMenu';
+import PoweredByLink from './PoweredByLink';
+import StagedCountBadge from './StagedCountBadge';
 import './SessionDrawer.css';
 
 // Each row owns its pending press and the one release click it may suppress.
@@ -160,6 +164,8 @@ function SessionDrawer({
   onCopySession,
   onCopyTriggerUrl,
   onOpenSettings,
+  onOpenFirstRunGuide,
+  showPoweredByLink = false,
   onOpenActivity,
   canvasLocked = false,
   onToggleLock,
@@ -177,6 +183,8 @@ function SessionDrawer({
   const [wasOpen, setWasOpen] = useState(open);
   const searchInputRef = useRef(null);
   const drawerRef = useRef(null);
+  const sessionIds = useMemo(() => sessions.map((s) => s.id), [sessions]);
+  const stagedCounts = useStagedCounts(sessionIds, open);
 
   // Closing while a descendant still holds focus would commit aria-hidden on
   // an ancestor of the active element in the same render that flips `open`
@@ -380,6 +388,7 @@ function SessionDrawer({
                     {session.name && (
                       <span className="session-drawer-session-id">{session.id}</span>
                     )}
+                    <StagedCountBadge count={stagedCounts[session.id]} />
                   </button>
                   <SessionContextMenu
                     open={openMenuId === session.id}
@@ -462,7 +471,7 @@ function SessionDrawer({
           )}
           <button className="session-drawer-item" onClick={() => onEnterFullscreen?.()}>
             <ArrowsFullscreen size={15} />
-            <span>{t('fullscreen.enter')}</span>
+            <span>{t('presentation.enter')}</span>
           </button>
           <button
             className={`session-drawer-item${canvasLocked ? ' active' : ''}`}
@@ -489,10 +498,25 @@ function SessionDrawer({
               <span>{t('history.open')}</span>
             </button>
           )}
+          {onOpenFirstRunGuide && (
+            <button
+              className="session-drawer-item"
+              onClick={() => {
+                // Same pre-close blur as Activity above: the caller closes the
+                // drawer around this action.
+                blurFocusedDescendant();
+                onOpenFirstRunGuide();
+              }}
+            >
+              <QuestionCircle size={15} />
+              <span>{t('first_run_guide.menu_item')}</span>
+            </button>
+          )}
           <button className="session-drawer-item" onClick={onOpenSettings}>
             <GearFill size={15} />
             <span>{t('sessions.settings')}</span>
           </button>
+          {showPoweredByLink && <PoweredByLink />}
         </div>
       </div>
     </>

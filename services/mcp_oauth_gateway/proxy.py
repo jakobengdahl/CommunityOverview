@@ -16,6 +16,7 @@ from fastapi import Request
 from fastapi.responses import StreamingResponse, Response
 from starlette.datastructures import Headers
 
+import auth
 import config
 import upstream_auth
 
@@ -25,6 +26,27 @@ logger = logging.getLogger(__name__)
 # http2=False is explicit: Cloud Run HTTP/2 multiplexing can cause 421 errors
 # when the proxied Host doesn't match the upstream's certificate.
 _client = httpx.AsyncClient(timeout=None, http2=False)
+
+# The only upstream paths an authenticated route forwards to. Each route names
+# one of them; the client's request path never becomes part of the upstream URL,
+# so no encoded slash or dot segment can steer a call to another core route
+# carrying the gateway's own upstream credential.
+UPSTREAM_STREAMABLE_PATH = "/mcp/"
+UPSTREAM_SSE_PATH = "/mcp/sse"
+UPSTREAM_MESSAGES_PATH = "/mcp/messages/"
+UPSTREAM_LEGACY_MESSAGES_PATH = "/mcp/messages"
+UPSTREAM_MCP_PATHS = frozenset({
+    UPSTREAM_STREAMABLE_PATH,
+    UPSTREAM_SSE_PATH,
+    UPSTREAM_MESSAGES_PATH,
+    UPSTREAM_LEGACY_MESSAGES_PATH,
+})
+
+
+def _upstream_url(path: str) -> str:
+    if path not in UPSTREAM_MCP_PATHS:
+        raise ValueError("upstream path is not on the gateway's MCP allow-list")
+    return config.UPSTREAM_MCP_BASE_URL + path
 
 
 async def proxy_sse(request: Request) -> StreamingResponse:
@@ -36,7 +58,7 @@ async def proxy_sse(request: Request) -> StreamingResponse:
     URL would otherwise point at the upstream host.  We rewrite it on the fly
     so that clients always POST back through the gateway.
     """
-    upstream_url = config.UPSTREAM_MCP_BASE_URL + "/mcp/sse"
+    upstream_url = _upstream_url(UPSTREAM_SSE_PATH)
 
     # Forward all incoming query parameters (e.g. sessionId)
     params = request.query_params.multi_items()
@@ -86,13 +108,9 @@ async def proxy_sse(request: Request) -> StreamingResponse:
     )
 
 
-async def proxy_post_mcp(request: Request) -> Response:
-    """Forward a POST to an /mcp/* path to the upstream and return the response.
-
-    Handles both ``/mcp/messages`` and ``/mcp/sse/{subpath}`` paths.
-    """
-    path = request.url.path  # e.g. /mcp/messages or /mcp/sse/messages
-    upstream_url = config.UPSTREAM_MCP_BASE_URL + path
+async def proxy_post_mcp(request: Request, upstream_path: str) -> Response:
+    """Forward a POST to the fixed *upstream_path* and return the response."""
+    upstream_url = _upstream_url(upstream_path)
 
     params = request.query_params.multi_items()
     headers = await _upstream_headers(request)
@@ -116,26 +134,7 @@ async def proxy_post_mcp(request: Request) -> Response:
 
 async def proxy_post(request: Request) -> Response:
     """Forward a POST /messages request to the upstream and return the response."""
-    upstream_url = config.UPSTREAM_MCP_BASE_URL + "/mcp/messages"
-
-    params = request.query_params.multi_items()
-    headers = await _upstream_headers(request)
-    body = await request.body()
-
-    logger.info("Proxying POST to %s", upstream_url)
-
-    resp = await _client.post(
-        upstream_url,
-        params=params,
-        headers=headers,
-        content=body,
-    )
-
-    return Response(
-        content=resp.content,
-        status_code=resp.status_code,
-        headers=_response_headers(resp.headers),
-    )
+    return await proxy_post_mcp(request, UPSTREAM_LEGACY_MESSAGES_PATH)
 
 
 async def proxy_streamable_http(request: Request) -> Response:
@@ -151,7 +150,7 @@ async def proxy_streamable_http(request: Request) -> Response:
     That redirect carries the upstream's own host, which would send the client
     straight past the gateway, so the gateway asks for ``/mcp/`` up front.
     """
-    upstream_url = config.UPSTREAM_MCP_BASE_URL + "/mcp/"
+    upstream_url = _upstream_url(UPSTREAM_STREAMABLE_PATH)
     params = request.query_params.multi_items()
     headers = await _upstream_headers(request)
     body = await request.body()
@@ -253,6 +252,8 @@ async def proxy_ard_manifest(request: Request) -> Response:
 # Helpers
 # ---------------------------------------------------------------------------
 
+CORE_ASSERTION_HEADER = "x-communityoverview-gateway-assertion"
+
 _HOP_BY_HOP = frozenset({
     "host",
     "authorization",      # gateway JWT – must not leak to upstream
@@ -268,6 +269,9 @@ _HOP_BY_HOP = frozenset({
     # Left out so httpx advertises only the codings it can decode: the response
     # filter drops content-encoding on the assumption the body arrived decoded.
     "accept-encoding",
+    # Only the gateway may assert a user to the core; a client-sent copy is
+    # dropped whether or not the gateway adds its own.
+    CORE_ASSERTION_HEADER,
 })
 
 
@@ -292,9 +296,19 @@ async def _upstream_headers(request: Request) -> dict:
     it means nothing to Cloud Run's invoker check, and it is deliberately not
     forwarded. So the slot is free, and the ID token cannot collide with a
     client-supplied value in either casing.
+
+    With ``GATEWAY_CORE_ASSERTION`` the user's identity, read from the claims
+    ``main._require_valid_token`` left on ``request.state``, goes along as a
+    signed core assertion.
     """
     headers = _forward_headers(request)
     headers.update(await upstream_auth.id_token_header())
+    # The assertion rides in its own header because ``authorization`` may carry
+    # the Cloud Run ID token. API-key requests and tokens without a provider
+    # identity get none, so the core sees them as anonymous.
+    claims = getattr(request.state, "gateway_claims", None) or {}
+    if config.GATEWAY_CORE_ASSERTION and auth.can_assert_identity(claims):
+        headers[CORE_ASSERTION_HEADER] = auth.mint_core_assertion(claims)
     return headers
 
 

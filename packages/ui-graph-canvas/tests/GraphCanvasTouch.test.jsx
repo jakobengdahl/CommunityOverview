@@ -1,3 +1,4 @@
+// covers: packages/ui-graph-canvas/src/components/GraphCanvas.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, cleanup } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
@@ -392,6 +393,36 @@ describe('GraphCanvas touch interaction', () => {
       });
 
       expect(document.querySelector('.node-context-menu')).toBeTruthy();
+    });
+
+    it('read-only opens no context menu on a touch or pen long-press', () => {
+      store.nodes = [nodeA];
+      const { container } = render(
+        <GraphCanvas nodes={[nodeA]} edges={[]} touchMode="on" readOnly />
+      );
+      const nodeEl = container.querySelector('.react-flow__node[data-id="node-a"]');
+      const pane = container.querySelector('[data-testid="pane-background"]');
+
+      for (const [target, pointerType] of [
+        [nodeEl, 'touch'],
+        [nodeEl, 'pen'],
+        [pane, 'touch'],
+      ]) {
+        act(() => {
+          target.dispatchEvent(
+            pointerEvent('pointerdown', { pointerType, clientX: 40, clientY: 60 })
+          );
+        });
+        act(() => {
+          vi.advanceTimersByTime(LONG_PRESS_DELAY_MS);
+        });
+        act(() => {
+          target.dispatchEvent(
+            pointerEvent('pointerup', { pointerType, clientX: 40, clientY: 60 })
+          );
+        });
+        expect(noMenusOpen()).toBe(true);
+      }
     });
 
     it('a mouse pointerdown (pointerType "mouse") never starts a long-press, even in touchMode="on"', () => {
