@@ -822,7 +822,7 @@ federation is enabled).
 
 **Tips:**
 - Searches are fuzzy — partial words and approximate spellings are matched.
-- Results show the node type alongside the name.
+- Results show the node type alongside the name, grouped by nodes on the canvas and in the graph. The last rows offer creating a node and, when available, asking the assistant. Use the arrow keys and Enter to choose an action or a node type; Esc closes the list.
 - Press **Enter** to add the highlighted result (the first one by default) to the
   canvas; pressed while you are still typing, it searches at once and takes the
   first result.
@@ -850,7 +850,7 @@ Click the **→** arrow or the chat icon in the top bar to open the chat panel.
 ![Chat panel with conversation](images/chat-panel.png)
 *The chat panel during a multi-turn conversation. The assistant can answer follow-up questions and load results directly into the canvas on request.*
 
-Type any question in natural language. The assistant has full access to the graph:
+Type any question in natural language. The Ask and Command controls add or remove a leading `/`; only text starting with `/` can run a command. An unrecognized command offers a switch back to asking. The assistant has full access to the graph:
 
 > *"Which datasets are connected to the Labour Force Survey?"*
 > *"Show me the production solutions for economic statistics."*
