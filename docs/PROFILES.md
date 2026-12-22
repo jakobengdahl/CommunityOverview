@@ -820,8 +820,8 @@ recordings and walkthroughs. Start it with `./start-dev.sh --profile demo`.
 Every organisation, place and person in it is invented.
 
 - **Types:** the default profile's ten domain types (Actor, Initiative,
-  Capability, Resource, Legislation, Theme, Goal, Event, Data, Risk) with the
-  design palette's node colours, plus three relationship types: `USES`
+  Capability, Resource, Legislation, Theme, Goal, Event, Data, Risk) in the
+  demo profile's own colours, plus three relationship types: `USES`
   (initiative or actor uses data, a resource or a capability), `THREATENS`
   (risk threatens a goal, initiative or capability) and `MITIGATES`
   (initiative or capability reduces a risk).
