@@ -585,6 +585,7 @@ function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
                   onMouseEnter={() => setSelectedIndex(types.indexOf(type))}
                   onClick={() => {
                     onCreateNode(type.id, query);
+                    setChoosingType(false);
                     setShowDropdown(false);
                   }}
                 >

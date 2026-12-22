@@ -253,6 +253,7 @@ function AppDialogs({
       {skillDialogType && (
         <CreateSkillDialog
           nodeType={skillDialogType}
+          initialName={createNodeName}
           initialData={editingSkillData}
           onClose={() => {
             setSkillDialogType(null);

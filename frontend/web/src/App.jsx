@@ -4093,6 +4093,7 @@ function App() {
       } else if (nodeType === 'ActiveKnowledgeCollection') {
         handleCreateAKC();
       } else if (schema?.node_types?.[nodeType]?.ui_form === 'skill') {
+        setCreateNodeName('');
         setEditingSkillData(null);
         setSkillDialogType(nodeType);
       } else {

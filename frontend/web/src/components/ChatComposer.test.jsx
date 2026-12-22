@@ -114,6 +114,16 @@ describe('ChatComposer', () => {
     key(input, 'Enter');
     expect(onSend).toHaveBeenCalledWith('zzz');
     expect(execute).toHaveBeenCalledTimes(2);
+
+    type(input, '/sett');
+    act(() => input.blur());
+    await act(async () => composer.current.submit());
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    type(input, '/zzz');
+    act(() => composer.current.submit());
+    expect(input).toHaveValue('zzz');
+    expect(onSend).toHaveBeenCalledTimes(1);
   });
 
   it('mode buttons only change the leading slash and leading whitespace cannot run a command', async () => {

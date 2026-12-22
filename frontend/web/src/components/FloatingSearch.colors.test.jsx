@@ -334,6 +334,16 @@ describe('FloatingSearch actions', () => {
       auto_send: false,
     });
     expect(store.setChatPanelOpen).toHaveBeenCalledWith(true);
+    api.searchGraph.mockResolvedValue({ nodes: [] });
+    fireEvent.change(input, { target: { value: 'new name' } });
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    fireEvent.click(getByText('floating_search.create'));
+    fireEvent.click(getByText('Organisation'));
+    expect(create).toHaveBeenLastCalledWith('Actor', 'new name');
+    fireEvent.focus(input);
+    expect(container.querySelector('.floating-search-types')).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(create).toHaveBeenCalledTimes(2);
   });
 
   it('does not offer asking without an assistant', async () => {

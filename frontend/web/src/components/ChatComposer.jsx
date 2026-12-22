@@ -269,8 +269,12 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
       )?.query ?? '';
     suggestionInput = query.trimStart().startsWith('/') ? '' : query;
   }
-  const suggestionsActive = focused && !disabled;
   const findKeyword = t('command_box.find_keyword');
+  // Keep command matches available to the Run control after the input blurs.
+  const suggestionsActive =
+    !disabled &&
+    (focused ||
+      parseCommandInput(suggestionInput, ['find', findKeyword.toLowerCase()]).mode === 'command');
   const { mode, items, status, preselect } = useCommandSuggestions(
     suggestionInput,
     context,
@@ -564,7 +568,8 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
   };
 
   const submit = () => {
-    if (activeItem) accept(activeItem);
+    const submissionItem = activeItem || (!focused && mode === 'command' ? items[0] : null);
+    if (submissionItem) accept(submissionItem);
     // `/find` text is a search, never a chat message. Before its results
     // arrive, Enter adds the first one once they do, as in the search bar.
     else if (mode === 'find') {
@@ -572,7 +577,7 @@ function CommandBox({ ref, registry, value, onChange, onSend, onFocus, disabled,
         setDismissed(false);
         setPendingFind(scope);
       }
-    } else if (noCommand) {
+    } else if (noCommand || (!focused && mode === 'command')) {
       setDraft(value.slice(1));
     } else if (parseCommandInput(value).mode !== 'command') {
       close();
