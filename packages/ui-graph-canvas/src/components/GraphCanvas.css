@@ -1281,6 +1281,13 @@ body.graph-suppress-selection * {
     background: var(--co-shade-6, rgba(0, 0, 0, 0.06));
   }
 }
+
+.session-layer-edge-sheet {
+  stroke: var(--co-staged, #f0b429);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
 :root[data-appearance='light'] .graph-offscreen-hint {
   background: var(--co-tint-92, rgba(255, 255, 255, 0.92));
   border-color: var(--co-shade-12, rgba(0, 0, 0, 0.12));

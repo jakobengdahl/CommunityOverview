@@ -4876,7 +4876,6 @@ function App() {
       )}
       {newSessionDialogOpen && (
         <NewSessionDialog
-          defaultMode={defaultWriteMode}
           onChoose={startNewSession}
           onCancel={() => setNewSessionDialogOpen(false)}
         />
