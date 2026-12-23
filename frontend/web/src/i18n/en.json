@@ -1317,6 +1317,7 @@
     "more_actions": "More actions"
   },
   "node_appearance": {
+    "reset": "Reset to configured shape",
     "title": "Node appearance",
     "shape": "Shape",
     "text": "Text",

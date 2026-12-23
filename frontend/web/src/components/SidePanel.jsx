@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import './SidePanel.css';
 
 // A non-modal panel leaves the canvas available to pointer and keyboard users.
-export default function SidePanel({ children, labelledBy, className = '' }) {
+export default function SidePanel({ children, labelledBy, className = '', onKeyDown }) {
   const panelRef = useRef(null);
 
   useLayoutEffect(() => {
@@ -25,6 +25,7 @@ export default function SidePanel({ children, labelledBy, className = '' }) {
       className={`side-panel ${className}`}
       aria-labelledby={labelledBy}
       tabIndex={-1}
+      onKeyDown={onKeyDown}
     >
       {children}
     </aside>
