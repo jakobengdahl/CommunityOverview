@@ -1765,6 +1765,22 @@ Legacy SSE clients (older MCP protocol) can use:
 https://your-server/mcp/sse
 ```
 
+**A shorter tool list:** Add `?tools=core` to either address to list only the
+tools for reading and editing nodes and edges, about 20 instead of more than 80:
+
+```
+https://your-server/mcp?tools=core
+```
+
+Use it with a client that loads every tool definition up front or limits how many
+tools it accepts. Sessions, annotations, layout, templates and the in-chat graph
+need the full list, which is what you get without the parameter. The short list
+saves context; it does not restrict what the connection is allowed to do.
+
+If the server sits behind the OAuth gateway and sign-in fails with `invalid_target`,
+the client asks for access to the whole address including the parameter, which the
+gateway does not accept. Use the address without it in that client.
+
 **SSPCloud users:** See [SSPCloud-setup.md](./SSPCloud-setup.md) for step-by-step
 instructions on connecting from Claude or ChatGPT.
 

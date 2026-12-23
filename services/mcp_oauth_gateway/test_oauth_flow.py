@@ -211,6 +211,7 @@ class TestStreamableHttpTransport(unittest.TestCase):
         def fake_build_request(method, url, **kwargs):
             captured["method"] = method
             captured["url"] = url
+            captured["params"] = kwargs["params"]
             return MagicMock()
 
         import httpx2 as httpx
@@ -227,12 +228,13 @@ class TestStreamableHttpTransport(unittest.TestCase):
                               new=AsyncMock(return_value=upstream_resp)):
                 request = MagicMock()
                 request.method = "POST"
-                request.query_params = QueryParams("")
+                request.query_params = QueryParams("tools=core")
                 request.headers = {}
                 request.body = AsyncMock(return_value=b"{}")
                 asyncio.run(proxy_module.proxy_streamable_http(request))
 
         assert captured["url"] == config.UPSTREAM_MCP_BASE_URL + "/mcp/"
+        assert captured["params"] == [("tools", "core")]
 
     def test_redirect_to_the_upstream_host_is_rewritten_to_the_gateway(self):
         import httpx2 as httpx

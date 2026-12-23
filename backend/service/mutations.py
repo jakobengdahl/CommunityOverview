@@ -6,7 +6,7 @@ and (where required) the federation manager as explicit parameters.
 """
 
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from backend.core import (
@@ -545,7 +545,9 @@ def batch_update_nodes(
     Each node is processed independently through the same authorization,
     validation and staging path as ``update_node``.  Partial success is the
     default: one node failing (not found, conflict, forbidden) does not stop
-    the others from being applied.
+    the others from being applied. In a staged session the applied nodes are
+    staged as one change: a mutation policy denial, a full layer or a session
+    sequence conflict refuses the whole batch.
 
     Returns a compact result with per-node status but no full node bodies.
     """
@@ -597,118 +599,123 @@ def batch_update_nodes(
     results: list = []
     counts = {"ok": 0, "conflict": 0, "not_found": 0, "forbidden": 0, "error": 0}
 
-    for entry in updates:
-        node_id = entry.get("node_id")
-        if "node_id" not in entry:
-            counts["error"] += 1
-            results.append(
-                {
-                    "node_id": node_id,
-                    "status": "error",
-                    "error": "Missing required field: node_id",
-                }
-            )
-            continue
-        if not isinstance(node_id, str):
-            counts["error"] += 1
-            results.append(
-                {
-                    "node_id": node_id,
-                    "status": "error",
-                    "error": "Invalid node_id: expected a string",
-                }
-            )
-            continue
-        if "updates" not in entry:
-            counts["error"] += 1
-            results.append(
-                {
-                    "node_id": node_id,
-                    "status": "error",
-                    "error": "Missing required field: updates",
-                }
-            )
-            continue
-        node_updates = entry["updates"]
-        metadata_merge = entry.get("metadata_merge", True)
-        expected_updated_at = entry.get("expected_updated_at")
-        expected_revision = entry.get("expected_revision")
+    # In a staged session the batch is one change to the layer.
+    with staging.batch() if staging is not None else nullcontext():
+        for entry in updates:
+            node_id = entry.get("node_id")
+            if "node_id" not in entry:
+                counts["error"] += 1
+                results.append(
+                    {
+                        "node_id": node_id,
+                        "status": "error",
+                        "error": "Missing required field: node_id",
+                    }
+                )
+                continue
+            if not isinstance(node_id, str):
+                counts["error"] += 1
+                results.append(
+                    {
+                        "node_id": node_id,
+                        "status": "error",
+                        "error": "Invalid node_id: expected a string",
+                    }
+                )
+                continue
+            if "updates" not in entry:
+                counts["error"] += 1
+                results.append(
+                    {
+                        "node_id": node_id,
+                        "status": "error",
+                        "error": "Missing required field: updates",
+                    }
+                )
+                continue
+            node_updates = entry["updates"]
+            metadata_merge = entry.get("metadata_merge", True)
+            expected_updated_at = entry.get("expected_updated_at")
+            expected_revision = entry.get("expected_revision")
 
-        result = update_node(
-            storage,
-            hook,
-            node_id,
-            node_updates,
-            event_origin=event_origin,
-            event_session_id=event_session_id,
-            event_correlation_id=event_correlation_id,
-            metadata_merge=metadata_merge,
-            expected_updated_at=expected_updated_at,
-            expected_revision=expected_revision,
-            staging=staging,
-        )
-
-        # Classify the per-node result
-        if result.get("success") is True:
-            counts["ok"] += 1
-            results.append(
-                {
-                    "node_id": node_id,
-                    "status": "ok",
-                    "revision": result.get("node", {}).get("revision"),
-                    "updated_at": result.get("node", {}).get("updated_at"),
-                    **{
-                        key: result[key]
-                        for key in ("warnings", "warning_count")
-                        if key in result
-                    },
-                }
-            )
-        elif result.get("error") == "entity_revision_conflict":
-            counts["conflict"] += 1
-            results.append(
-                {
-                    "node_id": node_id,
-                    "status": "conflict",
-                    "current_revision": result.get("current_revision"),
-                }
-            )
-        elif (
-            result.get("success") is False
-            and "not found" in (result.get("error") or "").lower()
-        ):
-            counts["not_found"] += 1
-            results.append(
-                {
-                    "node_id": node_id,
-                    "status": "not_found",
-                    "error": result.get("error"),
-                }
-            )
-        elif result.get("error_code") == "access_denied":
-            counts["forbidden"] += 1
-            results.append(
-                {
-                    "node_id": node_id,
-                    "status": "forbidden",
-                    "error": result.get("error"),
-                }
-            )
-        else:
-            counts["error"] += 1
-            results.append(
-                {
-                    "node_id": node_id,
-                    "status": "error",
-                    "error": result.get("error"),
-                }
+            result = update_node(
+                storage,
+                hook,
+                node_id,
+                node_updates,
+                event_origin=event_origin,
+                event_session_id=event_session_id,
+                event_correlation_id=event_correlation_id,
+                metadata_merge=metadata_merge,
+                expected_updated_at=expected_updated_at,
+                expected_revision=expected_revision,
+                staging=staging,
             )
 
-    return {
+            # Classify the per-node result
+            if result.get("success") is True:
+                counts["ok"] += 1
+                results.append(
+                    {
+                        "node_id": node_id,
+                        "status": "ok",
+                        "revision": result.get("node", {}).get("revision"),
+                        "updated_at": result.get("node", {}).get("updated_at"),
+                        **{
+                            key: result[key]
+                            for key in ("warnings", "warning_count")
+                            if key in result
+                        },
+                    }
+                )
+            elif result.get("error") == "entity_revision_conflict":
+                counts["conflict"] += 1
+                results.append(
+                    {
+                        "node_id": node_id,
+                        "status": "conflict",
+                        "current_revision": result.get("current_revision"),
+                    }
+                )
+            elif (
+                result.get("success") is False
+                and "not found" in (result.get("error") or "").lower()
+            ):
+                counts["not_found"] += 1
+                results.append(
+                    {
+                        "node_id": node_id,
+                        "status": "not_found",
+                        "error": result.get("error"),
+                    }
+                )
+            elif result.get("error_code") == "access_denied":
+                counts["forbidden"] += 1
+                results.append(
+                    {
+                        "node_id": node_id,
+                        "status": "forbidden",
+                        "error": result.get("error"),
+                    }
+                )
+            else:
+                counts["error"] += 1
+                results.append(
+                    {
+                        "node_id": node_id,
+                        "status": "error",
+                        "error": result.get("error"),
+                    }
+                )
+
+    outcome = {
         "success": True,
         "results": results,
         "counts": counts,
     }
+    if staging is not None:
+        outcome["staged"] = True
+    return outcome
 
 
 def delete_nodes(

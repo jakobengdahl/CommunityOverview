@@ -178,6 +178,7 @@ _STAGING_TOOLS = frozenset(
         *SYSTEM_CREATE_MODELS,
         "add_nodes",
         "update_node",
+        "batch_update_nodes",
         "delete_nodes",
         "update_edge",
         "delete_edges",
@@ -1414,8 +1415,10 @@ def register_mcp_tools(
             *executed* (not that every node was updated — ``counts`` show the
             breakdown). An ``ok`` entry also has ``warnings`` and
             ``warning_count`` when the update changed subtypes and edges of the
-            node break a relationship rule. An over-cap or duplicate-id batch returns
-            ``success: false`` with no writes.
+            node break a relationship rule. An over-cap or duplicate-id batch
+            returns ``success: false`` with no writes. In a staged session the
+            result has ``staged: true``, and a policy denial or a full
+            session (``layer_full``) refuses the whole batch.
         """
         return service.batch_update_nodes(
             updates,
