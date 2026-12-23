@@ -57,10 +57,6 @@ GRAPH_DELIVERY_RETENTION_SECONDS = 30 * 86400
 GRAPH_PURGE_INTERVAL = 3600
 
 
-# Marks a first attempt delayed by an open circuit or by the backlog it left.
-_HELD = "held by an open circuit"
-
-
 class _LedgerStore:
     """Private persistence for schedule jobs, never the execution queue."""
 
@@ -96,8 +92,12 @@ class _LedgerStore:
                 "CREATE TABLE IF NOT EXISTS schedule_rate "
                 "(function_id TEXT NOT NULL, admitted_at REAL NOT NULL)"
             )
-            # The part of schedule_rate a hold delayed. A table of its own leaves
-            # the ledger usable by a version from before it.
+            # Unfinished jobs delayed by an open circuit or by the backlog it left,
+            # and their part of schedule_rate. Tables of their own leave the ledger
+            # usable by a version from before them.
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS schedule_held (job_id TEXT PRIMARY KEY)"
+            )
             self._conn.execute(
                 "CREATE TABLE IF NOT EXISTS schedule_rate_held "
                 "(function_id TEXT NOT NULL, admitted_at REAL NOT NULL)"
@@ -456,6 +456,11 @@ class ScheduleSlots:
                 conn.execute(
                     "DELETE FROM schedule_rate_held WHERE admitted_at <= ?", (ts - 60,)
                 )
+                conn.execute(
+                    "DELETE FROM schedule_held WHERE NOT EXISTS (SELECT 1 "
+                    "FROM schedule_jobs AS j WHERE j.id = job_id AND j.state IN (?, ?))",
+                    (ExecutionState.PENDING.value, ExecutionState.RUNNING.value),
+                )
                 held_pairs = json.dumps(
                     [json.dumps(pair, separators=(",", ":")) for pair in held]
                 )
@@ -466,7 +471,7 @@ class ScheduleSlots:
                 # it: admitted later as new, it would push others over the limit.
                 conn.execute(
                     """
-                    UPDATE schedule_jobs SET last_error = ?
+                    INSERT OR IGNORE INTO schedule_held SELECT id FROM schedule_jobs
                     WHERE kind = ? AND state = ? AND attempts = 0 AND run_at <= ?
                       -- the row's (function id, trigger) pair as compact JSON
                       AND (json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
@@ -480,7 +485,6 @@ class ScheduleSlots:
                                     WHERE h.function_id = schedule_jobs.agent_id) < ?))
                 """,
                     (
-                        _HELD,
                         ExecutionKind.SCHEDULED.value,
                         ExecutionState.PENDING.value,
                         ts,
@@ -498,12 +502,13 @@ class ScheduleSlots:
                       AND ((SELECT COUNT(*) FROM schedule_rate AS r
                             WHERE r.function_id = schedule_jobs.agent_id
                               AND r.admitted_at > ?) < ?
-                           OR (attempts = 0 AND last_error IS NOT ?))
+                           OR (attempts = 0 AND id NOT IN (SELECT job_id FROM schedule_held)))
                       -- the row's (function id, trigger) pair as compact JSON
                       AND json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
                                      THEN 'graph_change' ELSE 'schedule' END)
                           NOT IN (SELECT value FROM json_each(?))
-                    ORDER BY (last_error IS ? AND idempotency_key GLOB 'function-graph:*'),
+                    ORDER BY (idempotency_key GLOB 'function-graph:*'
+                              AND id IN (SELECT job_id FROM schedule_held)),
                              run_at, created_at LIMIT 1
                 """,
                     (
@@ -512,9 +517,7 @@ class ScheduleSlots:
                         ts,
                         ts - 60,
                         self.rate_limit,
-                        _HELD,
                         held_pairs,
-                        _HELD,
                     ),
                 ).fetchone()
                 if row is None:
@@ -553,7 +556,9 @@ class ScheduleSlots:
                 admission = conn.execute(
                     "INSERT INTO schedule_rate VALUES (?, ?)", (row["agent_id"], ts)
                 )
-                if row["last_error"] == _HELD:
+                if conn.execute(
+                    "SELECT 1 FROM schedule_held WHERE job_id = ?", (row["id"],)
+                ).fetchone():
                     conn.execute(
                         "INSERT INTO schedule_rate_held VALUES (?, ?)",
                         (row["agent_id"], ts),
@@ -562,7 +567,6 @@ class ScheduleSlots:
                     """
                     UPDATE schedule_jobs SET state = ?, attempts = attempts + 1,
                         lease_owner = ?, lease_expiry = ?,
-                        last_error = NULLIF(last_error, ?),
                         started_at = COALESCE(started_at, ?), updated_at = ?
                     WHERE id = ?
                 """,
@@ -570,7 +574,6 @@ class ScheduleSlots:
                         ExecutionState.RUNNING.value,
                         worker_id,
                         ts + lease_seconds,
-                        _HELD,
                         ts,
                         ts,
                         row["id"],
@@ -806,6 +809,13 @@ class ScheduleSlots:
                     conn.execute(
                         "DELETE FROM schedule_rate WHERE rowid = ? AND function_id = ? AND admitted_at = ?",
                         (job._admission_id, job.agent_id, now.timestamp()),
+                    )
+                    conn.execute(
+                        "DELETE FROM schedule_rate_held WHERE rowid = "
+                        "(SELECT h.rowid FROM schedule_rate_held AS h "
+                        "JOIN schedule_held AS s ON s.job_id = ? "
+                        "WHERE h.function_id = ? AND h.admitted_at = ? LIMIT 1)",
+                        (job.id, job.agent_id, now.timestamp()),
                     )
                 conn.commit()
             except Exception:

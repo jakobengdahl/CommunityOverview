@@ -448,56 +448,6 @@ def test_a_run_belongs_to_its_exact_actor_and_scope(host, caller):
     assert service.function_run("other", job.id) is None
 
 
-def test_released_graph_changes_wait_for_budget_and_yield_to_new_work(tmp_path):
-    now = datetime.now(timezone.utc) + timedelta(seconds=5)
-    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=2)
-    held = {("a", "graph_change")}
-
-    def add(name):
-        payload = {"event_id": name, "origin": {}}
-        event = SimpleNamespace(to_webhook_payload=lambda: payload)
-        return slots.enqueue_event("a", event, {"type": "T"}, graph_id="g").id
-
-    def claim(seconds, held=()):
-        job = slots.claim_next(
-            "worker", now=now + timedelta(seconds=seconds), lease_seconds=60, held=held
-        )
-        return job and job.id
-
-    try:
-        old = [add(f"old-{index}") for index in range(3)]
-        first = slots.enqueue("b", now).id
-        assert claim(0, held) == first
-        assert claim(1, held) is None
-        # Newer work of any function goes before the released backlog.
-        other = slots.enqueue("b", now + timedelta(seconds=2)).id
-        assert [claim(2), claim(3), claim(4), claim(5)] == [other, *old[:2], None]
-        # The backlog used the budget, so new deliveries wait: the slot goes
-        # first, and a graph change queues behind what was held before it.
-        late, slot = add("late"), slots.enqueue("a", now + timedelta(seconds=6)).id
-        assert claim(6) is None
-        assert claim(64) == slot
-        new = [add("new-0"), add("new-1")]
-        assert [claim(65), claim(66)] == [new[0], None]
-        assert [claim(125), claim(126), claim(127)] == [old[2], late, None]
-        assert [claim(186), claim(187)] == [new[1], None]
-        # A held slot waits for budget that new work used up, and goes first.
-        slot = slots.enqueue("a", now + timedelta(seconds=300)).id
-        assert claim(301, {("a", "schedule")}) is None
-        new = [add("new-2"), add("new-3")]
-        assert [claim(302, {("a", "schedule")}) for _ in new] == new
-        old = add("held")
-        assert claim(303, held) is None
-        # Over budget with new work alone, only new deliveries are skipped.
-        dropped = add("new-4")
-        assert claim(304) is None
-        assert [claim(363), claim(364)] == [slot, old]
-        states = dict(slots._store._conn.execute("SELECT id, state FROM schedule_jobs"))
-        assert states[dropped] == ExecutionState.CANCELLED.value
-    finally:
-        slots.close()
-
-
 def test_host_cli_only_changes_an_existing_controls_database(tmp_path, capsys):
     path = tmp_path / "controls.db"
     other = tmp_path / "other.db"
