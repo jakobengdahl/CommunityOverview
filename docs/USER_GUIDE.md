@@ -1374,7 +1374,8 @@ is on the canvas marks that node.
 in mutation history, nested run-history attribution, proposal `decided_by` and
 the attribution in applied proposal results, session activity (including sessions not currently loaded), the `staged_by` of pending entries in
 staged sessions' layers and the merging `actor` of staged-merge records (file
-merge log and PostgreSQL `graph_merge_records`). Supply the optional
+merge log and PostgreSQL `graph_merge_records`), and the actor of user-function
+control events (`--function-controls-db`). Supply the optional
 stores to its constructor. An absent store returns zero; PostgreSQL graph storage
 has no mutation-history sidecar, so omit that store. Graph nodes and edges are
 never written. Record IDs, timestamps, decision status and unrelated actors are
@@ -1405,6 +1406,7 @@ python -m backend.service.actor_erasure \
   --history-path /path/to/graph.history.ndjson \
   --run-history-db /path/to/runs.db \
   --governance-db /path/to/proposals.db \
+  --function-controls-db /path/to/webhook_tokens.function_controls.db \
   --sessions-dir /path/to/sessions \
   --layers-path /path/to/graph.layers.json \
   --postgres-schema public

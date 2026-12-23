@@ -265,6 +265,8 @@ class BrokerContext:
     session_id: str | None = None
     chain_depth: int = 0
     isolation_level: str = "degraded"
+    # backend.functions.runner.RunCancellation, when the run can be cancelled.
+    cancellation: Any = None
 
 
 @dataclass

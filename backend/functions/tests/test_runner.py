@@ -8,7 +8,9 @@ suite says what this host proves rather than failing on an older kernel.
 import os
 import platform
 import textwrap
+import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -28,6 +30,7 @@ from backend.functions.runner import (
     MAX_DISK_BYTES,
     MAX_DISK_FILES,
     HardenedSubprocessRunner,
+    RunCancellation,
     RunExit,
     RunSpec,
     _result_for,
@@ -824,3 +827,84 @@ def test_handler_reads_current_run_files_with_helper(runner, storage, tmp_path):
         assert result.output["files"]["files"][0]["file_id"] == file_id
     finally:
         files.close()
+
+
+# --- cancellation ------------------------------------------------------------
+
+
+def cancellable(storage, runner, source, cancellation):
+    broker = make_broker(storage)
+    object.__setattr__(broker.context, "cancellation", cancellation)
+    spec = RunSpec("job-runner", "python", "main.py", {"main.py": source.encode()})
+    return run_function(runner, spec, broker, ENVELOPE)
+
+
+@pytest.mark.parametrize("delay", [0, 0.01, 0.5])
+def test_a_cancelled_run_is_terminated_long_before_its_deadline(runner, storage, delay):
+    cancellation = RunCancellation()
+
+    class Runner:
+        def start(self, spec):
+            handle = runner.start(spec)
+            if delay:
+                threading.Timer(delay, cancellation.request).start()
+            else:
+                cancellation.request()  # before the run is attached
+            return handle
+
+    started = time.monotonic()
+    result = cancellable(
+        storage, Runner(), handler("while True: time.sleep(0.01)"), cancellation
+    )
+    assert result.status == "cancelled" and result.code is None
+    assert time.monotonic() - started < 20
+
+
+def test_a_run_cancelled_before_its_start_starts_no_process(storage):
+    cancellation = RunCancellation()
+    cancellation.request()
+    runner = Mock()
+    assert cancellable(storage, runner, "", cancellation).status == "cancelled"
+    runner.start.assert_not_called()
+
+
+def test_a_call_sent_when_the_run_is_cancelled_has_no_effect(runner, storage):
+    cancellation = RunCancellation()
+    broker_calls = []
+
+    class Broker(FunctionBroker):
+        def handle_request(self, message):
+            broker_calls.append(message)
+            cancellation.requested = True  # as a request racing this answer
+            return super().handle_request(message)
+
+    broker = make_broker(storage)
+    object.__setattr__(broker.context, "cancellation", cancellation)
+    broker = Broker(GraphService(storage), broker.context)
+    source = handler('tools.graph.search(query="a")\ntools.graph.search(query="b")')
+    spec = RunSpec("job-runner", "python", "main.py", {"main.py": source.encode()})
+    assert run_function(runner, spec, broker, ENVELOPE).status == "cancelled"
+    assert len(broker_calls) == 1
+
+
+@pytest.mark.parametrize("code,status", [(None, "succeeded"), ("timeout", "cancelled")])
+def test_only_a_result_sent_before_the_cancellation_stands(storage, code, status):
+    broker = make_broker(storage)
+    cancellation = RunCancellation()
+    cancellation.request()
+    object.__setattr__(broker.context, "cancellation", cancellation)
+    result = _result_for(
+        SessionOutcome(code=code, output={"a": 1}), RunExit("killed"), broker
+    )
+    assert result.status == status
+
+
+@pytest.mark.parametrize("cancelled,status", [(True, "cancelled"), (False, "failed")])
+def test_a_run_that_never_started_is_lost_unless_cancelled(storage, cancelled, status):
+    broker = make_broker(storage)
+    cancellation = RunCancellation()
+    if cancelled:
+        cancellation.request()
+    object.__setattr__(broker.context, "cancellation", cancellation)
+    outcome = SessionOutcome(code="no_result")
+    assert _result_for(outcome, RunExit("not_started"), broker).status == status

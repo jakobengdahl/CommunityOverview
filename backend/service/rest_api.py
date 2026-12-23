@@ -3239,6 +3239,10 @@ def create_rest_router(
         from backend.functions.routes import register_function_routes
 
         register_function_routes(router, function_invocation_service)
+        if getattr(function_invocation_service, "controls", None) is not None:
+            from backend.functions.control_routes import register_control_routes
+
+            register_control_routes(router, function_invocation_service)
         if hasattr(function_invocation_service, "webhook_token_store"):
             from backend.functions.routes import register_token_routes
 

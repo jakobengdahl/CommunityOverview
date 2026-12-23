@@ -29,6 +29,7 @@ from backend.core.session_store import (
     SessionStore,
 )
 from backend.core.storage_backends import FileGraphPersistenceBackend
+from backend.functions.controls import FunctionControls
 from backend.service.actor_erasure import ActorErasureService, main
 
 from typing import TYPE_CHECKING
@@ -215,6 +216,7 @@ def test_erasure_replaces_all_attribution_and_preserves_graph_bytes(
             "session_activity": 1,
             "staged_layers": 0,
             "merge_records": 0,
+            "function_controls": 0,
         },
         "failed_stores": [],
     }
@@ -263,6 +265,7 @@ def test_erasure_handles_absent_stores_and_unloaded_sessions(tmp_path):
         "session_activity": 1,
         "staged_layers": 0,
         "merge_records": 0,
+        "function_controls": 0,
     }
     assert cold.get(session.id).activity_log[0]["actor"] == TOKEN
     missing = GraphHistoryStore(tmp_path / "absent" / "history.ndjson")
@@ -360,6 +363,7 @@ def test_cli_close_failure_after_erasure_reports_store_with_exit_1(
             "session_activity": 0,
             "staged_layers": 0,
             "merge_records": 0,
+            "function_controls": 0,
         },
         "failed_stores": ["proposals"],
     }
@@ -439,6 +443,7 @@ def test_cli_erases_durable_stores_and_outputs_only_counts(
         "session_activity": 0,
         "staged_layers": 0,
         "merge_records": 0,
+        "function_controls": 0,
     }
     assert main(args) == 0
     assert set(json.loads(capsys.readouterr().out)["counts"].values()) == {0}
@@ -655,6 +660,7 @@ def test_erasure_preserves_entity_and_execution_content(erasure_stores, tmp_path
             "session_activity": 1,
             "staged_layers": 0,
             "merge_records": 0,
+            "function_controls": 0,
         }
         cleaned = history.get_recent()[0]
         for key in ("before", "after", "patch"):
@@ -1044,6 +1050,9 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
     _proposal(proposals)
     runs.close()
     proposals.close()
+    controls = FunctionControls(tmp_path / "db" / "controls.db")
+    controls.set_disabled("example", True, actor_id=ACTOR)
+    controls.close()
     sessions = tmp_path / "sessions"
     FileSessionPersistenceBackend(sessions).save(
         {"id": "1234-5678", "activity_log": [{"id": "a", "actor": ACTOR}]}
@@ -1158,6 +1167,7 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
     args += ["--history-path", str(history), "--sessions-dir", str(sessions)]
     args += ["--run-history-db", str(tmp_path / "db" / "runs.db")]
     args += ["--governance-db", str(tmp_path / "db" / "proposals.db")]
+    args += ["--function-controls-db", str(tmp_path / "db" / "controls.db")]
     args += ["--layers-path", str(graph.layers_path), "--postgres-schema", "public"]
     try:
         code = main(args)

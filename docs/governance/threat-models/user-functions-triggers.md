@@ -78,6 +78,10 @@ claim another actor's run.
 - `POST /functions/{id}/webhook-token`, `.../webhook-token/rotate`,
   `DELETE .../webhook-token` and `PUT .../webhook-settings`: token management and
   the `enabled` and `allow_write` switches.
+- `GET` and `PUT /functions/{id}/controls`, `POST /functions/{id}/circuit/reset`
+  and `POST /functions/{id}/runs/{run_id}/cancel` in
+  [control_routes.py](../../../backend/functions/control_routes.py): the kill
+  switch, circuit reset, run cancellation and a free-text `reason`.
 - `POST /functions/{id}/webhook` in
   [webhook.py](../../../backend/functions/webhook.py): the `Authorization`
   header, `Idempotency-Key`, and a JSON body or a multipart body with one `input`
@@ -92,7 +96,9 @@ claim another actor's run.
 - Environment configuration read in
   [server.py](../../../backend/api_host/server.py):
   `COMMUNITYOVERVIEW_FUNCTIONS_ROOT`, `..._ENABLED`, `..._ISOLATION_MINIMUM`,
-  `..._WEBHOOK_GRAPHS`, `..._SCHEDULE_GRAPHS`, and `FUNCTION_WEBHOOKS_ENABLED`.
+  `..._WEBHOOK_GRAPHS`, `..._SCHEDULE_GRAPHS`,
+  `..._CIRCUIT_FAILURES`, `..._CIRCUIT_COOLDOWN_SECONDS`, and
+  `FUNCTION_WEBHOOKS_ENABLED`.
 
 ## Threats (STRIDE-style)
 
@@ -129,7 +135,7 @@ claim another actor's run.
   whose declared grants are not all enabled, a trigger the manifest does not
   declare, an actor binding without `actor_id`, and failed input; it fails
   closed (`invalid_manifest`) on any exception. `load_manifest` accepts only
-  contract versions 1 to 7, the `python` runtime, valid triggers per version,
+  contract versions 1 to 8, the `python` runtime, valid triggers per version,
   known grants, limits at or below `_LIMITS`, and refuses `secrets` and
   `egress`. `_schema` refuses external `$ref` and `$id` values, so validation
   fetches nothing.
@@ -240,6 +246,16 @@ claim another actor's run.
   delivery whose trigger changed unless `projection_covers` holds.
   `enqueue_event` raises chain depth for function- and agent-origin events, and
   `admit` rejects depth above `chain_depth_limit` (3 by default).
+- **Operator controls.** `FunctionControls` in
+  [controls.py](../../../backend/functions/controls.py) keeps the kill switch,
+  the per-trigger circuit and an audit of control actions in a `0600` database
+  beside the token database. `set_disabled` runs under the admission lock and
+  cancels every active run, `_refusal` rejects later ones, and the live
+  `grant_enabled` callback denies calls from a run it could not reach.
+  `RunCancellation` in `runner.py` kills the supervisor, and `run_session`
+  dispatches no call read after the request. The control routes require an
+  `admin` decision on every graph the function is bound to, or on the local
+  graph with scope headers ignored; the actor who started a run may cancel that run.
 - **Session-staged writes.** `admit` takes the session only from the request
   context, requires `named_mode` to be `staged` and a `mutate` decision with
   `GRAPH_OPERATION_STAGE`, and refuses a graph-targeted invocation that carries
@@ -289,6 +305,16 @@ claim another actor's run.
   requests still cost a hash lookup, and the 404 versus 401 answer reveals
   which function ids have webhooks enabled. A token holder can keep a function
   busy for up to `READ_DEADLINE_SECONDS` with a slow multipart upload.
+- A holder of a webhook token can open the webhook circuit by sending input that
+  makes the function fail, which holds that webhook for the cooldown. The
+  circuit is per trigger kind, so schedules and graph changes are unaffected.
+- In the same way, an editor of the graph a function is bound to can make
+  changes that make the function fail, which opens its `graph_change` circuit
+  for the cooldown. Only that graph's deliveries to that function are affected,
+  and they are delayed, not lost: held deliveries stay in the ledger and run
+  once the circuit closes.
+- Cancellation reaches only runs of the process that receives the request, and
+  writes a run made before it was cancelled stay in the graph.
 - Webhook input and run files are attacker-controlled. Input schema validation
   is the only check before the function sees them; the function must treat
   them as untrusted.

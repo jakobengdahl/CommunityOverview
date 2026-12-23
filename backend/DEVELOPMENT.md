@@ -590,6 +590,10 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | POST | `/api/functions/{function_id}/webhook` | Run with the graph-bound function bearer token and JSON input, or multipart JSON input plus run-scoped files for version 3 or later functions (see User Function Contract §12) |
 | PUT | `/api/functions/{function_id}/webhook-settings` | Graph admin sets `enabled` and `allow_write` |
 | POST | `/api/functions/{function_id}/invoke` | Manually run an enabled operator function; accepts `input`, optional `correlation_id`, and `Idempotency-Key`; returns a run record; version 4 session-targeted functions require the staged-session header (see *Manual user functions*) |
+| GET | `/api/functions/{function_id}/controls` | Function admin reads the kill switch, circuits and recent control actions (see *User-function operator controls*) |
+| PUT | `/api/functions/{function_id}/controls` | Function admin sets `disabled`, with an optional `reason`; disabling cancels running runs |
+| POST | `/api/functions/{function_id}/circuit/reset` | Function admin closes the function's open circuits; optional `reason` |
+| POST | `/api/functions/{function_id}/runs/{run_id}/cancel` | The run's invoker or a function admin cancels a running run; optional `reason`. `202` with the run record; `409` when it is not running in this process |
 | GET | `/api/nodes/{id}` | Get node details |
 | POST | `/api/nodes/{id}/related` | Get related nodes |
 | POST | `/api/nodes` | Add nodes and edges (`expect_absent` optional; see *Entity revisions*) |
@@ -2435,6 +2439,33 @@ The default is `{}`: no functions are enabled. Packages follow
 Only Python and manual triggers are supported. External schema references and
 package symlinks are rejected. Set `COMMUNITYOVERVIEW_FUNCTIONS_ISOLATION_MINIMUM`
 to `full` when function authors are not fully trusted; the default is `degraded`.
+
+### User-function operator controls
+
+The kill switch, circuit breaker and cancellation of User Function Contract
+§11.1 are served by the `controls`, `circuit/reset` and `runs/{run_id}/cancel`
+routes. Each POST and PUT takes a JSON object (`{}` when no `reason` is given).
+Except for cancelling one's own run, the routes need an authorization hook that
+grants the `admin` action, which the default hook denies to everyone. Without
+one, use the host CLI. A change applies at once to a running application, but a
+run in progress loses its tools rather than being terminated:
+
+```bash
+python -m backend.functions.controls disable example \
+  --db /path/to/webhook_tokens.function_controls.db --reason "loops"
+```
+
+The other actions are `enable`, `reset` (the circuit) and `status`. The circuit
+breaker is on by default.
+`COMMUNITYOVERVIEW_FUNCTIONS_CIRCUIT_FAILURES` (default 5; 0 turns the circuit
+breaker off) sets how many consecutive failures open a circuit, and
+`COMMUNITYOVERVIEW_FUNCTIONS_CIRCUIT_COOLDOWN_SECONDS` (default 300) how long it
+stays open. A held webhook call gets `503`. Because a rejected record keeps its
+`Idempotency-Key`, a sender retrying after the cooldown needs a new key. State is
+kept in `webhook_tokens.function_controls.db` beside the webhook token database;
+include it in backups, or a disabled function is enabled again after a restore.
+
+### Function CLI and run history
 
 The CLI uses the same route and authentication boundary:
 

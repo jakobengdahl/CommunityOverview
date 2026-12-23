@@ -710,6 +710,11 @@ def _create_app(
         target=_recover_import_jobs, name="import-startup-recovery", daemon=True
     ).start()
 
+    from backend.functions.controls import (
+        DEFAULT_COOLDOWN_SECONDS,
+        DEFAULT_FAILURE_THRESHOLD,
+        FunctionControls,
+    )
     from backend.functions.invocation import FunctionInvocationService
 
     function_invocation_service = FunctionInvocationService(
@@ -719,6 +724,17 @@ def _create_app(
         enabled=json.loads(os.getenv("COMMUNITYOVERVIEW_FUNCTIONS_ENABLED", "{}")),
         isolation_minimum=os.getenv(
             "COMMUNITYOVERVIEW_FUNCTIONS_ISOLATION_MINIMUM", "degraded"
+        ),
+        controls=FunctionControls(
+            Path(token_path).with_name("webhook_tokens.function_controls.db"),
+            failure_threshold=int(
+                os.getenv("COMMUNITYOVERVIEW_FUNCTIONS_CIRCUIT_FAILURES")
+                or DEFAULT_FAILURE_THRESHOLD
+            ),
+            cooldown_seconds=int(
+                os.getenv("COMMUNITYOVERVIEW_FUNCTIONS_CIRCUIT_COOLDOWN_SECONDS")
+                or DEFAULT_COOLDOWN_SECONDS
+            ),
         ),
     )
     function_invocation_service.webhook_graph_bindings = json.loads(
@@ -738,6 +754,7 @@ def _create_app(
         for key, value in schedule_graphs.items()
     ):
         raise ValueError("Invalid schedule graph bindings")
+    function_invocation_service.schedule_graph_bindings = schedule_graphs
     function_scheduler = None
     if any(key in function_invocation_service.enabled for key in schedule_graphs):
         from backend.functions.schedule_slots import ScheduleSlots
@@ -1041,6 +1058,7 @@ def _create_app(
             empty_session_cleanup.stop(timeout=0)
         if function_scheduler is not None:
             function_scheduler.stop()
+        function_invocation_service.controls.close()
         if profile_publisher is not None:
             profile_publisher.loop = None
         if skill_catalog_refresher is not None:

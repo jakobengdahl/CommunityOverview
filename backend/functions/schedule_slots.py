@@ -92,6 +92,16 @@ class _LedgerStore:
                 "CREATE TABLE IF NOT EXISTS schedule_rate "
                 "(function_id TEXT NOT NULL, admitted_at REAL NOT NULL)"
             )
+            # Unfinished jobs delayed by an open circuit or by the backlog it left,
+            # and their part of schedule_rate. Tables of their own leave the ledger
+            # usable by a version from before them.
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS schedule_held (job_id TEXT PRIMARY KEY)"
+            )
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS schedule_rate_held "
+                "(function_id TEXT NOT NULL, admitted_at REAL NOT NULL)"
+            )
             self._conn.execute(
                 "CREATE TABLE IF NOT EXISTS graph_batch_members "
                 "(function_id TEXT NOT NULL, event_id TEXT NOT NULL, job_id TEXT NOT NULL, "
@@ -396,7 +406,10 @@ class ScheduleSlots:
                 conn.rollback()
                 raise
 
-    def claim_next(self, worker_id: str, *, now: datetime, lease_seconds: float):
+    def claim_next(
+        self, worker_id: str, *, now: datetime, lease_seconds: float, held=()
+    ):
+        """Claim the next due slot, leaving ``held`` (function id, trigger) pairs pending."""
         if not isinstance(worker_id, str) or not worker_id:
             raise ValueError("Worker id is required")
         if not isinstance(now, datetime) or now.utcoffset() is None:
@@ -440,15 +453,63 @@ class ScheduleSlots:
                 conn.execute(
                     "DELETE FROM schedule_rate WHERE admitted_at <= ?", (ts - 60,)
                 )
+                conn.execute(
+                    "DELETE FROM schedule_rate_held WHERE admitted_at <= ?", (ts - 60,)
+                )
+                conn.execute(
+                    "DELETE FROM schedule_held WHERE NOT EXISTS (SELECT 1 "
+                    "FROM schedule_jobs AS j WHERE j.id = job_id AND j.state IN (?, ?))",
+                    (ExecutionState.PENDING.value, ExecutionState.RUNNING.value),
+                )
+                held_pairs = json.dumps(
+                    [json.dumps(pair, separators=(",", ":")) for pair in held]
+                )
+                # A hold builds a backlog. What it held back later waits for rate
+                # budget, as a retry does, instead of being skipped; graph changes,
+                # which can be many, also run last.
+                # A new delivery finding the budget used up by that backlog joins
+                # it: admitted later as new, it would push others over the limit.
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO schedule_held SELECT id FROM schedule_jobs
+                    WHERE kind = ? AND state = ? AND attempts = 0 AND run_at <= ?
+                      -- the row's (function id, trigger) pair as compact JSON
+                      AND (json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
+                                      THEN 'graph_change' ELSE 'schedule' END)
+                               IN (SELECT value FROM json_each(?))
+                           OR ((SELECT COUNT(*) FROM schedule_rate AS r
+                                WHERE r.function_id = schedule_jobs.agent_id) >= ?
+                               AND (SELECT COUNT(*) FROM schedule_rate AS r
+                                    WHERE r.function_id = schedule_jobs.agent_id)
+                                 - (SELECT COUNT(*) FROM schedule_rate_held AS h
+                                    WHERE h.function_id = schedule_jobs.agent_id) < ?))
+                """,
+                    (
+                        ExecutionKind.SCHEDULED.value,
+                        ExecutionState.PENDING.value,
+                        ts,
+                        held_pairs,
+                        self.rate_limit,
+                        self.rate_limit,
+                    ),
+                )
+                # Over budget, a new delivery is picked only to be skipped.
                 row = conn.execute(
                     """
                     SELECT * FROM schedule_jobs WHERE kind = ?
                       AND (idempotency_key GLOB 'function-schedule:*' OR idempotency_key GLOB 'function-graph:*')
                       AND state = ? AND run_at <= ?
-                      AND (attempts = 0 OR (SELECT COUNT(*) FROM schedule_rate AS r
-                           WHERE r.function_id = schedule_jobs.agent_id
-                             AND r.admitted_at > ?) < ?)
-                    ORDER BY run_at, created_at LIMIT 1
+                      AND ((SELECT COUNT(*) FROM schedule_rate AS r
+                            WHERE r.function_id = schedule_jobs.agent_id
+                              AND r.admitted_at > ?) < ?
+                           OR (attempts = 0 AND id NOT IN (SELECT job_id FROM schedule_held)))
+                      -- the row's (function id, trigger) pair as compact JSON
+                      AND json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
+                                     THEN 'graph_change' ELSE 'schedule' END)
+                          NOT IN (SELECT value FROM json_each(?))
+                    ORDER BY (idempotency_key GLOB 'function-graph:*'
+                              AND id IN (SELECT job_id FROM schedule_held)),
+                             run_at, created_at LIMIT 1
                 """,
                     (
                         ExecutionKind.SCHEDULED.value,
@@ -456,6 +517,7 @@ class ScheduleSlots:
                         ts,
                         ts - 60,
                         self.rate_limit,
+                        held_pairs,
                     ),
                 ).fetchone()
                 if row is None:
@@ -494,6 +556,13 @@ class ScheduleSlots:
                 admission = conn.execute(
                     "INSERT INTO schedule_rate VALUES (?, ?)", (row["agent_id"], ts)
                 )
+                if conn.execute(
+                    "SELECT 1 FROM schedule_held WHERE job_id = ?", (row["id"],)
+                ).fetchone():
+                    conn.execute(
+                        "INSERT INTO schedule_rate_held VALUES (?, ?)",
+                        (row["agent_id"], ts),
+                    )
                 conn.execute(
                     """
                     UPDATE schedule_jobs SET state = ?, attempts = attempts + 1,
@@ -602,7 +671,12 @@ class ScheduleSlots:
         An exception leaves the attempt running: its outcome may be uncertain.
         """
         self._refresh_pending_retries(service, now)
-        job = self.claim_next(worker_id, now=now, lease_seconds=lease_seconds)
+        # Deliveries behind an open circuit wait; rejecting them would lose them.
+        controls = getattr(service, "controls", None)
+        held = controls.open_circuits(now.timestamp()) if controls else ()
+        job = self.claim_next(
+            worker_id, now=now, lease_seconds=lease_seconds, held=held
+        )
         if job is None:
             return None
         graph_event = job.idempotency_key.startswith("function-graph:")
@@ -735,6 +809,13 @@ class ScheduleSlots:
                     conn.execute(
                         "DELETE FROM schedule_rate WHERE rowid = ? AND function_id = ? AND admitted_at = ?",
                         (job._admission_id, job.agent_id, now.timestamp()),
+                    )
+                    conn.execute(
+                        "DELETE FROM schedule_rate_held WHERE rowid = "
+                        "(SELECT h.rowid FROM schedule_rate_held AS h "
+                        "JOIN schedule_held AS s ON s.job_id = ? "
+                        "WHERE h.function_id = ? AND h.admitted_at = ? LIMIT 1)",
+                        (job.id, job.agent_id, now.timestamp()),
                     )
                 conn.commit()
             except Exception:
