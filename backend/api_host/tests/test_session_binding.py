@@ -281,6 +281,39 @@ def test_an_mcp_write_naming_a_staged_session_stages(client):
     assert _node(client, "m2") is None
 
 
+def test_an_mcp_batch_update_naming_a_staged_session_stages(client):
+    """The batch is one change to the session, refused whole or staged whole."""
+    sid = _staged(client)
+    tools = client.app.state.tools_map
+    added = tools["add_nodes"](
+        nodes=[{"type": "Actor", "name": name} for name in ("m1", "m2")], edges=[]
+    )
+    ids = added["added_node_ids"]
+    batch = [{"node_id": i, "updates": {"summary": "changed"}} for i in ids]
+
+    def update(session_id, seq):
+        return tools["batch_update_nodes"](
+            updates=batch, visualization_session_id=session_id, expected_session_seq=seq
+        )
+
+    write_modes = client.app.state.session_manager.write_modes
+    with patch.object(write_modes, "_max_entries", 1):
+        assert update(sid, 0)["error"] == "layer_full"
+    result = update(sid, 0)
+    assert result["staged"] is True and result["counts"]["ok"] == 2
+    for node_id in ids:
+        assert _node(client, node_id).summary != "changed"
+        composed = tools["get_node_details"](
+            node_id=node_id, visualization_session_id=sid
+        )
+        assert composed["node"]["summary"] == "changed"
+    assert update(sid, 0)["error"] == "session_seq_conflict"
+    # What only the layer store refuses is still that node's own error.
+    batch[0]["updates"], batch[1]["updates"] = {"summary": "a\0b"}, {"summary": "new"}
+    assert [r["status"] for r in update(sid, None)["results"]] == ["error", "ok"]
+    assert update(UNKNOWN, None)["error"] == "session_not_found"
+
+
 def test_an_mcp_header_and_argument_naming_two_sessions_are_a_mismatch(client):
     from backend.runtime.session_context import bind_session
 

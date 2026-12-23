@@ -6,6 +6,8 @@ Tests the business logic layer in isolation.
 
 import uuid
 
+import pytest
+
 from backend.service import GraphService
 
 
@@ -245,6 +247,7 @@ class TestGraphServiceCRUD:
         assert result["added_node_ids"] == ["n1"]
         assert "id_mapping" not in result
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_agent_batch_write_rejects_inapplicable_edge(
         self, empty_service: GraphService
     ):
@@ -267,6 +270,7 @@ class TestGraphServiceCRUD:
         assert result["success"] is False
         assert "source type 'Actor' is not allowed" in result["message"]
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_add_edge_rejects_inapplicable_relationship_type(
         self, empty_service: GraphService
     ):
@@ -404,6 +408,7 @@ class TestGraphServiceCRUD:
         assert result["success"] is True
         assert result["deleted_edge_id"] == "edge-1"
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_update_edge_rejects_inapplicable_type_change(
         self, empty_service: GraphService
     ):

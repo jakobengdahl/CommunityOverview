@@ -1,3 +1,4 @@
+// covers: packages/ui-graph-canvas/src/components/GraphCanvas.jsx
 import { describe, it, expect, vi } from 'vitest';
 
 // GraphCanvas.jsx pulls in the full 'reactflow' package at module scope
@@ -26,8 +27,9 @@ vi.mock('reactflow', () => {
 
 const { computeGroupPlacement, indexGroupsById } = await import('../src/components/GraphCanvas');
 
-// The pre-Map implementation, frozen verbatim as an oracle: the Map lookup is
-// a pure performance refactor, so every input must place exactly as it did.
+// The pre-Map implementation as an oracle: the Map lookup is a pure performance
+// refactor, so every input must place the same. Its one later change is trying
+// the current parent before the other groups.
 function computeGroupPlacementBeforeMap(node, currentNodes, groupNodes) {
   const flowNode = currentNodes.find((cn) => cn.id === node.id);
   const pos = flowNode?.position || node.position;
@@ -39,8 +41,9 @@ function computeGroupPlacementBeforeMap(node, currentNodes, groupNodes) {
       }
     : pos;
 
+  const parent = groupNodes.find((g) => g.id === node.parentId);
   let targetGroup = null;
-  for (const g of groupNodes) {
+  for (const g of parent ? [parent, ...groupNodes] : groupNodes) {
     const gb = {
       left: g.position.x,
       right: g.position.x + (g.style?.width || 300),
@@ -126,6 +129,13 @@ describe('computeGroupPlacement', () => {
     const g = group('g1', 100, 100);
     const n = node('n1', 10, 20, 'g1');
     expect(place(n, [g, n])).toEqual({ parentId: 'g1', position: { x: 10, y: 20 } });
+  });
+
+  it('keeps a member in its own group where an overlapping group comes first', () => {
+    const copy = group('copy', 24, 24);
+    const own = group('own', 0, 0);
+    const n = node('n1', 100, 100, 'own');
+    expect(place(n, [copy, own, n])).toEqual({ parentId: 'own', position: { x: 100, y: 100 } });
   });
 
   it('treats a parentId naming no known group as an origin-anchored parent', () => {

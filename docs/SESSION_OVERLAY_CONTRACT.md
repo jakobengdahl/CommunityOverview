@@ -447,7 +447,8 @@ update left with no staged fields may be removed.
 ### 6.3 Validation and cascades
 
 Staged writes are validated exactly like direct writes: schema, field limits,
-relationship applicability and the rest. They are validated against the
+relationship applicability (refused or warned about, as the profile's
+`relationship_rules` says) and the rest. They are validated against the
 **composed** view, not the main graph.
 
 - **Staging an edge create:** both endpoints must exist in the composed view.
@@ -567,7 +568,7 @@ never advances it.
 - `find_similar_nodes`, `find_similar_nodes_batch`
 - `list_typed_nodes`, `list_typed_edges`
 - `get_graph_stats`, `get_subtypes`
-- `audit_relationship_applicability`
+- `audit_relationship_applicability`, `list_content_warnings`
 - node resolution for the session's own canvas:
   - `GET /sessions/{id}?resolve=true`;
   - `add_nodes_to_session`, whose id check must accept a staged create;

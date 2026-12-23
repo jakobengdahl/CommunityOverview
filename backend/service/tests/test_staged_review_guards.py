@@ -508,6 +508,7 @@ def _subtype_edge(world, monkeypatch, endpoint, peer="c"):
 
 
 @pytest.mark.parametrize("endpoint", ["source", "target"])
+@pytest.mark.usefixtures("block_relationship_rules")
 def test_a_subtype_merge_rejudges_kept_edges_and_requires_their_staged_removal(
     world, monkeypatch, endpoint
 ):
@@ -589,6 +590,7 @@ def test_a_subtype_merge_refuses_an_incident_edge_added_after_planning(
     assert ("node", "a") in world.layer(sid)
 
 
+@pytest.mark.usefixtures("block_relationship_rules")
 def test_a_source_retype_is_refused_while_a_kept_edge_would_no_longer_fit(world):
     svc, sid = world.service, world.staged_session()
     world.storage.add_nodes(
@@ -1366,6 +1368,7 @@ def test_M63_a_staged_create_the_model_rejects_is_refused(world):
     assert "bad" not in world.storage.nodes
 
 
+@pytest.mark.usefixtures("block_relationship_rules")
 def test_M60_a_staged_edge_the_schema_refuses_between_its_endpoints_is_refused(world):
     svc, sid = world.service, world.staged_session()
     _stage(

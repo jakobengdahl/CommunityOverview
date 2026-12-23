@@ -13,7 +13,8 @@ from backend.federation import teleport
 from backend.runtime.authorization import GRAPH_ACTION_READ
 
 from . import access
-from .composed import applicability_violations, subtypes_by_node_type
+from .composed import subtypes_by_node_type
+from .relationship_rules import applicability_violations
 from .serializers import (
     serialize_edges,
     serialize_graph_stats,

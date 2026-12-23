@@ -75,7 +75,8 @@ lines; selecting or pointing at a node draws its own connections at full strengt
 
 **Empty canvas.** Search the graph from the centre of an empty canvas, or open
 recent sessions. When your access permits creating nodes, you can also start
-from a template; an available assistant offers another way to begin. The
+from a template, picked from a list where each one shows a small drawing of its
+nodes, connections and annotations; an available assistant offers another way to begin. The
 centre disappears as soon as a node is placed on the canvas. Returning visitors
 can continue a recent session first.
 
@@ -367,13 +368,18 @@ the toolbar or via the group icon). Groups help organise large graphs without af
 the underlying data model.
 
 A group's right-click menu offers a colour, a **Text colour** for its label, a **Group
-order** row, and **Delete Group**. The label's text colour defaults to **Automatic**
+order** row, **Duplicate**, and **Delete Group**. The label's text colour defaults to **Automatic**
 (the "A" swatch), which picks dark or white text, whichever reads better on the group's
 colour.
 Deleting a group removes the box only — the nodes inside it stay on the canvas, exactly
 where they appear, and are simply no longer grouped. The deletion is recorded in the
 session panel (see [Recent activity](#52-recent-activity-audit-log)) and can be undone
 from there or with **Ctrl/Cmd+Z** while it is still your most recent undoable action.
+
+**Duplicate** copies the group box only: the copy appears slightly offset on top of the
+original, with the same label, description, colours and size, but empty. The nodes inside
+the original stay there and are not copied. Where two group boxes overlap, a node you move
+stays in its own group until you drag it outside that box.
 
 **Group order** moves a group's background forward or backward *among your other group
 boxes only* — it never changes where a group sits relative to your graph nodes or to any
@@ -389,8 +395,8 @@ it is the same action you were already getting, named for what it does.
 
 A group box can also be locked, the same way an annotation can. A locked group stays where
 it is: you cannot drag it, resize it, rename it by double-clicking, recolour it, reorder it
-against your other groups, or delete it. Its right-click menu has a single action —
-**Unlock** — and choosing it gives the full menu back. Locking is done by an assistant or
+against your other groups, or delete it. Its right-click menu offers **Unlock**, which gives
+the full menu back, **Duplicate**, whose copy is not locked, and **Save as template**. Locking is done by an assistant or
 an agent on your behalf, so a group you did not lock yourself may already be locked when
 you open a shared board.
 
@@ -688,9 +694,8 @@ Unlike Layer or Delete, Duplicate still works on a **locked** annotation — loc
 protects an object from being changed, and duplicating it doesn't change it, so a locked
 annotation's right-click menu offers **Unlock** and **Duplicate** rather than Unlock
 alone. The copy itself is never locked, even when the original is: it's a new,
-independent annotation you're free to edit right away. A group box does not get a
-Duplicate action — its substance is the graph nodes it groups, not its own content, so
-copying the box alone would not be a real duplicate.
+independent annotation you're free to edit right away. A group box has Duplicate too; it
+copies the box but not the nodes inside it (see [2.5](#25-groups-and-annotations)).
 
 Right-click a node, or any annotation except a group box, and its menu provides the usual
 controls.
@@ -1507,7 +1512,22 @@ types (it is laid out for 30 and more) the map places them on several rings and 
 connection names only for the picked type. Relationship types with no configured
 source/target rule are listed separately rather than drawn to every node type. A **Table**
 tab presents the same information as two accessible data tables, for keyboard and screen
-reader use or a quick text scan. This view never lets you change the schema — editing the
+reader use or a quick text scan.
+
+The **Warnings** tab checks the graph's content against the metamodel each time you open
+it, within what you are allowed to see. **Should be fixed** lists connections between types
+the metamodel does not allow, and nodes and connections whose type is not in the metamodel. **Worth a look** lists nodes of the same type
+that share a name or alias, nodes without a description and nodes without connections; these
+can be intentional. A deployment can switch single checks off.
+
+When the assistant is available you can select up to 20 warnings and choose **Get suggested
+fixes**. The assistant looks them up and suggests the smallest change for each. Where staged
+sessions are available it makes the changes in a staged session, a new one if you are not
+already in one, where you review and merge them as usual. Otherwise it only describes the
+changes, and makes them after you say yes. It never deletes a node while suggesting: for nodes
+that share a name it tells you which one it would keep.
+
+This view never lets you change the schema — editing the
 metamodel is not part of the open-source core.
 
 #### Appearance
@@ -1520,7 +1540,7 @@ The dialog starts with appearance. Every choice applies and is saved at once.
 | **Show minimap** | Toggle the minimap overlay in the bottom-right corner of the canvas |
 | **Edge intensity** | A slider setting the baseline visibility for every connection in this session. A new session starts at 40 %; a session saved before this setting existed keeps full strength. The connections of a selected or hovered node are always drawn at full strength, even dimmed ones. Otherwise, dimmed connections (see [2.4](#24-right-click-context-menu)) render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
 | **Assistant panel open** | Toggle the chat panel between expanded and collapsed. Your choice is remembered in the browser and used every time you return, overriding this deployment's configured startup default. Click **Reset to default** underneath to forget your choice and go back to that default. |
-| **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option explains that the setting is saved per signed-in user and that an administrator can enable sign-in, and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
+| **Command box only** | Off by default. When on, the separate search bar, the search box on an empty canvas and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option explains that the setting is saved per signed-in user and that an administrator can enable sign-in, and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
 
 #### Your presence
 
@@ -1711,6 +1731,7 @@ interface.
 | `delete_nodes` | Delete nodes by ID |
 | `describe_graph` | Describe visible graph content and relationship patterns, plus the coverage description when one is configured |
 | `get_graph_stats` | Get summary statistics about the graph |
+| `list_content_warnings` | List content that breaks the metamodel or looks unfinished |
 | `preview_graph_merge` | Preview what merging a small graph document into the graph would add, overwrite, skip or reject — writes nothing (see [DATA_MANAGEMENT.md](DATA_MANAGEMENT.md#previewing-a-merge-import)) |
 | `save_session_view` | Save a session at a specified revision and return its link |
 | `get_capabilities` | Discover what the server supports |
@@ -1737,6 +1758,22 @@ Legacy SSE clients (older MCP protocol) can use:
 ```
 https://your-server/mcp/sse
 ```
+
+**A shorter tool list:** Add `?tools=core` to either address to list only the
+tools for reading and editing nodes and edges, about 20 instead of more than 80:
+
+```
+https://your-server/mcp?tools=core
+```
+
+Use it with a client that loads every tool definition up front or limits how many
+tools it accepts. Sessions, annotations, layout, templates and the in-chat graph
+need the full list, which is what you get without the parameter. The short list
+saves context; it does not restrict what the connection is allowed to do.
+
+If the server sits behind the OAuth gateway and sign-in fails with `invalid_target`,
+the client asks for access to the whole address including the parameter, which the
+gateway does not accept. Use the address without it in that client.
 
 **SSPCloud users:** See [SSPCloud-setup.md](./SSPCloud-setup.md) for step-by-step
 instructions on connecting from Claude or ChatGPT.

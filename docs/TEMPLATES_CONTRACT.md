@@ -47,7 +47,10 @@ within the template store. Names need not be unique.
   positions are relative to the same origin as node positions. Session image
   and reference safety rules apply.
 - `bounds`: relative `x`, `y`, `width`, `height`, with nonnegative dimensions.
-- `thumbnail`: null, reserved for a later version; no thumbnail is generated.
+- `thumbnail`: null, reserved. No image is stored: the web client draws the
+  thumbnail in the template list from the document's own nodes, edges and
+  annotations, using each shape's `inline` copy, so existing and profile
+  templates have one too.
 
 At most 500 nodes, 2,000 edges and 2,000 annotations (the session default)
 are accepted. Limit failures have stable codes `nodes_limit`, `edges_limit`,

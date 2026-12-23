@@ -14,8 +14,8 @@ export const DUPLICATE_OFFSET = 24;
 
 /**
  * The duplicate action shared by every annotation context menu that has one
- * (note, label, line, freehand and the generic kinds) — one implementation
- * rather than five, following AnnotationLayerControls' precedent. Unlike the
+ * (note, label, line, freehand, the generic kinds and group) — one
+ * implementation rather than six, following AnnotationLayerControls' precedent. Unlike the
  * layer row, this renders in BOTH the locked and unlocked branches of every
  * caller's menu: the capability baseline is "a locked object remains
  * selectable but offers only unlock or copy", so duplicating (which never
@@ -39,9 +39,12 @@ export default function AnnotationDuplicateControl({ labels, onDuplicate }) {
  * Mirrors the backend `duplicate_annotation` MCP tool's own description
  * ("copies every field ... so the caller does not need to know the type's
  * payload shape"): the whole node is cloned, so this one hook works for
- * every kind (note/label/arrow/freehand/generic) without a per-kind branch,
- * the same way `unlock`'s per-component copies do but without needing one at
- * all.
+ * every kind (note/label/arrow/freehand/generic/group) without copying any
+ * payload field by name.
+ *
+ * Duplicating a group copies the box only. Membership lives in the member
+ * nodes' `parentId`, not on the group node, so cloning just the group node
+ * gives an empty copy and leaves every member in the original.
  *
  * Two departures from a plain clone, both deliberate:
  *
@@ -108,7 +111,10 @@ export function useAnnotationDuplicate(id, data) {
       // call; ArrowNode's equivalent inline check). Left stale, a duplicate of
       // a locked annotation would report `data.locked: false` (full menu) yet
       // stay structurally undraggable until a page reload.
-      draggable: isAnnotationDraggable({ ...source, data: newData }),
+      // A group takes `undefined`, never `true`: see the group builders in
+      // GraphCanvas for why it must defer to the canvas-wide switch.
+      draggable:
+        source.type === 'group' ? undefined : isAnnotationDraggable({ ...source, data: newData }),
     };
     setNodes((nds) => reorderNodesForParentChild([...nds, newNode]));
     notifyChange('create');

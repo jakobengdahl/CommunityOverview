@@ -3974,12 +3974,34 @@ function App() {
         adoptWriteMode(created.id, 'staged');
         switchToSession(created.id, { eagerConnect: true });
         showNotification('info', t('staged.new_session_started'));
+        return created.id;
       } catch (error) {
         showNotification('error', refusalText(t, error, 'staged.create_failed'));
       }
     },
     [switchToSession, adoptWriteMode, showNotification, t]
   );
+
+  // Ask the assistant for fixes to content warnings. Where the backend can
+  // stage they are made in a staged session, a new one if this one is direct;
+  // the request then waits until the app is in it.
+  const [fixRequest, setFixRequest] = useState(null);
+  const handleSuggestFixes = useCallback(
+    async (request) => {
+      setSettingsOpen(false);
+      const target =
+        stagedAvailable && sessionWriteMode === 'direct'
+          ? await startNewSession('staged')
+          : sessionId;
+      if (target) setFixRequest({ sessionId: target, request });
+    },
+    [stagedAvailable, sessionWriteMode, startNewSession, sessionId]
+  );
+  useEffect(() => {
+    if (!fixRequest || fixRequest.sessionId !== sessionId) return;
+    setFixRequest(null);
+    useGraphStore.getState().requestAssistant({ ...fixRequest.request, suggestFixes: true });
+  }, [fixRequest, sessionId]);
 
   // Switch the active session from direct to staged (§5.2): irreversible, so
   // only after the user confirmed it. A session that so far exists only in
@@ -5102,6 +5124,7 @@ function App() {
         onConfirmDelete={handleConfirmDelete}
         onConfirmSaveView={handleConfirmSaveView}
         onExportGraph={handleExportGraph}
+        onSuggestFixes={llmAvailable ? handleSuggestFixes : undefined}
         onConnectSession={handleConnectSession}
         onRenameSession={handleRenameSession}
         onConfirmDeleteSession={handleConfirmDeleteSession}
@@ -5122,6 +5145,7 @@ function App() {
             canvasEmpty={nodes.length === 0 && !canvasHasAnnotations}
             canWrite={canWrite}
             llmAvailable={llmAvailable}
+            commandBoxOnly={hideClassicSurfaces}
             onCreateNode={handleCreateNodeForType}
             onTeleport={handleTeleportToSourceGraph}
             onSessions={() => setDrawerOpen(true)}

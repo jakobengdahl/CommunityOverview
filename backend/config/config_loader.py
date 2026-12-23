@@ -18,7 +18,16 @@ import unicodedata
 import logging
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Annotated, Dict, List, Optional, Any, Protocol
+from typing import (
+    Annotated,
+    Any,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    Protocol,
+    get_args,
+)
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -241,12 +250,33 @@ class RelationshipTypeConfig(BaseModel):
         return v
 
 
+RelationshipRulesMode = Literal["warn", "block"]
+RELATIONSHIP_RULES_MODES = get_args(RelationshipRulesMode)
+DEFAULT_RELATIONSHIP_RULES: RelationshipRulesMode = "warn"
+
+# The content checks and their level, in the order they are reported: "fix"
+# breaks the schema, "review" only looks unfinished.
+CONTENT_CHECKS = {
+    "relationship_rule": "fix",
+    "unknown_node_type": "fix",
+    "unknown_relationship_type": "fix",
+    "duplicate_name": "review",
+    "missing_description": "review",
+    "no_connections": "review",
+}
+
+
 class SchemaConfig(BaseModel):
     """Schema configuration including node and relationship types."""
 
     node_types: Dict[str, NodeTypeConfig] = Field(default_factory=dict)
     relationship_types: Dict[str, RelationshipTypeConfig] = Field(default_factory=dict)
     vocabularies: Any = Field(default_factory=dict)
+    # What a write that breaks source_types/target_types meets: "warn" saves it
+    # and reports a warning, "block" refuses it.
+    relationship_rules: RelationshipRulesMode = DEFAULT_RELATIONSHIP_RULES
+    # Content check code -> whether it runs; a check left out runs.
+    content_checks: Dict[str, bool] = Field(default_factory=dict)
 
     @field_validator("node_types", mode="before")
     @classmethod
@@ -688,6 +718,8 @@ class ConfigLoader:
         self.shape_diagnostics = sanitize_shapes(raw_config)
         self._sanitize_node_types(raw_config)
         self._sanitize_relationship_types(raw_config)
+        self._sanitize_relationship_rules(raw_config)
+        self._sanitize_content_checks(raw_config)
         self._sanitize_rest_interfaces(raw_config)
         self._sanitize_agent_modes(raw_config)
         self._dropped_capability_ids = self._sanitize_capabilities(raw_config)
@@ -813,6 +845,42 @@ class ConfigLoader:
                 continue
             valid[type_name] = entry
         schema["relationship_types"] = valid
+
+    @staticmethod
+    def _sanitize_relationship_rules(raw_config: Dict[str, Any]) -> None:
+        """Drop an unknown ``schema.relationship_rules`` in place, so a typo
+        costs the setting and not the whole profile."""
+        schema = raw_config.get("schema")
+        if not isinstance(schema, dict) or "relationship_rules" not in schema:
+            return
+        if schema["relationship_rules"] not in RELATIONSHIP_RULES_MODES:
+            logger.warning(
+                "schema.relationship_rules must be one of %s, got %r — using %r",
+                RELATIONSHIP_RULES_MODES,
+                schema.pop("relationship_rules"),
+                DEFAULT_RELATIONSHIP_RULES,
+            )
+
+    @staticmethod
+    def _sanitize_content_checks(raw_config: Dict[str, Any]) -> None:
+        """Drop unknown or non-boolean ``schema.content_checks`` entries in
+        place, so a typo costs the entry and not the whole profile."""
+        schema = raw_config.get("schema")
+        if not isinstance(schema, dict) or "content_checks" not in schema:
+            return
+        checks = schema["content_checks"]
+        if not isinstance(checks, dict):
+            logger.warning("schema.content_checks must be an object — ignoring it")
+            del schema["content_checks"]
+            return
+        for code, enabled in list(checks.items()):
+            if code not in CONTENT_CHECKS or not isinstance(enabled, bool):
+                logger.warning(
+                    "Ignoring schema.content_checks[%r]: use true or false for one of %s",
+                    code,
+                    tuple(CONTENT_CHECKS),
+                )
+                del checks[code]
 
     @staticmethod
     def _sanitize_agent_modes(raw_config: Dict[str, Any]) -> None:
@@ -1072,7 +1140,16 @@ def get_schema() -> Dict[str, Any]:
             }
             for name, cfg in schema.relationship_types.items()
         },
+        "relationship_rules": schema.relationship_rules,
+        "content_checks": dict(schema.content_checks),
     }
+
+
+def relationship_rules_block(schema: Optional[SchemaConfig] = None) -> bool:
+    """Whether a write that breaks relationship applicability is refused
+    rather than saved with a warning."""
+    schema = schema or _get_loader().config.schema_
+    return schema.relationship_rules == "block"
 
 
 def relationship_type_allows_node_types(

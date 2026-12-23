@@ -178,6 +178,7 @@ _STAGING_TOOLS = frozenset(
         *SYSTEM_CREATE_MODELS,
         "add_nodes",
         "update_node",
+        "batch_update_nodes",
         "delete_nodes",
         "update_edge",
         "delete_edges",
@@ -199,6 +200,7 @@ _COMPOSING_TOOLS = frozenset(
         "get_subtypes",
         "get_type_conventions",
         "audit_relationship_applicability",
+        "list_content_warnings",
         "show_graph_widget",
     }
 )
@@ -1267,7 +1269,8 @@ def register_mcp_tools(
 
         Returns:
             Dict with result (added_node_ids, added_edge_ids, success, message,
-            and id_mapping when placeholders were replaced)
+            and id_mapping when placeholders were replaced). ``warnings``
+            lists saved edges that break a relationship rule; correct them.
         """
         return service.add_nodes(
             nodes=nodes,
@@ -1325,7 +1328,8 @@ def register_mcp_tools(
                 error="session_seq_conflict".
 
         Returns:
-            Dict with updated node or error
+            Dict with updated node or error. After a subtype change,
+            ``warnings`` lists the node's edges that break a relationship rule.
         """
         return service.update_node(
             node_id,
@@ -1409,8 +1413,12 @@ def register_mcp_tools(
             Status values are ``ok``, ``conflict``, ``not_found``, ``forbidden``,
             or ``error``. A top-level ``success: true`` means the batch
             *executed* (not that every node was updated — ``counts`` show the
-            breakdown). An over-cap or duplicate-id batch returns
-            ``success: false`` with no writes.
+            breakdown). An ``ok`` entry also has ``warnings`` and
+            ``warning_count`` when the update changed subtypes and edges of the
+            node break a relationship rule. An over-cap or duplicate-id batch
+            returns ``success: false`` with no writes. In a staged session the
+            result has ``staged: true``, and a policy denial or a full
+            session (``layer_full``) refuses the whole batch.
         """
         return service.batch_update_nodes(
             updates,
@@ -1504,7 +1512,8 @@ def register_mcp_tools(
                 error="session_seq_conflict".
 
         Returns:
-            Dict with the updated edge or error
+            Dict with the updated edge or error, and ``warnings`` when the
+            edge breaks a relationship rule.
         """
         return service.update_edge(
             edge_id,
@@ -1891,6 +1900,31 @@ def register_mcp_tools(
         return service.audit_relationship_applicability()
 
     @register_tool
+    def list_content_warnings(
+        limit: int = 20,
+        visualization_session_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        List content that breaks the graph's schema or looks unfinished.
+
+        Read-only. Level "fix": relationships between types the schema does
+        not allow, and node or relationship types not in the schema. Level
+        "review": nodes sharing a name or alias, without a description, or
+        without connections; these can be intentional.
+
+        Args:
+            limit: Items listed per check, 1-200. `count` is always the total.
+            visualization_session_id: Optional. The session to read in; one
+                that does not exist is refused with session_not_found, and a
+                staged session is read with its staged changes applied.
+
+        Returns:
+            Dict with `warning_count` and `checks`, each with `code`, `level`,
+            `count` and `items`.
+        """
+        return service.list_content_warnings(limit)
+
+    @register_tool
     def get_schema() -> Dict[str, Any]:
         """
         Get the complete schema configuration.
@@ -1899,7 +1933,9 @@ def register_mcp_tools(
         colors, and descriptions, as well as all relationship types.
 
         Returns:
-            Dict with node_types and relationship_types
+            Dict with node_types, relationship_types and relationship_rules:
+            whether an edge outside its type's source_types/target_types is
+            saved with a warning ("warn") or refused ("block")
         """
         return service.get_schema()
 
@@ -6323,8 +6359,9 @@ def register_mcp_tools(
                 regardless of z.
             locked: Whether the group starts locked against edits. The canvas
                 honours it: a locked group refuses recolour, rename, resize,
-                drag and delete, and offers only unlock. A group's menu has
-                no hide action at all, locked or not.
+                drag and delete, and offers only unlock, duplicate and save as
+                template. A group's menu has no hide action at all, locked or
+                not.
             annotation_id: Stable id to create or replace. Omit to let the
                 server assign one.
             expected_revision: If given, the write is rejected unless it

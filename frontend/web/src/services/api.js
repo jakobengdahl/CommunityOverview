@@ -565,6 +565,15 @@ export async function getTypeConventions(nodeType) {
 }
 
 /**
+ * List content that breaks the schema or looks unfinished, as far as the
+ * caller can see the graph.
+ * @returns {Promise<{warning_count: number, checks: Array}>}
+ */
+export async function getContentWarnings() {
+  return apiFetch(`${API_BASE}/meta/content-warnings`);
+}
+
+/**
  * Get relationship type metadata
  * @returns {Promise<{relationship_types: Array}>}
  */
@@ -839,6 +848,9 @@ async function postChat(body, documentContext, options) {
   }
   if (Array.isArray(options.selectedNodeIds)) {
     body.selected_node_ids = options.selectedNodeIds;
+  }
+  if (options.suggestFixes) {
+    body.suggest_fixes = true;
   }
   // The assistant's layout and annotation tools act in the session on screen.
   if (_activeSessionId) {

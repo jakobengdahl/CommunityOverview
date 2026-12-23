@@ -199,6 +199,13 @@ generations. Its Streamable HTTP transport serves clients including protocol
 2026-07-28 at `/mcp`; its legacy SSE transport is available at `/mcp/sse`.
 The mount routes requests to the appropriate transport on that same instance.
 
+A client selects a tool profile with `?tools=core` on either address
+(`backend/service/tool_profiles.py`); no parameter or `?tools=full` lists every
+tool, and any other value is answered 400 `unknown_tool_profile`. The profile only
+filters `tools/list` and adds a note to the instructions. It is not access control:
+an unlisted tool still runs, under its normal authorization, when called by name.
+A new tool is left out of the core profile unless it is added to `CORE_TOOLS`.
+
 ### Production Mode
 
 ```bash
@@ -606,6 +613,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | GET | `/api/edges/{id}/history` | Mutation history for a single edge |
 | GET | `/api/stats` | Get graph statistics |
 | GET | `/api/meta/type-conventions` | Conventions digest per node type (`node_type` optional; `404` for an unknown type): `node_types`, each `{node_type, schema, usage, authored, hints}` (`authored`, the profile's rules, only when the type has some; they win over the generated `hints`). Usage is computed over the nodes and edges the caller can see; cached per access scope, dropped on every graph write or reload and after 60 s. MCP tool `get_type_conventions` returns the same. See [PROFILES.md](../docs/PROFILES.md#node-type-conventions-digest) |
+| GET | `/api/meta/content-warnings` | Content that breaks the schema (`level: "fix"`) or looks unfinished (`"review"`), computed per call over what the caller can see: `warning_count` and `checks`, each `{code, level, count, items}` with at most `limit` items (default 50; `422` outside 1–200). MCP tool `list_content_warnings` returns the same shape; its `limit` defaults to 20 and is clamped to 1–200. See [PROFILES.md](../docs/PROFILES.md) for the checks and how to switch one off |
 | POST | `/api/similar` | Find similar nodes |
 | POST | `/api/similar/batch` | Batch similarity search |
 | GET, HEAD | `/.well-known/ard.json` | ARD discovery manifest at the origin root, outside `API_PREFIX`; exists only when `discovery.mode` in the profile's `discovery_config.json` is `listed` or `public`, and is then served without authentication. See [Authentication and the unauthenticated read surface](#authentication-and-the-unauthenticated-read-surface) and [PROFILES.md](../docs/PROFILES.md#ard-discovery-discovery_configjson) |
@@ -1079,6 +1087,7 @@ entity main no longer holds) or `none`; `revision` is main's, or `0` for
 `POST /api/similar` and `/api/similar/batch`, `GET /api/stats`,
 `GET /api/meta/subtypes`, `GET /api/meta/type-conventions`,
 `GET /api/meta/relationship-applicability/audit`,
+`GET /api/meta/content-warnings`,
 `GET /api/export` and `/export_graph`,
 the config-driven typed interfaces, their MCP tools (`show_graph_widget` and
 `describe_graph` with `graph://profile` included)
@@ -1455,7 +1464,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `create_active_knowledge_collection` | Create a collection with a validated, unique kiosk short name |
 | `create_collection_response` | Persist answers and link the response to its collection by ID |
 | `update_node` | Update node properties |
-| `batch_update_nodes` | Update many nodes in one call (max 100); partial success — one node failing (not found, conflict, forbidden) does not stop the others; rejects the whole call on over-cap or duplicate ids; result is compact with per-node status but no full node bodies |
+| `batch_update_nodes` | Update many nodes in one call (max 100); partial success — one node failing (not found, conflict, forbidden) does not stop the others; rejects the whole call on over-cap or duplicate ids; in a staged session the applied nodes stage as one change, refused whole on a policy denial or a full session; result is compact with per-node status but no full node bodies |
 | `delete_nodes` | Delete nodes by ID |
 | `update_edge` | Update an edge's `label`, `type` or `metadata` in place; keeps its id and history, stages in a staged session, `expected_revision` optional |
 | `archive_nodes` / `unarchive_nodes` | Hide/restore nodes via the `archived` flag (see Archived lifecycle) |
@@ -2127,7 +2136,7 @@ own.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/ui/chat` | Process chat with conversation history. Optional `visualization_session_id` names the session the browser canvas shows (a session bound only by the `x-communityoverview-session-id` header counts too). Outside a collection (kiosk) chat the assistant then also gets the MCP layout and annotation tools (`add_nodes_to_session`, `remove_nodes_from_session`, `rename_visualization_session`, `get_visualization_layout`, `apply_visualization_layout`, `list_annotations` and the create/update/delete tools for annotations, group boxes and sticky notes) bound to that session, with their MCP authorization and refusals; a session bound by the `x-communityoverview-session-id` header must be the same one (`session_mismatch`). A first successful write stores a session the browser has not saved yet (a failed one leaves none behind), and a response after a successful write carries `toolResult.session_view_changed`. A pending write from a tainted turn is confirmed in the session that turn was attached to; a confirmed view session result omits layout `nodes` |
+| POST | `/ui/chat` | Process chat with conversation history. Optional `visualization_session_id` names the session the browser canvas shows (a session bound only by the `x-communityoverview-session-id` header counts too). Outside a collection (kiosk) chat the assistant then also gets the MCP layout and annotation tools (`add_nodes_to_session`, `remove_nodes_from_session`, `rename_visualization_session`, `get_visualization_layout`, `apply_visualization_layout`, `list_annotations` and the create/update/delete tools for annotations, group boxes and sticky notes) bound to that session, with their MCP authorization and refusals; a session bound by the `x-communityoverview-session-id` header must be the same one (`session_mismatch`). A first successful write stores a session the browser has not saved yet (a failed one leaves none behind), and a response after a successful write carries `toolResult.session_view_changed`. A pending write from a tainted turn is confirmed in the session that turn was attached to; a confirmed view session result omits layout `nodes`. `suggest_fixes: true` marks a message that lists content warnings to suggest fixes for: the turn gets only read tools, plus `add_nodes`, `update_node` and `delete_edges` when the request acts in a staged session (`backend/ui/content_fixes.py`) |
 | POST | `/ui/chat/stream` | POST SSE: LLM rounds, optional capped reasoning, tool start/finish, final chat response; 15-second keep-alive comments |
 | POST | `/ui/chat/confirm` | Execute one bound pending action with `{ "token": "…", "conversation_id": "…" }` under the confirming request's authorization; returns `{ "outcome": "ok" \| "failed", "message", "result" }` (`result` is the raw tool result; refusals also carry `error_code`). A pending action's `reason` is `attachment` (a write after file content, needs an authenticated principal) or `view_replace` (a chat `clear_visualization` or `search_graph` with `action="replace_visualization"` while the browser reports a non-empty view; confirmable without sign-in, as it writes nothing). MCP clients are not held |
 | POST | `/ui/chat/confirm/status` | `{ "held": true \| false }` for the same body as `/ui/chat/confirm`: whether that conversation's pending action can still be confirmed (not run, expired or dropped). The web app asks before offering Confirm on a card restored after a reload |
