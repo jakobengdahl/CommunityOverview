@@ -1268,7 +1268,8 @@ def register_mcp_tools(
 
         Returns:
             Dict with result (added_node_ids, added_edge_ids, success, message,
-            and id_mapping when placeholders were replaced)
+            and id_mapping when placeholders were replaced). ``warnings``
+            lists saved edges that break a relationship rule; correct them.
         """
         return service.add_nodes(
             nodes=nodes,
@@ -1326,7 +1327,8 @@ def register_mcp_tools(
                 error="session_seq_conflict".
 
         Returns:
-            Dict with updated node or error
+            Dict with updated node or error. After a subtype change,
+            ``warnings`` lists the node's edges that break a relationship rule.
         """
         return service.update_node(
             node_id,
@@ -1410,8 +1412,10 @@ def register_mcp_tools(
             Status values are ``ok``, ``conflict``, ``not_found``, ``forbidden``,
             or ``error``. A top-level ``success: true`` means the batch
             *executed* (not that every node was updated — ``counts`` show the
-            breakdown). An over-cap or duplicate-id batch returns
-            ``success: false`` with no writes. In a staged session the
+            breakdown). An ``ok`` entry also has ``warnings`` and
+            ``warning_count`` when the update changed subtypes and edges of the
+            node break a relationship rule. An over-cap or duplicate-id batch
+            returns ``success: false`` with no writes. In a staged session the
             result has ``staged: true``, and a policy denial or a full
             session (``layer_full``) refuses the whole batch.
         """
@@ -1507,7 +1511,8 @@ def register_mcp_tools(
                 error="session_seq_conflict".
 
         Returns:
-            Dict with the updated edge or error
+            Dict with the updated edge or error, and ``warnings`` when the
+            edge breaks a relationship rule.
         """
         return service.update_edge(
             edge_id,
@@ -1902,7 +1907,9 @@ def register_mcp_tools(
         colors, and descriptions, as well as all relationship types.
 
         Returns:
-            Dict with node_types and relationship_types
+            Dict with node_types, relationship_types and relationship_rules:
+            whether an edge outside its type's source_types/target_types is
+            saved with a warning ("warn") or refused ("block")
         """
         return service.get_schema()
 

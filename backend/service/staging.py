@@ -41,7 +41,7 @@ from backend.core.storage import (
     _apply_metadata_patch,
     build_edge_update,
     build_node_update,
-    edge_applicability_error,
+    edge_applicability_refusal,
 )
 from backend.core.write_modes import STAGED_UNSUPPORTED, WRITE_MODE_STAGED
 from backend.runtime import session_context
@@ -50,6 +50,7 @@ from backend.config import agent_modes
 from backend.skills import lock as skill_lock
 
 from . import access
+from .relationship_rules import rule_warnings
 from .serializers import serialize_edge, serialize_node
 
 if TYPE_CHECKING:
@@ -796,7 +797,7 @@ class StagedWrite:
                     "success": False,
                     "message": f"Edge with ID {edge.id} already exists",
                 }
-            error = edge_applicability_error(
+            error = edge_applicability_refusal(
                 edge.type_str,
                 _node(layer.node(edge.source)),
                 _node(layer.node(edge.target)),
@@ -822,6 +823,7 @@ class StagedWrite:
                 "nodes": [serialize_node(n) for n in added_nodes],
                 "edges": [serialize_edge(e) for e in added_edges],
                 "action": "add_to_visualization",
+                **rule_warnings(added_edges, lambda nid: _node(layer.node(nid))),
             },
             committed,
         )
@@ -882,6 +884,18 @@ class StagedWrite:
                 "node": node,
                 "nodes": [node],
                 "action": "update_in_visualization",
+                **(
+                    rule_warnings(
+                        [
+                            _edge(doc)
+                            for edge_id in layer.incident_edges(node_id)
+                            if (doc := self._visible_edge(layer, edge_id, graph_access))
+                        ],
+                        lambda nid: _node(layer.node(nid)),
+                    )
+                    if updated["subtypes"] != current["subtypes"]
+                    else {}
+                ),
             },
             committed,
         )
@@ -989,7 +1003,7 @@ class StagedWrite:
             layer, "edge", edge.id, graph_access
         ):
             return not_found
-        error = edge_applicability_error(
+        error = edge_applicability_refusal(
             edge.type_str,
             _node(layer.node(edge.source)),
             _node(layer.node(edge.target)),
@@ -1007,6 +1021,7 @@ class StagedWrite:
                 "edge": staged,
                 "edges": [staged],
                 "action": "add_to_visualization",
+                **rule_warnings([edge], lambda nid: _node(layer.node(nid))),
             },
             committed,
         )
@@ -1050,7 +1065,7 @@ class StagedWrite:
         if current is None:
             return {"success": False, "error": f"Edge with ID {edge_id} not found"}
         updated = build_edge_update(current, updates)
-        error = edge_applicability_error(
+        error = edge_applicability_refusal(
             updated.type_str,
             _node(layer.node(current["source"])),
             _node(layer.node(current["target"])),
@@ -1062,7 +1077,16 @@ class StagedWrite:
         )
         committed = self._commit(layer, event_context=event_context)
         staged = serialize_edge(_edge(layer.edge(edge_id)))
-        return self._staged({"success": True, "edge": staged}, committed)
+        return self._staged(
+            {
+                "success": True,
+                "edge": staged,
+                **rule_warnings(
+                    [_edge(layer.edge(edge_id))], lambda nid: _node(layer.node(nid))
+                ),
+            },
+            committed,
+        )
 
     def delete_edge(
         self,

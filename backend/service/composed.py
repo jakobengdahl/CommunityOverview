@@ -33,10 +33,10 @@ from typing import (
 )
 
 from backend.core import Edge, Node, storage_search
-from backend.core.storage import edge_applicability_error
 from backend.core.storage_search import _copied_items
 from backend.runtime.authorization import GraphAccessNarrowing
 
+from .relationship_rules import applicability_violations
 from .staging import compose
 
 if TYPE_CHECKING:
@@ -546,33 +546,6 @@ def subtypes_by_node_type(
         if node.subtypes:
             result.setdefault(node.type_str, set()).update(node.subtypes)
     return {k: sorted(v) for k, v in result.items()}
-
-
-def applicability_violations(
-    edges: List[Edge], get_node: Callable[[str], Optional[Node]]
-) -> List[Dict[str, Any]]:
-    """``GraphStorage.audit_relationship_applicability`` over the given edges."""
-    violations = []
-    for edge in edges:
-        source, target = get_node(edge.source), get_node(edge.target)
-        if source is None or target is None:
-            message = "Edge references a missing source or target node."
-        else:
-            message = edge_applicability_error(edge.type_str, source, target)
-            if not message:
-                continue
-        violations.append(
-            {
-                "edge_id": edge.id,
-                "type": edge.type_str,
-                "source": edge.source,
-                "target": edge.target,
-                "source_type": source.type_str if source else None,
-                "target_type": target.type_str if target else None,
-                "message": message,
-            }
-        )
-    return violations
 
 
 def _doc(entity: Any) -> Dict[str, Any]:

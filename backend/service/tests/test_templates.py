@@ -1301,6 +1301,7 @@ def test_copy_default_placement_without_source_node(capture):
     assert target.state["positions"][node_id] == {"x": 180, "y": 0}
 
 
+@pytest.mark.usefixtures("block_relationship_rules")
 def test_copy_inserts_snapshots_and_edges_atomically(capture):
     import copy
     from backend.service import templates

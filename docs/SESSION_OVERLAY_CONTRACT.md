@@ -447,7 +447,8 @@ update left with no staged fields may be removed.
 ### 6.3 Validation and cascades
 
 Staged writes are validated exactly like direct writes: schema, field limits,
-relationship applicability and the rest. They are validated against the
+relationship applicability (refused or warned about, as the profile's
+`relationship_rules` says) and the rest. They are validated against the
 **composed** view, not the main graph.
 
 - **Staging an edge create:** both endpoints must exist in the composed view.
