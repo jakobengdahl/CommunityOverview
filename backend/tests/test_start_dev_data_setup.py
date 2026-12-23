@@ -12,6 +12,7 @@ the data-setup block and drives it directly.
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -164,6 +165,35 @@ def _sidecar(root: Path) -> Path:
 
 def _journal(root: Path) -> Path:
     return root / "data" / "active" / "graph.journal.ndjson"
+
+
+@pytest.mark.parametrize("existing_active", [False, True])
+def test_documented_portfolio_launch_loads_supplied_references(
+    data_setup_block, workspace, existing_active
+):
+    docs = (REPO_ROOT / "docs/FEDERATED_GRAPH_DESIGN.md").read_text()
+    command = re.search(r"^\./start-dev\.sh --profile demo --data \S+$", docs, re.M)
+    assert command is not None
+    args = shlex.split(command.group())
+    assert args[:4] == ["./start-dev.sh", "--profile", "demo", "--data"]
+
+    references = json.loads(
+        (
+            REPO_ROOT / "backend/service/tests/fixtures/demo_portfolio_references.json"
+        ).read_text()
+    )
+    portfolio = workspace / "portfolio.json"
+    portfolio.write_text(json.dumps({"nodes": references, "edges": []}))
+    active = workspace / "data/active/graph.json"
+    if not existing_active:
+        active.unlink()
+
+    # Substitute a supplied portfolio for the placeholder in the documented command.
+    args[4] = str(portfolio)
+    result = _run(data_setup_block, workspace, data_source=args[4])
+
+    assert result.returncode == 0, result.output
+    assert json.loads(active.read_text())["nodes"] == references
 
 
 def test_an_ordinary_start_keeps_the_sidecar(data_setup_block, workspace):

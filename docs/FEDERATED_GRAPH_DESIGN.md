@@ -774,9 +774,18 @@ for local use (section 1a); start the sources before the portfolio, or wait for
 the next scheduled sync after they become available. Teleport reports the graph
 unavailable until its first successful sync. The configuration grants no writes.
 
-Start the portfolio with `./start-dev.sh --profile demo` to select this file
-through the profile configuration. Existing `FEDERATION_FILE` or
-`GRAPH_FEDERATION_CONFIG` settings take precedence. When starting the backend
+The complete portfolio graph is not included in this repository. Supply a
+portfolio JSON file containing the federated references and start it with:
+
+```sh
+./start-dev.sh --profile demo --data /path/to/portfolio.json
+```
+
+Replace the path with your portfolio file. `--data` replaces the active graph
+and its journal, so back up any data you want to keep first. The demo profile
+selects the federation configuration above; without `--data`, a fresh start
+loads the demo risk register and an existing active graph is retained. Existing
+`FEDERATION_FILE` or `GRAPH_FEDERATION_CONFIG` settings take precedence. When starting the backend
 directly, set `FEDERATION_FILE=config/demo/federation_config.json`.
 Adjust the endpoint URLs in a local copy if the source graphs use other addresses;
 these loopback URLs are not routes to remote deployments. The portfolio reference
