@@ -116,7 +116,7 @@ function ContentWarnings({ schema, onSuggestFixes }) {
                     const content = (
                       <span>
                         {item.nodes.map((node, i) => (
-                          <span key={node.id}>
+                          <span key={i}>
                             {i > 0 && (item.edge_id ? ` — ${item.relationship_type} → ` : ' · ')}
                             <NodeRef node={node} schema={schema} />
                           </span>

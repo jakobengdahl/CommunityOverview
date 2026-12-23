@@ -1,6 +1,8 @@
 # covers: backend/ui/content_fixes.py, backend/ui/chat_service.py
 """A turn asking for fixes to content warnings writes only what gets reviewed."""
 
+import copy
+
 import pytest
 
 from backend.core import Edge, GraphStorage, Node
@@ -8,6 +10,7 @@ from backend.core.session_manager import SessionManager
 from backend.core.session_store import InMemorySessionPersistenceBackend, SessionStore
 from backend.core.storage_backends import FileGraphPersistenceBackend
 from backend.core.write_modes import WriteModes
+from backend.runtime.authorization import use_request_authorization
 from backend.runtime.session_context import bind_session
 from backend.service import GraphService
 from backend.ui import content_fixes
@@ -65,6 +68,38 @@ def test_only_a_staged_session_is_written_and_no_node_is_deleted(
     assert {(e["entity_id"], e["action"]) for e in layer} == (
         {("a", "update"), ("ab", "delete")} if staged else set()
     )
+
+
+def test_confirming_outside_the_staged_session_writes_nothing(
+    chat_service, graph_service
+):
+    """A tainted turn's write is judged again by the request that confirms it."""
+    service, llm = chat_service
+    manager = graph_service.session_gate.session_manager
+    session_id = manager.create_session("s", "staged").id
+    service._processor.tools_map["get_schema"] = lambda: {"untrusted_content": True}
+    llm.mock_tool_call_sequence = [
+        [{"name": "get_schema"}],
+        [WRITES[0], copy.deepcopy(WRITES[0])],
+    ]
+    with use_request_authorization(
+        actor_id="owner", authenticated_principal={"kind": "user", "id": "owner"}
+    ):
+        with bind_session(session_id):
+            turn = service.process_message(
+                ASK, suggest_fixes=True, visualization_session_id=session_id
+            )
+        cards = [
+            (card["token"], card["conversation_id"]) for card in turn["pending_actions"]
+        ]
+        unbound = service.confirm_action(*cards[0])
+        with bind_session(session_id):
+            bound = service.confirm_action(*cards[1])
+
+    storage = graph_service._storage
+    assert (unbound["outcome"], bound["outcome"]) == ("failed", "ok")
+    assert storage.nodes["a"].summary != "new"
+    assert len(storage.layer_store.load_layer(session_id)) == 1
 
 
 def test_the_turn_after_the_users_answer_is_an_ordinary_one(

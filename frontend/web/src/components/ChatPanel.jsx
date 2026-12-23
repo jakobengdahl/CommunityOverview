@@ -88,7 +88,7 @@ function ChatPanel({
     guideChatInput,
     clearGuideChatInput,
     assistantRequest,
-    clearAssistantRequest,
+    chatProcessing: isProcessing = false,
     getNodeColor,
     requestCloseMenus,
     modelProfiles,
@@ -101,7 +101,8 @@ function ChatPanel({
   const effectiveMaxDepth = Math.max(1, stats?.federation?.max_selectable_depth || 1);
 
   const [inputValue, setInputValue] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
+  // In the store: closing the mobile sheet unmounts the panel mid-turn.
+  const setIsProcessing = (value) => useGraphStore.setState({ chatProcessing: value });
   // Same availability as ExpertAgentSelector: nothing joins mid-request.
   const expertCommands = useMemo(
     () =>
@@ -178,10 +179,13 @@ function ChatPanel({
   // A turn another part of the app asked for; it waits for one under way and
   // leaves the user's draft alone.
   useEffect(() => {
-    if (!assistantRequest || isProcessing) return;
-    clearAssistantRequest();
-    sendTurnRef.current?.(assistantRequest);
-  }, [assistantRequest, isProcessing, clearAssistantRequest]);
+    if (isProcessing) return;
+    // Taken from the store, so an effect run twice sends once.
+    const request = useGraphStore.getState().assistantRequest;
+    if (!request) return;
+    useGraphStore.setState({ assistantRequest: null });
+    sendTurnRef.current(request);
+  }, [assistantRequest, isProcessing]);
 
   const filterCommunityNodes = (nodeList) => {
     return nodeList.filter((n) => n.type !== 'Community' && n.data?.type !== 'Community');

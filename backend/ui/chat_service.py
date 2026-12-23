@@ -1227,6 +1227,8 @@ class ChatService:
             # A confirmed call acts in the session its turn was attached to, and
             # in none when the turn had none, whatever session confirms it.
             visualization_session_id = _confirmation.get("view_session")
+            # Judged again: the confirming request may not stage its writes.
+            suggest_fixes = _confirmation["suggest_fixes"]
         try:
             view_session = session_context.reconcile(
                 session_context.current_session_id(), visualization_session_id
@@ -1416,6 +1418,7 @@ class ChatService:
                 "allowlist": list(tool_allowlist)
                 if tool_allowlist is not None
                 else None,
+                "suggest_fixes": suggest_fixes,
                 "touched": touched_nodes,
                 "lock": threading.Lock(),
                 "api_key_override": api_key is not None,

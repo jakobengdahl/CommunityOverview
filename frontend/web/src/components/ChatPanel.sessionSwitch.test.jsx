@@ -4,7 +4,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import ChatPanel from './ChatPanel';
 import useGraphStore from '../store/graphStore';
 import * as api from '../services/api';
@@ -198,5 +198,34 @@ describe('ChatPanel session-switch epoch guard', () => {
     expect(options.suggestFixes).toBe(true);
     expect(messageContents()).toContain('shown');
     expect(screen.getByRole('textbox').value).toBe('my draft');
+  });
+
+  it('waits for a turn under way in a panel that was closed, and sends once', async () => {
+    let finish;
+    api.sendChatMessage.mockImplementationOnce(() => new Promise((r) => (finish = r)));
+    api.sendChatMessage.mockResolvedValue({ content: 'ok' });
+    const closed = render(<ChatPanel variant="sheet" />);
+    await sendMessage('first');
+    closed.unmount();
+    act(() => useGraphStore.getState().requestAssistant({ content: 'shown', llmContent: 'sent' }));
+    render(
+      <React.StrictMode>
+        <ChatPanel variant="sheet" />
+      </React.StrictMode>
+    );
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ content: 'done' }));
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+
+    cleanup();
+    act(() => useGraphStore.getState().requestAssistant({ content: 'again', llmContent: 'again' }));
+    await act(async () => {
+      render(
+        <React.StrictMode>
+          <ChatPanel variant="sheet" />
+        </React.StrictMode>
+      );
+    });
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(3);
   });
 });
