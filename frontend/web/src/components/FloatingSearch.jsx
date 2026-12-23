@@ -9,7 +9,13 @@ import './FloatingSearch.css';
 import { useI18n } from '../i18n';
 import { isFederatedNode, originGraphName } from '@community-graph/ui-graph-canvas';
 
-function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
+function FloatingSearch({
+  variant = 'floating',
+  onTeleport,
+  onCreateNode,
+  allowAsk = true,
+  placeholder,
+}) {
   const { t, language } = useI18n();
   const {
     nodes: vizNodes,
@@ -54,7 +60,7 @@ function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
   useLayoutEffect(() => {
     const search = containerRef.current;
     const header = document.querySelector('.floating-header-bar');
-    if (!search || !header) return;
+    if (!search || !header || variant !== 'floating') return;
 
     let frame;
     const safeAreaProbe = document.createElement('div');
@@ -164,7 +170,7 @@ function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
       header.removeEventListener('transitionend', handleTransitionEnd);
       header.removeEventListener('transitioncancel', handleTransitionCancel);
     };
-  }, [expanded]);
+  }, [expanded, variant]);
 
   const getTypeLabel = useCallback(
     (nodeType) => {
@@ -274,6 +280,7 @@ function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
 
   // Global keyboard shortcut: / to focus search
   useEffect(() => {
+    if (variant === 'empty') return;
     const handleGlobalKey = (e) => {
       if (e.key === '/' || (e.shiftKey && e.key === '7')) {
         const tag = e.target.tagName;
@@ -285,11 +292,11 @@ function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
     };
     document.addEventListener('keydown', handleGlobalKey);
     return () => document.removeEventListener('keydown', handleGlobalKey);
-  }, []);
+  }, [variant]);
 
   // Guide: animate typing into search input
   useEffect(() => {
-    if (!guideSearchInput) return;
+    if (variant === 'empty' || !guideSearchInput) return;
     const { text, animated } = guideSearchInput;
     clearGuideSearchInput();
 
@@ -374,7 +381,7 @@ function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
           },
         ]
       : []),
-    ...(llmAvailable
+    ...(llmAvailable && allowAsk
       ? [
           {
             id: 'ask',
@@ -445,8 +452,8 @@ function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
 
   return (
     <div
-      className={`floating-search${variant === 'sheet' ? ' floating-search--sheet' : ''}${collapsed ? ' is-collapsed' : ''}${expanded ? ' is-expanded' : ''}`}
-      id="guide-target-search"
+      className={`floating-search${variant !== 'floating' ? ' floating-search--sheet' : ''}${collapsed ? ' is-collapsed' : ''}${expanded ? ' is-expanded' : ''}`}
+      id={variant === 'empty' ? undefined : 'guide-target-search'}
       ref={containerRef}
       data-results-query={resultsQuery ?? undefined}
     >
@@ -468,7 +475,7 @@ function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
           ref={inputRef}
           type="text"
           className="floating-search-input"
-          placeholder={t('floating_search.placeholder')}
+          placeholder={placeholder || t('floating_search.placeholder')}
           aria-label={t('floating_search.aria_label')}
           value={query}
           onChange={(e) => {
@@ -503,7 +510,7 @@ function FloatingSearch({ variant = 'floating', onTeleport, onCreateNode }) {
               {t(
                 searchFailed
                   ? 'floating_search.search_failed'
-                  : llmAvailable
+                  : llmAvailable && allowAsk
                     ? 'floating_search.no_close_matches'
                     : 'floating_search.no_close_matches_without_assistant'
               )}

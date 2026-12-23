@@ -472,6 +472,9 @@ describe('AnnotationToolbox', () => {
     expect(screen.getByTestId('annotation-toolbox').className).toContain(
       'annotation-toolbox--compact'
     );
+    expect(readStylesheet()).toMatch(
+      /\.annotation-toolbox--compact \.annotation-toolbox-item--draggable \{[^}]*touch-action:\s*pan-x/
+    );
   });
 
   describe('variant="sheet" (mobile shared-surface integration)', () => {
@@ -602,10 +605,17 @@ describe('AnnotationToolbox', () => {
       expect(screen.getByRole('button', { name: /^note$/i })).toHaveAttribute('draggable', 'false');
     });
 
-    it('creates via onDragCreate at the release point once a coarse-pointer drag clears the threshold', () => {
+    it.each([false, true])('creates via a coarse-pointer drag (compact=%s)', (compact) => {
       const onCreate = vi.fn();
       const onDragCreate = vi.fn();
-      render(<AnnotationToolbox onCreate={onCreate} onDragCreate={onDragCreate} touch />);
+      render(
+        <AnnotationToolbox
+          onCreate={onCreate}
+          onDragCreate={onDragCreate}
+          touch
+          compact={compact}
+        />
+      );
       fireEvent.click(screen.getByRole('button', { name: /add annotation/i }));
 
       const note = screen.getByRole('button', { name: /^note$/i });
@@ -626,6 +636,23 @@ describe('AnnotationToolbox', () => {
       expect(onCreate).not.toHaveBeenCalled();
       expect(document.querySelector('.annotation-toolbox-drag-ghost')).toBeNull();
     });
+
+    it.each([/^note$/i, /^rectangle$/i, /^icon: check$/i])(
+      'leaves compact horizontal swipes on %s to the scroller',
+      (name) => {
+        const onDragCreate = vi.fn();
+        render(<AnnotationToolbox onCreate={vi.fn()} onDragCreate={onDragCreate} touch compact />);
+        fireEvent.click(screen.getByRole('button', { name: /add annotation/i }));
+        dispatch(
+          screen.getByRole('button', { name }),
+          pointerEvent('pointerdown', { clientX: 100, clientY: 100 })
+        );
+        dispatch(window, pointerEvent('pointermove', { clientX: 140, clientY: 102 }));
+        expect(document.querySelector('.annotation-toolbox-drag-ghost')).toBeNull();
+        dispatch(window, pointerEvent('pointerup', { clientX: 150, clientY: 103 }));
+        expect(onDragCreate).not.toHaveBeenCalled();
+      }
+    );
 
     it("passes the shape option through onDragCreate for the slot's current shape variant", () => {
       const onDragCreate = vi.fn();
