@@ -14,7 +14,7 @@ from backend.runtime.authorization import (
     GraphAuthorizationDecision,
 )
 from backend.service import GraphService, create_rest_router, register_mcp_tools
-from backend.service.content_warnings import MAX_GROUP_NODES
+from backend.service.content_warnings import MAX_GROUP_NODES, MAX_LIMIT
 
 REMOTE = {"origin_graph_id": "graph-hidden", "is_federated_reference": True}
 
@@ -129,16 +129,16 @@ def test_a_check_switched_off_in_the_profile_is_left_out(service, monkeypatch):
 
 
 def test_long_lists_are_capped_and_counts_are_not(empty_service):
-    total = MAX_GROUP_NODES + 1
+    total = MAX_LIMIT + 1
     empty_service.add_nodes(
         nodes=[{"id": f"n{i}", "type": "Actor", "name": "Same"} for i in range(total)],
         edges=[],
     )
-    checks = {
-        c["code"]: c for c in empty_service.list_content_warnings(limit=3)["checks"]
-    }
-    assert checks["no_connections"]["count"] == total
-    assert len(checks["no_connections"]["items"]) == 3
+    for limit, listed in ((3, 3), (total, MAX_LIMIT), (-1, 1)):
+        result = empty_service.list_content_warnings(limit=limit)
+        checks = {c["code"]: c for c in result["checks"]}
+        assert checks["no_connections"]["count"] == total
+        assert len(checks["no_connections"]["items"]) == listed
     (group,) = checks["duplicate_name"]["items"]
     assert (len(group["nodes"]), group["node_count"]) == (MAX_GROUP_NODES, total)
 
