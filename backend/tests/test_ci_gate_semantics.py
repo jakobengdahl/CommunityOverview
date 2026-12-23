@@ -597,7 +597,10 @@ class TestRequiredChecksInstallFromTheLockfile:
                 "check:colors": "node scripts/check_literal_colors.mjs",
                 "build:web": "npm run build -w @community-graph/web",
             },
-            "frontend/web/package.json": {"test": "vitest run", "build": "vite build"},
+            "frontend/web/package.json": {
+                "test": "vitest run",
+                "build": "vite build && node signin/build.mjs",
+            },
             "frontend/widget/package.json": {
                 "test": "vitest run",
                 "build": "vite build",
