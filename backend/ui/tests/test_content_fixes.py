@@ -4,6 +4,8 @@
 import copy
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from backend.core import Edge, GraphStorage, Node
 from backend.core.session_manager import SessionManager
@@ -13,7 +15,7 @@ from backend.core.write_modes import WriteModes
 from backend.runtime.authorization import use_request_authorization
 from backend.runtime.session_context import bind_session
 from backend.service import GraphService
-from backend.ui import content_fixes
+from backend.ui import DocumentService, content_fixes, create_ui_router
 
 ASK = [{"role": "user", "content": "Suggest fixes"}]
 WRITES = [
@@ -68,6 +70,35 @@ def test_only_a_staged_session_is_written_and_no_node_is_deleted(
     assert {(e["entity_id"], e["action"]) for e in layer} == (
         {("a", "update"), ("ab", "delete")} if staged else set()
     )
+
+
+def test_a_session_whose_mode_cannot_be_read_is_not_written(
+    chat_service, graph_service, monkeypatch
+):
+    service, llm = chat_service
+    manager = graph_service.session_gate.session_manager
+    session_id = manager.create_session("s", "staged").id
+
+    def unreadable(_):
+        raise RuntimeError
+
+    monkeypatch.setattr(manager.write_modes, "mode_of", unreadable)
+    with bind_session(session_id):
+        service.process_message(ASK, suggest_fixes=True)
+    offered = {tool["name"] for tool in llm.received_tools[0]}
+    assert offered == set(content_fixes.READ_TOOLS)
+
+
+@pytest.mark.parametrize("suggest_fixes", [True, False])
+def test_the_chat_route_passes_the_restriction_on(chat_service, suggest_fixes):
+    service, llm = chat_service
+    app = FastAPI()
+    app.include_router(create_ui_router(service, DocumentService()), prefix="/ui")
+    TestClient(app).post(
+        "/ui/chat", json={"messages": ASK, "suggest_fixes": suggest_fixes}
+    )
+    offered = {tool["name"] for tool in llm.received_tools[0]}
+    assert ("update_node" in offered) is not suggest_fixes
 
 
 def test_confirming_outside_the_staged_session_writes_nothing(

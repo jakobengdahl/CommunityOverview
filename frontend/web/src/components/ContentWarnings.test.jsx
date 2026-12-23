@@ -41,6 +41,9 @@ describe('ContentWarnings', () => {
     expect(within(review).getByText('Name c')).toBeTruthy();
     expect(within(review).getByText(/warnings_more:3/)).toBeTruthy();
     expect(within(review).getByText(/warnings_more:7/)).toBeTruthy();
+    // Nobody to hand them to, so nothing to pick.
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('offers a retry when the check fails, and says so when nothing is found', async () => {

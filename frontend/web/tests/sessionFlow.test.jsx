@@ -2919,15 +2919,18 @@ describe('Server-backed session lifecycle', () => {
     await waitFor(() =>
       expect(api.setStagingAvailable).toHaveBeenCalledWith(capabilities.staged_sessions)
     );
-    toggleDrawer();
-    fireEvent.click(await screen.findByText('Settings'));
-    fireEvent.click(await screen.findByText(en.settings.metamodel_explorer));
-    fireEvent.click(await screen.findByRole('tab', { name: en.metamodel.view_warnings }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Bare/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Get suggested fixes/ }));
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: en.metamodel.title })).toBeNull()
-    );
+    const askForFixes = async () => {
+      toggleDrawer();
+      fireEvent.click(await screen.findByText('Settings'));
+      fireEvent.click(await screen.findByText(en.settings.metamodel_explorer));
+      fireEvent.click(await screen.findByRole('tab', { name: en.metamodel.view_warnings }));
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Bare/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Get suggested fixes/ }));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: en.metamodel.title })).toBeNull()
+      );
+    };
+    await askForFixes();
     expect(api.createSession.mock.calls).toEqual(
       capabilities.staged_sessions ? [[null, { writeMode: 'staged' }]] : []
     );
@@ -2948,6 +2951,12 @@ describe('Server-backed session lifecycle', () => {
     expect(options.suggestFixes).toBe(true);
     expect(messages.at(-1).content).toContain('"node_ids":["bare"]');
     expect(messages.at(-1).content).not.toContain('Bare');
+
+    // Now in the staged session: the next request stays in it.
+    const before = api.createSession.mock.calls.length;
+    await askForFixes();
+    await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(2));
+    expect(api.createSession).toHaveBeenCalledTimes(before);
   });
 
   it('replaces a session the delete answer says was staged with a staged one', async () => {
