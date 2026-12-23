@@ -43,6 +43,20 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
-  max-height: 25vh;
+  max-height: 35vh;
   overflow-y: auto;
+}
+.empty-canvas-templates .empty-canvas-template {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 162px;
+  padding: 8px;
+  border-radius: 12px;
+}
+.empty-canvas-template span {
+  overflow-wrap: anywhere;
+}
+.empty-canvas-template:hover:not(:disabled) {
+  background: var(--co-surface-button-hover);
 }
