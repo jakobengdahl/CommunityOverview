@@ -59,13 +59,8 @@ function FloatingSearch({
 
   useLayoutEffect(() => {
     const search = containerRef.current;
-<<<<<<< HEAD
-    const header = document.querySelector('.floating-header');
-    if (!search || !header || variant !== 'floating') return;
-=======
     const header = document.querySelector('.floating-header-bar');
-    if (!search || !header) return;
->>>>>>> origin/main
+    if (!search || !header || variant !== 'floating') return;
 
     let frame;
     const safeAreaProbe = document.createElement('div');
