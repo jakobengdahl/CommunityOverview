@@ -150,6 +150,7 @@ def test_round_trip_into_separate_store_preserves_identity_and_missing_reference
         ("type_shapes", {"Actor": {"arbitrary": "object"}}),
         ("shape_revisions", {"node:missing": "bad"}),
         ("shape_operation_ids", {"receipt": "bad"}),
+        ("frames", [{"id": "f", "name": "n", "order": 0, "area": {"x": 0}}]),
     ],
 )
 def test_invalid_state_values_refuse_the_entire_restore(field, value):

@@ -680,6 +680,87 @@ describe('App handler wiring', () => {
     });
   });
 
+  it('draws a frame against the camera a summon moved it to after drawing began', async () => {
+    const send = vi.spyOn(SessionSyncClient.prototype, 'sendOps').mockImplementation(() => {});
+    await renderApp();
+    act(() => canvas().onViewportChange({ x: 0, y: 0, zoom: 1 }));
+    act(() => captured.desktop.onOpenFrames());
+    fireEvent.click(screen.getByRole('button', { name: en.frames.draw }));
+    act(() => canvas().onViewportChange({ x: 10, y: 20, zoom: 2 }));
+
+    // jsdom has no PointerEvent: a plain event carrying the fields read.
+    const overlay = screen.getByRole('application');
+    for (const [type, clientX, clientY] of [
+      ['pointerdown', 210, 120],
+      ['pointerup', 10, 20],
+    ]) {
+      const event = new Event(type, { bubbles: true });
+      Object.assign(event, { button: 0, pointerId: 1, clientX, clientY });
+      act(() => overlay.dispatchEvent(event));
+    }
+    expect(send).toHaveBeenCalledWith([
+      {
+        op: 'frame_upserted',
+        frame: expect.objectContaining({ area: { x: 0, y: 0, width: 100, height: 50 } }),
+      },
+    ]);
+  });
+
+  it('lets Escape end drawing and close the frames panel without asking to clear', async () => {
+    await renderApp();
+    act(() => captured.desktop.onOpenFrames());
+    fireEvent.click(screen.getByRole('button', { name: en.frames.draw }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('application')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('heading', { name: en.frames.title })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Closed, the panel no longer holds off the double-Escape clear.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: en.clear_confirm.confirm })
+    ).toBeTruthy();
+  });
+
+  it('drops the draw overlay and the Escape hold once the window turns mobile', async () => {
+    const listeners = [];
+    vi.stubGlobal('matchMedia', (query) => ({
+      matches: false,
+      addEventListener: (_type, listener) => listeners.push({ query, listener }),
+      removeEventListener: () => {},
+    }));
+    try {
+      await renderApp();
+      act(() => captured.desktop.onOpenFrames());
+      fireEvent.click(screen.getByRole('button', { name: en.frames.draw }));
+      act(() =>
+        listeners.forEach(({ query, listener }) =>
+          listener({ matches: query === '(max-width: 768px)' })
+        )
+      );
+      expect(screen.queryByRole('application')).toBeNull();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(
+        within(screen.getByRole('dialog')).getByRole('button', { name: en.clear_confirm.confirm })
+      ).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('lets the Escape that ends in-window presentation leave frame drawing on', async () => {
+    await renderApp();
+    act(() => captured.desktop.onOpenFrames());
+    fireEvent.click(screen.getByRole('button', { name: en.frames.draw }));
+    await act(async () => captured.desktop.onEnterFullscreen());
+    expect(screen.queryByRole('application')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('application')).toBeTruthy();
+    expect(screen.getByRole('button', { name: en.frames.cancel_draw })).toBeTruthy();
+  });
+
   it('handleEdit opens the agent editor with the subscription fetched from the API', async () => {
     const subscription = { id: 'sub', type: 'EventSubscription', name: 'Sub' };
     await renderApp();

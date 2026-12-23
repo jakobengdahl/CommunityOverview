@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   XCircle,
+  BoundingBox,
   BroadcastPin,
   Easel,
   Link45deg,
@@ -85,6 +86,7 @@ function FloatingHeader({
   onToggleDrawer,
   onSummonEveryone,
   onEnterPresentation,
+  onOpenFrames,
   onCopyLink,
   onRename,
   children,
@@ -187,6 +189,16 @@ function FloatingHeader({
                     key: 'rename',
                     label: t('sessions.rename_session'),
                     onClick: () => onRename(sessionId),
+                  },
+                ]
+              : []),
+            ...(onOpenFrames
+              ? [
+                  {
+                    key: 'frames',
+                    label: t('frames.title'),
+                    icon: <BoundingBox size={15} />,
+                    onClick: onOpenFrames,
                   },
                 ]
               : []),
