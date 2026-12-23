@@ -245,8 +245,8 @@ meets:
 ```
 
 The setting covers creating and updating edges, changing a node's subtypes,
-staged sessions and their merge, and graph import and merge import. Imports
-and staged merges do not list warnings; in both modes
+staged sessions and their merge, and graph import and merge import. Imports,
+staged merges and template insertion do not list warnings; in both modes
 `GET /api/meta/relationship-applicability/audit` and the MCP tool
 `audit_relationship_applicability` list every edge that breaks a rule. The web
 app's relationship type pickers offer only the types that fit. An unknown
