@@ -30,3 +30,12 @@ def block_relationship_rules(monkeypatch):
     monkeypatch.setattr(
         config_loader._get_loader().config.schema_, "relationship_rules", "block"
     )
+
+
+@pytest.fixture
+def warn_relationship_rules(monkeypatch):
+    """The active schema saves edges that break its applicability rules and
+    lists them as warnings (the opt-in ``relationship_rules: "warn"``)."""
+    monkeypatch.setattr(
+        config_loader._get_loader().config.schema_, "relationship_rules", "warn"
+    )

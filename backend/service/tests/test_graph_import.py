@@ -250,6 +250,7 @@ class TestApplicability:
             "not allowed between these types" in e.message for e in result.errors
         )
 
+    @pytest.mark.usefixtures("warn_relationship_rules")
     def test_a_misfit_edge_is_imported_where_rules_only_warn(self):
         result = graph_import.validate_import_document(
             _doc(

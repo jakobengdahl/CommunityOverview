@@ -227,13 +227,16 @@ meets:
 
 | Value | Effect |
 |---|---|
-| `warn` (default) | The edge is saved. The write result carries `warnings`, each with `code: "relationship_rule"`, the edge, its endpoints and a `message` (at most 20), and `warning_count`, the total. |
-| `block` | The write is refused. |
+| `block` (default) | The write is refused. |
+| `warn` (opt-in) | The edge is saved. The write result carries `warnings`, each with `code: "relationship_rule"`, the edge, its endpoints and a `message` (at most 20), and `warning_count`, the total. |
+
+A profile that leaves the setting out keeps refusing such writes. To opt in to
+warnings, set it to `warn`:
 
 ```json
 {
   "schema": {
-    "relationship_rules": "block",
+    "relationship_rules": "warn",
     "relationship_types": {
       "IMPLEMENTS": {
         "source_types": ["Initiative"],
@@ -250,7 +253,8 @@ staged merges and template insertion do not list warnings; in both modes
 `GET /api/meta/relationship-applicability/audit` and the MCP tool
 `audit_relationship_applicability` list every edge that breaks a rule. The web
 app's relationship type pickers offer only the types that fit. An unknown
-value is logged at startup and read as `warn`.
+value is logged at startup and read as `block`, so a typo never loosens the
+rules; a live schema change with one is refused.
 
 ### 5. Configure presentation
 
@@ -587,8 +591,9 @@ schema-derived skill fails the skill sanitisation and limits
 (`schema_rejected`). Data the active schema already refuses does not block a
 change, and removing a relationship type that stored edges use is a conflict
 like removing a node type that stored nodes use. Tightened relationship rules
-conflict only under `relationship_rules: "block"`, and so does switching to
-`block` while stored edges break a rule. An accepted change is
+conflict under `relationship_rules: "block"` (the default) but not under
+`"warn"`, and switching from `warn` to `block` (or dropping the setting)
+while stored edges break a rule is a conflict. An accepted change is
 activated, then rebuilds the search index's type names and labels, recomputes
 the MCP instructions, which clients receive on their next `initialize` or
 `server/discover`, and, with MCP skills enabled, the `graph-semantics` skill;

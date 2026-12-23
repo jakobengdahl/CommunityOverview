@@ -936,6 +936,7 @@ def test_inapplicable_edges_are_refused(world, monkeypatch):
     assert world.layer(sid) == {}
 
 
+@pytest.mark.usefixtures("warn_relationship_rules")
 def test_a_misfit_edge_is_staged_with_a_warning_and_merges(world):
     """A staged retype or edge that breaks a rule warns, and the merge takes it."""
     sid = world.staged_session()
@@ -1060,6 +1061,7 @@ def _narrowed(world):
     return sid
 
 
+@pytest.mark.usefixtures("warn_relationship_rules")
 def test_rule_warnings_leave_out_edges_the_caller_cannot_see(world):
     sid = _narrowed(world)
     for edge_id, target in (("shown", "w"), ("hidden", "a")):

@@ -1,6 +1,8 @@
 # covers: backend/service/relationship_rules.py, backend/service/mutations.py
 """Writes report the relationship rules they break."""
 
+import pytest
+
 from backend.config import config_loader
 from backend.service.relationship_rules import (
     MAX_RULE_WARNINGS,
@@ -8,7 +10,29 @@ from backend.service.relationship_rules import (
 )
 
 
-def test_a_misfit_edge_is_saved_with_a_warning_by_default(empty_service):
+def test_a_misfit_edge_is_refused_by_default(empty_service):
+    """Without the setting the rules block, as before: nothing is saved."""
+    empty_service.add_nodes(
+        nodes=[
+            {"id": "actor", "type": "Actor", "name": "A"},
+            {"id": "law", "type": "Legislation", "name": "L"},
+        ],
+        edges=[],
+    )
+    assert config_loader.get_schema()["relationship_rules"] == "block"
+    created = empty_service.add_nodes(
+        nodes=[{"id": "x", "type": "Actor", "name": "X"}],
+        edges=[{"source": "x", "target": "law", "type": "IMPLEMENTS"}],
+    )
+    added = empty_service.add_edge("actor", "law", type="IMPLEMENTS")
+
+    assert created["success"] is False and "warnings" not in created
+    assert added["success"] is False and "warnings" not in added
+    assert not empty_service._storage.edges
+
+
+@pytest.mark.usefixtures("warn_relationship_rules")
+def test_a_misfit_edge_is_saved_with_a_warning_under_warn(empty_service):
     """Every direct write names the misfit edges it saved, and only then."""
     created = empty_service.add_nodes(
         nodes=[
@@ -32,6 +56,7 @@ def test_a_misfit_edge_is_saved_with_a_warning_by_default(empty_service):
     assert empty_service._storage.edges["e"].type_str == "IMPLEMENTS"
 
 
+@pytest.mark.usefixtures("warn_relationship_rules")
 def test_a_subtype_change_warns_about_the_edges_it_strands(empty_service, monkeypatch):
     """Single and batch node updates warn, capped, only on a subtype change."""
     monkeypatch.setitem(

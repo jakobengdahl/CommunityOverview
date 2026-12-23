@@ -260,14 +260,22 @@ class TestConfigLoader:
 
     @pytest.mark.parametrize(
         "configured, active",
-        [(None, "warn"), ("warn", "warn"), ("block", "block"), ("blok", "warn")],
+        [
+            (None, "block"),
+            ("warn", "warn"),
+            ("block", "block"),
+            ("blok", "block"),
+            ("wran", "block"),
+            (True, "block"),
+        ],
     )
     def test_relationship_rules_mode(self, tmp_path, monkeypatch, configured, active):
-        """Rules warn unless set to block; an unknown value costs only itself."""
+        """Rules block unless set to warn; an unknown value costs only itself
+        and falls back to block."""
         from backend.config import config_loader
 
         schema = {"node_types": {"Only": {"fields": ["name"]}}}
-        if configured:
+        if configured is not None:
             schema["relationship_rules"] = configured
         config_file = tmp_path / "schema_config.json"
         config_file.write_text(json.dumps({"schema": schema}), encoding="utf-8")

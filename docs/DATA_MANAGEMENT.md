@@ -313,8 +313,8 @@ POST /api/import/merge/preview
   A document edge repeating a live edge's source, target and type under
   another id is skipped as a duplicate. An overwrite that changes a node's
   subtypes re-checks its live edges, and one that would become inapplicable
-  is a conflict. Relationship rules are judged only where the profile sets
-  `relationship_rules` to `block`; by default an edge that breaks one is merged.
+  is a conflict. Relationship rules are judged unless the profile sets
+  `relationship_rules` to `warn`; then an edge that breaks one is merged.
 - **System types** (`Agent`, `EventSubscription`, `SavedView`, `Skill`, …) and
   every edge touching one are skipped unless `include_system_types` is `true`.
 - **Validation** is v1's: an unknown node or relationship type, a duplicate id

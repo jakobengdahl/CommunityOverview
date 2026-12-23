@@ -596,6 +596,7 @@ class TestSubtypeChangeRejudgesLiveIncidentEdges:
         assert _conflicts(plan) == {("edge", "e1"): "incident_edge_inapplicable"}
         assert not plan.committable
 
+    @pytest.mark.usefixtures("warn_relationship_rules")
     def test_misfit_edges_do_not_block_where_rules_only_warn(
         self, storage, monkeypatch
     ):

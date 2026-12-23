@@ -13,11 +13,12 @@ arrays in `schema_config.json`. Missing arrays preserve the previous behavior:
 the relationship type remains globally available. A `"*"` entry permits any node
 type for that side of the relationship.
 
-A new edge write whose relationship type does not apply to the source and target
-node types is saved with a warning in the write result. Earlier versions refused
-it; set `schema.relationship_rules` to `"block"` in the profile to keep that
-(see [PROFILES.md](PROFILES.md#4-define-relationship-types)). Existing graph data
-is not changed on load. To inspect legacy data before tightening a schema, run:
+New edge writes are rejected when the selected relationship type does not apply
+to the source node type and target node type. A profile can opt in to saving
+such an edge with a warning in the write result instead by setting
+`schema.relationship_rules` to `"warn"` (see
+[PROFILES.md](PROFILES.md#4-define-relationship-types)). Existing graph data is
+not changed on load. To inspect legacy data before tightening a schema, run:
 
 ```bash
 PYTHONPATH=. python scripts/audit_relationship_applicability.py \

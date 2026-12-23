@@ -252,7 +252,8 @@ class RelationshipTypeConfig(BaseModel):
 
 RelationshipRulesMode = Literal["warn", "block"]
 RELATIONSHIP_RULES_MODES = get_args(RelationshipRulesMode)
-DEFAULT_RELATIONSHIP_RULES: RelationshipRulesMode = "warn"
+# Refusing stays the default: "warn" is an opt-in per profile.
+DEFAULT_RELATIONSHIP_RULES: RelationshipRulesMode = "block"
 
 
 class SchemaConfig(BaseModel):
@@ -835,7 +836,8 @@ class ConfigLoader:
     @staticmethod
     def _sanitize_relationship_rules(raw_config: Dict[str, Any]) -> None:
         """Drop an unknown ``schema.relationship_rules`` in place, so a typo
-        costs the setting and not the whole profile."""
+        costs the setting and not the whole profile. The setting then falls
+        back to ``block``: a typo never loosens the rules."""
         schema = raw_config.get("schema")
         if not isinstance(schema, dict) or "relationship_rules" not in schema:
             return
