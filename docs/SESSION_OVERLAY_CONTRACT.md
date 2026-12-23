@@ -568,7 +568,7 @@ never advances it.
 - `find_similar_nodes`, `find_similar_nodes_batch`
 - `list_typed_nodes`, `list_typed_edges`
 - `get_graph_stats`, `get_subtypes`
-- `audit_relationship_applicability`
+- `audit_relationship_applicability`, `list_content_warnings`
 - node resolution for the session's own canvas:
   - `GET /sessions/{id}?resolve=true`;
   - `add_nodes_to_session`, whose id check must accept a staged create;

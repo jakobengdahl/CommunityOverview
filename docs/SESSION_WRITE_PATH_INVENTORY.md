@@ -184,6 +184,7 @@ routes; a session-named route can also explicitly bind its source session.
 | `GET /meta/subtypes` | `get_subtypes` |
 | `GET /meta/type-conventions` | `get_type_conventions` |
 | `GET /meta/relationship-applicability/audit` | `audit_relationship_applicability` |
+| `GET /meta/content-warnings` | `list_content_warnings` |
 | `GET /export` | `export_graph` |
 | `GET /export_graph` (root) | `export_graph` |
 | `POST /execute_tool` (root) | dispatches MCP tools, including the graph-read tools listed below |
@@ -209,6 +210,7 @@ routes; a session-named route can also explicitly bind its source session.
 | `get_subtypes` | `get_subtypes` |
 | `get_type_conventions` | `get_type_conventions` |
 | `audit_relationship_applicability` | `audit_relationship_applicability` |
+| `list_content_warnings` | `list_content_warnings` |
 | `get_visualization_layout` | `resolve_session_node_semantics` in `reading_in(session_id)` |
 | `summon_session_viewport` | `resolve_session_node_semantics` in `reading_in(session_id)` when resolving nodes |
 | `add_nodes_to_session` | `resolve_session_node_semantics` in `reading_in(session_id)` |

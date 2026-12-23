@@ -565,6 +565,15 @@ export async function getTypeConventions(nodeType) {
 }
 
 /**
+ * List content that breaks the schema or looks unfinished, as far as the
+ * caller can see the graph.
+ * @returns {Promise<{warning_count: number, checks: Array}>}
+ */
+export async function getContentWarnings() {
+  return apiFetch(`${API_BASE}/meta/content-warnings`);
+}
+
+/**
  * Get relationship type metadata
  * @returns {Promise<{relationship_types: Array}>}
  */

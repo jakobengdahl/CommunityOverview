@@ -21,6 +21,8 @@ vi.mock('../store/graphStore', () => ({
   default: () => null,
 }));
 
+vi.mock('./ContentWarnings', () => ({ default: () => <div data-testid="content-warnings" /> }));
+
 // This jsdom doesn't implement the PointerEvent constructor, so
 // fireEvent.pointerDown/pointerMove deliver clientX/clientY/pointerId as
 // undefined here (verified directly against this environment) even though
@@ -211,6 +213,15 @@ describe('MetamodelExplorerDialog', () => {
     // USES_SKILL is bound entirely to system types (Agent, Skill), which are
     // hidden by default — it must not reference types the table doesn't show.
     expect(within(relTable).queryByText('USES_SKILL')).not.toBeInTheDocument();
+  });
+
+  it('checks the content only when the Warnings tab is opened', () => {
+    render(<MetamodelExplorerDialog schema={SCHEMA} stats={STATS} onClose={() => {}} />);
+    expect(screen.queryByTestId('content-warnings')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /metamodel.view_warnings/ }));
+
+    expect(screen.getByTestId('content-warnings')).toBeInTheDocument();
   });
 
   it('reveals a relationship type in the table once its system-type endpoints are shown', () => {
