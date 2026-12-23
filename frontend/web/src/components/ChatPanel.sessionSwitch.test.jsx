@@ -175,4 +175,28 @@ describe('ChatPanel session-switch epoch guard', () => {
 
     expect(messageContents()).toContain('fresh answer');
   });
+
+  it('sends a requested turn once the one under way is done, keeping the draft', async () => {
+    let finish;
+    api.sendChatMessage.mockImplementationOnce(() => new Promise((r) => (finish = r)));
+    api.sendChatMessage.mockResolvedValue({ content: 'ok' });
+    render(<ChatPanel />);
+    await sendMessage('first');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'my draft' } });
+
+    act(() =>
+      useGraphStore
+        .getState()
+        .requestAssistant({ content: 'shown', llmContent: 'sent', suggestFixes: true })
+    );
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ content: 'done' }));
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    const [messages, , options] = api.sendChatMessage.mock.calls[1];
+    expect(messages.map((m) => m.content)).toEqual(['first', 'done', 'sent']);
+    expect(options.suggestFixes).toBe(true);
+    expect(messageContents()).toContain('shown');
+    expect(screen.getByRole('textbox').value).toBe('my draft');
+  });
 });

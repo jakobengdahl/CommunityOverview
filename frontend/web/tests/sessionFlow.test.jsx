@@ -115,6 +115,18 @@ vi.mock('../src/services/api', () => {
     getSubtypes: vi.fn(async () => ({ subtypes: {} })),
     getTypeConventions: vi.fn(async () => ({ node_types: [] })),
     getPresentation: vi.fn(async () => ({ title: 'Test' })),
+    getContentWarnings: vi.fn(async () => ({
+      warning_count: 1,
+      checks: [
+        {
+          code: 'missing_description',
+          level: 'review',
+          count: 1,
+          items: [{ nodes: [{ id: 'bare', name: 'Bare', type: 'Actor' }] }],
+        },
+      ],
+    })),
+    sendChatMessage: vi.fn(async () => ({ content: 'ok', toolUsed: null, toolResult: null })),
     getGraphStats: vi.fn(async () => ({ total_nodes: 0, total_edges: 0 })),
     getUiCapabilities: vi.fn(async () => ({ llm_available: false })),
     getSavedView: vi.fn(async () => ({ success: false })),
@@ -2891,6 +2903,33 @@ describe('Server-backed session lifecycle', () => {
     await waitFor(() => expect(api.setSessionOnServer).toHaveBeenCalled());
     const [sessionId] = api.setSessionOnServer.mock.calls.at(-1);
     await waitFor(() => expect(api.setSessionStaged).toHaveBeenCalledWith(sessionId, true));
+  });
+
+  it('hands content warnings to the assistant in a staged session of their own', async () => {
+    api.getUiCapabilities.mockImplementation(async () => ({
+      llm_available: true,
+      staged_sessions: true,
+    }));
+    renderApp();
+    await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
+    toggleDrawer();
+    fireEvent.click(await screen.findByText('Settings'));
+    fireEvent.click(await screen.findByText(en.settings.metamodel_explorer));
+    fireEvent.click(await screen.findByRole('tab', { name: en.metamodel.view_warnings }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Bare/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Get suggested fixes/ }));
+
+    await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(1));
+    expect(api.createSession).toHaveBeenCalledWith(null, { writeMode: 'staged' });
+    expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('9999-0001');
+    expect(api.setActiveSessionForRequests.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      api.sendChatMessage.mock.invocationCallOrder[0]
+    );
+    const [messages, , options] = api.sendChatMessage.mock.calls[0];
+    expect(options.suggestFixes).toBe(true);
+    expect(messages.at(-1).content).toContain('"node_ids":["bare"]');
+    expect(messages.at(-1).content).not.toContain('Bare');
+    expect(screen.queryByRole('dialog', { name: en.metamodel.title })).toBeNull();
   });
 
   it('replaces a session the delete answer says was staged with a staged one', async () => {

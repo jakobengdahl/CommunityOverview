@@ -119,6 +119,11 @@ class ChatRequest(BaseModel):
         description="The session the browser canvas shows; the assistant's "
         "layout and annotation tools act in it",
     )
+    suggest_fixes: bool = Field(
+        False,
+        description="The message lists content warnings to suggest fixes for; "
+        "the turn can only read, or stage changes in a staged session",
+    )
     conversation_id: Optional[str] = Field(None, min_length=1, max_length=256)
     conversation_state: Optional[str] = Field(
         None,
@@ -280,6 +285,7 @@ def create_ui_router(
                     visible_node_ids=request.visible_node_ids,
                     selected_node_ids=request.selected_node_ids,
                     visualization_session_id=request.visualization_session_id,
+                    suggest_fixes=request.suggest_fixes,
                     conversation_state=request.conversation_state,
                     conversation_id=request.conversation_id,
                 )

@@ -4,6 +4,20 @@ import { useI18n } from '../i18n';
 import { resolveColor } from './FloatingToolbar';
 
 const LEVELS = ['fix', 'review'];
+export const MAX_SELECTED = 20;
+
+const itemKey = (code, item) => `${code}:${item.edge_id ?? item.nodes.map((n) => n.id).join()}`;
+
+const itemText = (item) =>
+  item.nodes.map((n) => n.name).join(item.edge_id ? ` — ${item.relationship_type} → ` : ' · ');
+
+// What the assistant reads: ids only, so that no text from the graph reaches
+// it as part of the user's own message.
+const itemRef = (code, item) => ({
+  warning: code,
+  ...(item.edge_id && { edge_id: item.edge_id }),
+  node_ids: item.nodes.map((n) => n.id),
+});
 
 function NodeRef({ node, schema }) {
   return (
@@ -17,12 +31,17 @@ function NodeRef({ node, schema }) {
   );
 }
 
-/** What in the graph breaks the schema or looks unfinished, checked on mount. */
-function ContentWarnings({ schema }) {
+/**
+ * What in the graph breaks the schema or looks unfinished, checked on mount.
+ * With `onSuggestFixes`, warnings can be picked and handed to the assistant:
+ * it gets `{content, llmContent}`, the message as shown and as sent.
+ */
+function ContentWarnings({ schema, onSuggestFixes }) {
   const { t } = useI18n();
   const [result, setResult] = useState(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [selected, setSelected] = useState(() => new Map());
 
   useEffect(() => {
     let current = true;
@@ -34,6 +53,23 @@ function ContentWarnings({ schema }) {
       current = false;
     };
   }, [attempt]);
+
+  const toggle = (code, item) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      const key = itemKey(code, item);
+      if (!next.delete(key) && next.size < MAX_SELECTED) next.set(key, { code, item });
+      return next;
+    });
+
+  const suggestFixes = () => {
+    const picked = [...selected.values()];
+    const ask = t('metamodel.warnings_ask', { count: picked.length });
+    onSuggestFixes({
+      content: [ask, ...picked.map(({ item }) => `- ${itemText(item)}`)].join('\n'),
+      llmContent: `${ask}\n${JSON.stringify(picked.map(({ code, item }) => itemRef(code, item)))}`,
+    });
+  };
 
   const retry = () => {
     setFailed(false);
@@ -75,20 +111,40 @@ function ContentWarnings({ schema }) {
                   {t(`metamodel.warnings_check_${check.code}`)} ({check.count})
                 </summary>
                 <ul>
-                  {check.items.map((item) => (
-                    <li key={item.edge_id ?? item.nodes.map((n) => n.id).join()}>
-                      {item.nodes.map((node, i) => (
-                        <span key={i}>
-                          {i > 0 && (item.edge_id ? ` — ${item.relationship_type} → ` : ' · ')}
-                          <NodeRef node={node} schema={schema} />
-                        </span>
-                      ))}
-                      {item.node_count > item.nodes.length &&
-                        ` ${t('metamodel.warnings_more', {
-                          count: item.node_count - item.nodes.length,
-                        })}`}
-                    </li>
-                  ))}
+                  {check.items.map((item) => {
+                    const key = itemKey(check.code, item);
+                    const content = (
+                      <span>
+                        {item.nodes.map((node, i) => (
+                          <span key={node.id}>
+                            {i > 0 && (item.edge_id ? ` — ${item.relationship_type} → ` : ' · ')}
+                            <NodeRef node={node} schema={schema} />
+                          </span>
+                        ))}
+                        {item.node_count > item.nodes.length &&
+                          ` ${t('metamodel.warnings_more', {
+                            count: item.node_count - item.nodes.length,
+                          })}`}
+                      </span>
+                    );
+                    return (
+                      <li key={key}>
+                        {onSuggestFixes ? (
+                          <label className="mme-warning-pick">
+                            <input
+                              type="checkbox"
+                              checked={selected.has(key)}
+                              disabled={!selected.has(key) && selected.size >= MAX_SELECTED}
+                              onChange={() => toggle(check.code, item)}
+                            />
+                            {content}
+                          </label>
+                        ) : (
+                          content
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
                 {check.count > check.items.length && (
                   <p className="mme-warnings-note">
@@ -100,6 +156,14 @@ function ContentWarnings({ schema }) {
           </section>
         );
       })}
+      {onSuggestFixes && checks.length > 0 && (
+        <div className="mme-warnings-fix">
+          <button type="button" disabled={selected.size === 0} onClick={suggestFixes}>
+            {t('metamodel.warnings_suggest', { count: selected.size, max: MAX_SELECTED })}
+          </button>
+          <span className="mme-warnings-note">{t('metamodel.warnings_suggest_hint')}</span>
+        </div>
+      )}
     </div>
   );
 }

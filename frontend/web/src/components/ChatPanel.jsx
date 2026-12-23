@@ -87,6 +87,8 @@ function ChatPanel({
     startGuide,
     guideChatInput,
     clearGuideChatInput,
+    assistantRequest,
+    clearAssistantRequest,
     getNodeColor,
     requestCloseMenus,
     modelProfiles,
@@ -130,6 +132,7 @@ function ChatPanel({
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const handleSendRef = useRef(null);
+  const sendTurnRef = useRef(null);
   const composerRef = useRef(null);
 
   const scrollToBottom = () => {
@@ -171,6 +174,14 @@ function ChatPanel({
     }, 30);
     return () => clearInterval(interval);
   }, [guideChatInput]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A turn another part of the app asked for; it waits for one under way and
+  // leaves the user's draft alone.
+  useEffect(() => {
+    if (!assistantRequest || isProcessing) return;
+    clearAssistantRequest();
+    sendTurnRef.current?.(assistantRequest);
+  }, [assistantRequest, isProcessing, clearAssistantRequest]);
 
   const filterCommunityNodes = (nodeList) => {
     return nodeList.filter((n) => n.type !== 'Community' && n.data?.type !== 'Community');
@@ -335,28 +346,36 @@ function ChatPanel({
       assistantContent = withFile(assistantContent);
     }
 
-    // Extract Skill-node instructions (sent as system context, not shown in chat)
-    const skillsContext = buildSkillsContext();
     // Append regular selected-node context to the user message (not shown in chat bubble)
     const selectionContext = buildSelectionContext();
     const messageForLLM = selectionContext ? assistantContent + selectionContext : assistantContent;
+    setInputValue('');
+    setUploadedFile(null);
+    await sendTurn({
+      content: messageContent, // Show only the user's text in chat
+      llmContent: messageForLLM,
+      hasFile: !!uploadedFile,
+      filename: uploadedFile?.filename,
+    });
+  };
+
+  const sendTurn = async ({ content, llmContent, suggestFixes, ...messageFields }) => {
+    // Extract Skill-node instructions (sent as system context, not shown in chat)
+    const skillsContext = buildSkillsContext();
 
     const activeSkillNodes = (selectedGraphNodes || []).filter(isSkillNode);
     const userMessage = {
       role: 'user',
-      content: messageContent, // Show only the user's text in chat
-      llmContent: messageForLLM,
+      content,
+      llmContent,
       timestamp: new Date(),
-      hasFile: !!uploadedFile,
-      filename: uploadedFile?.filename,
+      ...messageFields,
       hasSelection: selectedGraphNodes.length > 0,
       selectionCount: selectedGraphNodes.length,
       activeSkillCount: activeSkillNodes.length,
       activeSkillNames: activeSkillNodes.map((n) => n.name || n.label || '?'),
     };
     addChatMessage(userMessage);
-    setInputValue('');
-    setUploadedFile(null);
     beginProcessing();
     setProgressSteps([]);
     setError(null);
@@ -366,7 +385,7 @@ function ChatPanel({
     try {
       const conversationMessages = historyForLLM(chatMessages);
 
-      conversationMessages.push({ role: 'user', content: messageForLLM });
+      conversationMessages.push({ role: 'user', content: llmContent });
 
       const response = await api.sendChatMessage(conversationMessages, null, {
         conversationId: chatConversationId,
@@ -384,6 +403,7 @@ function ChatPanel({
         collectionShortName,
         visibleNodeIds: nodes.map((n) => n.id),
         selectedNodeIds: selectedGraphNodes.map((n) => n.id),
+        suggestFixes,
       });
 
       if (isStaleSessionEpoch(requestEpoch)) return;
@@ -437,6 +457,7 @@ function ChatPanel({
   // Keep ref current so the guide animation can call the latest handleSend after animation
   // completes, picking up the fully-typed inputValue rather than a stale closure.
   handleSendRef.current = handleSend;
+  sendTurnRef.current = sendTurn;
 
   const handleFileUpload = async (e) => {
     const file = e.target.files[0];

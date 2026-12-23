@@ -377,6 +377,8 @@ const useGraphStore = create((set, get) => ({
   },
 
   // Guide-driven UI control (set by guide actions, consumed by components)
+  // { content, llmContent, suggestFixes }: a turn the chat panel sends on its own
+  assistantRequest: null,
   guideChatInput: null, // { text, animated, auto_send } — fills chat textarea
   guideSearchInput: null, // { text, animated } — fills search bar
 
@@ -1021,6 +1023,7 @@ const useGraphStore = create((set, get) => ({
       ...(targetSessionId
         ? { chatSessionId: targetSessionId, ...chatStateFor(targetSessionId, welcomeMessage) }
         : { chatMessages: [welcomeMessage], chatConversationId: crypto.randomUUID() }),
+      assistantRequest: null,
       activeExperts: [],
       detailNode: null,
       editingNode: null,
@@ -1226,6 +1229,11 @@ const useGraphStore = create((set, get) => ({
   },
 
   // Guide-driven UI fill actions
+  requestAssistant: (request) => {
+    set({ assistantRequest: request });
+    get().setChatPanelOpen(true);
+  },
+  clearAssistantRequest: () => set({ assistantRequest: null }),
   setGuideChatInput: (payload) => set({ guideChatInput: payload }),
   clearGuideChatInput: () => set({ guideChatInput: null }),
   setGuideSearchInput: (payload) => set({ guideSearchInput: payload }),

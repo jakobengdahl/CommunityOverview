@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import ContentWarnings from './ContentWarnings';
+import ContentWarnings, { MAX_SELECTED } from './ContentWarnings';
 import * as api from '../services/api';
 
 vi.mock('../i18n', () => ({
@@ -51,5 +51,29 @@ describe('ContentWarnings', () => {
     fireEvent.click(await screen.findByText('metamodel.warnings_retry'));
     expect(await screen.findByText('metamodel.warnings_none')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('hands the picked warnings over by id, at most the maximum', async () => {
+    const items = Array.from({ length: MAX_SELECTED + 1 }, (_, i) => ({ nodes: [node(`n${i}`)] }));
+    api.getContentWarnings.mockResolvedValue({
+      warning_count: items.length,
+      checks: [check('no_connections', 'fix', items)],
+    });
+    const onSuggestFixes = vi.fn();
+    render(<ContentWarnings schema={{}} onSuggestFixes={onSuggestFixes} />);
+    const boxes = await screen.findAllByRole('checkbox');
+    const button = screen.getByRole('button');
+    expect(button.disabled).toBe(true);
+
+    boxes.slice(0, MAX_SELECTED).forEach((box) => fireEvent.click(box));
+    expect(boxes.at(-1).disabled).toBe(true);
+    boxes.slice(1, MAX_SELECTED).forEach((box) => fireEvent.click(box));
+    fireEvent.click(button);
+
+    const { content, llmContent } = onSuggestFixes.mock.calls[0][0];
+    expect(content).toContain('Name n0');
+    expect(JSON.parse(llmContent.split('\n')[1])).toEqual([
+      { warning: 'no_connections', node_ids: ['n0'] },
+    ]);
   });
 });

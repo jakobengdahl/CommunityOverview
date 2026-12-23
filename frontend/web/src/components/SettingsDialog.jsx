@@ -30,7 +30,7 @@ const MAX_INLINE_TYPES = 3;
  * the graph holds and how its node types connect, admin actions and logout.
  * Every choice applies and is saved at once. Opened from the session drawer.
  */
-function SettingsDialog({ stats, onExportGraph, onClose }) {
+function SettingsDialog({ stats, onExportGraph, onSuggestFixes, onClose }) {
   const [appearance, setAppearance] = useAppearanceContext();
   const { t, language, setLanguage, languageSwitchingEnabled } = useI18n();
   const {
@@ -383,6 +383,7 @@ function SettingsDialog({ stats, onExportGraph, onClose }) {
             <MetamodelExplorerDialog
               schema={schema}
               stats={stats}
+              onSuggestFixes={onSuggestFixes}
               onClose={() => setMetamodelExplorerOpen(false)}
             />
           </MetamodelExplorerBoundary>,

@@ -42,6 +42,7 @@ function AppDialogs({
   onConfirmDelete,
   onConfirmSaveView,
   onExportGraph,
+  onSuggestFixes,
   onConnectSession,
   onRenameSession,
   onConfirmDeleteSession,
@@ -190,6 +191,7 @@ function AppDialogs({
         <SettingsDialog
           stats={stats}
           onExportGraph={onExportGraph}
+          onSuggestFixes={onSuggestFixes}
           onClose={() => setSettingsOpen(false)}
         />
       )}

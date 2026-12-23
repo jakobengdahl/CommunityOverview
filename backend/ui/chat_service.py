@@ -31,6 +31,7 @@ from backend.core.session_annotations import group_member_origins
 from backend.core.session_manager import ASSISTANT_ACTORS
 from backend.core.session_store import is_valid_session_id
 from backend.core.storage_search import MATCH_MODE_SUBSTRING
+from backend.core.write_modes import WRITE_MODE_STAGED
 from backend.runtime import session_context
 from backend.runtime.authorization import GRAPH_ACTION_MUTATE, GRAPH_ACTION_READ
 from backend.service.access import authorize_graph_access
@@ -58,7 +59,7 @@ from backend.ui.attachment_confirmation import (
     refusal,
     request_actor,
 )
-from backend.ui import conversation_state as conversation_states
+from backend.ui import content_fixes, conversation_state as conversation_states
 
 logger = logging.getLogger(__name__)
 
@@ -1136,6 +1137,18 @@ class ChatService:
                 return ""
         return f"WRITE MODE: {describe_write_mode(mode)}"
 
+    def _writes_are_staged(self) -> bool:
+        """Whether a graph write in the current request is held in a session."""
+        session_id = session_context.current_session_id()
+        manager = self._graph_service.session_gate.session_manager
+        if session_id is None or manager is None:
+            return False
+        try:
+            return manager.write_modes.mode_of(session_id) == WRITE_MODE_STAGED
+        except Exception:
+            logger.warning("could not read the session write mode", exc_info=True)
+            return False
+
     def process_message(
         self,
         messages: List[Dict[str, Any]],
@@ -1152,6 +1165,7 @@ class ChatService:
         conversation_state: Optional[str] = None,
         conversation_id: Optional[str] = None,
         visualization_session_id: Optional[str] = None,
+        suggest_fixes: bool = False,
         _confirmation: Optional[Dict] = None,
     ) -> Dict[str, Any]:
         """
@@ -1196,6 +1210,9 @@ class ChatService:
             visualization_session_id: The session the chat's canvas shows. The
                 layout and annotation tools act in it; a session bound by the
                 request header must be the same one (``session_mismatch``).
+            suggest_fixes: The user asks for fixes to the content warnings their
+                message lists. The turn gets only ``content_fixes`` tools: reads,
+                plus staged writes when the request acts in a staged session.
 
         Returns:
             Dict with:
@@ -1295,6 +1312,7 @@ class ChatService:
                     {**self._processor.tools_map, **(tools_override or {})}
                 )
 
+            fixes_staged = suggest_fixes and self._writes_are_staged()
             visualization_context = (
                 "\n\n".join(
                     part
@@ -1303,6 +1321,9 @@ class ChatService:
                             visible_node_ids, selected_node_ids
                         ),
                         self._format_write_mode_context(view_session),
+                        content_fixes.fix_guidance(fixes_staged)
+                        if suggest_fixes
+                        else None,
                     )
                     if part
                 )
@@ -1324,6 +1345,13 @@ class ChatService:
                 tool_allowlist = (
                     self._collection_nodes.get(collection_short_name) or {}
                 ).get("tool_allowlist")
+            if suggest_fixes:
+                # Never empty: an empty allowlist would mean unrestricted.
+                tool_allowlist = [
+                    name
+                    for name in content_fixes.fix_tools(fixes_staged)
+                    if not tool_allowlist or name in tool_allowlist
+                ] or ["__no_tools__"]
 
             def attachment_access(tool_name):
                 if api_key is not None:
