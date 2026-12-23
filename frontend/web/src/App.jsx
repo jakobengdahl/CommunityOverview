@@ -15,6 +15,7 @@ import { useCommandBoxShortcut } from './components/ChatComposer';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
 import FirstRunGuide, { useFirstRunGuide } from './components/FirstRunGuide';
+import EmptyCanvas from './components/EmptyCanvas';
 import ContinueSessionPanel, { useContinueSessionPanel } from './components/ContinueSessionPanel';
 import ActivityDrawer from './components/ActivityDrawer';
 import AppDialogs from './components/AppDialogs';
@@ -88,7 +89,7 @@ import { createAnnotationChangeScheduler } from './utils/annotationChangeSchedul
 import { prepareTemplateCapture } from './utils/templateCapture';
 import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
-import { hasCanvasContent, shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
+import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
 import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
 import { setCardPlacerRef, settleAssistantCards } from './utils/cardPlacement';
@@ -196,6 +197,7 @@ function App() {
     stats,
     setStats,
     llmAvailable,
+    canWrite,
     setLlmAvailable,
     setAccessCapabilities,
     setModelProfilesCapability,
@@ -348,6 +350,7 @@ function App() {
   const setSessionId = useCallback((id) => {
     if (id !== sessionIdRef.current) {
       setTemplateDialog(null);
+      useGraphStore.getState().setCanWrite(null);
       sessionGenerationRef.current += 1;
       appearancePendingRef.current = null;
       setAppearanceDialog(null);
@@ -374,7 +377,8 @@ function App() {
   // Independent viewport signals (WAVE 0 mobile-shell enabler) — isMobile is a
   // width breakpoint, isCoarsePointer is an input-type signal; neither implies
   // the other (e.g. a touch-enabled laptop is coarse but not mobile-width).
-  const { isMobile, isCoarsePointer } = useViewportMode();
+  const { isMobile, isCoarsePointer, width } = useViewportMode();
+  const [desktopAnnotationContainer, setDesktopAnnotationContainer] = useState(null);
   // The mobile annotate sheet's content DOM node (MobileShell renders it,
   // GraphCanvas portals AnnotationToolbox into it) — see MobileShell.jsx's
   // component doc comment and GraphCanvas's annotationToolboxPortalContainer
@@ -1701,6 +1705,22 @@ function App() {
     };
   }, [drawerOpen]);
 
+  // Authorization can vary by session. Ignore responses from sessions left behind.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getUiCapabilities(sessionId)
+      .then((capabilities) => {
+        if (!cancelled && sessionIdRef.current === sessionId) setAccessCapabilities(capabilities);
+      })
+      .catch(() => {
+        if (!cancelled && sessionIdRef.current === sessionId) setAccessCapabilities();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, setAccessCapabilities]);
+
   // Load schema, presentation, stats and UI capabilities on startup (runs once)
   useEffect(() => {
     const loadConfig = async () => {
@@ -1724,7 +1744,6 @@ function App() {
         applyBranding(presentationData?.branding);
         setStats(statsData);
         setLlmAvailable(capabilitiesData.llm_available ?? false);
-        setAccessCapabilities(capabilitiesData);
         setModelProfilesCapability(capabilitiesData.model_profiles);
         setStagedAvailable(capabilitiesData.staged_sessions === true);
         api.setStagingAvailable(capabilitiesData.staged_sessions === true);
@@ -1740,16 +1759,7 @@ function App() {
       }
     };
     loadConfig();
-  }, [
-    setConfig,
-    setStats,
-    setLlmAvailable,
-    setAccessCapabilities,
-    setModelProfilesCapability,
-    t,
-    setLanguage,
-    language,
-  ]);
+  }, [setConfig, setStats, setLlmAvailable, setModelProfilesCapability, t, setLanguage, language]);
 
   useEffect(() => {
     if (!akcShortName) return;
@@ -2224,12 +2234,6 @@ function App() {
     (viewData) => {
       const state = useGraphStore.getState();
       const targetId = sessionId;
-      setCanvasHasAnnotations(
-        hasCanvasContent({
-          annotationCount: viewData?.annotations?.length ?? 0,
-          groupCount: viewData?.groups?.length ?? 0,
-        })
-      );
       // Suppress only while the session has never materialised server-side: an
       // empty, never-edited session must not register (D13).
       //
@@ -4533,6 +4537,7 @@ function App() {
           annotationsToRestore={pendingAnnotations}
           onAnnotationsRestored={() => setPendingAnnotations(null)}
           onAnnotationChange={handleAnnotationChange}
+          onCanvasAnnotationsChange={setCanvasHasAnnotations}
           onUndo={shortcutUndo}
           onRedo={shortcutRedo}
           remotePositions={remotePositions}
@@ -4781,7 +4786,16 @@ function App() {
             selectHint: t('annotation_toolbox.select_hint'),
             eraserHint: t('annotation_toolbox.eraser_hint'),
           }}
-          annotationToolboxPortalContainer={isMobile ? mobileAnnotationContainer : null}
+          annotationToolboxPortalContainer={
+            isMobile
+              ? mobileAnnotationContainer
+              : width <= 1100 && !hideClassicSurfaces
+                ? desktopAnnotationContainer
+                : null
+          }
+          annotationToolboxDesktopPortal={!isMobile && width <= 1100 && !hideClassicSurfaces}
+          annotationToolboxPortalOnly={isMobile}
+          annotationToolboxBar
           annotationEditSheetPortalContainer={isMobile ? mobileAnnotationEditContainer : null}
           onRequestAnnotationEditSheet={isMobile ? (detailSheetController?.open ?? null) : null}
           onCloseAnnotationEditSheet={isMobile ? (detailSheetController?.close ?? null) : null}
@@ -4820,6 +4834,8 @@ function App() {
         />
       ) : (
         <DesktopShell
+          annotationContainerRef={setDesktopAnnotationContainer}
+          showMarkupTab={width <= 1100 && !fullscreenCanvasActive}
           {...shellProps}
           roster={roster}
           currentClientId={api.getClientId()}
@@ -5065,6 +5081,26 @@ function App() {
         onSaveAKC={handleSaveAKC}
       />
 
+      {canWrite !== null &&
+        llmAvailable !== null &&
+        !fullscreenCanvasActive &&
+        !drawerOpen &&
+        !interactiveGuideActive &&
+        !continuePanel.visible &&
+        !firstRunGuide.visible && (
+          <EmptyCanvas
+            canvasEmpty={nodes.length === 0 && !canvasHasAnnotations}
+            canWrite={canWrite}
+            llmAvailable={llmAvailable}
+            onCreateNode={handleCreateNodeForType}
+            onTeleport={handleTeleportToSourceGraph}
+            onSessions={() => setDrawerOpen(true)}
+            onSelectSession={handleSelectSession}
+            onInsertTemplate={(template) =>
+              commandRegistry.get('template:insert').execute({}, template)
+            }
+          />
+        )}
       <GuideOverlay />
       {continuePanel.visible && !firstRunGuide.visible && (
         <ContinueSessionPanel

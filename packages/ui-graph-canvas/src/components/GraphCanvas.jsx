@@ -551,6 +551,7 @@ function GraphCanvasInner({
   annotationsToRestore = null,
   onAnnotationsRestored,
   onAnnotationChange,
+  onCanvasAnnotationsChange,
   // Shared hosts supply actor-scoped history; standalone canvases keep move history.
   onUndo,
   onRedo,
@@ -641,8 +642,13 @@ function GraphCanvasInner({
   // here, so a host that has not opted into the shared-surface system (e.g.
   // the standalone widget embed, which has no BottomSheet to portal into)
   // still gets a working annotation toolbox rather than losing it silently.
-  // Desktop (isCompact false) never consults this prop.
+  // An integrated host sets annotationToolboxPortalOnly even while its
+  // container is unmounted, to avoid showing the fallback behind its sheet.
   annotationToolboxPortalContainer = null,
+  // An integrated host may unmount its portal container while its sheet is closed.
+  annotationToolboxPortalOnly = false,
+  annotationToolboxDesktopPortal = false,
+  annotationToolboxBar = false,
   // The EDIT-time counterpart of annotationToolboxPortalContainer above
   // (task-annotation-responsive-bottom-toolbox): the contextual "Edit"
   // surface for an already-selected annotation portals its property editor
@@ -1801,6 +1807,12 @@ function GraphCanvasInner({
   ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(reactFlowNodes);
+  const canvasHasAnnotations = ((activeFocusRootId && preFocusRef.current?.nodes) || nodes).some(
+    (node) => node.type === 'group' || OVERLAY_TYPES.has(node.type)
+  );
+  useEffect(() => {
+    onCanvasAnnotationsChange?.(canvasHasAnnotations);
+  }, [canvasHasAnnotations, onCanvasAnnotationsChange]);
   const shapedCardSize = useCallback(
     (node) => {
       const geometry = nodeShapeLook(node)?.shapeRender.geometry;
@@ -6135,33 +6147,38 @@ function GraphCanvasInner({
               space - the bug this integration exists to close. A host that
               has NOT wired the portal (e.g. the standalone widget embed,
               which has no MobileShell to portal into) falls back to the
-              pre-integration behaviour: the toolbox renders inline here in
+              fallback behaviour: the toolbox renders inline here in
               its own always-on compact strip, exactly as it did before this
               prop existed - never nothing. Either way it is the same
               AnnotationToolbox instance and the same onCreate/onDragCreate
               handlers below; only where its DOM lands, and its variant,
               differ. */}
-          {!readOnly && !activeFocusRootId && !(isCompact && annotationToolboxPortalContainer) && (
-            <AnnotationToolbox
-              onCreate={(kind, options) => createAnnotationAtViewportCenter(kind, options)}
-              onSelectTool={handleSelectTool}
-              onDragCreate={handleAnnotationDragCreate}
-              onFreehandOptionsChange={handleFreehandOptionsChange}
-              labels={atl}
-              compact={isCompact}
-              // Distinct from `compact`, which is a viewport-WIDTH signal
-              // (COMPACT_MEDIA_QUERY) and so captions the wrong people in both
-              // directions. This is the pointer signal, and it covers what the
-              // stylesheet's own `@media (hover: none)` cannot: a hybrid device
-              // that reports hover while being driven by finger, and an
-              // explicit touchMode="on" override.
-              touch={isTouchMode}
-              activeKind={activeTool.kind}
-            />
-          )}
           {!readOnly &&
             !activeFocusRootId &&
-            isCompact &&
+            !((isCompact || annotationToolboxDesktopPortal) && annotationToolboxPortalContainer) &&
+            !annotationToolboxPortalOnly &&
+            !annotationToolboxDesktopPortal && (
+              <AnnotationToolbox
+                onCreate={(kind, options) => createAnnotationAtViewportCenter(kind, options)}
+                onSelectTool={handleSelectTool}
+                onDragCreate={handleAnnotationDragCreate}
+                onFreehandOptionsChange={handleFreehandOptionsChange}
+                labels={atl}
+                compact={isCompact}
+                variant={annotationToolboxBar ? 'bar' : 'toolbar'}
+                // Distinct from `compact`, which is a viewport-WIDTH signal
+                // (COMPACT_MEDIA_QUERY) and so captions the wrong people in both
+                // directions. This is the pointer signal, and it covers what the
+                // stylesheet's own `@media (hover: none)` cannot: a hybrid device
+                // that reports hover while being driven by finger, and an
+                // explicit touchMode="on" override.
+                touch={isTouchMode}
+                activeKind={activeTool.kind}
+              />
+            )}
+          {!readOnly &&
+            !activeFocusRootId &&
+            (isCompact || annotationToolboxDesktopPortal) &&
             annotationToolboxPortalContainer &&
             createPortal(
               <AnnotationToolbox

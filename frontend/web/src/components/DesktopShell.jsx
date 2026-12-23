@@ -61,6 +61,8 @@ function DesktopShell({
   akcShortName,
   // The user's "command box only" layout: no separate search or create toolbar.
   hideClassicSurfaces = false,
+  annotationContainerRef,
+  showMarkupTab = false,
 }) {
   return (
     <>
@@ -115,6 +117,8 @@ function DesktopShell({
         <>
           <FloatingSearch onTeleport={onTeleportToSourceGraph} onCreateNode={onCreateNodeForType} />
           <FloatingToolbar
+            annotationContainerRef={annotationContainerRef}
+            showMarkupTab={showMarkupTab}
             onCreateNode={onCreateNodeForType}
             onCreateAgent={onCreateAgent}
             onCreateSubscription={onCreateSubscription}

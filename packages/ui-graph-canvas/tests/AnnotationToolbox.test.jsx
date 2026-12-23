@@ -363,11 +363,9 @@ describe('AnnotationToolbox', () => {
     expect(css).toMatch(
       /\.annotation-toolbox--sheet \.annotation-toolbox-item-label \{[^}]*display:\s*inline/
     );
-    // No OTHER variant may reveal it. Asserted by removing the sheet rule and
-    // checking what is left, rather than by a per-selector negative: that way
-    // a caption reintroduced under some future variant name still fails here.
+    // The labelled bar and sheet are the only variants that reveal captions.
     const withoutSheetRule = css.replace(
-      /\.annotation-toolbox--sheet \.annotation-toolbox-item-label \{[^}]*\}/g,
+      /\.annotation-toolbox--(?:sheet|bar) \.annotation-toolbox-item-label \{[^}]*\}/g,
       ''
     );
     expect(withoutSheetRule).not.toMatch(
@@ -473,6 +471,9 @@ describe('AnnotationToolbox', () => {
     render(<AnnotationToolbox onCreate={vi.fn()} compact />);
     expect(screen.getByTestId('annotation-toolbox').className).toContain(
       'annotation-toolbox--compact'
+    );
+    expect(readStylesheet()).toMatch(
+      /\.annotation-toolbox--compact \.annotation-toolbox-item--draggable \{[^}]*touch-action:\s*pan-x/
     );
   });
 
@@ -604,10 +605,17 @@ describe('AnnotationToolbox', () => {
       expect(screen.getByRole('button', { name: /^note$/i })).toHaveAttribute('draggable', 'false');
     });
 
-    it('creates via onDragCreate at the release point once a coarse-pointer drag clears the threshold', () => {
+    it.each([false, true])('creates via a coarse-pointer drag (compact=%s)', (compact) => {
       const onCreate = vi.fn();
       const onDragCreate = vi.fn();
-      render(<AnnotationToolbox onCreate={onCreate} onDragCreate={onDragCreate} touch />);
+      render(
+        <AnnotationToolbox
+          onCreate={onCreate}
+          onDragCreate={onDragCreate}
+          touch
+          compact={compact}
+        />
+      );
       fireEvent.click(screen.getByRole('button', { name: /add annotation/i }));
 
       const note = screen.getByRole('button', { name: /^note$/i });
@@ -628,6 +636,23 @@ describe('AnnotationToolbox', () => {
       expect(onCreate).not.toHaveBeenCalled();
       expect(document.querySelector('.annotation-toolbox-drag-ghost')).toBeNull();
     });
+
+    it.each([/^note$/i, /^rectangle$/i, /^icon: check$/i])(
+      'leaves compact horizontal swipes on %s to the scroller',
+      (name) => {
+        const onDragCreate = vi.fn();
+        render(<AnnotationToolbox onCreate={vi.fn()} onDragCreate={onDragCreate} touch compact />);
+        fireEvent.click(screen.getByRole('button', { name: /add annotation/i }));
+        dispatch(
+          screen.getByRole('button', { name }),
+          pointerEvent('pointerdown', { clientX: 100, clientY: 100 })
+        );
+        dispatch(window, pointerEvent('pointermove', { clientX: 140, clientY: 102 }));
+        expect(document.querySelector('.annotation-toolbox-drag-ghost')).toBeNull();
+        dispatch(window, pointerEvent('pointerup', { clientX: 150, clientY: 103 }));
+        expect(onDragCreate).not.toHaveBeenCalled();
+      }
+    );
 
     it("passes the shape option through onDragCreate for the slot's current shape variant", () => {
       const onDragCreate = vi.fn();
@@ -1476,5 +1501,48 @@ describe('AnnotationToolbox pen options fold-out', () => {
     render(<AnnotationToolbox />);
     open();
     expect(screen.getByRole('button', { name: /^freehand$/i })).toBeTruthy();
+  });
+});
+
+describe('bar and tab variants', () => {
+  it('keeps the same ordered tools and allows the bar to be hidden', () => {
+    const bar = render(<AnnotationToolbox variant="bar" onCreate={vi.fn()} />);
+    const names = () =>
+      [...document.querySelectorAll('.annotation-toolbox-item')].map((el) =>
+        el.getAttribute('aria-label')
+      );
+    const barNames = names();
+    expect(barNames.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /collapse annotation toolbox/i }));
+    expect(names()).toHaveLength(0);
+    bar.unmount();
+    render(<AnnotationToolbox variant="sheet" onCreate={vi.fn()} />);
+    expect(names()).toEqual(barNames);
+  });
+
+  it('exposes drawing colour and width above the bar with a pressed state', () => {
+    const onFreehandOptionsChange = vi.fn();
+    render(
+      <AnnotationToolbox
+        variant="bar"
+        activeKind="freehand"
+        onCreate={vi.fn()}
+        onFreehandOptionsChange={onFreehandOptionsChange}
+      />
+    );
+    const options = document.querySelector('.annotation-toolbox-stroke-options');
+    const choices = within(options).getAllByRole('button');
+    expect(choices.filter((choice) => choice.getAttribute('aria-pressed') === 'true')).toHaveLength(
+      2
+    );
+    fireEvent.click(choices[1]);
+    expect(choices[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(onFreehandOptionsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ color: choices[1].getAttribute('aria-label') })
+    );
+    expect(screen.getByRole('button', { name: /^freehand$/i })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
   });
 });

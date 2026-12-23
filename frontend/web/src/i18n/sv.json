@@ -409,7 +409,21 @@
   "toolbar": {
     "heading": "Lägg till i grafen",
     "group": "Grupp",
-    "webhook": "Webhook"
+    "webhook": "Webhook",
+    "nodes": "Noder",
+    "markup": "Markera",
+    "fold": "Visa endast former",
+    "expand": "Visa typnamn"
+  },
+  "empty_canvas": {
+    "find_create": "Hitta eller skapa…",
+    "no_sessions": "Inga delade sessioner tillgängliga",
+    "title": "Vad arbetar du med?",
+    "ask": "Fråga assistenten",
+    "sessions": "Bläddra bland sessioner",
+    "templates": "Börja med en mall",
+    "no_templates": "Inga mallar tillgängliga",
+    "error": "Kunde inte slutföra åtgärden. Försök igen."
   },
   "continue_panel": {
     "title": "Fortsätt där du slutade",

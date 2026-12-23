@@ -94,3 +94,5 @@ export {
   nodeShapeTextBox,
   relativeLuminance,
 } from './utils/nodeShapes';
+
+export { NODE_TYPE_GLYPHS, nodeTypeGlyph } from './utils/nodeTypeGlyphs';

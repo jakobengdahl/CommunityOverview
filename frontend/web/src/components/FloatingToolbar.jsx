@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { NODE_TYPE_GLYPHS, nodeTypeGlyph } from '@community-graph/ui-graph-canvas';
 import {
   PersonFill,
   RocketTakeoffFill,
@@ -81,7 +82,12 @@ import {
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import { useViewportMode } from '../hooks/useViewportMode';
-import { getToolbarItemKeys, getToolbarOrder, runToolbarItem } from '../commands/appCommands';
+import {
+  getToolbarItemKeys,
+  getToolbarOrder,
+  getTypeLabel,
+  runToolbarItem,
+} from '../commands/appCommands';
 import './FloatingToolbar.css';
 
 // Registry of available icons, keyed by Bootstrap Icon name.
@@ -270,9 +276,14 @@ function FloatingToolbar({
   onCreateGroup,
   onCreateActiveKnowledgeCollection,
   variant = 'floating',
+  annotationContainerRef,
+  showMarkupTab = false,
 }) {
   const { t, language } = useI18n();
   const { isCoarsePointer } = useViewportMode();
+  const [collapsed, setCollapsed] = useState(false);
+  const [tab, setTab] = useState('nodes');
+  const [dragging, setDragging] = useState(null);
   const [hoveredType, setHoveredType] = useState(null);
   const [tooltipPos, setTooltipPos] = useState(null);
   const buttonRefs = useRef({});
@@ -295,6 +306,7 @@ function FloatingToolbar({
       event.preventDefault();
       return;
     }
+    setDragging(nodeType);
     event.dataTransfer.setData('application/reactflow-nodetype', nodeType);
     event.dataTransfer.effectAllowed = 'move';
   };
@@ -334,48 +346,103 @@ function FloatingToolbar({
         aria-label={t('toolbar.heading')}
       >
         {variant !== 'sheet' && (
-          <div className="floating-toolbar-heading" aria-hidden="true">
-            {t('toolbar.heading')}
+          <div className="floating-toolbar-header">
+            {showMarkupTab ? (
+              <div
+                role="tablist"
+                aria-label={t('toolbar.heading')}
+                className="floating-toolbar-tabs"
+              >
+                <button role="tab" aria-selected={tab === 'nodes'} onClick={() => setTab('nodes')}>
+                  {t('toolbar.nodes')}
+                </button>
+                <button
+                  role="tab"
+                  aria-selected={tab === 'markup'}
+                  onClick={() => setTab('markup')}
+                >
+                  {t('toolbar.markup')}
+                </button>
+              </div>
+            ) : (
+              <span className="floating-toolbar-heading">{t('toolbar.heading')}</span>
+            )}
+            <button
+              type="button"
+              className="floating-toolbar-fold"
+              aria-label={t(collapsed ? 'toolbar.expand' : 'toolbar.fold')}
+              aria-pressed={collapsed}
+              onClick={() => setCollapsed(!collapsed)}
+            >
+              {collapsed ? '›' : '‹'}
+            </button>
           </div>
         )}
-        {toolbarOrder.map((nodeType, index) => {
-          if (nodeType === null) {
-            return <div key={`sep-${index}`} className="floating-toolbar-separator" />;
-          }
+        <div
+          className={`floating-toolbar-list${collapsed ? ' floating-toolbar-list--collapsed' : ''}`}
+          hidden={showMarkupTab && tab !== 'nodes'}
+          style={{ '--toolbar-columns': Object.keys(schema?.node_types || {}).length > 12 ? 2 : 1 }}
+        >
+          {toolbarOrder.map((nodeType) => {
+            if (nodeType === null) {
+              return null;
+            }
 
-          const Icon = resolveIcon(nodeType, schema);
-          const color = resolveColor(nodeType, schema);
-          // HTML5 dataTransfer drag never fires on a touch pointer, so a coarse
-          // pointer only ever gets the tap path below — draggable stays true for
-          // desktop's unchanged drag-to-canvas path (App.jsx's onDropCreateNode).
-          const isDraggable = nodeType !== 'SavedView' && !isCoarsePointer;
-          const label = getTooltipLabel(nodeType);
+            const glyph = nodeTypeGlyph(nodeType, schema?.node_types?.[nodeType]?.icon);
+            const color = resolveColor(nodeType, schema);
+            // HTML5 dataTransfer drag never fires on a touch pointer, so a coarse
+            // pointer only ever gets the tap path below — draggable stays true for
+            // desktop's unchanged drag-to-canvas path (App.jsx's onDropCreateNode).
+            const isDraggable = nodeType !== 'SavedView' && !isCoarsePointer;
+            const label = getTooltipLabel(nodeType);
+            const typeLabel = getTypeLabel(schema, nodeType, language);
+            const { labelParams } = getToolbarItemKeys(schema, nodeType, language);
 
-          return (
-            <button
-              key={nodeType}
-              ref={(el) => {
-                buttonRefs.current[nodeType] = el;
-              }}
-              className="floating-toolbar-item"
-              onClick={() => handleClick(nodeType)}
-              onMouseEnter={() => showTooltip(nodeType)}
-              onMouseLeave={hideTooltip}
-              onFocus={() => showTooltip(nodeType)}
-              onBlur={hideTooltip}
-              draggable={isDraggable}
-              onDragStart={(e) => handleDragStart(e, nodeType)}
-              aria-label={label}
-              style={{ '--toolbar-item-color': color }}
-            >
-              {Icon && <Icon size={18} />}
-              {/* Always rendered; CSS shows it whenever hover is unavailable
+            return (
+              <button
+                key={nodeType}
+                ref={(el) => {
+                  buttonRefs.current[nodeType] = el;
+                }}
+                className={`floating-toolbar-item${dragging === nodeType ? ' floating-toolbar-item--dragging' : ''}`}
+                onClick={() => handleClick(nodeType)}
+                onMouseEnter={() => showTooltip(nodeType)}
+                onMouseLeave={hideTooltip}
+                onFocus={() => showTooltip(nodeType)}
+                onBlur={hideTooltip}
+                draggable={isDraggable}
+                onDragStart={(e) => handleDragStart(e, nodeType)}
+                onDragEnd={() => setDragging(null)}
+                aria-label={label}
+                style={{ '--toolbar-item-color': color }}
+              >
+                <svg
+                  className="floating-toolbar-glyph"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  data-glyph={glyph}
+                >
+                  <path d={NODE_TYPE_GLYPHS[glyph]} />
+                </svg>
+                {/* Always rendered; CSS shows it whenever hover is unavailable
                   (@media (hover: none) or .app.is-touch) instead of relying on
                   the hover-only portal tooltip below. */}
-              <span className="floating-toolbar-item-label">{label}</span>
-            </button>
-          );
-        })}
+                <span className="floating-toolbar-item-label">
+                  {schema?.node_types?.[nodeType]?.labels?.[language] || labelParams
+                    ? typeLabel
+                    : label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {showMarkupTab && (
+          <div
+            ref={annotationContainerRef}
+            className="floating-toolbar-markup"
+            hidden={tab !== 'markup'}
+          />
+        )}
       </div>
       {hoveredType &&
         tooltipPos &&

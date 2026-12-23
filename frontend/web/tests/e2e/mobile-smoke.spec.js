@@ -211,6 +211,19 @@ test.describe('mobile shell', () => {
     ).toEqual([]);
   });
 
+  test('annotation tools open in the mobile sheet and close without covering the canvas', async ({
+    page,
+  }) => {
+    await openApp(page);
+    await expect(page.getByTestId('annotation-toolbox')).toHaveCount(0);
+    await closeChatSheet(page);
+    await page.locator('.mobile-shell-bottomnav-item[aria-label="Annotate"]').tap();
+    const sheet = page.getByTestId('mobile-annotate-sheet-container');
+    await expect(sheet.getByTestId('annotation-toolbox')).toBeVisible();
+    await page.locator('.bottom-sheet-close').tap();
+    await expect(page.getByTestId('annotation-toolbox')).toHaveCount(0);
+  });
+
   test('the Menu nav item opens the session drawer', async ({ page }) => {
     await openApp(page);
 

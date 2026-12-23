@@ -502,11 +502,8 @@
   }
 }
 
-/* Compact/mobile: bigger touch targets, full-width sheet-like strip rather
-   than a floating pill, matching the app's other bottom-anchored touch
-   controls (mobile_nav bottom bar, BottomSheet). No new shared surface
-   architecture is introduced - this is plain responsive CSS on the same
-   component. */
+/* Keep the fallback strip below the compact controls and let its tools scroll
+   horizontally when they do not fit beside the toggle. */
 .annotation-toolbox--compact {
   left: 8px;
   right: 8px;
@@ -514,17 +511,21 @@
   bottom: calc(8px + env(safe-area-inset-bottom));
   transform: none;
   max-width: none;
+  flex-direction: row;
 }
 
 .annotation-toolbox--compact .annotation-toolbox-toggle {
-  width: 100%;
+  flex: none;
   justify-content: center;
   padding: 10px 14px;
 }
 
 .annotation-toolbox--compact .annotation-toolbox-items {
-  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-start;
   box-sizing: border-box;
+  padding: 5px;
 }
 
 /* Compact is width-only: bigger cells for a narrow window, but no captions —
@@ -533,6 +534,11 @@
 .annotation-toolbox--compact .annotation-toolbox-item {
   min-width: 48px;
   height: 48px;
+}
+
+/* Horizontal swipes on the fallback strip belong to its scroller. */
+.annotation-toolbox--compact .annotation-toolbox-item--draggable {
+  touch-action: pan-x;
 }
 
 /* The host's coarse-pointer signal. Captions the items the same way the
@@ -597,4 +603,52 @@
 
 .annotation-toolbox--sheet .annotation-toolbox-slot {
   width: 100%;
+}
+
+.annotation-toolbox--bar .annotation-toolbox-item {
+  width: auto;
+  min-width: 62px;
+  height: 64px;
+  flex-direction: column;
+  gap: 5px;
+}
+.annotation-toolbox--compact.annotation-toolbox--bar .annotation-toolbox-item {
+  height: 48px;
+}
+.annotation-toolbox--bar .annotation-toolbox-item-label {
+  display: inline;
+}
+.annotation-toolbox--bar .annotation-toolbox-item[aria-pressed='true']::after,
+.annotation-toolbox--sheet .annotation-toolbox-item[aria-pressed='true']::after {
+  content: '✓';
+  position: absolute;
+  top: 0;
+  right: 2px;
+  font-weight: bold;
+}
+.annotation-toolbox-item {
+  position: relative;
+}
+
+.annotation-toolbox--bar .annotation-toolbox-slot {
+  width: auto;
+  flex: none;
+}
+.annotation-toolbox-stroke-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  border-radius: 14px;
+  background: var(--co-surface-floating, #123230);
+}
+.annotation-toolbox-stroke-options [aria-pressed='true'] {
+  outline: 2px solid var(--co-text-strong, #ecf7f1);
+  outline-offset: 2px;
+}
+
+.annotation-toolbox-stroke-options .freehand-options-choice {
+  min-width: 44px;
+  min-height: 44px;
 }

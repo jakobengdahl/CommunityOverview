@@ -409,7 +409,21 @@
   "toolbar": {
     "heading": "Add to graph",
     "group": "Group",
-    "webhook": "Webhook"
+    "webhook": "Webhook",
+    "nodes": "Nodes",
+    "markup": "Mark up",
+    "fold": "Show shapes only",
+    "expand": "Show type names"
+  },
+  "empty_canvas": {
+    "find_create": "Find or create…",
+    "no_sessions": "No shared sessions available",
+    "title": "What are you working with?",
+    "ask": "Ask the assistant",
+    "sessions": "Browse sessions",
+    "templates": "Start from a template",
+    "no_templates": "No templates available",
+    "error": "Could not complete the request. Try again."
   },
   "continue_panel": {
     "title": "Continue where you left off",

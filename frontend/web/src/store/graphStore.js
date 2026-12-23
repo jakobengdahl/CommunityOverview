@@ -396,6 +396,7 @@ const useGraphStore = create((set, get) => ({
   // needs that admin action (null until known).
   authActive: null,
   adminCapability: false,
+  canWrite: null,
   signInUrl: null,
   exportRequiresAdmin: null,
 
@@ -752,10 +753,19 @@ const useGraphStore = create((set, get) => ({
 
   setLlmAvailable: (available) => set({ llmAvailable: available }),
 
-  setAccessCapabilities: ({ auth_active, admin, sign_in_url, export_requires_admin } = {}) =>
+  setCanWrite: (canWrite) => set({ canWrite }),
+
+  setAccessCapabilities: ({
+    auth_active,
+    admin,
+    can_write,
+    sign_in_url,
+    export_requires_admin,
+  } = {}) =>
     set({
       authActive: typeof auth_active === 'boolean' ? auth_active : null,
       adminCapability: admin === true,
+      canWrite: can_write === true,
       signInUrl: typeof sign_in_url === 'string' && sign_in_url ? sign_in_url : null,
       exportRequiresAdmin:
         typeof export_requires_admin === 'boolean' ? export_requires_admin : null,
