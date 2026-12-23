@@ -311,6 +311,21 @@ def test_rate_limit_skips_initial_slot_but_not_retry(tmp_path):
         slots.close()
 
 
+def test_a_ledger_from_before_held_admissions_still_admits(tmp_path):
+    path = tmp_path / "slots.db"
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE schedule_rate (function_id TEXT, admitted_at REAL)")
+    db.commit()
+    db.close()
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    slots = ScheduleSlots(path)
+    try:
+        slot = slots.enqueue("example", now)
+        assert slots.claim_next("worker", now=now, lease_seconds=60).id == slot.id
+    finally:
+        slots.close()
+
+
 def test_enqueue_lock_failure_rolls_back(tmp_path):
     path = tmp_path / "slots.db"
     slots = ScheduleSlots(path)

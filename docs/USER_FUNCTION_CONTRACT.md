@@ -652,17 +652,21 @@ manifest can set or avoid them, and their state survives a restart.
   cooldown (300 seconds by default). Webhook invocations are then `rejected`
   with `circuit_open`. Queued graph-change deliveries stay queued, using no
   attempt. Afterwards they run after newer deliveries, as the rate budget those
-  leave allows, so they can arrive out of order. Schedule slots stay queued too,
-  but as after downtime only the latest due slot then runs. After the cooldown
-  runs are admitted again: a success closes the circuit, and one more failure
-  opens it for another cooldown. `rejected` and `cancelled` runs do not count,
-  and neither do manual runs, which an open circuit does not hold. An administrator can reset the circuit.
+  leave allows, so they can arrive out of order. While they use up that budget,
+  newer graph changes join them and a due schedule slot waits, so a later slot
+  can supersede it. Schedule slots stay queued too, but as after downtime only
+  the latest due slot then runs. After the cooldown runs are admitted again: a
+  success closes the circuit, and one more failure opens it for another
+  cooldown. `rejected` and `cancelled` runs do not count, and neither do manual
+  runs, which an open circuit does not hold. An administrator can reset the
+  circuit.
 
 An administrator here is a caller the authorization hook allows to administer
-every graph the function is bound to, or the instance's own graph when it is
-bound to none. An operator with access to the host can also disable a function
-and reset its circuit there. The host keeps the latest 50 control actions of each
-kind per function with their actor, reason and time.
+every graph the function is bound to, including the graph of its webhook token,
+or the instance's own graph when it is bound to none. An operator with access to
+the host can also disable a function and reset its circuit there. The host keeps
+the latest 50 control actions of each kind per function with their actor, reason
+and time.
 
 ## 12. Compatibility
 

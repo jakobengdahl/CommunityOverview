@@ -316,15 +316,17 @@ def test_controls_require_admin_on_every_bound_graph(host):
     service, _ = host
     service.webhook_graph_bindings = {"example": "graph-a"}
     service.schedule_graph_bindings = {"example": "graph-b"}
+    service.webhook_token_store = Mock(get=lambda _: {"graph_id": "graph-c"})
     hook = service.graph_service.authorization_hook
     hook.evaluate.side_effect = lambda context: GraphAuthorizationDecision(
         allowed=context.graph_id in granted
     )
     admin = client(service, "admin")
     for granted, status in (
-        ({"graph-a"}, 403),
-        ({"graph-b"}, 403),
-        ({"graph-a", "graph-b"}, 200),
+        ({"graph-b", "graph-c"}, 403),
+        ({"graph-a", "graph-c"}, 403),
+        ({"graph-a", "graph-b"}, 403),
+        ({"graph-a", "graph-b", "graph-c"}, 200),
     ):
         assert admin.get("/functions/example/controls").status_code == status
         assert (
@@ -470,17 +472,17 @@ def test_released_graph_changes_wait_for_budget_and_yield_to_new_work(tmp_path):
         # Newer work of any function goes before the released backlog.
         other = slots.enqueue("b", now + timedelta(seconds=2)).id
         assert [claim(2), claim(3), claim(4), claim(5)] == [other, *old[:2], None]
-        # The backlog used the budget, so new deliveries wait for it.
-        new = [add("new-0"), slots.enqueue("a", now + timedelta(seconds=6)).id]
+        # The backlog used the budget, so new deliveries wait: the slot goes
+        # first, and a graph change queues behind what was held before it.
+        late, slot = add("late"), slots.enqueue("a", now + timedelta(seconds=6)).id
         assert claim(6) is None
-        assert {claim(64), claim(65)} == set(new)
-        # Over budget by itself, the function is limited as usual.
-        dropped = add("new-1")
-        assert claim(66) is None
-        assert claim(125) == old[2]
-        assert claim(126) is None
+        assert claim(64) == slot
+        # Over budget with new work alone, only new deliveries are skipped.
+        new = [add("new-0"), add("new-1")]
+        assert [claim(65), claim(66)] == [new[0], None]
+        assert [claim(125), claim(126), claim(127)] == [old[2], late, None]
         states = dict(slots._store._conn.execute("SELECT id, state FROM schedule_jobs"))
-        assert states[dropped] == ExecutionState.CANCELLED.value
+        assert states[new[1]] == ExecutionState.CANCELLED.value
     finally:
         slots.close()
 

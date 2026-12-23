@@ -57,7 +57,7 @@ GRAPH_DELIVERY_RETENTION_SECONDS = 30 * 86400
 GRAPH_PURGE_INTERVAL = 3600
 
 
-# Marks a first attempt that came due while its circuit was open.
+# Marks a first attempt delayed by an open circuit or by the backlog it left.
 _HELD = "held by an open circuit"
 
 
@@ -460,15 +460,19 @@ class ScheduleSlots:
                 )
                 # A hold builds a backlog. What it held back later runs last and
                 # waits for rate budget, as a retry does, instead of being skipped.
+                # A new delivery finding the budget used up by that backlog joins
+                # it: admitted later as new, it would push others over the limit.
                 conn.execute(
                     """
                     UPDATE schedule_jobs SET last_error = ?
                     WHERE kind = ? AND state = ? AND attempts = 0 AND run_at <= ?
                       AND idempotency_key GLOB 'function-graph:*'
-                      -- the row's (function id, trigger) pair as compact JSON
-                      AND json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
-                                     THEN 'graph_change' ELSE 'schedule' END)
-                          IN (SELECT value FROM json_each(?))
+                      AND (json_array(agent_id, 'graph_change')
+                               IN (SELECT value FROM json_each(?))
+                           OR (SELECT COUNT(*) >= ? AND SUM(r.held = 0) < ?
+                               FROM schedule_rate AS r
+                               WHERE r.function_id = schedule_jobs.agent_id
+                                 AND r.admitted_at > ?))
                 """,
                     (
                         _HELD,
@@ -476,6 +480,9 @@ class ScheduleSlots:
                         ExecutionState.PENDING.value,
                         ts,
                         held_pairs,
+                        self.rate_limit,
+                        self.rate_limit,
+                        ts - 60,
                     ),
                 )
                 # A new delivery is picked over budget only to be skipped, and only

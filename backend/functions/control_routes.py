@@ -34,6 +34,11 @@ def register_control_routes(router, service):
             )
             if function_id in bindings
         }
+        # A webhook runs on its token's graph, also after the setting changed.
+        tokens = getattr(service, "webhook_token_store", None)
+        token = tokens.get(function_id) if tokens is not None else None
+        if token:
+            bound.add(token["graph_id"])
         if not bound:
             # An empty graph id falls back to the scope headers, which would
             # let the caller choose the graph the decision is about.
