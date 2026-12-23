@@ -22,9 +22,7 @@ MAX_LIMIT = 200
 MAX_GROUP_NODES = 10
 
 
-def _ref(node, node_id):
-    if node is None:
-        return {"id": node_id, "name": None, "type": None}
+def _ref(node):
     return {"id": node.id, "name": bounded(node.name), "type": bounded(node.type_str)}
 
 
@@ -32,7 +30,7 @@ def _edge_item(edge, source, target, **extra):
     return {
         "edge_id": edge.id,
         "relationship_type": bounded(edge.type_str),
-        "nodes": [_ref(source, edge.source), _ref(target, edge.target)],
+        "nodes": [_ref(source), _ref(target)],
         **extra,
     }
 
@@ -56,7 +54,7 @@ def _duplicate_items(nodes):
     }
     return [
         {
-            "nodes": [_ref(n, n.id) for n in members[:MAX_GROUP_NODES]],
+            "nodes": [_ref(n) for n in members[:MAX_GROUP_NODES]],
             "node_count": len(members),
         }
         for members in distinct.values()
@@ -66,11 +64,11 @@ def _duplicate_items(nodes):
 def find_warnings(storage, schema, graph_access):
     """Every check's items, by check code."""
     with getattr(storage, "write_lock", nullcontext()):
-        all_nodes = {n.id: n for n in storage.get_all_nodes()}
+        all_nodes = storage.get_all_nodes()
         edges = [e for e in storage.get_all_edges() if not e.archived]
     nodes = {
-        node_id: n
-        for node_id, n in all_nodes.items()
+        n.id: n
+        for n in all_nodes
         if not n.archived and access.is_node_visible(n, graph_access)
     }
     node_types = schema.get("node_types", {})
@@ -84,12 +82,6 @@ def find_warnings(storage, schema, graph_access):
     for edge in edges:
         source, target = nodes.get(edge.source), nodes.get(edge.target)
         if source is None or target is None:
-            # Under a narrowed view a missing endpoint cannot be told apart
-            # from a hidden one without saying that something is hidden.
-            if not graph_access.enabled and (
-                edge.source not in all_nodes or edge.target not in all_nodes
-            ):
-                found["missing_node"].append(_edge_item(edge, source, target))
             continue
         connected.update((source.id, target.id))
         if source.type_str in system or target.type_str in system:
@@ -104,7 +96,7 @@ def find_warnings(storage, schema, graph_access):
     content = [n for n in nodes.values() if n.type_str not in system]
     found["duplicate_name"] = _duplicate_items(content)
     for node in content:
-        item = {"nodes": [_ref(node, node.id)]}
+        item = {"nodes": [_ref(node)]}
         if node.type_str not in node_types:
             found["unknown_node_type"].append(item)
         if not (node.description or "").strip():
@@ -116,7 +108,7 @@ def find_warnings(storage, schema, graph_access):
 
 def _order(item):
     first = item["nodes"][0]
-    return (first["name"] or "").casefold(), first["id"], item.get("edge_id", "")
+    return first["name"].casefold(), first["id"], item.get("edge_id", "")
 
 
 def list_content_warnings(storage, hook, schema, limit=DEFAULT_LIMIT):

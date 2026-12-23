@@ -258,7 +258,6 @@ DEFAULT_RELATIONSHIP_RULES: RelationshipRulesMode = "warn"
 # breaks the schema, "review" only looks unfinished.
 CONTENT_CHECKS = {
     "relationship_rule": "fix",
-    "missing_node": "fix",
     "unknown_node_type": "fix",
     "unknown_relationship_type": "fix",
     "duplicate_name": "review",

@@ -1510,8 +1510,7 @@ reader use or a quick text scan.
 
 The **Warnings** tab checks the graph's content against the metamodel each time you open
 it, within what you are allowed to see. **Should be fixed** lists connections between types
-the metamodel does not allow, connections to a node that no longer exists, and nodes and
-connections whose type is not in the metamodel. **Worth a look** lists nodes of the same type
+the metamodel does not allow, and nodes and connections whose type is not in the metamodel. **Worth a look** lists nodes of the same type
 that share a name or alias, nodes without a description and nodes without connections; these
 can be intentional. A deployment can switch single checks off.
 

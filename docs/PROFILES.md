@@ -261,7 +261,6 @@ changes nothing.
 | Check | Level | Lists |
 |---|---|---|
 | `relationship_rule` | `fix` | Edges outside `source_types`/`target_types` |
-| `missing_node` | `fix` | Edges to a node that is not in the graph. Left out for a caller whose access is limited to some graphs |
 | `unknown_node_type` | `fix` | Nodes whose type is not in the schema |
 | `unknown_relationship_type` | `fix` | Edges whose type is not in the schema |
 | `duplicate_name` | `review` | Nodes of one type that share a name or alias, ignoring case and spacing |

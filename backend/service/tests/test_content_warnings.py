@@ -73,11 +73,10 @@ def service(empty_storage, hook):
             Edge(id="made-up", source="hub", target="law", type="MADE_UP"),
             Edge(id="system", source="agent", target="hub", type="MADE_UP"),
             Edge(id="far", source="remote", target="remote-only", type="IMPLEMENTS"),
-            Edge(id="dangling", source="hub", target="odd", type="RELATES_TO"),
+            Edge(id="past", source="old", target="hub", type="MADE_UP"),
         ],
     )
     empty_storage.nodes["odd"].type = "Gadget"
-    empty_storage.edges["dangling"].target = "gone"
     return GraphService(empty_storage, authorization_hook=hook)
 
 
@@ -97,7 +96,6 @@ def test_each_check_lists_exactly_what_deviates(service):
     result = service.list_content_warnings()
     assert _found(result) == {
         "relationship_rule": ["misfit", "far"],
-        "missing_node": ["dangling"],
         "unknown_node_type": [["odd"]],
         "unknown_relationship_type": ["made-up"],
         "duplicate_name": [["twin", "alias"]],
@@ -105,7 +103,7 @@ def test_each_check_lists_exactly_what_deviates(service):
         "no_connections": [["alone"]],
     }
     assert {c["code"]: c["level"] for c in result["checks"]} == CONTENT_CHECKS
-    assert result["warning_count"] == 9
+    assert result["warning_count"] == 8
 
 
 def test_a_narrowed_caller_learns_nothing_about_hidden_content(service, hook):
@@ -113,7 +111,6 @@ def test_a_narrowed_caller_learns_nothing_about_hidden_content(service, hook):
     hook.narrow = True
     found = _found(service.list_content_warnings())
     assert found["relationship_rule"] == ["misfit"]
-    assert found["missing_node"] == []
     assert found["missing_description"] == [["bare"]]
     assert found["no_connections"] == [["alone"], ["remote-only"]]
 

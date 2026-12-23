@@ -1905,7 +1905,7 @@ def register_mcp_tools(
         List content that breaks the graph's schema or looks unfinished.
 
         Read-only. Level "fix": relationships between types the schema does
-        not allow or to a missing node, and types not in the schema. Level
+        not allow, and node or relationship types not in the schema. Level
         "review": nodes sharing a name or alias, without a description, or
         without connections; these can be intentional.
 

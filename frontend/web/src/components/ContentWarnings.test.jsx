@@ -21,11 +21,11 @@ describe('ContentWarnings', () => {
     api.getContentWarnings.mockResolvedValue({
       warning_count: 9,
       checks: [
-        check('missing_node', 'fix', [
+        check('relationship_rule', 'fix', [
           {
             edge_id: 'e',
             relationship_type: 'PART_OF',
-            nodes: [node('a'), { id: 'gone', name: null, type: null }],
+            nodes: [node('a'), node('d')],
           },
         ]),
         check('unknown_node_type', 'fix', []),
@@ -37,7 +37,6 @@ describe('ContentWarnings', () => {
     const fix = await screen.findByRole('region', { name: 'metamodel.warnings_level_fix' });
     const review = screen.getByRole('region', { name: 'metamodel.warnings_level_review' });
     expect(within(fix).getByRole('listitem').textContent).toContain('PART_OF');
-    expect(within(fix).getByText('metamodel.warnings_missing_node')).toBeTruthy();
     expect(within(fix).queryByText(/unknown_node_type/)).toBeNull();
     expect(within(review).getByText('Name c')).toBeTruthy();
     expect(within(review).getByText(/warnings_more:3/)).toBeTruthy();

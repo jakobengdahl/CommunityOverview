@@ -5,8 +5,7 @@ import { resolveColor } from './FloatingToolbar';
 
 const LEVELS = ['fix', 'review'];
 
-function NodeRef({ node, schema, missingLabel }) {
-  if (node.type === null) return <em>{missingLabel}</em>;
+function NodeRef({ node, schema }) {
   return (
     <span>
       <span
@@ -57,7 +56,6 @@ function ContentWarnings({ schema }) {
     );
   }
 
-  const missingLabel = t('metamodel.warnings_missing_node');
   const checks = result.checks.filter((check) => check.count > 0);
   return (
     <div className="mme-table-view">
@@ -82,7 +80,7 @@ function ContentWarnings({ schema }) {
                       {item.nodes.map((node, i) => (
                         <span key={i}>
                           {i > 0 && (item.edge_id ? ` — ${item.relationship_type} → ` : ' · ')}
-                          <NodeRef node={node} schema={schema} missingLabel={missingLabel} />
+                          <NodeRef node={node} schema={schema} />
                         </span>
                       ))}
                       {item.node_count > item.nodes.length &&
