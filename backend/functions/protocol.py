@@ -38,6 +38,8 @@ CODE_PROTOCOL_ERROR = "protocol_error"
 CODE_MEMORY_EXCEEDED = "memory_exceeded"
 CODE_OUTPUT_TOO_LARGE = "output_too_large"
 CODE_TIMEOUT = "timeout"
+# Internal: a cancelled run has a status, not an error code (§11).
+CODE_CANCELLED = "cancelled"
 
 _READ_CHUNK = 64 * 1024
 _MAX_ERROR_TEXT = 1000
@@ -286,6 +288,10 @@ def run_session(
             return outcome(
                 CODE_TIMEOUT, error_message="The wall-clock limit was reached."
             )
+        cancellation = broker.context.cancellation
+        if cancellation is not None and cancellation.requested:
+            # A call already sent when the run was cancelled has no effect.
+            return outcome(CODE_CANCELLED, error_message="The run was cancelled.")
         if concurrent_pending:
             response = broker.refuse(
                 message,

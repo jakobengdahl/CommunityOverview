@@ -125,6 +125,7 @@ class WebhookPolicy:
 
 def register_webhook_routes(router, service, store, authorize, existing):
     policy = WebhookPolicy(store)
+    controls = getattr(service, "controls", None)
     service.webhook_policy = policy
     # Private state beside the credentials, outside graph data and exports.
     files_root = Path(store.path).parent / "function-run-files"
@@ -151,6 +152,7 @@ def register_webhook_routes(router, service, store, authorize, existing):
             not row
             or not policy.get(function_id, row["graph_id"])[0]
             or function_id not in service.enabled
+            or (controls is not None and controls.disabled(function_id))
         ):
             raise HTTPException(404)
         headers = request.headers.getlist("authorization")
@@ -230,8 +232,9 @@ def register_webhook_routes(router, service, store, authorize, existing):
 
 def _response(job):
     result = function_run_to_dict(job)
-    if (result.get("error") or {}).get("code") == "busy":
-        return JSONResponse(result, status_code=409)
+    code = (result.get("error") or {}).get("code")
+    if code in {"busy", "circuit_open", "disabled"}:
+        return JSONResponse(result, status_code=409 if code == "busy" else 503)
     return result
 
 

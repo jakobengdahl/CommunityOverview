@@ -396,7 +396,10 @@ class ScheduleSlots:
                 conn.rollback()
                 raise
 
-    def claim_next(self, worker_id: str, *, now: datetime, lease_seconds: float):
+    def claim_next(
+        self, worker_id: str, *, now: datetime, lease_seconds: float, held=()
+    ):
+        """Claim the next due slot, leaving ``held`` (function id, trigger) pairs pending."""
         if not isinstance(worker_id, str) or not worker_id:
             raise ValueError("Worker id is required")
         if not isinstance(now, datetime) or now.utcoffset() is None:
@@ -448,6 +451,10 @@ class ScheduleSlots:
                       AND (attempts = 0 OR (SELECT COUNT(*) FROM schedule_rate AS r
                            WHERE r.function_id = schedule_jobs.agent_id
                              AND r.admitted_at > ?) < ?)
+                      AND json_array(agent_id, CASE
+                            WHEN idempotency_key GLOB 'function-graph:*'
+                            THEN 'graph_change' ELSE 'schedule' END)
+                          NOT IN (SELECT value FROM json_each(?))
                     ORDER BY run_at, created_at LIMIT 1
                 """,
                     (
@@ -456,6 +463,9 @@ class ScheduleSlots:
                         ts,
                         ts - 60,
                         self.rate_limit,
+                        json.dumps(
+                            [json.dumps(pair, separators=(",", ":")) for pair in held]
+                        ),
                     ),
                 ).fetchone()
                 if row is None:
@@ -602,7 +612,12 @@ class ScheduleSlots:
         An exception leaves the attempt running: its outcome may be uncertain.
         """
         self._refresh_pending_retries(service, now)
-        job = self.claim_next(worker_id, now=now, lease_seconds=lease_seconds)
+        # Deliveries behind an open circuit wait; rejecting them would lose them.
+        controls = getattr(service, "controls", None)
+        held = controls.open_circuits(now.timestamp()) if controls else ()
+        job = self.claim_next(
+            worker_id, now=now, lease_seconds=lease_seconds, held=held
+        )
         if job is None:
             return None
         graph_event = job.idempotency_key.startswith("function-graph:")

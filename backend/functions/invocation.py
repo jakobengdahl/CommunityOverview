@@ -8,6 +8,7 @@ import fcntl
 import logging
 import os
 import re
+import sqlite3
 import threading
 import time
 import uuid
@@ -30,6 +31,7 @@ from backend.agents.execution import (
 from backend.functions.broker import BrokerContext, FunctionBroker, valid_grant
 from backend.functions.runner import (
     HardenedSubprocessRunner,
+    RunCancellation,
     RunSpec,
     RunnerUnavailable,
     run_function,
@@ -149,6 +151,7 @@ class Admission:
     manifest: dict = None
     package: dict = None
     probe: object = None
+    cancellation: object = None
 
 
 def _valid_input(manifest, input):
@@ -357,6 +360,7 @@ class FunctionInvocationService:
         isolation_minimum="degraded",
         chain_depth_limit=3,
         host_tools=None,
+        controls=None,
     ):
         if type(chain_depth_limit) is not int or chain_depth_limit < 0:
             raise ValueError("Invalid chain depth limit")
@@ -388,6 +392,68 @@ class FunctionInvocationService:
         self.host_tools = host_tools
         # Functions held by an unclaimed webhook upload, by function id.
         self._reserved = {}
+        # backend.functions.controls.FunctionControls, or None for no controls.
+        self.controls = controls
+        # Runs this process has claimed and not finished: run id to
+        # (function id, RunCancellation).
+        self._active = {}
+
+    def _disabled(self, function_id):
+        return self.controls is not None and self.controls.disabled(function_id)
+
+    def set_disabled(self, function_id, disabled, *, reason="", actor_id=None):
+        """Flip the kill switch; disabling also stops the function's runs here."""
+        # Under the admission lock every claimed run is either in _active
+        # already or will see the switch when it is admitted.
+        with _admission(self.root):
+            self.controls.set_disabled(
+                function_id, disabled, reason=reason, actor_id=actor_id
+            )
+            active = [
+                run_id
+                for run_id, (owner, _) in self._active.items()
+                if disabled and owner == function_id
+            ]
+        for run_id in active:
+            self.cancel(function_id, run_id, reason=reason, actor_id=actor_id)
+
+    def function_run(self, function_id, run_id):
+        job = self.store.get(run_id)
+        if (
+            job is None
+            or job.kind != ExecutionKind.FUNCTION
+            or job.agent_id != function_id
+        ):
+            return None
+        return job
+
+    def cancel(self, function_id, run_id, *, reason="", actor_id=None):
+        """Ask a run to stop; False when it is not running in this process."""
+        owner, cancellation = self._active.get(run_id, (None, None))
+        if cancellation is None or owner != function_id:
+            return False
+        cancellation.request()
+        if self.controls is not None:
+            self.controls.record_cancel(
+                function_id, run_id, reason=reason, actor_id=actor_id
+            )
+        return True
+
+    @staticmethod
+    def started_by(job, binding):
+        """Whether the run's recorded actor and scope are the caller's."""
+        attribution = job.payload.get("attribution") or {}
+        actor = attribution.get("actor") or {}
+        scope = attribution.get("scope") or {}
+        return (
+            bool(binding.get("actor_id"))
+            and actor.get("actor_id") == binding["actor_id"]
+            and actor.get("actor_type") == binding.get("actor_type")
+            and all(
+                scope.get(key) == binding.get(key)
+                for key in ("workspace_id", "workspace_kind", "graph_id")
+            )
+        )
 
     def _in_progress(self, function_id, idempotency_key, reservation=None):
         # Another delivery of this key holds the function and will record the
@@ -452,19 +518,8 @@ class FunctionInvocationService:
         # attribution or content left; current graph access gates their replay.
         if not binding.get("actor_id"):
             raise PermissionError("Access denied")
-        if existing.redacted_at is None:
-            attribution = existing.payload.get("attribution") or {}
-            actor = attribution.get("actor") or {}
-            scope = attribution.get("scope") or {}
-            if (
-                actor.get("actor_id") != binding["actor_id"]
-                or actor.get("actor_type") != binding["actor_type"]
-                or any(
-                    scope.get(key) != binding[key]
-                    for key in ("workspace_id", "workspace_kind", "graph_id")
-                )
-            ):
-                raise PermissionError("Run belongs to another actor")
+        if existing.redacted_at is None and not self.started_by(existing, binding):
+            raise PermissionError("Run belongs to another actor")
         with use_request_authorization(**binding):
             decision = evaluate_graph_access(
                 self.graph_service.authorization_hook,
@@ -584,6 +639,8 @@ class FunctionInvocationService:
         try:
             if function_id not in self.enabled:
                 return "not_enabled", manifest, package
+            if self._disabled(function_id):
+                return "disabled", manifest, package
             manifest, package = load_manifest(self.root, function_id)
             if not set(manifest["grants"]).issubset(self.enabled[function_id]):
                 return "not_enabled", manifest, package
@@ -614,6 +671,11 @@ class FunctionInvocationService:
                         )
                     ):
                         return "access_denied", manifest, package
+            if (
+                self.controls is not None
+                and (function_id, trigger) in self.controls.open_circuits()
+            ):
+                return "circuit_open", manifest, package
             if input is not _UNCHECKED and not _valid_input(manifest, input):
                 return "invalid_input", manifest, package
         except Exception:  # Fail closed, including unresolvable schema references.
@@ -809,8 +871,18 @@ class FunctionInvocationService:
                 return self._replay(stored, binding, write_target, session_id)
             if code:
                 return self.reject(Admission(job, started), code)
+            cancellation = RunCancellation()
+            self._active[job.id] = (function_id, cancellation)
         return Admission(
-            job, started, binding, trigger, idempotency_key, manifest, package, probe
+            job,
+            started,
+            binding,
+            trigger,
+            idempotency_key,
+            manifest,
+            package,
+            probe,
+            cancellation,
         )
 
     def reject(self, admission, code):
@@ -830,8 +902,18 @@ class FunctionInvocationService:
         try:
             return self._execute(admission, input, run_files, entity)
         finally:
+            self._active.pop(admission.job.id, None)
             if run_files is not None:
                 run_files.close()
+
+    def _record_outcome(self, function_id, trigger, succeeded):
+        if self.controls is None:
+            return
+        try:
+            self.controls.record_outcome(function_id, trigger, succeeded)
+        except sqlite3.Error:
+            # The run is over; its own record must still be written.
+            logger.exception("Cannot count the outcome of function %s", function_id)
 
     def _execute(self, admission, input, run_files, entity):
         job, started, binding, trigger = (
@@ -861,6 +943,7 @@ class FunctionInvocationService:
                 binding,
                 lambda grant: (
                     function_id in self.enabled
+                    and not self._disabled(function_id)
                     and grant in self.enabled[function_id]
                     and (
                         trigger != "webhook"
@@ -884,6 +967,7 @@ class FunctionInvocationService:
                 session_id=job.payload.get("session_id"),
                 chain_depth=job.payload["chain_depth"],
                 isolation_level=probe.level,
+                cancellation=admission.cancellation,
             )
             envelope = {
                 "schema_version": "1.0",
@@ -923,7 +1007,7 @@ class FunctionInvocationService:
                 except ValidationError:
                     outcome.status, outcome.code = "failed", "invalid_output"
                     outcome.output = None
-            if outcome.status not in {"succeeded", "failed", "timed_out"}:
+            if outcome.status not in {"succeeded", "failed", "timed_out", "cancelled"}:
                 outcome.status, outcome.code = "failed", "runner_lost"
             if outcome.code is not None and outcome.code not in _FAILURE_CODES:
                 outcome.status, outcome.code = "failed", "runner_lost"
@@ -952,6 +1036,10 @@ class FunctionInvocationService:
                 "error": {"code": "runner_lost", "message": "Function runner failed."},
             }
         result["duration_ms"] = int((time.monotonic() - started) * 1000)
+        if result["status"] == "cancelled":
+            self.store.cancel(job.id, result=result)
+            return self.store.get(job.id)
+        self._record_outcome(function_id, trigger, result["status"] == "succeeded")
         if result["status"] == "succeeded":
             return self.store.complete(job.id, result=result)
         # fail has no result argument; keep the structured failure after the

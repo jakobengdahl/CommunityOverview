@@ -223,7 +223,8 @@ and each grant it declares, explicitly in instance configuration. A function
 that is not enabled, or that declares a grant the operator has not enabled, is
 listed with its validation state and every invocation of it is `rejected`
 (§11). Enabling a function is an operator action; a function cannot enable
-itself or another function.
+itself or another function. An operator can also disable an enabled function at
+run time (§11.1).
 
 ## 5. Invocation
 
@@ -580,13 +581,15 @@ Status meanings:
   function or one of its declared grants is not enabled, the invoking actor
   lacks the required access, the input failed `input_schema`, another run of
   the function is in progress, the runner's isolation level is below the
-  instance minimum, or the chain-depth limit was reached.
+  instance minimum, the chain-depth limit was reached, or an operator control
+  (§11.1) holds the function.
 - `failed`: the function returned `status: error`, exited without a result,
   broke the protocol, exceeded memory or disk quotas, or produced output that
   is too large or fails `output_schema`.
 - `timed_out`: the wall-clock limit was reached.
-- `cancelled`: an operator cancelled the run. Cancelling a running run
-  terminates its process as in §8; writes already made stay.
+- `cancelled`: the run was cancelled (§11.1). Cancelling a running run
+  terminates its process as in §8; writes already made stay. A cancelled run
+  has no `error`.
 
 Records never contain secret values, credentials or tokens. Tool arguments and
 results are not recorded, because they may hold graph content the run record's
@@ -602,6 +605,8 @@ Run-level error codes are a closed set:
 | `rejected` | `invalid_input` | `input` failed `input_schema`. |
 | `rejected` | `chain_depth_exceeded` | The chain-depth limit was reached (§9). |
 | `rejected` | `busy` | Another run of the same function is in progress (§8). |
+| `rejected` | `disabled` | An operator has disabled the function at run time (§11.1). |
+| `rejected` | `circuit_open` | The function's circuit is open for this trigger (§11.1). |
 | `rejected` | `isolation_below_minimum` | The runner's isolation level is below the instance's `isolation_minimum` (§3.1). |
 | `failed` | `function_error` | The function returned `status: error`; its code and message are kept, sanitized. A result with code `memory_exceeded` is recorded as `memory_exceeded` instead (§8); the code is reported by the function's own process. |
 | `failed` | `runner_lost` | The runner lost control of the run, for example because its supervisor process died (§3.1). |
@@ -623,6 +628,37 @@ The store's states and methods do not change. In the run-history store:
   `failed`;
 - `rejected` and `cancelled` are `CANCELLED`, recorded with `cancel`, whose
   `result` keeps the outcome and code.
+
+### 11.1 Operator controls
+
+These controls belong to the host. They apply to every contract version, no
+manifest can set or avoid them, and their state survives a restart.
+
+- **Cancellation.** The actor who started a run, or an administrator, can cancel
+  it while it runs. The host terminates the process and everything it started,
+  as for a timeout. A tool call already being served completes; no later call
+  has any effect. A result the function sent before it was stopped stands, and
+  the run then ends with that result's status. Only the process that runs the
+  function can cancel the run.
+- **Disablement.** An administrator can disable a function at run time. Its
+  running runs are cancelled, new invocations are `rejected` with `disabled`,
+  its webhook answers as if webhooks were off, and schedule slots and graph
+  changes that occur while it is disabled are not queued. Deliveries queued
+  earlier are rejected when they come due, and rejection is final.
+- **Circuit breaker.** After a number of consecutive `failed` or `timed_out`
+  runs (5 by default) from one automatic trigger kind (`webhook`, `schedule` or
+  `graph_change`), the circuit for that function and trigger kind opens for a
+  cooldown (300 seconds by default). Webhook invocations are then `rejected`
+  with `circuit_open`; queued schedule and graph-change deliveries stay queued,
+  using no attempt. After the cooldown runs are admitted again: a success closes
+  the circuit, and one more failure opens it for another cooldown. `rejected` and
+  `cancelled` runs do not count, and neither do manual runs, which an open
+  circuit does not hold. An administrator can reset the circuit.
+
+An administrator here is a caller the authorization hook allows to administer
+every graph the function is bound to, or the instance's own graph when it is
+bound to none. The host keeps the latest 200 control actions per function with
+their actor, reason and time.
 
 ## 12. Compatibility
 

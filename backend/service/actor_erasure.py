@@ -32,6 +32,7 @@ class ActorErasureService:
         session_activity: Optional[ActorErasureStore] = None,
         staged_layers: Optional[ActorErasureStore] = None,
         merge_records: Optional[ActorErasureStore] = None,
+        function_controls: Optional[ActorErasureStore] = None,
     ):
         self._stores = {
             "mutation_history": mutation_history,
@@ -40,6 +41,7 @@ class ActorErasureService:
             "session_activity": session_activity,
             "staged_layers": staged_layers,
             "merge_records": merge_records,
+            "function_controls": function_controls,
         }
 
     def erase_actor(self, actor_id: str, replacement_token: str) -> dict:
@@ -83,6 +85,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--governance-db", default=os.getenv("AGENTS_GOVERNANCE_DB") or None
     )
     parser.add_argument(
+        "--function-controls-db",
+        help="User-function controls database "
+        "(webhook_tokens.function_controls.db beside the webhook token database)",
+    )
+    parser.add_argument(
         "--sessions-dir", help="Directory containing session JSON files"
     )
     parser.add_argument(
@@ -106,6 +113,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             SessionStore,
         )
         from backend.core.storage_backends import StagedLayersFile
+        from backend.functions.controls import FunctionControls
     except Exception:
         print("error: actor attribution erasure failed", file=sys.stderr)
         return 2
@@ -132,6 +140,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                 args.governance_db,
                 SqliteProposalStore,
                 SqliteProposalStore.preflight,
+            ),
+            (
+                "function_controls",
+                args.function_controls_db,
+                FunctionControls,
+                FunctionControls.preflight,
             ),
             (
                 "session_activity",
