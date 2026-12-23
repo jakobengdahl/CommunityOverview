@@ -375,9 +375,10 @@ where they appear, and are simply no longer grouped. The deletion is recorded in
 session panel (see [Recent activity](#52-recent-activity-audit-log)) and can be undone
 from there or with **Ctrl/Cmd+Z** while it is still your most recent undoable action.
 
-**Duplicate** copies the group box only: the copy appears just beside the original with the
-same label, description, colours and size, but empty. The nodes inside the original stay
-there and are not copied.
+**Duplicate** copies the group box only: the copy appears slightly offset on top of the
+original, with the same label, description, colours and size, but empty. The nodes inside
+the original stay there and are not copied. Where two group boxes overlap, a node you move
+stays in its own group until you drag it outside that box.
 
 **Group order** moves a group's background forward or backward *among your other group
 boxes only* — it never changes where a group sits relative to your graph nodes or to any
@@ -393,8 +394,8 @@ it is the same action you were already getting, named for what it does.
 
 A group box can also be locked, the same way an annotation can. A locked group stays where
 it is: you cannot drag it, resize it, rename it by double-clicking, recolour it, reorder it
-against your other groups, or delete it. Its right-click menu offers only **Unlock**, which
-gives the full menu back, and **Duplicate**, whose copy is not locked. Locking is done by an assistant or
+against your other groups, or delete it. Its right-click menu offers **Unlock**, which gives
+the full menu back, **Duplicate**, whose copy is not locked, and **Save as template**. Locking is done by an assistant or
 an agent on your behalf, so a group you did not lock yourself may already be locked when
 you open a shared board.
 

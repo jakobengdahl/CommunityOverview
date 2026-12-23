@@ -318,8 +318,7 @@ function GroupNode({ id, data, selected }) {
     removeGroupKeepChildren();
   };
 
-  // With duplicate, one of the two actions a locked group's context menu offers
-  // (see the menu below). Locking is MCP-only; this is the sole GUI path back out of it.
+  // Locking is MCP-only; this is the sole GUI path back out of it.
   const unlock = () => {
     if (remoteLocked) {
       setContextMenu(null);
@@ -501,9 +500,9 @@ function GroupNode({ id, data, selected }) {
               onClose={() => setContextMenu(null)}
             />
             {locked ? (
-              // A locked group offers Unlock and Duplicate, the same as every
-              // other kind: a duplicate never mutates the locked source. The
-              // rest of the unlocked menu edits or destroys the box, so the
+              // Besides Save as template above, a locked group offers Unlock
+              // and Duplicate, the same as every other kind: neither of the
+              // copying actions mutates the locked source. The rest of the unlocked menu edits or destroys the box, so the
               // lock withholds it. Anything added to the unlocked menu later
               // has to be decided against this branch as well.
               <>

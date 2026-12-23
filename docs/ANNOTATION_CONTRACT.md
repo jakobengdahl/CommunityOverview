@@ -359,7 +359,9 @@ history. Duplicating a `group` copies **the box only** (label, description,
 colours, size, `z`), never its members: membership (`member_node_ids`) is
 tracked via ReactFlow `parentId` on the member nodes, so the copy starts with
 no members, every member stays in the original group, and no graph node or
-edge is cloned.
+edge is cloned. The copy largely overlaps its source, so a dragged member
+stays in its current group while it is still inside that box, whichever box
+is painted in front (`computeGroupPlacement`).
 
 The value written is always an **integer**, even when annotations already on
 the canvas carry fractional `z` values (an agent may set any float over MCP —
@@ -420,8 +422,9 @@ destroy a locked *overlay* without unlocking it. Both rows are kind-agnostic,
 so neither needs a per-component change.
 
 `group` now honours the flag, and follows the baseline exactly: **a locked
-group's menu offers Unlock and Duplicate, and nothing else.** It honoured it nowhere until
-its translators started carrying `locked`: the flag was persisted server-side
+group's menu offers Unlock, plus Duplicate and Save as template, which only
+copy the box, and nothing that edits or deletes it.** It honoured it nowhere
+until its translators started carrying `locked`: the flag was persisted server-side
 (`create_group_annotation` takes it) but dropped in `annotationsToGroups` on
 the way to the canvas, so `GroupNode` never saw it and a locked group box
 still showed its full colour/hide/delete menu with no way back out of the
@@ -534,8 +537,8 @@ reorders the *array*, it does not rewrite any node's fields beyond the
 one the click targeted.
 
 **Locks and leases, the same pattern as every other layer control.** The row
-is entirely absent from a locked group's menu (which offers only Unlock and
-Duplicate); `handleChangeGroupLayer` refuses independently as the hook-level
+is entirely absent from a locked group's menu (which offers only Unlock,
+Duplicate and Save as template); `handleChangeGroupLayer` refuses independently as the hook-level
 backstop, the same two-layer discipline `AnnotationLayerControls`/
 `useAnnotationLayer` already establishes: a live remote edit lease
 (`isRemoteLocked`) refuses and surfaces the attempt via
