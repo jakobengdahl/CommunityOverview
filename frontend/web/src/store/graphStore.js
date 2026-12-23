@@ -753,6 +753,8 @@ const useGraphStore = create((set, get) => ({
 
   setLlmAvailable: (available) => set({ llmAvailable: available }),
 
+  setCanWrite: (canWrite) => set({ canWrite }),
+
   setAccessCapabilities: ({
     auth_active,
     admin,

@@ -251,6 +251,30 @@ describe('App handler wiring', () => {
     }
   });
 
+  it('refreshes write access on session switches and ignores stale responses', async () => {
+    api.getUiCapabilities.mockResolvedValue({ can_write: true });
+    await renderApp();
+    expect(store().canWrite).toBe(true);
+    let resolveOld;
+    api.getUiCapabilities.mockImplementation((id) => {
+      if (id === '8244-1742-3391-0057')
+        return new Promise((resolve) => {
+          resolveOld = resolve;
+        });
+      return Promise.resolve({ can_write: false });
+    });
+    act(() => captured.desktop.onSelectSession('8244-1742-3391-0057'));
+    await act(async () => canvas().onSaveView({ nodes: [], edges: [] }));
+    await waitFor(() => expect(resolveOld).toBeDefined());
+    expect(store().canWrite).toBe(null);
+    act(() => captured.desktop.onSelectSession('8244-1742-3391-0058'));
+    await act(async () => canvas().onSaveView({ nodes: [], edges: [] }));
+    await waitFor(() => expect(store().canWrite).toBe(false));
+    await act(async () => resolveOld({ can_write: true }));
+    expect(store().canWrite).toBe(false);
+    api.getUiCapabilities.mockReset().mockResolvedValue({ llm_available: false });
+  });
+
   it('updates empty-canvas visibility when canvas-only content changes', async () => {
     api.getPresentation.mockResolvedValueOnce({ title: 'Test', first_run_guide: false });
     await renderApp();

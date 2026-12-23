@@ -612,7 +612,9 @@ def create_ui_router(
     # ==================== Capabilities Endpoint ====================
 
     @router.get("/capabilities")
-    async def get_ui_capabilities(http_request: Request) -> Dict[str, Any]:
+    async def get_ui_capabilities(
+        http_request: Request, session_id: Optional[str] = None
+    ) -> Dict[str, Any]:
         """
         Return UI feature availability based on runtime configuration.
 
@@ -662,6 +664,7 @@ def create_ui_router(
                     graph_service.authorization_hook,
                     action=GRAPH_ACTION_MUTATE,
                     target="add_nodes",
+                    session_id=session_id,
                 ).allowed
                 admin = evaluate_graph_access(
                     graph_service.authorization_hook,

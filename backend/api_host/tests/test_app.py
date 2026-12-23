@@ -1040,6 +1040,35 @@ class TestUiCapabilitiesEndpoint:
         ).json()
         assert data["can_write"] is grant
 
+    def test_capabilities_write_follows_session(self, app_config):
+        from backend.runtime.authorization import (
+            GRAPH_ACTION_MUTATE,
+            DefaultGraphAuthorizationHook,
+            GraphAuthorizationDecision,
+        )
+
+        class SessionHook(DefaultGraphAuthorizationHook):
+            def evaluate(self, context):
+                if context.action == GRAPH_ACTION_MUTATE:
+                    return GraphAuthorizationDecision(
+                        allowed=context.session_id == "writable"
+                    )
+                return super().evaluate(context)
+
+        client = TestClient(create_app(app_config, authorization_hook=SessionHook()))
+        assert (
+            client.get("/ui/capabilities", params={"session_id": "writable"}).json()[
+                "can_write"
+            ]
+            is True
+        )
+        assert (
+            client.get("/ui/capabilities", params={"session_id": "readonly"}).json()[
+                "can_write"
+            ]
+            is False
+        )
+
     @pytest.mark.parametrize("grant", [False, True])
     def test_capabilities_admin_follows_the_hook_for_the_signed_in_user(
         self, app_config, grant

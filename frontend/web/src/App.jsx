@@ -344,6 +344,7 @@ function App() {
   const setSessionId = useCallback((id) => {
     if (id !== sessionIdRef.current) {
       setTemplateDialog(null);
+      useGraphStore.getState().setCanWrite(null);
       sessionGenerationRef.current += 1;
       appearancePendingRef.current = null;
       setAppearanceDialog(null);
@@ -1683,6 +1684,22 @@ function App() {
     };
   }, [drawerOpen]);
 
+  // Authorization can vary by session. Ignore responses from sessions left behind.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getUiCapabilities(sessionId)
+      .then((capabilities) => {
+        if (!cancelled && sessionIdRef.current === sessionId) setAccessCapabilities(capabilities);
+      })
+      .catch(() => {
+        if (!cancelled && sessionIdRef.current === sessionId) setAccessCapabilities();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, setAccessCapabilities]);
+
   // Load schema, presentation, stats and UI capabilities on startup (runs once)
   useEffect(() => {
     const loadConfig = async () => {
@@ -1706,7 +1723,6 @@ function App() {
         applyBranding(presentationData?.branding);
         setStats(statsData);
         setLlmAvailable(capabilitiesData.llm_available ?? false);
-        setAccessCapabilities(capabilitiesData);
         setModelProfilesCapability(capabilitiesData.model_profiles);
         setStagedAvailable(capabilitiesData.staged_sessions === true);
         api.setStagingAvailable(capabilitiesData.staged_sessions === true);
@@ -1718,21 +1734,11 @@ function App() {
         console.error('Error loading configuration:', error);
         api.getGraphStats().then(setStats).catch(console.error);
         setLlmAvailable(false);
-        setAccessCapabilities();
         settleStartingSessionRef.current?.(null);
       }
     };
     loadConfig();
-  }, [
-    setConfig,
-    setStats,
-    setLlmAvailable,
-    setAccessCapabilities,
-    setModelProfilesCapability,
-    t,
-    setLanguage,
-    language,
-  ]);
+  }, [setConfig, setStats, setLlmAvailable, setModelProfilesCapability, t, setLanguage, language]);
 
   useEffect(() => {
     if (!akcShortName) return;
