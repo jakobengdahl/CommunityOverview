@@ -192,6 +192,7 @@ class Layer:
             (e["kind"], e["entity_id"]): e for e in entries
         }
         self._changed: Dict[LayerKey, Optional[Dict[str, Any]]] = {}
+        self._checked: set = set()
         # Visibility, validation, the base and the answer must use the same
         # main entity even if a direct write lands while this op is running.
         self._main_nodes: Dict[str, Optional[Dict[str, Any]]] = {}
@@ -212,6 +213,20 @@ class Layer:
 
     def put(self, key: LayerKey, entry: Optional[Dict[str, Any]]) -> None:
         self._changed[key] = entry
+
+    def check_new_changes(self) -> None:
+        """Hold the changes made since the last call to the store's entry
+        rules; if one breaks them, take them all back and raise."""
+        new = [key for key in self._changed if key not in self._checked]
+        try:
+            for key in new:
+                if self._changed[key] is not None:
+                    layer_store.check_entry(self._changed[key])
+        except layer_store.InvalidLayerRequest:
+            for key in new:
+                del self._changed[key]
+            raise
+        self._checked.update(new)
 
     def current_entries(self) -> Dict[LayerKey, Dict[str, Any]]:
         self.read_all = True
@@ -391,6 +406,7 @@ class StagedWrite:
         ``batch`` the changes wait in its layer, so there is no sequence yet.
         """
         if self._batch is not None:
+            layer.check_new_changes()
             self._batch_context = event_context
             return {"entries": [], "removals": [], "session_seq": None}
         upserts = layer.upserts()

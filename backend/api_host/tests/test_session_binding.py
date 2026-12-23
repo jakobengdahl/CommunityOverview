@@ -308,6 +308,9 @@ def test_an_mcp_batch_update_naming_a_staged_session_stages(client):
         )
         assert composed["node"]["summary"] == "changed"
     assert update(sid, 0)["error"] == "session_seq_conflict"
+    # What only the layer store refuses is still that node's own error.
+    batch[0]["updates"], batch[1]["updates"] = {"summary": "a\0b"}, {"summary": "new"}
+    assert [r["status"] for r in update(sid, None)["results"]] == ["error", "ok"]
     assert update(UNKNOWN, None)["error"] == "session_not_found"
 
 
