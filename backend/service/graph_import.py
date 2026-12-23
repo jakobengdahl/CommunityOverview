@@ -339,7 +339,8 @@ def validate_import_document(document: Any) -> ImportValidationResult:
       * every edge is constructible as an ``Edge``
       * every edge's type is applicable between its endpoints' types/subtypes,
         per the same schema rule ``GraphStorage._validate_edge_applicability``
-        enforces on ordinary writes
+        enforces on ordinary writes; not judged where the schema's
+        ``relationship_rules`` only warn
     """
     raw_nodes, raw_edges, shape_errors = read_document_lists(document)
     if shape_errors:
@@ -354,6 +355,7 @@ def validate_import_document(document: Any) -> ImportValidationResult:
     for rule in config_loader.get_schema()["relationship_types"].values():
         rule_names.update(rule.get("source_types") or ())
         rule_names.update(rule.get("target_types") or ())
+    rules_block = config_loader.relationship_rules_block()
     # Nodes whose type is not configured: already reported once, so no edge
     # judges (and quotes) that caller-supplied string again.
     unconfigured_ids: set = set()
@@ -419,7 +421,7 @@ def validate_import_document(document: Any) -> ImportValidationResult:
                 source_subtypes,
                 target_subtypes,
             )
-            if not decision.get("allowed"):
+            if rules_block and not decision.get("allowed"):
                 errors.append(
                     ImportIssue(
                         location,

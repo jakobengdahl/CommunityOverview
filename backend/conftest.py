@@ -22,3 +22,11 @@ def preserve_config_loader():
         config_loader._loader = loader
         config_loader.ConfigLoader._instance = instance
         config_loader._schema_source = source
+
+
+@pytest.fixture
+def block_relationship_rules(monkeypatch):
+    """The active schema refuses edges that break its applicability rules."""
+    monkeypatch.setattr(
+        config_loader._get_loader().config.schema_, "relationship_rules", "block"
+    )

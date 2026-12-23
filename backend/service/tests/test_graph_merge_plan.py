@@ -258,6 +258,7 @@ class TestEdges:
         )
         assert plan.report["adds"]["edges"]["ids"] == ["e9"]
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_attaching_to_a_live_node_is_judged_against_its_live_subtypes(
         self, storage, monkeypatch
     ):
@@ -282,6 +283,7 @@ class TestEdges:
         )
         assert _conflicts(plan) == {("edge", "e9"): "inapplicable"}
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_inapplicable_between_document_nodes_is_rejected(
         self, storage, monkeypatch
     ):
@@ -568,6 +570,7 @@ class TestEdges:
 
 
 class TestSubtypeChangeRejudgesLiveIncidentEdges:
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_an_overwrite_that_strands_a_live_edge_is_a_conflict(
         self, storage, monkeypatch
     ):
@@ -593,8 +596,29 @@ class TestSubtypeChangeRejudgesLiveIncidentEdges:
         assert _conflicts(plan) == {("edge", "e1"): "incident_edge_inapplicable"}
         assert not plan.committable
 
+    def test_misfit_edges_do_not_block_where_rules_only_warn(
+        self, storage, monkeypatch
+    ):
+        monkeypatch.setattr(
+            graph_merge_plan.config_loader,
+            "relationship_type_allows_node_types",
+            lambda *a, **k: {"allowed": False, "message": "never"},
+        )
+        plan = _plan(
+            storage,
+            [
+                {"id": "a1", "type": "Actor", "name": "Alice", "subtypes": ["Person"]},
+                {"id": "new", "type": "Actor", "name": "N"},
+            ],
+            [{"id": "e9", "source": "new", "target": "a1", "type": "RELATES_TO"}],
+            policy=MergePolicy(default="overwrite"),
+        )
+        assert plan.committable
+        assert plan.report["adds"]["edges"]["ids"] == ["e9"]
+
 
 class TestIncidentConflictMessage:
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_the_message_names_neither_the_edge_nor_the_node(
         self, storage, monkeypatch
     ):
@@ -643,6 +667,7 @@ class TestIncidentConflictMessage:
 
 
 class TestRejudgeOncePerEdge:
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_an_edge_between_two_overwritten_nodes_is_reported_once(
         self, storage, monkeypatch
     ):
@@ -1268,6 +1293,7 @@ class TestSubtypeReduction:
         assert graph_merge_plan._applicability_names() == frozenset(expected)
         assert expected  # the default schema has rules to check against
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_a_rule_on_a_later_subtype_still_applies(self, storage, monkeypatch):
         storage.add_nodes(
             [Node(id="m1", type="Actor", name="M", subtypes=["Other", "Agency"])], []

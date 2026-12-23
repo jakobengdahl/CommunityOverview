@@ -275,6 +275,18 @@ def edge_applicability_error(
     return None
 
 
+def edge_applicability_refusal(
+    edge_type: str, source_node: Optional[Node], target_node: Optional[Node]
+) -> Optional[str]:
+    """``edge_applicability_error`` where the schema's ``relationship_rules``
+    refuse such a write; None where they only warn."""
+    from backend.config import config_loader
+
+    if not config_loader.relationship_rules_block():
+        return None
+    return edge_applicability_error(edge_type, source_node, target_node)
+
+
 # How many reports may be held while the first load runs before the buffer is
 # abandoned for a whole-graph reload. The reload is correct at any size, so
 # this trades a bounded amount of memory against the cost of reloading; a boot
@@ -3311,7 +3323,7 @@ class GraphStorage:
         return list(self.edges.values())
 
     def _validate_edge_applicability(self, edge: Edge) -> None:
-        error = edge_applicability_error(
+        error = edge_applicability_refusal(
             edge.type_str, self.nodes.get(edge.source), self.nodes.get(edge.target)
         )
         if error:
@@ -3336,9 +3348,8 @@ class GraphStorage:
                     }
                 )
                 continue
-            try:
-                self._validate_edge_applicability(edge)
-            except ValueError as exc:
+            error = edge_applicability_error(edge.type_str, source_node, target_node)
+            if error:
                 violations.append(
                     {
                         "edge_id": edge.id,
@@ -3347,7 +3358,7 @@ class GraphStorage:
                         "target": edge.target,
                         "source_type": source_node.type_str,
                         "target_type": target_node.type_str,
-                        "message": str(exc),
+                        "message": error,
                     }
                 )
         return violations
@@ -4841,7 +4852,7 @@ class GraphStorage:
                     raise ValueError(refused)
             if node_applicability_changed(before_state, validated.to_dict()):
                 for edge in self.get_edges_for_node(node_id):
-                    error = edge_applicability_error(
+                    error = edge_applicability_refusal(
                         edge.type_str,
                         (
                             validated

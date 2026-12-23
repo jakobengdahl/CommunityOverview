@@ -35,6 +35,7 @@ from backend.skills import lock as skill_lock
 from backend.skills.lock import SkillNodeLocked
 
 from . import access
+from .relationship_rules import rule_warnings
 from .staging import sent_metadata_keys
 from .serializers import (
     serialize_add_result,
@@ -391,6 +392,7 @@ def add_nodes(
         response["nodes"] = serialize_nodes(added_nodes)
         response["edges"] = serialize_edges(added_edges)
         response["action"] = "add_to_visualization"
+        response.update(rule_warnings(added_edges, storage.get_node))
 
     return access.attach_mutation_attribution(response, event_context)
 
@@ -472,6 +474,7 @@ def update_node(
             # Applicability errors must not reveal a hidden incident edge.
             return {"success": False, "error": f"Node with ID {node_id} not found"}
 
+        subtypes_before = list(target_node.subtypes) if target_node else []
         try:
             updated_node = storage.update_node(
                 node_id,
@@ -517,6 +520,11 @@ def update_node(
                 "node": serialize_node(updated_node),
                 "nodes": [serialize_node(updated_node)],
                 "action": "update_in_visualization",
+                **(
+                    rule_warnings(storage.get_edges_for_node(node_id), storage.get_node)
+                    if updated_node.subtypes != subtypes_before
+                    else {}
+                ),
             },
             event_context,
         )
@@ -649,6 +657,11 @@ def batch_update_nodes(
                     "status": "ok",
                     "revision": result.get("node", {}).get("revision"),
                     "updated_at": result.get("node", {}).get("updated_at"),
+                    **{
+                        key: result[key]
+                        for key in ("warnings", "warning_count")
+                        if key in result
+                    },
                 }
             )
         elif result.get("error") == "entity_revision_conflict":
@@ -969,6 +982,7 @@ def add_edge(
             "edge": serialize_edge(edge),
             "edges": [serialize_edge(edge)],
             "action": "add_to_visualization",
+            **rule_warnings([edge], storage.get_node),
         },
         event_context,
     )
@@ -1043,7 +1057,11 @@ def update_edge(
         return {"success": False, "error": f"Edge with ID {edge_id} not found"}
 
     return access.attach_mutation_attribution(
-        {"success": True, "edge": serialize_edge(updated_edge)},
+        {
+            "success": True,
+            "edge": serialize_edge(updated_edge),
+            **rule_warnings([updated_edge], storage.get_node),
+        },
         event_context,
     )
 
@@ -1521,6 +1539,7 @@ def adopt_federated_node(
             "added_node_ids": result.added_node_ids,
             "added_edge_ids": result.added_edge_ids,
             "action": "add_to_visualization",
+            **rule_warnings([lineage_edge], storage.get_node),
         },
         event_context,
     )
