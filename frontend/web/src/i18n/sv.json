@@ -56,6 +56,7 @@
   },
   "welcome": {
     "title": "Välkommen till Community Knowledge Graph!",
+    "title_named": "Välkommen till {name}!",
     "language_policy_label": "Språkpolicy",
     "prompt": "Du kan ställa frågor som:",
     "examples": [

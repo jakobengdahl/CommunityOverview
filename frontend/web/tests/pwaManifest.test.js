@@ -54,7 +54,7 @@ describe('PWA install metadata', () => {
   it('exposes manifest and iOS add-to-home-screen metadata in the app shell', async () => {
     const html = await readFile(path.join(webRoot, 'index.html'), 'utf8');
 
-    expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
+    expect(html).toContain('<link rel="manifest" href="./manifest.webmanifest" />');
     expect(html).toContain('<meta name="theme-color" content="#0b2422" />');
     expect(html).toContain('<link rel="apple-touch-icon" href="/icon-192.png" />');
     expect(html).toContain('<meta name="apple-mobile-web-app-capable" content="yes" />');

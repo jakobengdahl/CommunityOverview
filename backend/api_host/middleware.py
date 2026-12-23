@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from backend.config.config_loader import get_branding
 from backend.federation.publish import FEDERATION_GRAPH_PATH
 from backend.runtime.extensions import RuntimeExtensions, bind_runtime_extensions
 from backend.runtime.request_context import (
@@ -93,16 +94,29 @@ class ActorHeaderMiddleware:
 # the login flow works identically in every browser. No 401 sends
 # WWW-Authenticate (see _unauthorized): that header would make the browser pop
 # the native Basic dialog instead of rendering this form, and that dialog cannot
-# drive the cookie login. __NEXT__ / __ERROR__ are substituted per request.
+# drive the cookie login. __NEXT__ / __ERROR__ / __TITLE__ / __BRAND__ are
+# substituted per request.
 _SIGNIN_TEMPLATE = """<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sign in required</title>
+  <title>__TITLE__</title>
   <link rel="icon" href="/favicon.svg" />
   <style>
     :root { color-scheme: dark; }
+    .auth-brand {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin: 0 0 16px 0;
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+    .auth-brand img {
+      height: 32px;
+    }
     html, body {
       margin: 0;
       padding: 0;
@@ -189,6 +203,7 @@ _SIGNIN_TEMPLATE = """<!doctype html>
 </head>
 <body>
   <div class="auth-card">
+    __BRAND__
     <h1>Sign in required</h1>
     <p>This instance is protected. Enter your credentials to sign in.</p>
     __ERROR__
@@ -208,12 +223,33 @@ _SIGNIN_TEMPLATE = """<!doctype html>
 """
 
 
+def branding_markup(title: str) -> tuple:
+    """The page title and brand block for the installation's name and logo.
+
+    Without either configured, the title is ``title`` alone and the block empty.
+    """
+    branding = get_branding()
+    name = html.escape(branding.get("name", ""))
+    logo = (
+        f'<img src="{branding["logo_url"]}" alt="" />' if "logo_url" in branding else ""
+    )
+    block = f'<div class="auth-brand">{logo}<span>{name}</span></div>'
+    return (
+        f"{title} · {name}" if name else title,
+        block if name or logo else "",
+    )
+
+
 def render_signin_page(next_path: str = "/web/", error: str = "") -> str:
     """Render the sign-in page with a safe redirect target and optional error."""
     error_block = f'<p class="auth-error">{html.escape(error)}</p>' if error else ""
-    return _SIGNIN_TEMPLATE.replace(
-        "__NEXT__", html.escape(next_path, quote=True)
-    ).replace("__ERROR__", error_block)
+    title, brand = branding_markup("Sign in required")
+    return (
+        _SIGNIN_TEMPLATE.replace("__NEXT__", html.escape(next_path, quote=True))
+        .replace("__ERROR__", error_block)
+        .replace("__TITLE__", title)
+        .replace("__BRAND__", brand)
+    )
 
 
 def _client_accepts_html(request: Request) -> bool:
@@ -428,6 +464,11 @@ def add_auth_middleware(
             "/favicon.svg",
             "/favicon.png",
             "/graph-icon.svg",
+            # The configured name and icons, shown on the sign-in page and
+            # read by the browser without credentials.
+            "/branding/logo",
+            "/branding/favicon",
+            "/web/manifest.webmanifest",
         ]:
             return await call_next(request)
 

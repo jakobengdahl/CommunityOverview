@@ -1,3 +1,4 @@
+# covers: backend/service/rest_api.py
 """
 REST-level tests for GET /export/archive and POST /import/archive, wiring
 backend.service.import_service / graph_archive through backend.service.rest_api's
@@ -19,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.agents.execution import InMemoryExecutionStore
+from backend.config.config_loader import get_export_file_stem
 from backend.core import GraphStorage, Node, NodeType
 from backend.service import GraphService, create_rest_router
 from backend.service.graph_archive import (
@@ -76,7 +78,9 @@ class TestExportArchiveEndpoint:
 
         assert response.status_code == 200
         assert response.headers["content-type"] == "application/zip"
-        assert "attachment" in response.headers["content-disposition"]
+        assert response.headers["content-disposition"] == (
+            f'attachment; filename="{get_export_file_stem()}.zip"'
+        )
 
         with zipfile.ZipFile(io.BytesIO(response.content)) as zf:
             names = set(zf.namelist())

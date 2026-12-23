@@ -239,7 +239,7 @@ body.graph-suppress-selection * {
 }
 
 .context-menu-danger:hover {
-  background: var(--co-danger-a20, rgba(255, 138, 138, 0.2)) !important;
+  background: color-mix(in srgb, var(--co-danger, #ff8a8a) 20%, transparent) !important;
 }
 
 /* Multi-node context menu */
