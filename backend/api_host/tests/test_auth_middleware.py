@@ -849,7 +849,39 @@ class TestSessionCookieLogin:
         app = create_app(config)
         return TestClient(app), path
 
-    def test_signin_page_renders_login_form(self):
+    @pytest.mark.parametrize(
+        "target",
+        ["/web/", '/web/__DARK_GRAPH__?x=__LIGHT_GRAPH__&y="__ERROR____NEXT__"'],
+    )
+    def test_signin_page_renders_login_form(self, target):
+        from html.parser import HTMLParser
+
+        from backend.api_host.middleware import render_signin_page
+
+        class Inputs(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.inputs = []
+
+            def handle_starttag(self, tag, attrs):
+                if tag == "input":
+                    self.inputs.append(dict(attrs))
+
+        with patch(
+            "backend.api_host.middleware._signin_graph",
+            side_effect=['url("dark")', 'url("light")'],
+        ):
+            page = render_signin_page(target, error="__DARK_GRAPH__")
+        parsed = Inputs()
+        parsed.feed(page)
+        assert (
+            next(item for item in parsed.inputs if item.get("name") == "next")["value"]
+            == target
+        )
+        assert '<p class="auth-error">__DARK_GRAPH__</p>' in page
+        assert 'background: var(--page) url("dark")' in page
+        assert 'background-image: url("light")' in page
+
         client, path = self._make_client(auth_enabled=True, auth_password="secret")
         try:
             resp = client.get("/web/", headers={"Accept": "text/html"})
@@ -862,6 +894,55 @@ class TestSessionCookieLogin:
             assert 'value="/web/"' in resp.text
         finally:
             os.unlink(path)
+
+    def test_signin_form_works_without_illustrations(self):
+        from html.parser import HTMLParser
+
+        from backend.api_host.middleware import _signin_graph
+
+        class Resources(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.resources = []
+                self.forms = []
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag in {"script", "img", "iframe", "link"}:
+                    self.resources.append(attrs.get("src") or attrs.get("href"))
+                if tag == "form":
+                    self.forms.append(attrs)
+
+        _signin_graph.cache_clear()
+        try:
+            with patch("pathlib.Path.read_bytes", side_effect=FileNotFoundError):
+                client, path = self._make_client(
+                    auth_enabled=True, auth_password="secret"
+                )
+                try:
+                    response = client.get("/web/", headers={"Accept": "text/html"})
+                    page = Resources()
+                    page.feed(response.text)
+                    assert response.status_code == 401
+                    assert response.headers["cache-control"] == "no-store"
+                    assert page.resources == ["/favicon.svg"]
+                    assert page.forms[0]["action"] == "/auth/login"
+                    assert page.forms[0]["method"].lower() == "post"
+                    login = client.post(
+                        "/auth/login",
+                        data={
+                            "username": "admin",
+                            "password": "secret",
+                            "next": "/web/",
+                        },
+                        follow_redirects=False,
+                    )
+                    assert login.status_code == 303
+                    assert SESSION_COOKIE_NAME in login.cookies
+                finally:
+                    os.unlink(path)
+        finally:
+            _signin_graph.cache_clear()
 
     @pytest.mark.parametrize("username", ["admin", "åsa"])
     def test_form_login_sets_cookie_and_authenticates(self, username):
