@@ -422,8 +422,8 @@ destroy a locked *overlay* without unlocking it. Both rows are kind-agnostic,
 so neither needs a per-component change.
 
 `group` now honours the flag, and follows the baseline exactly: **a locked
-group's menu offers Unlock, plus Duplicate and Save as template, which only
-copy the box, and nothing that edits or deletes it.** It honoured it nowhere
+group's menu offers Unlock, Duplicate and Save as template, and
+nothing that edits or deletes the box.** It honoured it nowhere
 until its translators started carrying `locked`: the flag was persisted server-side
 (`create_group_annotation` takes it) but dropped in `annotationsToGroups` on
 the way to the canvas, so `GroupNode` never saw it and a locked group box
