@@ -536,6 +536,11 @@
   height: 48px;
 }
 
+/* Horizontal swipes on the fallback strip belong to its scroller. */
+.annotation-toolbox--compact .annotation-toolbox-item--draggable {
+  touch-action: pan-x;
+}
+
 /* The host's coarse-pointer signal. Captions the items the same way the
    hover-capability query does, and covers the case that query can miss on
    some hybrid devices that report hover while being used by finger. */
