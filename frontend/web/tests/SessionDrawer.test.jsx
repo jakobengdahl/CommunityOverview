@@ -1,3 +1,4 @@
+// covers: frontend/web/src/components/SessionDrawer.jsx
 import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -95,13 +96,33 @@ describe('SessionDrawer', () => {
   it('filters sessions from the search field', () => {
     renderDrawer();
 
-    fireEvent.click(screen.getByText('Search previous sessions'));
     fireEvent.change(screen.getByPlaceholderText('Search by name or ID...'), {
       target: { value: 'energy' },
     });
 
     expect(screen.getByText('Energy analysis')).toBeInTheDocument();
     expect(screen.queryByText('3333-4444')).not.toBeInTheDocument();
+  });
+
+  it('closes on a canvas click and draws the loaded layout', () => {
+    const props = renderDrawer({
+      preview: {
+        nodes: [
+          { id: 'a', position: { x: 10, y: 20 } },
+          { id: 'b', position: { x: 80, y: 40 } },
+        ],
+        edges: [{ id: 'e', source: 'a', target: 'b' }],
+      },
+    });
+    const preview = document.querySelector('.session-drawer-preview');
+    expect(preview.querySelectorAll('circle')).toHaveLength(2);
+    expect(preview.querySelectorAll('line')).toHaveLength(1);
+    const canvas = document.createElement('div');
+    canvas.className = 'app-canvas';
+    document.body.appendChild(canvas);
+    fireEvent.click(canvas);
+    expect(props.onClose).toHaveBeenCalled();
+    canvas.remove();
   });
 
   it('closes on Escape when open', () => {
