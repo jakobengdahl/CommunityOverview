@@ -409,7 +409,11 @@
   "toolbar": {
     "heading": "Add to graph",
     "group": "Group",
-    "webhook": "Webhook"
+    "webhook": "Webhook",
+    "nodes": "Nodes",
+    "markup": "Mark up",
+    "fold": "Show shapes only",
+    "expand": "Show type names"
   },
   "continue_panel": {
     "title": "Continue where you left off",
@@ -622,6 +626,8 @@
     "clear_canvas_aria": "Clear canvas",
     "copy_link": "Copy link to this session",
     "link_copied": "Link copied",
+    "share_session": "Share this session",
+    "share_edit": "People with access can join and edit together.",
     "share": "Share"
   },
   "clear_confirm": {

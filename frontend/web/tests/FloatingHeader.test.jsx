@@ -1,152 +1,106 @@
-// covers: frontend/web/src/components/FloatingHeader.jsx
+// covers: frontend/web/src/components/FloatingHeader.jsx, frontend/web/src/components/SessionDrawer.jsx
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 
 import { relativeLuminance } from '@community-graph/ui-graph-canvas';
 import FloatingHeader from '../src/components/FloatingHeader';
+import SessionDrawer from '../src/components/SessionDrawer';
 import { I18nProvider, useI18n } from '../src/i18n';
 import en from '../src/i18n/en.json';
 
 describe('FloatingHeader', () => {
-  it('toggles the session drawer from the hamburger button', () => {
-    const onToggleDrawer = vi.fn();
-    render(
-      <I18nProvider>
-        <FloatingHeader title="Test Graph" sessionId="1234-5678" onToggleDrawer={onToggleDrawer} />
-      </I18nProvider>
-    );
-
-    expect(screen.getByText('1234-5678')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTitle('Menu'));
-    expect(onToggleDrawer).toHaveBeenCalledTimes(1);
-  });
-
-  it('truncates the graph name with a tooltip while preserving staged status', () => {
+  it('keeps header controls and staged status when the session list opens', () => {
+    const toggle = vi.fn();
+    const props = {
+      graphName: 'A very long graph name',
+      sessionId: '1234-5678',
+      onToggleDrawer: toggle,
+      onCopyLink: vi.fn(),
+      writeModeProps: { writeMode: 'staged', diffUnavailable: true },
+      roster: [{ client_id: 'other', display_name: 'Ada', color: '#111' }],
+    };
     const { rerender } = render(
       <I18nProvider>
-        <FloatingHeader graphName="A long graph name" writeModeProps={{ writeMode: 'staged' }} />
+        <FloatingHeader {...props} />
       </I18nProvider>
     );
-    const name = screen.getByTitle('A long graph name');
-    expect(name).not.toHaveClass('is-expanded');
-    expect(name).not.toHaveAttribute('tabindex');
-    expect(screen.getByTestId('write-mode-staged').closest('.floating-header-bar')).toHaveClass(
-      'is-staged'
-    );
+    const name = screen.getByRole('button', { name: props.graphName });
+    const bar = name.closest('.floating-header-bar');
+    const controls = [...bar.children];
+    fireEvent.click(name);
+    expect(toggle).toHaveBeenCalledTimes(1);
     rerender(
       <I18nProvider>
+        <FloatingHeader {...props} drawerOpen />
+      </I18nProvider>
+    );
+    expect([...bar.children]).toEqual(controls);
+    expect(name).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('write-mode-staged')).toBeVisible();
+    const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
+    expect(css).toMatch(/\.floating-header-title span\s*\{[^}]*text-overflow:\s*ellipsis/);
+    expect(css).toMatch(/\.floating-header-title\s*\{[^}]*min-width:\s*0/);
+    expect(css).toMatch(
+      /\.floating-header-bar \.session-context-menu-trigger\s*\{[^}]*opacity:\s*1/
+    );
+  });
+
+  it('shares the current session and exposes actions in the menu', async () => {
+    const onCopyLink = vi.fn().mockResolvedValue(true);
+    const onClear = vi.fn();
+    const onEnterPresentation = vi.fn();
+    const onRename = vi.fn();
+    render(
+      <I18nProvider>
         <FloatingHeader
-          graphName="A long graph name"
-          drawerOpen
-          writeModeProps={{ writeMode: 'staged', diffUnavailable: true }}
+          sessionId="1234-5678"
+          onCopyLink={onCopyLink}
+          onClear={onClear}
+          onEnterPresentation={onEnterPresentation}
+          onRename={onRename}
         />
       </I18nProvider>
     );
-    expect(screen.getByTitle('A long graph name')).toHaveClass('is-expanded');
-    expect(screen.getByTestId('staged-pending-count')).toBeVisible();
+    expect(screen.queryByText('1234-5678')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: en.header.share }));
+    expect(screen.getByText('1234-5678')).toBeVisible();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: en.header.copy_link }))
+    );
+    expect(onCopyLink).toHaveBeenCalledWith('1234-5678');
+    expect(screen.getByRole('status')).toBeVisible();
     const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
-    expect(css).toMatch(
-      /session-drawer-open[^}]*max-width:\s*min\(\s*calc\(\s*100vw - var\(--session-drawer-width/
-    );
-    // The name yields first; the count can then truncate without hiding the status.
-    const expandedRule = css.match(/\.floating-header-title\.is-expanded\s*\{([^}]*)\}/)[1];
-    expect(expandedRule).toMatch(/flex:\s*1 1 0;/);
-    expect(expandedRule).toMatch(/min-width:\s*0;/);
-    expect(css).toMatch(
-      /\.floating-header-title\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/
-    );
-    expect(screen.getByTestId('write-mode-staged')).toBeVisible();
-    const modeCss = readFileSync('src/components/WriteModeBar.css', 'utf8');
-    expect(modeCss).toMatch(/\.write-mode-wrap\s*\{[^}]*flex-shrink:\s*0/);
-    expect(css).toMatch(
-      /session-drawer-open[^}]*\.floating-header-session-id\s*\{[^}]*flex:\s*0 1/
-    );
-    expect(css).toMatch(
-      /@media \(min-width: 601px\)\s*\{\s*\.app\.session-drawer-open:not\(\.is-mobile\) \.floating-header-bar > \.write-mode-chip\s*\{[^}]*min-width:\s*0;[^}]*flex-shrink:\s*1;/
-    );
-    expect(css).toMatch(
-      /\/\* Preserve the controls[^]*?\*\/\s*\.app\.session-drawer-open:not\(\.is-mobile\) \.floating-header-bar\s*\{[^}]*gap:\s*2px/
-    );
-    expect(css).toMatch(/\.floating-header-presence\s*\{[^}]*flex-shrink:\s*1/);
-    expect(css).toMatch(/\.write-mode-chip--staged > span:first-child\s*\{[^}]*flex-shrink:\s*0/);
-    expect(css).toMatch(
-      /\.write-mode-chip--staged > span:last-child[\s\S]*?text-overflow:\s*ellipsis/
-    );
-    expect(screen.getByTestId('staged-pending-count')).toHaveAttribute(
-      'title',
-      'Session layer changes unavailable'
-    );
+    expect(css).toMatch(/\.floating-header-share-panel\s*\{[^}]*left:\s*0;[^}]*right:\s*0/);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByText('1234-5678')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
+    fireEvent.click(screen.getByRole('menuitem', { name: en.header.clear_canvas_aria }));
+    expect(onClear).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
+    fireEvent.click(screen.getByRole('menuitem', { name: en.presentation.enter }));
+    expect(onEnterPresentation).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
+    fireEvent.click(screen.getByRole('menuitem', { name: en.sessions.rename_session }));
+    expect(onRename).toHaveBeenCalledWith('1234-5678');
   });
 
-  it('shows a named session by its name, keeps the id, and follows renames', () => {
-    const header = (sessionName) => (
-      <I18nProvider>
-        <FloatingHeader graphName="Graph" sessionId="1626-9849" sessionName={sessionName} />
-      </I18nProvider>
-    );
-    const { rerender } = render(header('Draft: Task Team review'));
-    expect(screen.getByTitle('Draft: Task Team review')).toHaveClass('is-session-name');
-    expect(screen.queryByText('Graph')).toBeNull();
-    expect(screen.getByText('1626-9849')).toBeInTheDocument();
-
-    rerender(header('Renamed'));
-    expect(screen.getByTitle('Renamed')).toHaveClass('floating-header-title');
-
-    rerender(header('  '));
-    expect(screen.getByTitle('Graph')).not.toHaveClass('is-session-name');
-    expect(screen.getByText('1626-9849')).toBeInTheDocument();
-  });
-
-  it('copies the session link from a labelled Share button, confirming only a successful copy', async () => {
-    vi.useFakeTimers();
-    const onCopyLink = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  it('dismisses the header menu when Escape is pressed with the session list open', () => {
+    const onClose = vi.fn();
     render(
       <I18nProvider>
-        <FloatingHeader sessionId="1626-9849" onCopyLink={onCopyLink} />
+        <FloatingHeader drawerOpen onClear={vi.fn()}>
+          <SessionDrawer open onClose={onClose} sessions={[]} />
+        </FloatingHeader>
       </I18nProvider>
     );
-    const button = screen.getByRole('button', { name: en.header.share });
-    expect(button).toHaveAttribute('title', en.header.copy_link);
-    // A visible text label, not only an accessible name; CSS collapses it when narrow.
-    expect(button.querySelector('.floating-header-share-label')).toHaveTextContent(en.header.share);
-    const css = readFileSync('src/components/FloatingHeader.css', 'utf8');
-    // The narrow collapse must follow the equally specific base rule, or it never applies.
-    const baseRule = css.search(/\n\.floating-header-copy-link\s*\{[^}]*border:\s*1px solid/);
-    const narrowRule = css.search(
-      /@media \(max-width: 600px\)\s*\{\s*\.floating-header-share-label\s*\{\s*display:\s*none;\s*\}\s*\.floating-header-copy-link\s*\{\s*padding:\s*4px;\s*border-color:\s*transparent;/
-    );
-    expect(baseRule).toBeGreaterThan(-1);
-    expect(narrowRule).toBeGreaterThan(baseRule);
-    await act(async () => fireEvent.click(button));
-    expect(screen.queryByRole('status')).toBeNull();
-
-    await act(async () => fireEvent.click(button));
-    expect(onCopyLink).toHaveBeenLastCalledWith('1626-9849');
-    expect(screen.getByRole('status')).toHaveClass('floating-header-link-copied');
-    act(() => vi.advanceTimersByTime(2000));
-    expect(screen.queryByRole('status')).toBeNull();
-    vi.useRealTimers();
-  });
-
-  it('renames the session from the title only when a session and a rename handler exist', () => {
-    const onRename = vi.fn();
-    const header = (props) => (
-      <I18nProvider>
-        <FloatingHeader graphName="Graph" sessionName="My view" {...props} />
-      </I18nProvider>
-    );
-    const { rerender } = render(header({ onRename }));
-    expect(screen.queryByRole('button', { name: 'My view' })).toBeNull();
-
-    rerender(header({ onRename, sessionId: '1626-9849' }));
-    const title = screen.getByRole('button', { name: 'My view' });
-    // The tooltip carries the full name, which the ellipsis may hide.
-    expect(title).toHaveAttribute('title', 'My view');
-    expect(title).toHaveClass('floating-header-title', 'is-session-name');
-    fireEvent.click(title);
-    expect(onRename).toHaveBeenCalledWith('1626-9849');
+    const trigger = screen.getByRole('button', { name: en.header.menu });
+    fireEvent.click(trigger);
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to the i18n default title when no title prop is given', () => {

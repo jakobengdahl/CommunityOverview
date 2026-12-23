@@ -30,7 +30,7 @@
    override is scoped off .is-mobile defensively so it can never offset
    mobile chrome even if that ever changes. */
 .app.session-drawer-open:not(.is-mobile) .floating-toolbar {
-  left: calc(var(--session-drawer-width, 280px) + 16px);
+  visibility: hidden;
 }
 
 .floating-toolbar::-webkit-scrollbar {
@@ -203,4 +203,93 @@
 .floating-toolbar-item:focus-visible {
   outline: 2px solid var(--toolbar-item-color, var(--co-text-strong));
   outline-offset: -2px;
+}
+
+/* Labelled type list; the count controls columns independently of viewport height. */
+.floating-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.floating-toolbar-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.floating-toolbar-heading {
+  flex: 1;
+}
+.floating-toolbar-tabs {
+  display: flex;
+  flex: 1;
+}
+.floating-toolbar-tabs button,
+.floating-toolbar-fold {
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--co-text);
+  cursor: pointer;
+}
+.floating-toolbar-tabs button {
+  padding: 0 8px;
+}
+.floating-toolbar-tabs button[aria-selected='true'] {
+  background: var(--co-surface-button);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.floating-toolbar-fold {
+  min-width: 44px;
+  font-size: 22px;
+}
+.floating-toolbar-list {
+  display: grid;
+  grid-template-columns: repeat(var(--toolbar-columns), minmax(0, 1fr));
+  gap: 2px;
+}
+.floating-toolbar-list[hidden],
+.floating-toolbar-markup[hidden] {
+  display: none;
+}
+.floating-toolbar-item {
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: flex-start;
+  padding: 0 8px;
+}
+.floating-toolbar-item-label {
+  display: inline;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+.floating-toolbar-list--collapsed .floating-toolbar-item {
+  width: 44px;
+  justify-content: center;
+}
+.floating-toolbar-list--collapsed .floating-toolbar-item-label {
+  display: none;
+}
+.floating-toolbar-item--dragging {
+  outline: 2px dashed var(--co-text-strong);
+  outline-offset: -2px;
+}
+.floating-toolbar--sheet .floating-toolbar-list {
+  grid-template-columns: repeat(var(--toolbar-columns), minmax(0, 1fr));
+}
+@media (prefers-reduced-motion: reduce) {
+  .floating-toolbar,
+  .floating-toolbar-item {
+    transition: none;
+  }
+}
+
+.floating-toolbar-glyph {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: var(--toolbar-item-color, var(--co-text));
 }

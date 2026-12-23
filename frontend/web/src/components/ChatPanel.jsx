@@ -122,9 +122,10 @@ function ChatPanel({
 
   // A turn's view tools draw cards over the session stream before the reveal
   // that settles them, so the canvas is told up front that they are an add.
-  useEffect(() => {
-    if (isProcessing) expectAddedCards();
-  }, [isProcessing]);
+  const beginProcessing = () => {
+    expectAddedCards();
+    setIsProcessing(true);
+  };
 
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -356,7 +357,7 @@ function ChatPanel({
     addChatMessage(userMessage);
     setInputValue('');
     setUploadedFile(null);
-    setIsProcessing(true);
+    beginProcessing();
     setProgressSteps([]);
     setError(null);
     const requestEpoch = useGraphStore.getState().sessionEpoch;
@@ -478,7 +479,7 @@ function ChatPanel({
   const handleApproveProposal = async (proposal) => {
     const msg = t('chat.approve_node', { name: proposal.node.name });
     addChatMessage({ role: 'user', content: msg, timestamp: new Date() });
-    setIsProcessing(true);
+    beginProcessing();
     setProgressSteps([]);
     const requestEpoch = useGraphStore.getState().sessionEpoch;
     const requestSteps = [];
@@ -542,7 +543,7 @@ function ChatPanel({
   const handleRejectProposal = async () => {
     const msg = t('chat.reject_node');
     addChatMessage({ role: 'user', content: msg, timestamp: new Date() });
-    setIsProcessing(true);
+    beginProcessing();
     setProgressSteps([]);
     const requestEpoch = useGraphStore.getState().sessionEpoch;
     const requestSteps = [];
@@ -583,7 +584,7 @@ function ChatPanel({
   const handleConfirmDelete = async (deleteConfirmation) => {
     const msg = t('chat.confirm_delete');
     addChatMessage({ role: 'user', content: msg, timestamp: new Date() });
-    setIsProcessing(true);
+    beginProcessing();
     setProgressSteps([]);
     const requestEpoch = useGraphStore.getState().sessionEpoch;
     const requestSteps = [];
@@ -660,7 +661,7 @@ function ChatPanel({
     // human-readable summary) survives into later turns' history — matching the
     // kiosk, and keeping the answers aggregatable if the save is deferred.
     addChatMessage({ role: 'user', content: readable, llmContent, timestamp: new Date() });
-    setIsProcessing(true);
+    beginProcessing();
     setProgressSteps([]);
     const requestEpoch = useGraphStore.getState().sessionEpoch;
     const requestSteps = [];

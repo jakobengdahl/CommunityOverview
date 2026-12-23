@@ -55,7 +55,7 @@ The application is divided into four main areas:
 |------|---------|
 | **Left toolbar** | Create new nodes by clicking a node type icon; system tools (save view, minimap, etc.) at the bottom |
 | **Graph canvas** | Visual graph — drag nodes, zoom, pan, right-click for the context menu |
-| **Top bar** | Search, session menu (☰), and session ID for connecting external AI clients |
+| **Top bar** | Session name, collaborators, Share, session actions, and search |
 | **Chat panel** | Conversational AI assistant (right side, collapsible via the → arrow) |
 
 The interface is dark, with flat panels outlined against the canvas, and keeps a
@@ -82,7 +82,7 @@ while you add your first nodes; nodes that appear before that (yours, or a share
 link or restored session loading) hide it. Without an assistant, the assistant
 step is left out. **Skip** or
 **Escape** closes it at any step; your browser remembers that. Reopen it any time
-from **Getting started** in the session menu (☰). An installation can turn the
+from **Getting started** in the session list. An installation can turn the
 guide off (see [PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
 
 **Continue where you left off.** When you open the app without a session link and
@@ -96,7 +96,7 @@ and **Start new**, and **Enter** picks one. Nothing opens by itself. The card di
 you open a session or put something on the canvas, and it replaces the Getting
 started guide for returning visitors (the guide can still be opened from the menu).
 
-**Powered by CommunityOverview.** The bottom of the session menu (☰) links to the
+**Powered by CommunityOverview.** The bottom of the session list links to the
 open-source project the app is built on, with the app version, so you can run your
 own instance. The link opens in a new tab. An installation can hide it
 (`presentation.powered_by_link`).
@@ -107,14 +107,13 @@ own instance. The link opens in a new tab. An installation can hide it
 
 ### 2.1 Creating nodes
 
-Click a node type icon in the left toolbar (headed **Add to graph**) to open the
-creation dialog. Hovering or tabbing to an icon shows its name, such as
-**Create Actor**; in the mobile **Create** panel the name is shown next to the icon. The
-**Add annotation** toolbox at the bottom is different: it adds notes, shapes and
+Click a node type in the left toolbar (headed **Add to graph**) to open the
+creation dialog. The name appears beside its shape; hovering or focusing also shows
+the action, such as **Create Actor**. Annotation tools add notes, shapes and
 drawings to your view only, not nodes to the graph.
 
 ![Toolbar with node type icons](images/toolbar.png)
-*The left toolbar. Each icon represents a node type defined by the active profile. Domain types are listed first; system types (Agent, EventSubscription, Skill, etc.) appear below a divider.*
+*The left toolbar shows the configured node types and their shapes. Use the fold control to hide or show their names.*
 
 Fill in the node fields and click **Save**. The node appears in the canvas immediately.
 
@@ -389,7 +388,7 @@ you open a shared board.
 Locking protects the group box, not what is inside it. Dragging a node into or out of a
 locked group still works, so the group's membership can change even while the box cannot.
 
-The bottom annotation toolbar uses larger icons on desktop and mobile. The icon
+On wide screens the annotation toolbar appears at the bottom and can be hidden with its toggle. On narrower screens use the **Mark up** tab in the left toolbar; mobile devices use the annotation sheet. The same tools are available in each place. The selected tool is marked, and drawing colour and thickness can be chosen before drawing. The icon
 picker starts with Check and shows names on hover; icon tiles and voting-dot
 colour swatches have accessible names without visible captions. Label creation
 is no longer offered in the toolbar or canvas menu.
@@ -1136,7 +1135,7 @@ Copy insertion into a staged session is not yet supported: it returns
 insertion remains available in staged sessions.
 
 **Presentation mode** shows the current view cleanly in a meeting. Start it from
-the easel button in the header, from **Presentation mode** in the session menu,
+the header’s three-dot menu or from **Presentation mode** in the session list,
 or with Ctrl+Shift+F on Windows/Linux and Cmd+Shift+F on macOS. It hides the
 assistant, toolbar, search, header and annotation tools, shows the session name
 (or the graph name for an unnamed session) small in the lower-left corner, and
@@ -1173,17 +1172,17 @@ exceeding the document size limit are refused with a size-limit error message. A
 session holding an older image that links to a web address instead of carrying
 its own picture cannot be copied; re-add that image first.
 
-Click the **☰** (hamburger) icon in the top-left corner to open the session menu —
-a panel that slides out from the left and docks to the screen edge. While it is open,
-the toolbar shifts right so it keeps floating next to the panel.
+Click the session name in the header to open the session list beneath it. The
+header stays visible and the toolbar is covered until the list closes. Click the
+name again, press Escape, or click the canvas to close it. On a phone, use the
+Menu button to open the session list.
 
 ![Session menu open](images/hamburger-menu.png)
 *The session menu with session navigation at the top, recent sessions in the middle,
 and Settings at the bottom.*
 
-Your work happens inside a **session** (the ID shown in the top bar). The session
-menu lets you navigate between sessions, similar to how chats work in chat-based
-AI apps:
+Your work happens inside a **session**. Use **Share** in the header to see the
+session ID and copy its link. The session list lets you navigate between sessions:
 
 | Item | Effect |
 |------|--------|
@@ -1193,7 +1192,7 @@ AI apps:
 | **Connect to session (via ID)** | Joins an existing session by entering its ID (format `1234-5678-9012-3456`) |
 | **Recent sessions** | The most recently used sessions that have content — shown by name if you have named them, otherwise by ID. A new session appears here once something is put on its canvas. Click one to load it; the current session is saved automatically first. Hover a row and open the **⋮** menu for per-session actions: **Name session**, **Create a copy** (opens a separate copy of the session), **Copy link** (copies the shareable `?session=…` URL to the clipboard — the installation's public address when one is configured, otherwise the address you opened the app at), **Copy pulse-trigger URL** (on the session you are currently in — see [8.4](#84-external-pulse-triggers)), and **Delete session**. |
 | **Recent activity** | Opens the activity panel — this session's annotation/canvas activity with undo, plus a read-only audit log of graph changes (see [5.2](#52-recent-activity-audit-log)) |
-| **Lock / Unlock visualization** | Guards the current board against accidental clearing. While locked, **Esc × 2** does nothing at all, and the top-bar **clear** button asks for an emphatic confirmation warning that everything on the board will be removed. The setting is remembered in your browser. |
+| **Lock / Unlock visualization** | Guards the current board against accidental clearing. While locked, **Esc × 2** does nothing at all, and the header menu’s **clear** action asks for an emphatic confirmation warning that everything on the board will be removed. The setting is remembered in your browser. |
 | **Settings** | Opens the Settings dialog (see below) |
 
 Session content (node membership, positions, groups, and hidden nodes) is stored

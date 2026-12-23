@@ -6,6 +6,9 @@ import { JSDOM } from 'jsdom';
 const root = resolve(import.meta.dirname, '../../..');
 const vite = await createServer({
   configFile: resolve(root, 'frontend/web/vite.config.js'),
+  // This server only loads the illustration through SSR; it has no browser
+  // entry points to scan or dependencies to pre-bundle.
+  optimizeDeps: { noDiscovery: true, include: [] },
   server: { middlewareMode: true },
   appType: 'custom',
 });
