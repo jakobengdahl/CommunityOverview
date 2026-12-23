@@ -178,5 +178,6 @@ test.describe('desktop shell', () => {
     // The open drawer takes the toolbar's place under the header.
     await page.locator('.floating-header-title').click();
     await expect(toolbar.first()).toBeVisible();
+    await expect(page.locator('.empty-canvas .floating-search-input')).toBeVisible();
   });
 });
