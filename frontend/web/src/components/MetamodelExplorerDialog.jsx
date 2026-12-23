@@ -126,7 +126,7 @@ function matchesFilter(nodeTypeEntry, filterText, language) {
  * nothing here is hardcoded to a particular profile. Editing the metamodel is
  * out of scope for this view by design.
  */
-function MetamodelExplorerDialog({ schema, stats, onClose }) {
+function MetamodelExplorerDialog({ schema, stats, onSuggestFixes, onClose }) {
   const { t, language } = useI18n();
   const storeSchema = useGraphStore((s) => s.schema);
   const effectiveSchema = schema ?? storeSchema;
@@ -463,7 +463,7 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
         </div>
 
         {view === 'warnings' ? (
-          <ContentWarnings schema={effectiveSchema} />
+          <ContentWarnings schema={effectiveSchema} onSuggestFixes={onSuggestFixes} />
         ) : view === 'network' ? (
           <div className="mme-network-view">
             <div className="mme-network-canvas">

@@ -849,6 +849,9 @@ async function postChat(body, documentContext, options) {
   if (Array.isArray(options.selectedNodeIds)) {
     body.selected_node_ids = options.selectedNodeIds;
   }
+  if (options.suggestFixes) {
+    body.suggest_fixes = true;
+  }
   // The assistant's layout and annotation tools act in the session on screen.
   if (_activeSessionId) {
     body.visualization_session_id = _activeSessionId;

@@ -115,6 +115,18 @@ vi.mock('../src/services/api', () => {
     getSubtypes: vi.fn(async () => ({ subtypes: {} })),
     getTypeConventions: vi.fn(async () => ({ node_types: [] })),
     getPresentation: vi.fn(async () => ({ title: 'Test' })),
+    getContentWarnings: vi.fn(async () => ({
+      warning_count: 1,
+      checks: [
+        {
+          code: 'missing_description',
+          level: 'review',
+          count: 1,
+          items: [{ nodes: [{ id: 'bare', name: 'Bare', type: 'Actor' }] }],
+        },
+      ],
+    })),
+    sendChatMessage: vi.fn(async () => ({ content: 'ok', toolUsed: null, toolResult: null })),
     getGraphStats: vi.fn(async () => ({ total_nodes: 0, total_edges: 0 })),
     getUiCapabilities: vi.fn(async () => ({ llm_available: false })),
     getSavedView: vi.fn(async () => ({ success: false })),
@@ -2891,6 +2903,60 @@ describe('Server-backed session lifecycle', () => {
     await waitFor(() => expect(api.setSessionOnServer).toHaveBeenCalled());
     const [sessionId] = api.setSessionOnServer.mock.calls.at(-1);
     await waitFor(() => expect(api.setSessionStaged).toHaveBeenCalledWith(sessionId, true));
+  });
+
+  it.each([
+    ['in a staged session of its own', { staged_sessions: true }, true],
+    ['in the current session where nothing can stage', { staged_sessions: false }, true],
+    ['nowhere when the staged session cannot be created', { staged_sessions: true }, false],
+  ])('hands content warnings to the assistant %s', async (_, capabilities, created) => {
+    api.getUiCapabilities.mockImplementation(async () => ({
+      llm_available: true,
+      ...capabilities,
+    }));
+    if (!created) api.createSession.mockRejectedValue(new Error('refused'));
+    renderApp();
+    await waitFor(() =>
+      expect(api.setStagingAvailable).toHaveBeenCalledWith(capabilities.staged_sessions)
+    );
+    const askForFixes = async () => {
+      toggleDrawer();
+      fireEvent.click(await screen.findByText('Settings'));
+      fireEvent.click(await screen.findByText(en.settings.metamodel_explorer));
+      fireEvent.click(await screen.findByRole('tab', { name: en.metamodel.view_warnings }));
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Bare/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Get suggested fixes/ }));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: en.metamodel.title })).toBeNull()
+      );
+    };
+    await askForFixes();
+    expect(api.createSession.mock.calls).toEqual(
+      capabilities.staged_sessions ? [[null, { writeMode: 'staged' }]] : []
+    );
+    if (!created) {
+      await screen.findByText(/refused|Could not/);
+      expect(api.sendChatMessage).not.toHaveBeenCalled();
+      return;
+    }
+
+    await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(1));
+    if (capabilities.staged_sessions) {
+      expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('9999-0001');
+      expect(api.setActiveSessionForRequests.mock.invocationCallOrder.at(-1)).toBeLessThan(
+        api.sendChatMessage.mock.invocationCallOrder[0]
+      );
+    }
+    const [messages, , options] = api.sendChatMessage.mock.calls[0];
+    expect(options.suggestFixes).toBe(true);
+    expect(messages.at(-1).content).toContain('"node_ids":["bare"]');
+    expect(messages.at(-1).content).not.toContain('Bare');
+
+    // Now in the staged session: the next request stays in it.
+    const before = api.createSession.mock.calls.length;
+    await askForFixes();
+    await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(2));
+    expect(api.createSession).toHaveBeenCalledTimes(before);
   });
 
   it('replaces a session the delete answer says was staged with a staged one', async () => {
