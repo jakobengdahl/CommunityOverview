@@ -1,4 +1,4 @@
-# covers: backend/api_host/mcp_mount.py, backend/api_host/server.py
+# covers: backend/api_host/mcp_mount.py, backend/api_host/server.py, backend/service/tool_profiles.py
 """Protocol compatibility through the mounted MCP transports."""
 
 import json
@@ -15,6 +15,7 @@ from mcp.client.session import ClientSession
 from mcp.client.sse import sse_client
 
 from backend.api_host import AppConfig, create_app
+from backend.service.tool_profiles import CORE_INSTRUCTIONS, CORE_TOOLS
 
 LEGACY = ("2024-11-05", "2025-03-26", "2025-06-18")
 MODERN = "2026-07-28"
@@ -92,11 +93,11 @@ def _snapshot(instructions, tools, resources, call):
     }
 
 
-async def _http_snapshot(client, version):
+async def _http_snapshot(client, version, query=""):
     headers = {"Accept": "application/json, text/event-stream"}
     if version in LEGACY:
         response = await client.post(
-            "/mcp",
+            "/mcp" + query,
             json=_rpc("initialize", 1, _initialization(version)),
             headers=headers,
         )
@@ -109,7 +110,9 @@ async def _http_snapshot(client, version):
             }
         )
         response = await client.post(
-            "/mcp", json=_rpc("notifications/initialized", None), headers=headers
+            "/mcp" + query,
+            json=_rpc("notifications/initialized", None),
+            headers=headers,
         )
         assert response.status_code == 202
         instructions = initialized["instructions"]
@@ -124,7 +127,7 @@ async def _http_snapshot(client, version):
             }
         }
         response = await client.post(
-            "/mcp", json=_rpc("server/discover", 1, meta), headers=headers
+            "/mcp" + query, json=_rpc("server/discover", 1, meta), headers=headers
         )
         instructions = _result(response)["instructions"]
 
@@ -135,7 +138,7 @@ async def _http_snapshot(client, version):
             if method == "tools/call":
                 headers["Mcp-Name"] = params["name"]
         response = await client.post(
-            "/mcp", json=_rpc(method, 2, payload), headers=headers
+            "/mcp" + query, json=_rpc(method, 2, payload), headers=headers
         )
         return _result(response)
 
@@ -150,8 +153,8 @@ async def _http_snapshot(client, version):
     return _snapshot(instructions, tools["tools"], resources["resources"], call)
 
 
-async def _sse_snapshot(url, version):
-    async with sse_client(url + "/mcp/sse") as streams:
+async def _sse_snapshot(url, version, query=""):
+    async with sse_client(url + "/mcp/sse" + query) as streams:
         async with ClientSession(*streams) as session:
             result = await session.send_request(
                 types.InitializeRequest(
@@ -225,3 +228,38 @@ def test_protocol_versions_share_the_same_server_contract(server_url):
             await _sse_snapshot(server_url, UNKNOWN)
 
     anyio.run(exercise)
+
+
+def test_core_profile_shortens_the_list_on_every_transport(server_url):
+    """``?tools=core`` lists exactly the core tools; an unlisted tool still runs."""
+
+    async def exercise():
+        async with httpx.AsyncClient(base_url=server_url, timeout=15) as client:
+            full = await _http_snapshot(client, MODERN, "?tools=full")
+            assert full == await _http_snapshot(client, MODERN)
+            core = [
+                await _http_snapshot(client, version, "?tools=core")
+                for version in (LEGACY[-1], MODERN)
+            ]
+            core.append(await _sse_snapshot(server_url, LEGACY[-1], "?tools=core"))
+        # Every core tool exists on the server: a rename must update the profile.
+        assert CORE_TOOLS <= set(full["tools"])
+        for snapshot in core:
+            assert snapshot == {
+                **full,
+                "tools": {name: full["tools"][name] for name in CORE_TOOLS},
+                "instructions": full["instructions"] + CORE_INSTRUCTIONS,
+            }
+        assert "get_capabilities" not in CORE_TOOLS  # the tool the snapshots call
+
+    anyio.run(exercise)
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/sse"])
+@pytest.mark.parametrize("query", ["tools=nope", "tools=core&tools=full", "tools="])
+def test_an_unknown_profile_is_refused(server_url, path, query):
+    headers = {"Accept": "application/json, text/event-stream"}
+    method = "GET" if path.endswith("sse") else "POST"
+    response = httpx.request(method, f"{server_url}{path}?{query}", headers=headers)
+    assert response.status_code == 400
+    assert response.json()["error"] == "unknown_tool_profile"

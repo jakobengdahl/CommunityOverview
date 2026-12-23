@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -192,6 +193,7 @@ class Layer:
             (e["kind"], e["entity_id"]): e for e in entries
         }
         self._changed: Dict[LayerKey, Optional[Dict[str, Any]]] = {}
+        self._checked: set = set()
         # Visibility, validation, the base and the answer must use the same
         # main entity even if a direct write lands while this op is running.
         self._main_nodes: Dict[str, Optional[Dict[str, Any]]] = {}
@@ -212,6 +214,20 @@ class Layer:
 
     def put(self, key: LayerKey, entry: Optional[Dict[str, Any]]) -> None:
         self._changed[key] = entry
+
+    def check_new_changes(self) -> None:
+        """Hold the changes made since the last call to the store's entry
+        rules; if one breaks them, take them all back and raise."""
+        new = [key for key in self._changed if key not in self._checked]
+        try:
+            for key in new:
+                if self._changed[key] is not None:
+                    layer_store.check_entry(self._changed[key])
+        except layer_store.InvalidLayerRequest:
+            for key in new:
+                del self._changed[key]
+            raise
+        self._checked.update(new)
 
     def current_entries(self) -> Dict[LayerKey, Dict[str, Any]]:
         self.read_all = True
@@ -352,6 +368,19 @@ class StagedWrite:
         self._max_entries = max_entries
         self._actor = actor
         self._on_staged = on_staged
+        self._batch: Optional[Layer] = None
+        self._batch_context: Optional[EventContext] = None
+
+    @contextmanager
+    def batch(self):
+        """Stage every op run inside as one: a single commit when the block
+        ends, so a refusal there refuses them all and none is left staged."""
+        self._batch = layer = self._load()
+        try:
+            yield
+        finally:
+            self._batch = None
+        self._commit(layer, event_context=self._batch_context)
 
     def knows_node(self) -> Callable[[str], bool]:
         """Whether an id names a node of the main graph or of this layer."""
@@ -363,6 +392,8 @@ class StagedWrite:
     # -- running one op ---------------------------------------------------------
 
     def _load(self) -> Layer:
+        if self._batch is not None:
+            return self._batch
         store = self._manager.write_modes.layer_store
         return Layer(self._storage, store.load_layer(self.session_id))
 
@@ -372,8 +403,13 @@ class StagedWrite:
         """Write the op's changes to the layer and fan them out (§15).
 
         Returns ``{"entries": [...], "removals": [...], "session_seq": n}``;
-        an op that changes nothing stages nothing and emits no op.
+        an op that changes nothing stages nothing and emits no op. Inside
+        ``batch`` the changes wait in its layer, so there is no sequence yet.
         """
+        if self._batch is not None:
+            layer.check_new_changes()
+            self._batch_context = event_context
+            return {"entries": [], "removals": [], "session_seq": None}
         upserts = layer.upserts()
         removals = layer.removals()
         if not upserts and not removals:

@@ -199,6 +199,13 @@ generations. Its Streamable HTTP transport serves clients including protocol
 2026-07-28 at `/mcp`; its legacy SSE transport is available at `/mcp/sse`.
 The mount routes requests to the appropriate transport on that same instance.
 
+A client selects a tool profile with `?tools=core` on either address
+(`backend/service/tool_profiles.py`); no parameter or `?tools=full` lists every
+tool, and any other value is answered 400 `unknown_tool_profile`. The profile only
+filters `tools/list` and adds a note to the instructions. It is not access control:
+an unlisted tool still runs, under its normal authorization, when called by name.
+A new tool is left out of the core profile unless it is added to `CORE_TOOLS`.
+
 ### Production Mode
 
 ```bash
@@ -1453,7 +1460,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `create_active_knowledge_collection` | Create a collection with a validated, unique kiosk short name |
 | `create_collection_response` | Persist answers and link the response to its collection by ID |
 | `update_node` | Update node properties |
-| `batch_update_nodes` | Update many nodes in one call (max 100); partial success — one node failing (not found, conflict, forbidden) does not stop the others; rejects the whole call on over-cap or duplicate ids; result is compact with per-node status but no full node bodies |
+| `batch_update_nodes` | Update many nodes in one call (max 100); partial success — one node failing (not found, conflict, forbidden) does not stop the others; rejects the whole call on over-cap or duplicate ids; in a staged session the applied nodes stage as one change, refused whole on a policy denial or a full session; result is compact with per-node status but no full node bodies |
 | `delete_nodes` | Delete nodes by ID |
 | `update_edge` | Update an edge's `label`, `type` or `metadata` in place; keeps its id and history, stages in a staged session, `expected_revision` optional |
 | `archive_nodes` / `unarchive_nodes` | Hide/restore nodes via the `archived` flag (see Archived lifecycle) |
