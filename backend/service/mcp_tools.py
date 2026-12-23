@@ -6323,8 +6323,9 @@ def register_mcp_tools(
                 regardless of z.
             locked: Whether the group starts locked against edits. The canvas
                 honours it: a locked group refuses recolour, rename, resize,
-                drag and delete, and offers only unlock. A group's menu has
-                no hide action at all, locked or not.
+                drag and delete, and offers only unlock, duplicate and save as
+                template. A group's menu has no hide action at all, locked or
+                not.
             annotation_id: Stable id to create or replace. Omit to let the
                 server assign one.
             expected_revision: If given, the write is rejected unless it
