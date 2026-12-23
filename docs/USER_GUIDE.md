@@ -1748,6 +1748,10 @@ tools it accepts. Sessions, annotations, layout, templates and the in-chat graph
 need the full list, which is what you get without the parameter. The short list
 saves context; it does not restrict what the connection is allowed to do.
 
+If the server sits behind the OAuth gateway and sign-in fails with `invalid_target`,
+the client asks for access to the whole address including the parameter, which the
+gateway does not accept. Use the address without it in that client.
+
 **SSPCloud users:** See [SSPCloud-setup.md](./SSPCloud-setup.md) for step-by-step
 instructions on connecting from Claude or ChatGPT.
 

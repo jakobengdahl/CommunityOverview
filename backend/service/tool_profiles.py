@@ -50,8 +50,11 @@ SKILL_TOOLS = frozenset({"list_skills", "get_skill"})
 CORE_INSTRUCTIONS = """
 TOOL PROFILE:
 - This connection lists only the core tools for reading and editing nodes and edges.
-  Skip guidance above that needs a tool you do not have, such as views, layout or the
-  graph widget. If the user asks for that, say it needs a connection with the full tool list.
+  Creating sessions, arranging a view, annotations and the graph widget need a connection
+  with the full tool list; say so if the user asks for them. Every rule above about asking
+  before changing or replacing a view still applies.
+- A write that names no session goes to the shared graph at once, whatever the default for
+  new sessions is. Tell the user that before a write they may expect to review first.
 """
 
 
