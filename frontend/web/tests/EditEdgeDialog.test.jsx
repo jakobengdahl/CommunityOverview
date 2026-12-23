@@ -1,3 +1,4 @@
+// covers: frontend/web/src/components/EditEdgeDialog.jsx
 /**
  * @vitest-environment jsdom
  */
@@ -15,7 +16,7 @@ vi.mock('../src/store/graphStore', () => ({
     ],
     getRelationshipTypesForNodes: (sourceType, targetType) =>
       sourceType === 'Person' && targetType === 'Person'
-        ? [{ type: 'KNOWS', description: 'knows' }]
+        ? [{ type: 'KNOWS', description: 'knows', labels: { en: 'knows', sv: 'känner' } }]
         : [],
   }),
 }));
@@ -58,6 +59,7 @@ let currentLanguage = 'en';
 vi.mock('../src/i18n', () => ({
   useI18n: () => ({
     t: (key) => translations[currentLanguage][key] ?? key,
+    language: currentLanguage,
   }),
 }));
 
@@ -91,8 +93,8 @@ describe('EditEdgeDialog', () => {
     expect(screen.getByText('Connection')).toBeInTheDocument();
     expect(screen.getByLabelText('Type')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'No specific type' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'KNOWS - knows' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'WORKS_FOR - employment' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'knows' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'employment' })).toBeNull();
     expect(screen.getByLabelText('Label')).toBeInTheDocument();
     expect(
       screen.getByPlaceholderText('Optional label for this connection...')
@@ -100,6 +102,30 @@ describe('EditEdgeDialog', () => {
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('offers only applicable types, retaining an unavailable existing type as disabled', () => {
+    const onSave = vi.fn();
+    render(
+      <EditEdgeDialog
+        edge={{ ...edge, type: 'WORKS_FOR' }}
+        nodes={nodes}
+        onClose={vi.fn()}
+        onSave={onSave}
+      />
+    );
+    const select = screen.getByLabelText('Type');
+    expect(select.value).toBe('WORKS_FOR');
+    expect(select.querySelector('option[value="WORKS_FOR"]')).toBeDisabled();
+    expect(select.querySelector('option[value="KNOWS"]')).not.toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave.mock.calls[0][0].type).toBe('WORKS_FOR');
+  });
+
+  it('does not offer types when endpoint types are unknown', () => {
+    render(<EditEdgeDialog edge={edge} nodes={[]} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByLabelText('Type').querySelector('option[value="KNOWS"]')).toBeDisabled();
+    expect(screen.getByLabelText('Type').querySelector('option[value="WORKS_FOR"]')).toBeNull();
   });
 
   it('preserves non-visual metadata and does not stamp appearance defaults on save', () => {
@@ -225,6 +251,7 @@ describe('EditEdgeDialog', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Koppling')).toBeInTheDocument();
     expect(screen.getByLabelText('Typ')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'känner' })).toHaveValue('KNOWS');
     expect(screen.getByRole('option', { name: 'Ingen specifik typ' })).toBeInTheDocument();
     expect(screen.getByLabelText('Etikett')).toBeInTheDocument();
     expect(
