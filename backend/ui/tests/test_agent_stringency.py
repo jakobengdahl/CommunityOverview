@@ -44,7 +44,7 @@ def test_only_a_known_level_is_suggested_and_no_tool_is_offered(
     )
 
     assert response.status_code == (200 if expected else 502)
-    if expected:
-        assert response.json() == expected
+    failure = {"detail": "No suggestion available"}
+    assert response.json() == (expected or failure)
     assert llm.received_tools == [[]]
     assert llm.received_messages == [[{"role": "user", "content": "Tidy up"}]]

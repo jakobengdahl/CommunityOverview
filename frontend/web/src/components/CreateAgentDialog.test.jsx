@@ -662,6 +662,20 @@ describe('CreateAgentDialog', () => {
     expect(onSave.mock.calls[0][0].agentUpdates.metadata.stringency).toBe(saved);
   });
 
+  it('has a level for the agents that run here, and suggests one from a prompt only', () => {
+    render(<CreateAgentDialog onClose={vi.fn()} onSave={vi.fn()} llmAvailable />);
+    const shown = (mode) => {
+      typeInto(d.mode_label, mode);
+      return [
+        screen.queryByLabelText(d.stringency_label),
+        screen.queryByRole('button', { name: d.stringency_suggest }),
+      ].map(Boolean);
+    };
+    expect(shown('built_in')).toEqual([true, false]);
+    expect(shown('external')).toEqual([false, false]);
+    expect(shown('manual')).toEqual([true, true]);
+  });
+
   it('changes the form only when a suggested level is accepted', async () => {
     const answers = global.fetch.getMockImplementation();
     let fail = true;
