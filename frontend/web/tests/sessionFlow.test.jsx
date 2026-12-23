@@ -26,9 +26,11 @@ vi.mock('@community-graph/ui-graph-canvas', async (importOriginal) => {
     typeShapes,
     nodeMarks,
     onAnnotationChange,
+    onCanvasAnnotationsChange,
   }) {
     canvasProps.baselineEpoch = canvasBaselineEpoch;
     canvasProps.onAnnotationChange = onAnnotationChange;
+    canvasProps.onCanvasAnnotationsChange = onCanvasAnnotationsChange;
     canvasProps.nodeMarks = nodeMarks;
     canvasProps.remoteAnnotationOps = remoteAnnotationOps;
     canvasProps.shapeOverrides = shapeOverrides;
@@ -310,8 +312,11 @@ describe('Server-backed session lifecycle', () => {
       await screen.findByRole('region', { name: 'Continue where you left off' })
     ).toBeInTheDocument();
 
-    canvasProps.viewAnnotations = [{ id: 'note-1', type: 'note', text: 'Why' }];
-    act(() => canvasProps.onAnnotationChange('create'));
+    canvasProps.viewAnnotations = [{ id: 'note-1', kind: 'note', text: 'Why' }];
+    act(() => {
+      canvasProps.onAnnotationChange('create');
+      canvasProps.onCanvasAnnotationsChange(true);
+    });
     await waitFor(() => expect(panel()).not.toBeInTheDocument());
   });
 
