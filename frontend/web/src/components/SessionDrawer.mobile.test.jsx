@@ -158,27 +158,34 @@ describe('SessionDrawer mobile overlay', () => {
     expect(buttons[buttons.length - 1]).toHaveFocus();
   });
 
-  it.each(['trigger', 'context menu'])('keeps the %s actions in the mobile modal and focus trap', (method) => {
-    setMobile(true);
-    const onRenameSession = vi.fn();
-    renderDrawer({ sessions: [{ id: 'abc-123', name: 'Test session' }], onRenameSession });
-    const dialog = screen.getByRole('dialog', { name: 'Sessions' });
-    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 44 });
-    const trigger = screen.getByRole('button', { name: 'Session actions' });
-    if (method === 'trigger') fireEvent.click(trigger);
-    else fireEvent.contextMenu(screen.getByRole('button', { name: 'Test session abc-123' }), { clientX: 100, clientY: 200 });
-    const menu = screen.getByRole('menu');
-    expect(dialog).toContainElement(menu);
-    if (method === 'context menu') expect(menu.style.top).toBe('156px');
-    screen.getByRole('button', { name: 'Close menu' }).focus();
-    fireEvent.keyDown(document.activeElement, { key: 'Tab', shiftKey: true });
-    expect(menu).toContainElement(document.activeElement);
-    const rename = screen.getByRole('menuitem', { name: 'Name session' });
-    rename.focus();
-    expect(fireEvent.keyDown(rename, { key: 'Tab' })).toBe(true);
-    fireEvent.click(rename);
-    expect(onRenameSession).toHaveBeenCalledWith('abc-123');
-  });
+  it.each(['trigger', 'context menu'])(
+    'keeps the %s actions in the mobile modal and focus trap',
+    (method) => {
+      setMobile(true);
+      const onRenameSession = vi.fn();
+      renderDrawer({ sessions: [{ id: 'abc-123', name: 'Test session' }], onRenameSession });
+      const dialog = screen.getByRole('dialog', { name: 'Sessions' });
+      vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 44 });
+      const trigger = screen.getByRole('button', { name: 'Session actions' });
+      if (method === 'trigger') fireEvent.click(trigger);
+      else
+        fireEvent.contextMenu(screen.getByRole('button', { name: 'Test session abc-123' }), {
+          clientX: 100,
+          clientY: 200,
+        });
+      const menu = screen.getByRole('menu');
+      expect(dialog).toContainElement(menu);
+      if (method === 'context menu') expect(menu.style.top).toBe('156px');
+      screen.getByRole('button', { name: 'Close menu' }).focus();
+      fireEvent.keyDown(document.activeElement, { key: 'Tab', shiftKey: true });
+      expect(menu).toContainElement(document.activeElement);
+      const rename = screen.getByRole('menuitem', { name: 'Name session' });
+      rename.focus();
+      expect(fireEvent.keyDown(rename, { key: 'Tab' })).toBe(true);
+      fireEvent.click(rename);
+      expect(onRenameSession).toHaveBeenCalledWith('abc-123');
+    }
+  );
 
   it('wraps Tab from the last focusable element back to the first on a mobile viewport', () => {
     setMobile(true);

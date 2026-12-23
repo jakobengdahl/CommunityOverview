@@ -57,7 +57,11 @@ function SessionContextMenu({
   useEffect(() => {
     if (!open) return;
     const handlePointerDown = (e) => {
-      if (rootRef.current && !rootRef.current.contains(e.target) && !menuRef.current?.contains(e.target)) {
+      if (
+        rootRef.current &&
+        !rootRef.current.contains(e.target) &&
+        !menuRef.current?.contains(e.target)
+      ) {
         onClose();
       }
     };
@@ -115,31 +119,32 @@ function SessionContextMenu({
       >
         <ThreeDotsVertical size={15} />
       </button>
-      {open && createPortal(
-        <div
-          ref={menuRef}
-          className={`session-context-menu-dropdown${pointerPosition && !kebabAnchor ? ' pointer-triggered' : ''}`}
-          role="menu"
-        >
-          {items.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="menuitem"
-              className={`session-context-menu-item${item.danger ? ' danger' : ''}`}
-              disabled={item.disabled}
-              onClick={() => {
-                onClose();
-                item.onClick();
-              }}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>,
-        modal || document.body
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className={`session-context-menu-dropdown${pointerPosition && !kebabAnchor ? ' pointer-triggered' : ''}`}
+            role="menu"
+          >
+            {items.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="menuitem"
+                className={`session-context-menu-item${item.danger ? ' danger' : ''}`}
+                disabled={item.disabled}
+                onClick={() => {
+                  onClose();
+                  item.onClick();
+                }}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>,
+          modal || document.body
+        )}
     </div>
   );
 }

@@ -416,20 +416,20 @@ describe('App handler wiring', () => {
     expect(screen.getByTestId('graph-canvas-stub').parentElement.hasAttribute('inert')).toBe(false);
   });
 
-  it.each([['share', en.header.share], ['menu', en.header.menu]])(
-    'dismisses the header %s without counting Escape toward clearing',
-    async (_, label) => {
-      await renderApp();
-      fireEvent.keyDown(document, { key: 'Escape' });
-      fireEvent.click(screen.getByRole('button', { name: label }));
-      expect(document.querySelector('[data-header-surface-open]')).toBeTruthy();
-      fireEvent.keyDown(document, { key: 'Escape' });
-      expect(document.querySelector('[data-header-surface-open]')).toBeNull();
-      fireEvent.keyDown(document, { key: 'Escape' });
-      expect(nodeIds()).toEqual(['a', 'b']);
-      expect(screen.queryByText(en.clear_confirm.confirm)).toBeNull();
-    }
-  );
+  it.each([
+    ['share', en.header.share],
+    ['menu', en.header.menu],
+  ])('dismisses the header %s without counting Escape toward clearing', async (_, label) => {
+    await renderApp();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(document.querySelector('[data-header-surface-open]')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.querySelector('[data-header-surface-open]')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(nodeIds()).toEqual(['a', 'b']);
+    expect(screen.queryByText(en.clear_confirm.confirm)).toBeNull();
+  });
 
   it('guards double Escape while the template dialog is open and releases it on close', async () => {
     await renderApp();

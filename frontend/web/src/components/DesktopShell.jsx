@@ -51,6 +51,7 @@ function DesktopShell({
   onSaveView,
   flushBeforeCapture,
   getCaptureState,
+  getPreviewNodes,
   onUndoActivity,
   onCreateGroup,
   onCreateActiveKnowledgeCollection,
@@ -80,7 +81,7 @@ function DesktopShell({
           graphName={graphName}
           preview={
             drawerOpen
-              ? { nodes: getCaptureState?.().nodes || [], edges: useGraphStore.getState().edges }
+              ? { nodes: getPreviewNodes?.() || [], edges: useGraphStore.getState().edges }
               : null
           }
           open={drawerOpen}

@@ -2359,6 +2359,8 @@ function App() {
     }),
     [syncRef]
   );
+  // The drawer preview needs only positions, so it never waits on a baseline.
+  const getPreviewNodes = useCallback(() => captureNodesRef.current?.() || [], []);
 
   const [captureFlushQueue] = useState(createCaptureFlushQueue);
   const flushBeforeCapture = useCallback(
@@ -4361,6 +4363,7 @@ function App() {
   const shellProps = {
     flushBeforeCapture,
     getCaptureState,
+    getPreviewNodes,
     onUndoActivity: handleUndoActivity,
     graphName: stats?.federation?.local_graph_name,
     writeModeProps:
