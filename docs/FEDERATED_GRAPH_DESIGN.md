@@ -774,9 +774,10 @@ for local use (section 1a); start the sources before the portfolio, or wait for
 the next scheduled sync after they become available. Teleport reports the graph
 unavailable until its first successful sync. The configuration grants no writes.
 
-`scripts/start-sprint.sh` and `scripts/start-sspcloud-metadata.sh` select the
-file for the `demo` profile. When starting the backend directly, set
-`FEDERATION_FILE=config/demo/federation_config.json`.
+Start the portfolio with `./start-dev.sh --profile demo` to select this file
+through the profile configuration. Existing `FEDERATION_FILE` or
+`GRAPH_FEDERATION_CONFIG` settings take precedence. When starting the backend
+directly, set `FEDERATION_FILE=config/demo/federation_config.json`.
 Adjust the endpoint URLs in a local copy if the source graphs use other addresses;
 these loopback URLs are not routes to remote deployments. The portfolio reference
 snapshot in `backend/service/tests/fixtures/demo_portfolio_references.json` must
