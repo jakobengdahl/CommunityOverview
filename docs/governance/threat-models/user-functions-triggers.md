@@ -308,6 +308,11 @@ claim another actor's run.
 - A holder of a webhook token can open the webhook circuit by sending input that
   makes the function fail, which holds that webhook for the cooldown. The
   circuit is per trigger kind, so schedules and graph changes are unaffected.
+- In the same way, an editor of the graph a function is bound to can make
+  changes that make the function fail, which opens its `graph_change` circuit
+  for the cooldown. Only that graph's deliveries to that function are affected,
+  and they are delayed, not lost: held deliveries stay in the ledger and run
+  once the circuit closes.
 - Cancellation reaches only runs of the process that receives the request, and
   writes a run made before it was cancelled stay in the graph.
 - Webhook input and run files are attacker-controlled. Input schema validation

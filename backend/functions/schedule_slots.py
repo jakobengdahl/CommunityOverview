@@ -59,11 +59,6 @@ GRAPH_PURGE_INTERVAL = 3600
 
 # Marks a first attempt that came due while its circuit was open.
 _HELD = "held by an open circuit"
-# A ledger row's (function id, trigger) pair as compact JSON.
-_TRIGGER_PAIR = (
-    "json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*' "
-    "THEN 'graph_change' ELSE 'schedule' END)"
-)
 
 
 class _LedgerStore:
@@ -458,12 +453,15 @@ class ScheduleSlots:
                 # A hold builds a backlog, so what it held back later waits for
                 # rate budget, as a retry does, instead of being skipped.
                 conn.execute(
-                    f"""
+                    """
                     UPDATE schedule_jobs SET last_error = ?
                     WHERE kind = ? AND state = ? AND attempts = 0 AND run_at <= ?
                       AND idempotency_key GLOB 'function-graph:*'
-                      AND {_TRIGGER_PAIR} IN (SELECT value FROM json_each(?))
-                """,  # nosec B608 - a fixed expression; every value is bound.
+                      -- the row's (function id, trigger) pair as compact JSON
+                      AND json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
+                                     THEN 'graph_change' ELSE 'schedule' END)
+                          IN (SELECT value FROM json_each(?))
+                """,
                     (
                         _HELD,
                         ExecutionKind.SCHEDULED.value,
@@ -473,16 +471,19 @@ class ScheduleSlots:
                     ),
                 )
                 row = conn.execute(
-                    f"""
+                    """
                     SELECT * FROM schedule_jobs WHERE kind = ?
                       AND (idempotency_key GLOB 'function-schedule:*' OR idempotency_key GLOB 'function-graph:*')
                       AND state = ? AND run_at <= ?
                       AND ((attempts = 0 AND last_error IS NOT ?) OR (SELECT COUNT(*) FROM schedule_rate AS r
                            WHERE r.function_id = schedule_jobs.agent_id
                              AND r.admitted_at > ?) < ?)
-                      AND {_TRIGGER_PAIR} NOT IN (SELECT value FROM json_each(?))
+                      -- the row's (function id, trigger) pair as compact JSON
+                      AND json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
+                                     THEN 'graph_change' ELSE 'schedule' END)
+                          NOT IN (SELECT value FROM json_each(?))
                     ORDER BY run_at, created_at LIMIT 1
-                """,  # nosec B608 - a fixed expression; every value is bound.
+                """,
                     (
                         ExecutionKind.SCHEDULED.value,
                         ExecutionState.PENDING.value,
