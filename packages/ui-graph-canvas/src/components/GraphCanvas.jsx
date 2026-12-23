@@ -233,8 +233,11 @@ export function computeGroupPlacement(node, currentNodes, groupNodes, groupById)
       }
     : pos;
 
+  // The current parent is tried first: where boxes overlap (a duplicated group
+  // sits almost on top of its source), a node still inside its own group stays
+  // in it whatever the paint order.
   let targetGroup = null;
-  for (const g of groupNodes) {
+  for (const g of oldParent ? [oldParent, ...groupNodes] : groupNodes) {
     const gb = {
       left: g.position.x,
       right: g.position.x + (g.style?.width || 300),

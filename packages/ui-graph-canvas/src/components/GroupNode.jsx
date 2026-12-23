@@ -5,6 +5,7 @@ import { NodeResizer, useReactFlow } from 'reactflow';
 import { AnnotationContext } from './AnnotationContext';
 import { isRemoteLocked, remoteEditBadge } from '../utils/annotations';
 import AnnotationSizeControl from './AnnotationSizeControl';
+import AnnotationDuplicateControl, { useAnnotationDuplicate } from './AnnotationDuplicateControl';
 import { useAnnotationMenuKeyNav } from './ContextMenus';
 import { useAnnotationEditLease } from '../hooks/useAnnotationEditLease';
 import { GROUP_LAYER_FRONT, GROUP_LAYER_BACK, resolveGroupOrderZ } from '../utils/groupLayers';
@@ -125,6 +126,7 @@ function GroupNode({ id, data, selected }) {
   // reaching this component when the group translators began carrying it;
   // before that a group locked over MCP rendered its full menu.
   const locked = Boolean(data?.locked);
+  const duplicate = useAnnotationDuplicate(id, data);
   useAnnotationEditLease(id, isEditing);
   useAnnotationEditLease(id, Boolean(contextMenu));
   // task-annotation-accessible-shared-controls: `group` was the one kind the
@@ -316,7 +318,6 @@ function GroupNode({ id, data, selected }) {
     removeGroupKeepChildren();
   };
 
-  // The only action a locked group's context menu offers (see the menu below).
   // Locking is MCP-only; this is the sole GUI path back out of it.
   const unlock = () => {
     if (remoteLocked) {
@@ -499,16 +500,17 @@ function GroupNode({ id, data, selected }) {
               onClose={() => setContextMenu(null)}
             />
             {locked ? (
-              // A locked group offers Unlock and nothing else, the same as
-              // every other kind. The unlocked menu has exactly five other
-              // actions — recolour, text colour, the group-order row, the
-              // non-drag size control, all edits, and Delete Group, which destroys the
-              // box — so there is nothing a lock could allow through.
-              // Anything added to the unlocked menu later has to be decided
-              // against this branch as well, not just dropped in.
-              <button type="button" className="context-menu-unlock" onClick={unlock}>
-                🔓 {labels.unlock}
-              </button>
+              // Besides Save as template above, a locked group offers Unlock
+              // and Duplicate, the same as every other kind: neither of the
+              // copying actions mutates the locked source. The rest of the unlocked menu edits or destroys the box, so the
+              // lock withholds it. Anything added to the unlocked menu later
+              // has to be decided against this branch as well.
+              <>
+                <button type="button" className="context-menu-unlock" onClick={unlock}>
+                  🔓 {labels.unlock}
+                </button>
+                <AnnotationDuplicateControl labels={labels} onDuplicate={duplicate} />
+              </>
             ) : (
               <>
                 <div className="context-menu-title">Group Color</div>
@@ -577,6 +579,7 @@ function GroupNode({ id, data, selected }) {
                 {/* Non-drag alternative to the NodeResizer handles above —
                     task-annotation-accessible-shared-controls. */}
                 <AnnotationSizeControl id={id} data={sizeControlData} labels={labels} />
+                <AnnotationDuplicateControl labels={labels} onDuplicate={duplicate} />
                 <button className="context-menu-delete" onClick={handleDeleteGroup}>
                   🗑️ Delete Group
                 </button>
