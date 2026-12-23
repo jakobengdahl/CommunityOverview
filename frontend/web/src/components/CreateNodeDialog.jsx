@@ -225,81 +225,84 @@ function CreateNodeDialog({ nodeType, initialName = '', onClose, onSave }) {
             />
           </div>
 
-          <div className="form-group">
-            <SubtypeInput
-              value={subtypes}
-              onChange={setSubtypes}
-              existingSubtypes={existingSubtypes}
-            />
-          </div>
+          <details className="node-optional-fields">
+            <summary>{t('create_node.optional_fields')}</summary>
+            <div className="form-group">
+              <SubtypeInput
+                value={subtypes}
+                onChange={setSubtypes}
+                existingSubtypes={existingSubtypes}
+              />
+            </div>
 
-          <div className="form-group">
-            <label htmlFor="create-description">Description</label>
-            <textarea
-              id="create-description"
-              name="description"
-              value={formData.description}
-              onChange={handleChange}
-              rows={3}
-              placeholder="Optional description..."
-            />
-          </div>
+            <div className="form-group">
+              <label htmlFor="create-description">Description</label>
+              <textarea
+                id="create-description"
+                name="description"
+                value={formData.description}
+                onChange={handleChange}
+                rows={3}
+                placeholder="Optional description..."
+              />
+            </div>
 
-          <div className="form-group">
-            <label htmlFor="create-summary">Summary</label>
-            <input
-              type="text"
-              id="create-summary"
-              name="summary"
-              value={formData.summary}
-              onChange={handleChange}
-              placeholder="Short summary (max 300 chars)..."
-              maxLength={300}
-            />
-          </div>
+            <div className="form-group">
+              <label htmlFor="create-summary">Summary</label>
+              <input
+                type="text"
+                id="create-summary"
+                name="summary"
+                value={formData.summary}
+                onChange={handleChange}
+                placeholder="Short summary (max 300 chars)..."
+                maxLength={300}
+              />
+            </div>
 
-          <div className="form-group">
-            <label htmlFor="create-tags">Tags (comma-separated)</label>
-            <input
-              type="text"
-              id="create-tags"
-              name="tags"
-              value={formData.tags}
-              onChange={handleChange}
-              placeholder="tag1, tag2, tag3"
-            />
-          </div>
+            <div className="form-group">
+              <label htmlFor="create-tags">Tags (comma-separated)</label>
+              <input
+                type="text"
+                id="create-tags"
+                name="tags"
+                value={formData.tags}
+                onChange={handleChange}
+                placeholder="tag1, tag2, tag3"
+              />
+            </div>
 
-          <div className="form-group">
-            <label htmlFor="create-aliases">Aliases / synonyms (comma-separated)</label>
-            <input
-              type="text"
-              id="create-aliases"
-              name="aliases"
-              value={formData.aliases}
-              onChange={handleChange}
-              placeholder="alternative name, abbreviation, synonym"
-            />
-          </div>
+            <div className="form-group">
+              <label htmlFor="create-aliases">Aliases / synonyms (comma-separated)</label>
+              <input
+                type="text"
+                id="create-aliases"
+                name="aliases"
+                value={formData.aliases}
+                onChange={handleChange}
+                placeholder="alternative name, abbreviation, synonym"
+              />
+            </div>
 
-          {extraFields.map((field) => {
-            const isDateField = field.includes('date');
-            const useDateTime = isDateField && nodeType === 'Event';
-            const label = formatFieldLabel(field);
-            return (
-              <div className="form-group" key={field}>
-                <label htmlFor={`create-${field}`}>{label}</label>
-                <input
-                  type={useDateTime ? 'datetime-local' : isDateField ? 'date' : 'text'}
-                  id={`create-${field}`}
-                  name={field}
-                  value={formData[field] || ''}
-                  onChange={handleChange}
-                  placeholder={isDateField ? '' : `Enter ${label.toLowerCase()}...`}
-                />
-              </div>
-            );
-          })}
+            {extraFields.map((field) => {
+              const isDateField = field.includes('date');
+              const useDateTime = isDateField && nodeType === 'Event';
+              const label = formatFieldLabel(field);
+              return (
+                <div className="form-group" key={field}>
+                  <label htmlFor={`create-${field}`}>{label}</label>
+                  <input
+                    type={useDateTime ? 'datetime-local' : isDateField ? 'date' : 'text'}
+                    id={`create-${field}`}
+                    name={field}
+                    value={formData[field] || ''}
+                    onChange={handleChange}
+                    placeholder={isDateField ? '' : `Enter ${label.toLowerCase()}...`}
+                  />
+                </div>
+              );
+            })}
+          </details>
 
           {error && <div className="create-node-error">{error}</div>}
 
