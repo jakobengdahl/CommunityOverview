@@ -14,6 +14,7 @@ const text = 'One. Two two. Three. Four four. Five.';
 
 test('sentence starts use character weights or supplied timings and reject invalid maps', () => {
   assert.deepEqual(sentenceStarts('A. BBB.', 6), [0, 2]);
+  assert.deepEqual(sentenceStarts('It costs 3.5 kr. Go.', 19), [0, 16]);
   assert.deepEqual(sentenceStarts('A. BBB.', 6, { 0: 0, 1: 4.5 }), [0, 4.5]);
   for (const timings of [{ 0: 0 }, { 0: 0, 1: 6 }, { 0: 1, 1: 0 }, { 0: 0, 1: '2' }]) {
     assert.throws(() => sentenceStarts('A. BBB.', 6, timings));

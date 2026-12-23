@@ -5,7 +5,7 @@ import { validateScenario } from './scenario.mjs';
 export function sentenceStarts(text, duration, timings) {
   const sentences = text
     .trim()
-    .match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/gu)
+    .match(/[\s\S]+?(?:[.!?]+(?=\s|$)|$)/gu)
     ?.map((s) => s.trim());
   if (!sentences?.length || !(Number.isFinite(duration) && duration > 0)) {
     throw new Error('Narration needs text and a positive audio duration');
