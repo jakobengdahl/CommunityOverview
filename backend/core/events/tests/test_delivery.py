@@ -1223,7 +1223,12 @@ class TestWebhookRedirectHops:
             if index == 0:
                 return httpx.Response(
                     status,
-                    headers={"location": "/next", "content-encoding": encoding},
+                    headers={
+                        "location": "/next",
+                        "content-encoding": encoding,
+                        "content-type": "text/html",
+                        "content-length": "42",
+                    },
                     stream=FailingBody(),
                 )
             assert closed == [True]
