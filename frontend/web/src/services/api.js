@@ -1177,6 +1177,10 @@ export function setDisplayName(name) {
 
 const SESSIONS_BASE = () => `${API_BASE}/sessions`;
 
+export async function listSessions() {
+  return apiFetch(SESSIONS_BASE());
+}
+
 export async function saveTemplate(sessionId, body) {
   return apiFetch(`${SESSIONS_BASE()}/${encodeURIComponent(sessionId)}/templates`, {
     method: 'POST',

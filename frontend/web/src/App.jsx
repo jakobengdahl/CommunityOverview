@@ -15,6 +15,7 @@ import { useCommandBoxShortcut } from './components/ChatComposer';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
 import FirstRunGuide, { useFirstRunGuide } from './components/FirstRunGuide';
+import EmptyCanvas from './components/EmptyCanvas';
 import ContinueSessionPanel, { useContinueSessionPanel } from './components/ContinueSessionPanel';
 import ActivityDrawer from './components/ActivityDrawer';
 import AppDialogs from './components/AppDialogs';
@@ -190,6 +191,7 @@ function App() {
     stats,
     setStats,
     llmAvailable,
+    canWrite,
     setLlmAvailable,
     setAccessCapabilities,
     setModelProfilesCapability,
@@ -1716,6 +1718,7 @@ function App() {
         console.error('Error loading configuration:', error);
         api.getGraphStats().then(setStats).catch(console.error);
         setLlmAvailable(false);
+        setAccessCapabilities();
         settleStartingSessionRef.current?.(null);
       }
     };
@@ -4975,6 +4978,26 @@ function App() {
         onSaveAKC={handleSaveAKC}
       />
 
+      {canWrite !== null &&
+        llmAvailable !== null &&
+        !fullscreenCanvasActive &&
+        !drawerOpen &&
+        !interactiveGuideActive &&
+        !continuePanel.visible &&
+        !firstRunGuide.visible && (
+          <EmptyCanvas
+            canvasEmpty={nodes.length === 0}
+            canWrite={canWrite}
+            llmAvailable={llmAvailable}
+            onCreateNode={handleCreateNodeForType}
+            onTeleport={handleTeleportToSourceGraph}
+            onSessions={() => setDrawerOpen(true)}
+            onSelectSession={handleSelectSession}
+            onInsertTemplate={(template) =>
+              commandRegistry.get('template:insert').execute({}, template)
+            }
+          />
+        )}
       <GuideOverlay />
       {continuePanel.visible && !firstRunGuide.visible && (
         <ContinueSessionPanel

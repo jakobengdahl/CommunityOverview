@@ -73,6 +73,12 @@ lines; selecting or pointing at a node draws its own connections at full strengt
 
 ![Nodes and connections](images/nodes-and-connections.png)
 
+**Empty canvas.** Search the graph from the centre of an empty canvas, or open
+recent sessions. When your access permits creating nodes, you can also start
+from a template; an available assistant offers another way to begin. The
+centre disappears as soon as a node is placed on the canvas. Returning visitors
+can continue a recent session first.
+
 **Getting started guide.** The first time you open the app on an empty canvas, a
 short guide shows you around one thing at a time, in the same box as configured
 guides (see [Interactive guides](#7-interactive-guides)): what the graph is, the

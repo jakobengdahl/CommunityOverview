@@ -638,7 +638,10 @@ def create_ui_router(
         )
         from backend.llm.llm_providers import get_llm_availability
         from backend.config import config_loader
-        from backend.runtime.authorization import GRAPH_ACTION_ADMIN
+        from backend.runtime.authorization import (
+            GRAPH_ACTION_ADMIN,
+            GRAPH_ACTION_MUTATE,
+        )
         from backend.service.access import evaluate_graph_access
 
         llm = get_llm_availability()
@@ -647,6 +650,7 @@ def create_ui_router(
         config = getattr(state, "config", None)
         graph_service = getattr(state, "graph_service", None)
         admin = False
+        can_write = False
         if graph_service is not None:
             with use_request_authorization(
                 headers=http_request.headers,
@@ -654,6 +658,11 @@ def create_ui_router(
                     AUTHENTICATED_PRINCIPAL_SCOPE_KEY
                 ),
             ):
+                can_write = evaluate_graph_access(
+                    graph_service.authorization_hook,
+                    action=GRAPH_ACTION_MUTATE,
+                    target="add_nodes",
+                ).allowed
                 admin = evaluate_graph_access(
                     graph_service.authorization_hook,
                     action=GRAPH_ACTION_ADMIN,
@@ -678,6 +687,7 @@ def create_ui_router(
         return {
             "auth_active": bool(auth_active),
             "admin": admin,
+            "can_write": can_write,
             "sign_in_url": "/auth/login" if form_login else None,
             "export_requires_admin": bool(
                 getattr(graph_service, "export_requires_admin", False)
