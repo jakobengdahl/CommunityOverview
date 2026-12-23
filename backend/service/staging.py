@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -351,6 +352,19 @@ class StagedWrite:
         self._max_entries = max_entries
         self._actor = actor
         self._on_staged = on_staged
+        self._batch: Optional[Layer] = None
+        self._batch_context: Optional[EventContext] = None
+
+    @contextmanager
+    def batch(self):
+        """Stage every op run inside as one: a single commit when the block
+        ends, so a refusal there refuses them all and none is left staged."""
+        self._batch = layer = self._load()
+        try:
+            yield
+        finally:
+            self._batch = None
+        self._commit(layer, event_context=self._batch_context)
 
     def knows_node(self) -> Callable[[str], bool]:
         """Whether an id names a node of the main graph or of this layer."""
@@ -362,6 +376,8 @@ class StagedWrite:
     # -- running one op ---------------------------------------------------------
 
     def _load(self) -> Layer:
+        if self._batch is not None:
+            return self._batch
         store = self._manager.write_modes.layer_store
         return Layer(self._storage, store.load_layer(self.session_id))
 
@@ -371,8 +387,12 @@ class StagedWrite:
         """Write the op's changes to the layer and fan them out (§15).
 
         Returns ``{"entries": [...], "removals": [...], "session_seq": n}``;
-        an op that changes nothing stages nothing and emits no op.
+        an op that changes nothing stages nothing and emits no op. Inside
+        ``batch`` the changes wait in its layer, so there is no sequence yet.
         """
+        if self._batch is not None:
+            self._batch_context = event_context
+            return {"entries": [], "removals": [], "session_seq": None}
         upserts = layer.upserts()
         removals = layer.removals()
         if not upserts and not removals:
@@ -441,9 +461,6 @@ class StagedWrite:
             expected_session_seq=self._expected_session_seq,
             commit=commit,
         )
-        if self._expected_session_seq is not None:
-            # A batch commits once per node: its own ops are not a conflict.
-            self._expected_session_seq = applied["seq"]
         if self._on_staged is not None:
             # After the joined stage commits: the embedding job reads the
             # layer on another connection.

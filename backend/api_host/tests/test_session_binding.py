@@ -282,7 +282,7 @@ def test_an_mcp_write_naming_a_staged_session_stages(client):
 
 
 def test_an_mcp_batch_update_naming_a_staged_session_stages(client):
-    """Every node stages; the expected sequence is the one before the batch."""
+    """The batch is one change to the session, refused whole or staged whole."""
     sid = _staged(client)
     tools = client.app.state.tools_map
     added = tools["add_nodes"](
@@ -296,6 +296,9 @@ def test_an_mcp_batch_update_naming_a_staged_session_stages(client):
             updates=batch, visualization_session_id=session_id, expected_session_seq=seq
         )
 
+    write_modes = client.app.state.session_manager.write_modes
+    with patch.object(write_modes, "_max_entries", 1):
+        assert update(sid, 0)["error"] == "layer_full"
     result = update(sid, 0)
     assert result["staged"] is True and result["counts"]["ok"] == 2
     for node_id in ids:

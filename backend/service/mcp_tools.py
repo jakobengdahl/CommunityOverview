@@ -1412,7 +1412,8 @@ def register_mcp_tools(
             *executed* (not that every node was updated — ``counts`` show the
             breakdown). An over-cap or duplicate-id batch returns
             ``success: false`` with no writes. In a staged session the
-            result has ``staged: true``.
+            result has ``staged: true``, and a policy denial or a full
+            session (``layer_full``) refuses the whole batch.
         """
         return service.batch_update_nodes(
             updates,
