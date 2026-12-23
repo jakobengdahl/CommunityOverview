@@ -58,6 +58,9 @@ TOOL PROFILE:
 """
 
 
+UNKNOWN_PROFILE_MESSAGE = f"'{TOOLS_PARAMETER}' must be one of: {', '.join(PROFILES)}"
+
+
 class UnknownToolProfile(ValueError):
     """The address names no profile this server has, or more than one."""
 
@@ -69,9 +72,7 @@ def requested_profile(query_string: bytes) -> str:
     ) or {FULL}
     profile = named.pop()
     if named or profile not in PROFILES:
-        raise UnknownToolProfile(
-            f"'{TOOLS_PARAMETER}' must be one of: {', '.join(PROFILES)}"
-        )
+        raise UnknownToolProfile(UNKNOWN_PROFILE_MESSAGE)
     return profile
 
 

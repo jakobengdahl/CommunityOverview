@@ -27,6 +27,7 @@ from backend.runtime.authorization import use_request_authorization
 from backend.runtime.session_context import current_session_id
 from backend.service.tool_profiles import (
     OPENING_PROFILE_KEY,
+    UNKNOWN_PROFILE_MESSAGE,
     UnknownToolProfile,
     requested_profile,
     tool_profile_middleware,
@@ -282,9 +283,10 @@ class MCPBrowserHandler:
 
         try:
             requested_profile(scope.get("query_string", b""))
-        except UnknownToolProfile as exc:
+        except UnknownToolProfile:
             response = JSONResponse(
-                {"error": "unknown_tool_profile", "message": str(exc)}, status_code=400
+                {"error": "unknown_tool_profile", "message": UNKNOWN_PROFILE_MESSAGE},
+                status_code=400,
             )
             await response(scope, receive, send)
             return
