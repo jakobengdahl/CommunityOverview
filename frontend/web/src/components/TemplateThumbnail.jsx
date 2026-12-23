@@ -13,8 +13,10 @@ const MIN_WIDTH = 480;
 const MIN_HEIGHT = 300;
 const PADDING = 24;
 
-// Unit-square outlines matching the canvas's annotation shapes.
+// Unit-square outlines matching the canvas's annotation shapes. Null prototype:
+// a stored shape name is free text and may be "constructor".
 const SHAPE_POINTS = {
+  __proto__: null,
   triangle: [0.5, 0, 1, 1, 0, 1],
   rhombus: [0.5, 0, 1, 0.5, 0.5, 1, 0, 0.5],
   hexagon: [0.25, 0, 0.75, 0, 1, 0.5, 0.75, 1, 0.25, 1, 0, 0.5],
@@ -39,7 +41,9 @@ function nodeMark(node) {
 function annotationMark(a) {
   const { x, y, w, h, rotation } = a.geometry;
   const style = a.style || {};
-  const mark = { key: a.id, z: a.z, x, y, w, h, rotation, opacity: style.opacity };
+  // Free-form payload: an object here would throw when set as an attribute.
+  const opacity = Number.isFinite(style.opacity) ? style.opacity : undefined;
+  const mark = { key: a.id, z: a.z, x, y, w, h, rotation, opacity };
   const stroked = { fill: 'none', stroke: paint(style.color) };
   switch (a.type) {
     case 'line':
@@ -48,10 +52,16 @@ function annotationMark(a) {
       return { ...mark, ...stroked, rotation: 0, points: a.points };
     case 'group': {
       const color = paint(a.color);
-      return { ...mark, z: -Infinity, fill: color, fillOpacity: 0.15, stroke: color };
+      return { ...mark, rotation: 0, z: -Infinity, fill: color, fillOpacity: 0.15, stroke: color };
     }
     case 'heatmap':
-      return { ...mark, round: true, fill: 'var(--co-danger)', opacity: a.intensity / 20 };
+      return {
+        ...mark,
+        rotation: 0,
+        round: true,
+        fill: 'var(--co-danger)',
+        opacity: a.intensity / 20,
+      };
     case 'icon':
     case 'vote_dot': {
       // Drawn at a fixed size on the canvas, whatever box is stored.
@@ -60,7 +70,10 @@ function annotationMark(a) {
     case 'text':
     case 'label': {
       // Drawn as a bar about as long as the text; stored sizes can be 0.
-      const length = Math.min(240, Math.max(40, String(a.text).length * 8));
+      const length = Math.min(
+        240,
+        Math.max(40, (typeof a.text === 'string' ? a.text : '').length * 8)
+      );
       return { ...mark, w: length, h: 14, fill: paint(style.color), fillOpacity: 0.6 };
     }
     case 'shape':
@@ -73,19 +86,31 @@ function annotationMark(a) {
       };
     case 'note':
       return { ...mark, fill: paint(a.color, 'var(--co-staged)') };
+    case 'reference':
+      return { ...mark, rotation: 0, fill: 'currentColor', fillOpacity: 0.3 };
     default:
       return { ...mark, fill: 'currentColor', fillOpacity: 0.3 };
   }
 }
 
+// The drawn corners of a mark; a rotated one turns about its centre.
+function corners({ x, y, w, h, rotation = 0, points }) {
+  if (points) return points;
+  const angle = (rotation * Math.PI) / 180;
+  const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+  const [cx, cy] = [x + w / 2, y + h / 2];
+  const [dx, dy] = [(w * cos + h * sin) / 2, (w * sin + h * cos) / 2];
+  return [
+    { x: cx - dx, y: cy - dy },
+    { x: cx + dx, y: cy + dy },
+  ];
+}
+
 function extent(marks) {
   const xs = [];
   const ys = [];
-  for (const { x, y, w, h, points } of marks) {
-    for (const p of points || [
-      { x, y },
-      { x: x + w, y: y + h },
-    ]) {
+  for (const mark of marks) {
+    for (const p of corners(mark)) {
       xs.push(p.x);
       ys.push(p.y);
     }

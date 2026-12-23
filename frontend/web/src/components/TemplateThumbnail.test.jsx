@@ -75,6 +75,26 @@ describe('template thumbnail', () => {
     expect(x + width).toBeGreaterThan(199999);
   });
 
+  it('fits a rotated annotation', () => {
+    const geometry = { x: 0, y: 0, w: 2000, h: 40, rotation: 90 };
+    const svg = draw({ annotations: [{ id: 'r', type: 'shape', geometry }] });
+    const [, y, , height] = svg.getAttribute('viewBox').split(' ').map(Number);
+    expect(y).toBeLessThanOrEqual(-980);
+    expect(y + height).toBeGreaterThanOrEqual(1020);
+  });
+
+  it('draws free-form payload values it cannot use as defaults', () => {
+    const odd = { toString: null, valueOf: null };
+    const svg = draw({
+      annotations: [
+        { id: 'c', type: 'shape', shape: 'constructor' },
+        { id: 'p', type: 'shape', shape: '__proto__', style: { opacity: odd } },
+        { id: 't', type: 'text', text: odd },
+      ],
+    });
+    expect(svg.querySelectorAll('rect')).toHaveLength(3);
+  });
+
   it('never paints a stored colour that refers to a resource', () => {
     const color = 'url(https://example.org/x)';
     const svg = draw({
