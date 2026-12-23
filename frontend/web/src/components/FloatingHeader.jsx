@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
-  Feather,
   XCircle,
   BroadcastPin,
   Easel,
@@ -11,6 +10,7 @@ import {
 import { relativeLuminance } from '@community-graph/ui-graph-canvas';
 import { useI18n } from '../i18n';
 import './FloatingHeader.css';
+import AppLogo from './AppLogo';
 import WriteModeBar from './WriteModeBar';
 import NodeHistoryPanel from './NodeHistoryPanel';
 import SessionContextMenu from './SessionContextMenu';
@@ -73,6 +73,7 @@ function PresenceRoster({ roster, currentClientId, t }) {
 
 function FloatingHeader({
   title,
+  branding,
   graphName,
   drawerOpen,
   writeModeProps,
@@ -120,7 +121,7 @@ function FloatingHeader({
   // A named session is shown by its name so users can tell views apart; the
   // id remains available in the share panel.
   const name = sessionName?.trim();
-  const heading = name || graphName?.trim() || title || t('header.title');
+  const heading = name || graphName?.trim() || title || branding?.name || t('header.title');
   // Summoning only makes sense with someone else to bring along.
   const hasOthers = (Array.isArray(roster) ? roster : []).some(
     (m) => m.client_id !== currentClientId
@@ -136,7 +137,7 @@ function FloatingHeader({
       <div
         className={`floating-header-bar${writeModeProps?.writeMode === 'staged' ? ' is-staged' : ''}`}
       >
-        <Feather size={18} className="floating-header-app-icon" />
+        <AppLogo branding={branding} className="floating-header-app-icon" />
         <button
           className={titleClass}
           onClick={() => {

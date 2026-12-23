@@ -17,6 +17,7 @@ function DesktopShell({
   sessionId,
   sessionName,
   graphName,
+  branding,
   writeModeProps,
   roster,
   currentClientId,
@@ -64,6 +65,7 @@ function DesktopShell({
     <>
       <FloatingHeader
         graphName={graphName}
+        branding={branding}
         drawerOpen={drawerOpen}
         writeModeProps={writeModeProps}
         sessionId={sessionId}
@@ -79,6 +81,7 @@ function DesktopShell({
       >
         <SessionDrawer
           graphName={graphName}
+          branding={branding}
           preview={
             drawerOpen
               ? { nodes: getPreviewNodes?.() || [], edges: useGraphStore.getState().edges }
