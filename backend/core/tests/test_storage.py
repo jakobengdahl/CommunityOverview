@@ -190,6 +190,7 @@ class TestGraphStorageCRUD:
         assert len(result.added_node_ids) == 2
         assert len(result.added_edge_ids) == 1
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_add_edge_rejects_relationship_type_for_wrong_source_type(
         self, temp_storage
     ):
@@ -205,6 +206,7 @@ class TestGraphStorageCRUD:
 
         assert len(temp_storage.edges) == 0
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_add_nodes_rejects_relationship_type_for_wrong_target_type(
         self, temp_storage
     ):
@@ -221,6 +223,7 @@ class TestGraphStorageCRUD:
         assert "target type 'Actor' is not allowed" in result.message
         assert len(temp_storage.edges) == 0
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_update_edge_rejects_inapplicable_type_change(self, temp_storage):
         """Changing an edge type is blocked when the endpoints do not apply."""
         actor = Node(id="actor", type=NodeType.ACTOR, name="Actor")
@@ -1785,6 +1788,7 @@ class TestGraphStorageSubtypes:
         assert updated.subtypes == ["Municipality"]
 
     @pytest.mark.parametrize("endpoint", ["source", "target", "both"])
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_a_subtype_update_cannot_invalidate_incident_edges(
         self, temp_storage, monkeypatch, endpoint
     ):

@@ -230,6 +230,7 @@ class TestApplicability:
         )
         assert result.nodes[0].subtypes == [*unrelated, "Agency"]
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_applicability_violation_is_surfaced(self, monkeypatch):
         def _deny(*args, **kwargs):
             return {"allowed": False, "message": "not allowed between these types"}
@@ -248,6 +249,15 @@ class TestApplicability:
         assert any(
             "not allowed between these types" in e.message for e in result.errors
         )
+
+    def test_a_misfit_edge_is_imported_where_rules_only_warn(self):
+        result = graph_import.validate_import_document(
+            _doc(
+                [_node("n1", "Actor"), _node("n2", "Legislation")],
+                [_edge("e1", "n1", "n2", "IMPLEMENTS")],
+            )
+        )
+        assert result.valid and len(result.edges) == 1
 
 
 class TestSizeLimits:
@@ -341,6 +351,7 @@ class TestReportedIssueCap:
         assert result.error_count == 1
         assert result.errors[0].location == "nodes[0]"
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_an_inapplicable_edge_message_is_cut(self, monkeypatch):
         monkeypatch.setattr(
             graph_import.config_loader,

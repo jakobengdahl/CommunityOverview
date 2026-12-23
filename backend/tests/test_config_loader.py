@@ -258,6 +258,26 @@ class TestConfigLoader:
             "GLOBAL", "Other", "Source"
         )["allowed"]
 
+    @pytest.mark.parametrize(
+        "configured, active",
+        [(None, "warn"), ("warn", "warn"), ("block", "block"), ("blok", "warn")],
+    )
+    def test_relationship_rules_mode(self, tmp_path, monkeypatch, configured, active):
+        """Rules warn unless set to block; an unknown value costs only itself."""
+        from backend.config import config_loader
+
+        schema = {"node_types": {"Only": {"fields": ["name"]}}}
+        if configured:
+            schema["relationship_rules"] = configured
+        config_file = tmp_path / "schema_config.json"
+        config_file.write_text(json.dumps({"schema": schema}), encoding="utf-8")
+        monkeypatch.setenv("SCHEMA_FILE", str(config_file))
+        config_loader.reset_loader()
+
+        assert config_loader.get_schema()["relationship_rules"] == active
+        assert config_loader.relationship_rules_block() is (active == "block")
+        assert "Only" in config_loader.get_node_type_names()
+
     def test_get_presentation(self):
         """Test getting presentation configuration."""
         from backend.config import config_loader

@@ -31,7 +31,7 @@ from backend.core.session_annotations import (
     sanitize_saved_view_metadata,
     saved_view_write_error,
 )
-from backend.core.storage import edge_applicability_error, node_applicability_changed
+from backend.core.storage import edge_applicability_refusal, node_applicability_changed
 from backend.core.storage_merge import SessionMergePlan, SessionMergeWrite
 from backend.runtime.authorization import GraphAccessNarrowing
 
@@ -658,7 +658,7 @@ def _validate_writes(
             if (
                 source is None
                 or target is None
-                or edge_applicability_error(
+                or edge_applicability_refusal(
                     edge.type_str,
                     Node.from_dict(json_copy(source)),
                     Node.from_dict(json_copy(target)),
@@ -688,7 +688,7 @@ def _validate_writes(
         except ValueError as exc:
             raise refuse(write, str(exc)) from None
         if write.kind == "edge":
-            error = edge_applicability_error(
+            error = edge_applicability_refusal(
                 entity.type_str,
                 Node.from_dict(
                     json_copy(_endpoint_doc(review, planned, entity.source))
