@@ -248,8 +248,12 @@ def main(argv=None):
     parser.add_argument("--db", required=True, help="Function controls database")
     parser.add_argument("--reason", default="")
     args = parser.parse_args(argv)
-    # The constructor would create a database at a mistyped path.
-    if not Path(args.db).is_file():
+    # The constructor would create its tables in whatever file it is given.
+    try:
+        found = FunctionControls.preflight(args.db)
+    except (OSError, ValueError, sqlite3.Error):
+        found = False
+    if not found:
         parser.error("no function controls database at --db")
     controls = FunctionControls(args.db)
     try:

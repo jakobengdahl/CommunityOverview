@@ -897,3 +897,14 @@ def test_only_a_result_sent_before_the_cancellation_stands(storage, code, status
         SessionOutcome(code=code, output={"a": 1}), RunExit("killed"), broker
     )
     assert result.status == status
+
+
+@pytest.mark.parametrize("cancelled,status", [(True, "cancelled"), (False, "failed")])
+def test_a_run_that_never_started_is_lost_unless_cancelled(storage, cancelled, status):
+    broker = make_broker(storage)
+    cancellation = RunCancellation()
+    if cancelled:
+        cancellation.request()
+    object.__setattr__(broker.context, "cancellation", cancellation)
+    outcome = SessionOutcome(code="no_result")
+    assert _result_for(outcome, RunExit("not_started"), broker).status == status

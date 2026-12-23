@@ -148,6 +148,8 @@ def test_auth_limits_input_and_bound_actor(endpoint, monkeypatch):
     busy = client.post(path, json={"new_field": 1}, headers=auth)
     assert busy.status_code == 409
     assert busy.json()["error"]["code"] == "busy"
+    service.invoke.return_value.result["error"]["code"] = "circuit_open"
+    assert client.post(path, json={"new_field": 1}, headers=auth).status_code == 503
     monkeypatch.setattr(service.webhook_policy, "admit", lambda _: False)
     assert client.post(path, content=b"invalid", headers=auth).status_code == 429
     monkeypatch.setenv("FUNCTION_WEBHOOKS_ENABLED", "false")

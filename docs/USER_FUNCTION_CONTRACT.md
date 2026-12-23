@@ -644,17 +644,19 @@ manifest can set or avoid them, and their state survives a restart.
   running runs are cancelled, new invocations are `rejected` with `disabled`,
   its webhook answers as if webhooks were off, and schedule slots and graph
   changes that occur while it is disabled are not queued. Deliveries queued
-  earlier are rejected when they come due, and rejection is final.
+  earlier are rejected when they come due, and rejection is final. When it is
+  enabled again its latest missed schedule slot runs, as after downtime.
 - **Circuit breaker.** After a number of consecutive `failed` or `timed_out`
   runs (5 by default) from one automatic trigger kind (`webhook`, `schedule` or
   `graph_change`), the circuit for that function and trigger kind opens for a
   cooldown (300 seconds by default). Webhook invocations are then `rejected`
   with `circuit_open`. Queued graph-change deliveries stay queued, using no
-  attempt, and afterwards run as the rate budget allows. Schedule slots stay
-  queued too, but as after downtime only the latest due slot then runs. After the cooldown runs are admitted again: a success closes
-  the circuit, and one more failure opens it for another cooldown. `rejected` and
-  `cancelled` runs do not count, and neither do manual runs, which an open
-  circuit does not hold. An administrator can reset the circuit.
+  attempt. Afterwards they run after newer deliveries, as the rate budget those
+  leave allows, so they can arrive out of order. Schedule slots stay queued too,
+  but as after downtime only the latest due slot then runs. After the cooldown
+  runs are admitted again: a success closes the circuit, and one more failure
+  opens it for another cooldown. `rejected` and `cancelled` runs do not count,
+  and neither do manual runs, which an open circuit does not hold. An administrator can reset the circuit.
 
 An administrator here is a caller the authorization hook allows to administer
 every graph the function is bound to, or the instance's own graph when it is

@@ -2,6 +2,7 @@
 """Operator controls: kill switch, circuit breaker, cancellation and their audit."""
 
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Event
@@ -29,7 +30,11 @@ from backend.runtime.authorization import (
     GRAPH_ACTION_ADMIN,
     GraphAuthorizationDecision,
 )
-from backend.runtime.request_context import GRAPH_SCOPE_ID_HEADER
+from backend.runtime.request_context import (
+    GRAPH_SCOPE_ID_HEADER,
+    WORKSPACE_ID_HEADER,
+    WORKSPACE_KIND_HEADER,
+)
 from backend.service.actor_erasure import main as erase_main
 
 FAILED = FunctionRunResult("failed", "function_error")
@@ -281,6 +286,30 @@ def test_a_cancelled_run_is_not_a_failure(host, clock):
     execute.return_value = FunctionRunResult("cancelled")
     assert [invoke(service)["status"] for _ in range(3)] == ["cancelled"] * 3
     assert service.controls.open_circuits() == set()
+    # Nor is it a success: the failures around it are still consecutive.
+    for status in ("timed_out", "cancelled", "timed_out"):
+        execute.return_value = FunctionRunResult(status)
+        invoke(service)
+    assert service.controls.open_circuits() == {("example", "schedule")}
+
+
+def test_a_failing_controls_store_does_not_lose_the_run(host, monkeypatch):
+    service, _ = host
+    monkeypatch.setattr(
+        service.controls, "record_outcome", Mock(side_effect=sqlite3.OperationalError)
+    )
+    assert invoke(service)["status"] == "succeeded"
+
+
+def test_disabling_waits_for_an_admission_in_progress(host):
+    service, _ = host
+    with ThreadPoolExecutor(1) as pool:
+        with invocation._admission(service.root):
+            disabling = pool.submit(service.set_disabled, "example", True)
+            with pytest.raises(TimeoutError):
+                disabling.result(timeout=0.2)
+            assert not service.controls.disabled("example")
+        disabling.result(timeout=10)
 
 
 def test_controls_require_admin_on_every_bound_graph(host):
@@ -365,6 +394,9 @@ def test_the_audit_is_bounded_per_function_and_action(tmp_path):
         events = [event["action"] for event in controls.describe("a")["events"]]
         assert events.count("cancel") == controls_module.MAX_EVENTS_PER_ACTION
         assert events.count("disable") == 1
+        controls.set_disabled("a", True)
+        events = [event["action"] for event in controls.describe("a")["events"]]
+        assert events.count("disable") == 2
         assert len(controls.describe("b")["events"]) == 1
     finally:
         controls.close()
@@ -374,12 +406,14 @@ def test_the_scope_header_cannot_choose_the_graph_of_an_unbound_function(host):
     service, _ = host
     hook = service.graph_service.authorization_hook
     hook.evaluate.side_effect = lambda context: GraphAuthorizationDecision(
-        allowed=context.graph_id == "mine"
+        allowed="mine" in context.scope.values()
     )
-    response = client(service, "x").get(
-        "/functions/example/controls", headers={GRAPH_SCOPE_ID_HEADER: "mine"}
-    )
-    assert response.status_code == 403
+    for header in (GRAPH_SCOPE_ID_HEADER, WORKSPACE_ID_HEADER):
+        response = client(service, "x").get(
+            "/functions/example/controls",
+            headers={header: "mine", WORKSPACE_KIND_HEADER: "team"},
+        )
+        assert response.status_code == 403
 
 
 @pytest.mark.parametrize(
@@ -400,41 +434,65 @@ def test_a_run_belongs_to_its_exact_actor_and_scope(host, caller):
     assert service.function_run("other", job.id) is None
 
 
-def test_held_graph_changes_wait_for_rate_budget_after_the_hold(tmp_path):
+def test_released_graph_changes_wait_for_budget_and_yield_to_new_work(tmp_path):
     now = datetime.now(timezone.utc) + timedelta(seconds=5)
-    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=1)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=2)
+    held = {("a", "graph_change")}
+
+    def add(name):
+        payload = {"event_id": name, "origin": {}}
+        event = SimpleNamespace(to_webhook_payload=lambda: payload)
+        return slots.enqueue_event("a", event, {"type": "T"}, graph_id="g").id
 
     def claim(seconds, held=()):
-        return slots.claim_next(
+        job = slots.claim_next(
             "worker", now=now + timedelta(seconds=seconds), lease_seconds=60, held=held
         )
+        return job and job.id
 
     try:
-        for index in range(2):
-            payload = {"event_id": f"evt-{index}", "origin": {}}
-            event = SimpleNamespace(to_webhook_payload=lambda p=payload: p)
-            slots.enqueue_event("a", event, {"type": "T"}, graph_id="g")
-        slots.enqueue("b", now)
-        assert claim(0, {("a", "graph_change")}).agent_id == "b"
-        assert claim(1, {("a", "graph_change")}) is None
-        first = claim(2)
-        assert first.agent_id == "a" and first.attempts == 1
-        assert claim(3) is None
-        assert claim(63).agent_id == "a"
+        old = [add(f"old-{index}") for index in range(3)]
+        first = slots.enqueue("b", now).id
+        assert claim(0, held) == first
+        assert claim(1, held) is None
+        # Newer work of any function goes before the released backlog.
+        other = slots.enqueue("b", now + timedelta(seconds=2)).id
+        assert [claim(2), claim(3), claim(4), claim(5)] == [other, *old[:2], None]
+        # The backlog used the budget, so new deliveries wait for it.
+        new = [add("new-0"), slots.enqueue("a", now + timedelta(seconds=6)).id]
+        assert claim(6) is None
+        assert {claim(64), claim(65)} == set(new)
+        # Over budget by itself, the function is limited as usual.
+        dropped = add("new-1")
+        assert claim(66) is None
+        assert claim(125) == old[2]
+        assert claim(126) is None
+        states = dict(slots._store._conn.execute("SELECT id, state FROM schedule_jobs"))
+        assert states[dropped] == ExecutionState.CANCELLED.value
     finally:
         slots.close()
 
 
-def test_host_cli_disables_without_creating_a_database(tmp_path, capsys):
+def test_host_cli_only_changes_an_existing_controls_database(tmp_path, capsys):
     path = tmp_path / "controls.db"
-    with pytest.raises(SystemExit):
-        controls_module.main(["disable", "example", "--db", str(path)])
-    assert not path.exists()
+    other = tmp_path / "other.db"
+    ScheduleSlots(other).close()
+    before = other.read_bytes()
+    for wrong in (path, other):
+        with pytest.raises(SystemExit):
+            controls_module.main(["disable", "example", "--db", str(wrong)])
+    assert not path.exists() and other.read_bytes() == before
     controls = FunctionControls(path)
     try:
         controls_module.main(["disable", "example", "--db", str(path)])
         assert controls.disabled("example")
         assert json.loads(capsys.readouterr().out)["disabled"]
+        controls_module.main(["enable", "example", "--db", str(path)])
+        assert not controls.disabled("example")
+        for _ in range(controls.failure_threshold):
+            controls.record_outcome("example", "schedule", False)
+        controls_module.main(["reset", "example", "--db", str(path)])
+        assert controls.open_circuits() == set()
     finally:
         controls.close()
 
