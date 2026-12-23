@@ -99,7 +99,7 @@ NPMRC_HARMLESS_KEYS = {
 AUDIT_COMMANDS = {
     "pip-audit": [
         'python3 scripts/check_pip_audit.py 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
-        'pip-audit -r backend/requirements-dev.txt -f markdown 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
+        'python3 scripts/check_pip_audit.py backend/requirements-dev.txt 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
         'pip-audit -r services/mcp_oauth_gateway/requirements.txt -f markdown 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
     ],
     "npm-audit": [
@@ -1106,6 +1106,7 @@ def test_no_step_turns_on_job_control_or_reaches_past_the_stubs():
                     "python3": {
                         "npm-audit:Audit all dependencies against baseline",
                         "pip-audit:Audit backend base requirements",
+                        "pip-audit:Audit backend dev requirements",
                     },
                     "cat": "npm-audit:Audit all dependencies against baseline",
                 }

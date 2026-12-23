@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Audit backend dependencies with one time-limited advisory exception."""
 
+import argparse
 import json
 import subprocess
 import sys
@@ -21,8 +22,6 @@ def check_report(report, today):
     """Return whether the report contains only the unexpired exception."""
     if not isinstance(report, dict) or not isinstance(report.get("dependencies"), list):
         return False
-    if today > EXCEPTION["expires"]:
-        return False
     for dependency in report["dependencies"]:
         if not isinstance(dependency, dict) or not isinstance(
             dependency.get("vulns"), list
@@ -30,7 +29,8 @@ def check_report(report, today):
             return False
         for vuln in dependency["vulns"]:
             if not isinstance(vuln, dict) or (
-                dependency.get("name") != EXCEPTION["package"]
+                today > EXCEPTION["expires"]
+                or dependency.get("name") != EXCEPTION["package"]
                 or dependency.get("version") != EXCEPTION["version"]
                 or vuln.get("id") not in (EXCEPTION["advisory"], EXCEPTION["cve"])
             ):
@@ -39,8 +39,16 @@ def check_report(report, today):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "requirements",
+        nargs="?",
+        default="backend/requirements.txt",
+        choices=("backend/requirements.txt", "backend/requirements-dev.txt"),
+    )
+    args = parser.parse_args()
     result = subprocess.run(
-        ["pip-audit", "-r", "backend/requirements.txt", "-f", "json"],
+        ["pip-audit", "-r", args.requirements, "-f", "json"],
         capture_output=True,
         text=True,
         check=False,

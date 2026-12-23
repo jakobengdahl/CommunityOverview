@@ -72,7 +72,7 @@ jobs:
       - name: Audit backend dev requirements
         run: |
           echo "## pip-audit — backend/requirements-dev.txt" >> "$GITHUB_STEP_SUMMARY"
-          pip-audit -r backend/requirements-dev.txt -f markdown 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/check_pip_audit.py backend/requirements-dev.txt 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
           exit "${PIPESTATUS[0]}"
 
       - name: Audit gateway requirements
