@@ -186,7 +186,7 @@ test('staged session: edit, review a conflict, merge, discard', async ({ page, r
     .locator('input[type="checkbox"]')
     .check();
   await review.getByText('Discard 1').click();
-  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await expect(review).toContainText('Discarded 1 change(s)');
   await review.getByText('Close').click();
   await expect(page.getByTestId('staged-pending-count')).toHaveText('0');

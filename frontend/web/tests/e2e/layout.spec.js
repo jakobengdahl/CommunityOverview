@@ -27,7 +27,12 @@ test('panels keep a 16 px margin and do not overlap at 1280 px', async ({ page }
   const boxes = [];
   for (const selector of PANELS) {
     for (const panel of await page.locator(selector).all()) {
-      if (await panel.isVisible()) boxes.push({ selector, ...(await panel.boundingBox()) });
+      if (!(await panel.isVisible())) continue;
+      // Measure at rest: the chat panel slides in from 20 px to the right.
+      await panel.evaluate((el) =>
+        Promise.all(el.getAnimations().map((a) => a.finished.catch(() => null)))
+      );
+      boxes.push({ selector, ...(await panel.boundingBox()) });
     }
   }
   expect(boxes.map((b) => b.selector)).toEqual(
