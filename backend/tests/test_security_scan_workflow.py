@@ -52,7 +52,9 @@ REPORTING_ONLY_STEPS: set = set()
 
 # A step invokes an audit when a line of its body starts with the scanner, so
 # `pip install pip-audit` is not one and a step that stops teeing still is.
-AUDIT_INVOCATION = re.compile(r"^\s*(?:pip-audit|npm\s+audit)\b.*$", re.M)
+AUDIT_INVOCATION = re.compile(
+    r"^\s*(?:pip-audit|python3\s+scripts/check_pip_audit\.py|npm\s+audit)\b.*$", re.M
+)
 
 # Any line that could run an audit, however spelled: `python -m pip_audit`,
 # `npx audit-ci`, `npm --prefix . audit`, `FOO=1 npm audit`. Every npm and npx
@@ -96,7 +98,7 @@ NPMRC_HARMLESS_KEYS = {
 # single `--workspace` each keep the job green over advisories it no longer sees.
 AUDIT_COMMANDS = {
     "pip-audit": [
-        'pip-audit -r backend/requirements.txt -f markdown 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
+        'python3 scripts/check_pip_audit.py 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
         'pip-audit -r backend/requirements-dev.txt -f markdown 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
         'pip-audit -r services/mcp_oauth_gateway/requirements.txt -f markdown 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
     ],
@@ -1101,10 +1103,17 @@ def test_no_step_turns_on_job_control_or_reaches_past_the_stubs():
             if word in {"git", "python3", "cat"}:
                 expected = {
                     "git": "npm-audit:Warn about lockfile-only changes",
-                    "python3": "npm-audit:Audit all dependencies against baseline",
+                    "python3": {
+                        "npm-audit:Audit all dependencies against baseline",
+                        "pip-audit:Audit backend base requirements",
+                    },
                     "cat": "npm-audit:Audit all dependencies against baseline",
                 }
-                assert where == expected[word], f"{where} runs {word}"
+                assert where in (
+                    {expected[word]}
+                    if isinstance(expected[word], str)
+                    else expected[word]
+                ), f"{where} runs {word}"
             assert not word.startswith("/"), (
                 f"{where} runs {word} by absolute path, past the stubs"
             )
@@ -1383,5 +1392,18 @@ def test_lockfile_warning_step_is_pinned():
             'if ! git diff --quiet "$BASE_SHA" HEAD -- package-lock.json && git diff --quiet "$BASE_SHA" HEAD -- package.json; then',
             'echo "::warning file=package-lock.json::The lockfile changed without a package.json change."',
             "fi",
+        ]
+    ]
+
+
+def test_backend_pip_audit_step_is_pinned():
+    steps = _jobs()["pip-audit"]["steps"]
+    step = next(s for s in steps if s.get("name") == "Audit backend base requirements")
+    assert _normalised_body_lines(step["run"]) == [
+        _normalised(line)
+        for line in [
+            'echo "## pip-audit — backend/requirements.txt" >> "$GITHUB_STEP_SUMMARY"',
+            'python3 scripts/check_pip_audit.py 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"',
+            'exit "${PIPESTATUS[0]}"',
         ]
     ]
