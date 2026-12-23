@@ -1462,6 +1462,10 @@ function App() {
     }
   }, [federationDepth, maxFederationDepth, setFederationDepth]);
 
+  // The frames panel takes Escape itself (ends drawing, then closes), so it
+  // holds off the double-Escape clear like a dialog.
+  const [framesPanelOpen, setFramesPanelOpen] = useState(false);
+
   // Track whether any dialog is currently open (used by the double-Escape handler).
   // useLayoutEffect runs synchronously after commit so the ref is up to date before
   // the next paint — closing the window where a rapid double-Escape right after a
@@ -1493,6 +1497,7 @@ function App() {
       stagedReviewOpen ||
       switchToStagedConfirm ||
       clearConfirm ||
+      framesPanelOpen ||
       (akcShortName && akcConfig && !akcIntroShown)
     );
   }, [
@@ -1519,6 +1524,7 @@ function App() {
     stagedReviewOpen,
     switchToStagedConfirm,
     clearConfirm,
+    framesPanelOpen,
     akcShortName,
     akcConfig,
     akcIntroShown,
@@ -1804,9 +1810,8 @@ function App() {
     showNotification,
     t,
   });
-  const [framesPanelOpen, setFramesPanelOpen] = useState(false);
-  // While drawing: the camera the overlay draws against (the canvas below it
-  // cannot move meanwhile).
+  // While drawing: the camera the overlay draws against. The user cannot move
+  // the canvas under it, but Show and summons can, so it follows every move.
   const [frameDrawing, setFrameDrawing] = useState(null);
   const toggleFrameDrawing = useCallback(
     (on) => setFrameDrawing(on ? { viewport: latestViewport.current } : null),
@@ -4771,6 +4776,7 @@ function App() {
           sessionKey={sessionId}
           onViewportChange={(vp) => {
             latestViewport.current = vp;
+            setFrameDrawing((drawing) => (drawing ? { viewport: vp } : drawing));
           }}
           viewportRequest={viewportRequest}
         />

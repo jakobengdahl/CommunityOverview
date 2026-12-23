@@ -16,9 +16,9 @@ function boxStyle(rect) {
 
 /**
  * Drag a rectangle over the canvas to make a frame. Laid over the canvas
- * while drawing, so the camera stays put and the existing frames' outlines,
- * drawn from that camera, stay where they are. `viewport` is the canvas's
- * `{x, y, zoom}`; `onDraw` receives the model-space area.
+ * while drawing, so the user cannot pan it; `viewport` is the canvas's
+ * current `{x, y, zoom}` (the host keeps it current when Show or a summon
+ * moves the camera), and the outlines and `onDraw`'s model-space area follow it.
  */
 function FrameDrawOverlay({ frames, viewport, onDraw, label }) {
   const rootRef = useRef(null);
