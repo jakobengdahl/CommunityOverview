@@ -1267,7 +1267,8 @@ def register_mcp_tools(
 
         Returns:
             Dict with result (added_node_ids, added_edge_ids, success, message,
-            and id_mapping when placeholders were replaced)
+            and id_mapping when placeholders were replaced). ``warnings``
+            lists saved edges that break a relationship rule; correct them.
         """
         return service.add_nodes(
             nodes=nodes,
@@ -1325,7 +1326,8 @@ def register_mcp_tools(
                 error="session_seq_conflict".
 
         Returns:
-            Dict with updated node or error
+            Dict with updated node or error. ``warnings`` lists edges that
+            the new subtypes make break a relationship rule.
         """
         return service.update_node(
             node_id,
@@ -1504,7 +1506,8 @@ def register_mcp_tools(
                 error="session_seq_conflict".
 
         Returns:
-            Dict with the updated edge or error
+            Dict with the updated edge or error, and ``warnings`` when the
+            edge breaks a relationship rule.
         """
         return service.update_edge(
             edge_id,

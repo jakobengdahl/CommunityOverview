@@ -920,7 +920,7 @@ def test_expectations_on_delete_and_edge_writes(world):
 
 def test_inapplicable_edges_are_refused(world, monkeypatch):
     monkeypatch.setattr(
-        "backend.service.staging.edge_applicability_error", lambda *a: "inapplicable"
+        "backend.service.staging.edge_applicability_refusal", lambda *a: "inapplicable"
     )
     sid = world.staged_session()
     with bind_session(sid):
@@ -934,6 +934,28 @@ def test_inapplicable_edges_are_refused(world, monkeypatch):
         r3 = world.service.update_edge("ab", {"label": "y"})
     assert r3["success"] is False
     assert world.layer(sid) == {}
+
+
+def test_a_misfit_edge_is_staged_with_a_warning_and_merges(world):
+    """A staged retype or edge that breaks a rule warns, and the merge takes it."""
+    sid = world.staged_session()
+    law = {"id": "law", "type": "Legislation", "name": "L"}
+    with bind_session(sid):
+        created = world.service.add_nodes(
+            [law],
+            [{"id": "e", "source": "a", "target": "law", "type": "IMPLEMENTS"}],
+        )
+        added = world.service.add_edge("a", "law", type="IMPLEMENTS")
+        updated = world.service.update_edge("e", {"label": "x"})
+        retyped = world.service.update_node("a", {"subtypes": ["Other"]})
+        renamed = world.service.update_node("a", {"name": "Renamed"})
+    assert [w["edge_id"] for w in created["warnings"]] == ["e"]
+    assert added["warning_count"] == updated["warning_count"] == 1
+    assert retyped["warning_count"] == 2
+    assert "warnings" not in renamed
+    result = world.service.merge_staged_changes(sid, "m")
+    assert result["success"] is True, result
+    assert world.storage.edges["e"].type_str == "IMPLEMENTS"
 
 
 def test_noop_update_stages_nothing_and_takes_no_seq(world):
