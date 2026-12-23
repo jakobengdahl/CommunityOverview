@@ -330,8 +330,8 @@ describe('Server-backed session lifecycle', () => {
     const panel = () => screen.queryByRole('region', { name: 'Continue where you left off' });
     await screen.findByRole('region', { name: 'Continue where you left off' });
     fireEvent.click(await screen.findByTestId('write-mode-direct'));
-    fireEvent.click(screen.getByText('Switch to staged…'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
+    fireEvent.click(screen.getByText('Use a session layer…'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use session layer' }));
     expect(panel()).toBeInTheDocument();
 
     fireEvent.click(await screen.findByTestId('write-mode-unknown'));
@@ -3192,8 +3192,8 @@ describe('Server-backed session lifecycle', () => {
     renderApp();
     const [startId] = api.setActiveSessionForRequests.mock.calls[0];
     fireEvent.click(await screen.findByTestId('write-mode-direct'));
-    fireEvent.click(screen.getByText('Switch to staged…'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
+    fireEvent.click(screen.getByText('Use a session layer…'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use session layer' }));
     await waitFor(() =>
       expect(api.setSessionWriteMode).toHaveBeenCalledWith(startId, 'staged', 'client-test')
     );
@@ -3230,8 +3230,8 @@ describe('Server-backed session lifecycle', () => {
     renderApp();
     [startId] = api.setActiveSessionForRequests.mock.calls[0];
     fireEvent.click(await screen.findByTestId('write-mode-direct'));
-    fireEvent.click(screen.getByText('Switch to staged…'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Switch to staged' }));
+    fireEvent.click(screen.getByText('Use a session layer…'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use session layer' }));
     fireEvent.click(await screen.findByTestId('write-mode-unknown'));
     await waitFor(() => expect(answerRetry).not.toBeNull());
     fireEvent.click(screen.getByTitle('Menu'));
@@ -4135,7 +4135,7 @@ describe('Server-backed session lifecycle', () => {
           expect(await screen.findByText('Session deleted — started a new one')).toBeTruthy();
           expect(sessionStore.hasSession('7777-8888')).toBe(false);
         } else {
-          expect(await screen.findByText('The staged session was not deleted')).toBeTruthy();
+          expect(await screen.findByText('The session was not deleted')).toBeTruthy();
           expect(sessionStore.hasSession('7777-8888')).toBe(true);
           expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('7777-8888');
         }

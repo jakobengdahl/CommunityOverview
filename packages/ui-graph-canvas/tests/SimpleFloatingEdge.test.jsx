@@ -35,12 +35,42 @@ beforeEach(() => {
   hoisted.selected = '';
 });
 
+const canvasCss = () =>
+  readFileSync(new NodeURL('../src/components/GraphCanvas.css', import.meta.url), 'utf8');
+
 function renderEdge(props) {
   render(<SimpleFloatingEdge id="e" source="a" target="b" label="funds" {...props} />);
   return hoisted.baseEdge;
 }
 
 describe('SimpleFloatingEdge', () => {
+  const layerEdge = (props) => (
+    <SimpleFloatingEdge id="e" source="a" target="b" data={{ stagedState: 'created' }} {...props} />
+  );
+
+  it.each([
+    [HORIZONTAL, 'translate(0 4)'],
+    [{ sx: 0, sy: 0, tx: 0, ty: 100, sourcePos: 'bottom', targetPos: 'top' }, 'translate(-4 0)'],
+  ])('draws a separate second path only for a session layer edge (%j)', (params, transform) => {
+    hoisted.edgeParams = params;
+    hoisted.zoom = EDGE_LABEL_MIN_ZOOM - 0.1;
+    const { container, rerender } = render(layerEdge());
+    const sheet = () => container.querySelector('.session-layer-edge-sheet');
+    expect(sheet().getAttribute('transform')).toBe(transform);
+    expect(hoisted.baseEdge.style?.strokeDasharray).toBeUndefined();
+    rerender(<SimpleFloatingEdge id="e" source="a" target="b" />);
+    expect(sheet()).toBeNull();
+  });
+
+  it.each([0, 0.25, 1])('applies edge opacity %s to the layer path', (opacity) => {
+    const { container, rerender } = render(layerEdge({ style: { strokeOpacity: opacity } }));
+    const sheet = container.querySelector('.session-layer-edge-sheet');
+    expect(sheet.style.strokeOpacity).toBe(String(opacity));
+    hoisted.selected = 'a';
+    rerender(layerEdge({ style: { strokeOpacity: opacity } }));
+    expect(sheet.style.strokeOpacity).toBe('1');
+  });
+
   it('draws its label muted at the middle of the edge', () => {
     hoisted.zoom = 1;
     const edge = renderEdge({ style: { strokeOpacity: 1 } });
@@ -54,10 +84,7 @@ describe('SimpleFloatingEdge', () => {
     hoisted.zoom = 1;
     const edge = renderEdge({ style: { strokeOpacity: 0.25 } });
     expect([edge.labelStyle.opacity, edge.labelBgStyle.opacity]).toEqual([0.25, 0.25]);
-    const css = readFileSync(
-      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
-      'utf8'
-    );
+    const css = canvasCss();
     const style = document.createElement('style');
     style.textContent = css;
     document.head.appendChild(style);
@@ -123,10 +150,7 @@ describe('SimpleFloatingEdge', () => {
     ['react-flow__edge selected', '1'],
   ])('an unfit label in a "%s" has opacity %s', (edgeClass, opacity) => {
     const style = document.createElement('style');
-    style.textContent = readFileSync(
-      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
-      'utf8'
-    );
+    style.textContent = canvasCss();
     document.head.appendChild(style);
     const edge = document.body.appendChild(document.createElement('div'));
     edge.className = edgeClass;
@@ -144,10 +168,7 @@ describe('SimpleFloatingEdge', () => {
     'a more-contrast preference lifts the muted %s to full opacity',
     (labelClass) => {
       const style = document.createElement('style');
-      style.textContent = readFileSync(
-        new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
-        'utf8'
-      );
+      style.textContent = canvasCss();
       document.head.appendChild(style);
       const edge = document.createElement('div');
       edge.className = 'react-flow__edge';

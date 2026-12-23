@@ -76,7 +76,7 @@ describe('FloatingHeader', () => {
     );
     expect(screen.getByTestId('staged-pending-count')).toHaveAttribute(
       'title',
-      'Pending changes unavailable'
+      'Session layer changes unavailable'
     );
   });
 
