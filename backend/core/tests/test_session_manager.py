@@ -139,12 +139,26 @@ class TestApplyOps:
             [
                 {"op": "nodes_added", "node_ids": ["a"]},
                 {"op": "node_moved", "node_id": "a", "position": {"x": 1, "y": 2}},
+                {
+                    "op": "frame_upserted",
+                    "frame": {
+                        "id": "f1",
+                        "name": "Intro",
+                        "order": 0,
+                        "area": {"x": 0, "y": 0, "width": 9, "height": 9},
+                    },
+                },
             ],
         )
-        assert res["seq"] == 2
+        assert res["seq"] == 3
         events = await _drain(sub)
-        assert [e["op"]["op"] for e in events] == ["nodes_added", "node_moved"]
-        assert [e["seq"] for e in events] == [1, 2]
+        assert [e["op"]["op"] for e in events] == [
+            "nodes_added",
+            "node_moved",
+            "frame_upserted",
+        ]
+        assert [e["seq"] for e in events] == [1, 2, 3]
+        assert events[2]["op"]["frame"]["name"] == "Intro"
 
     async def test_persist_once_per_batch(self):
         store = SessionStore(InMemorySessionPersistenceBackend())

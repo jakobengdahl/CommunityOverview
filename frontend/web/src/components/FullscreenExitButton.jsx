@@ -6,7 +6,9 @@ export const CONTROLS_IDLE_MS = 3000;
 const WAKE_EVENTS = ['pointermove', 'pointerdown', 'keydown'];
 const ACTIVATION_KEYS = ['Enter', ' '];
 
-function FullscreenExitButton({ onExit, label }) {
+// `children` (the frame stepping controls) join the control row and fade
+// with it; without frames only the close button is shown.
+function FullscreenExitButton({ onExit, label, children = null }) {
   const buttonRef = useRef(null);
   const timerRef = useRef(null);
   const swallowedKeyRef = useRef(null);
@@ -51,20 +53,31 @@ function FullscreenExitButton({ onExit, label }) {
   }, []);
 
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      className="fullscreen-canvas-exit"
-      data-idle={idle ? 'true' : 'false'}
-      onClick={onExit}
-      onFocus={wake}
-      onKeyDown={onKeyDown}
-      onKeyUp={onKeyUp}
-      aria-label={label}
-      title={label}
-    >
-      <XLg size={18} aria-hidden="true" />
-    </button>
+    <>
+      {children && (
+        <div
+          className="presentation-frame-controls"
+          data-idle={idle ? 'true' : 'false'}
+          onFocus={wake}
+        >
+          {children}
+        </div>
+      )}
+      <button
+        ref={buttonRef}
+        type="button"
+        className="fullscreen-canvas-exit"
+        data-idle={idle ? 'true' : 'false'}
+        onClick={onExit}
+        onFocus={wake}
+        onKeyDown={onKeyDown}
+        onKeyUp={onKeyUp}
+        aria-label={label}
+        title={label}
+      >
+        <XLg size={18} aria-hidden="true" />
+      </button>
+    </>
   );
 }
 

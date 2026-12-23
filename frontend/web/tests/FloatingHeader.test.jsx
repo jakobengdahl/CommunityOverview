@@ -50,6 +50,7 @@ describe('FloatingHeader', () => {
     const onCopyLink = vi.fn().mockResolvedValue(true);
     const onClear = vi.fn();
     const onEnterPresentation = vi.fn();
+    const onOpenFrames = vi.fn();
     const onRename = vi.fn();
     render(
       <I18nProvider>
@@ -58,6 +59,7 @@ describe('FloatingHeader', () => {
           onCopyLink={onCopyLink}
           onClear={onClear}
           onEnterPresentation={onEnterPresentation}
+          onOpenFrames={onOpenFrames}
           onRename={onRename}
         />
       </I18nProvider>
@@ -77,6 +79,9 @@ describe('FloatingHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
     fireEvent.click(screen.getByRole('menuitem', { name: en.header.clear_canvas_aria }));
     expect(onClear).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
+    fireEvent.click(screen.getByRole('menuitem', { name: en.frames.title }));
+    expect(onOpenFrames).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
     fireEvent.click(screen.getByRole('menuitem', { name: en.presentation.enter }));
     expect(onEnterPresentation).toHaveBeenCalled();

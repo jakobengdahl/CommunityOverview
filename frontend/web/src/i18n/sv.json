@@ -497,6 +497,26 @@
     "exit": "Avsluta presentationsläge",
     "enter_tooltip": "Presentationsläge: döljer chatten och verktygen (Ctrl/Cmd+Skift+F, Esc avslutar)"
   },
+  "frames": {
+    "title": "Ramar",
+    "open_tooltip": "Ramar: rita, namnge och ordna de delar av ytan du stegar mellan när du presenterar",
+    "intro": "Rita en ram runt varje del av ytan du vill visa. Presentationsläget stegar mellan dem i den här ordningen.",
+    "draw": "Rita ram",
+    "cancel_draw": "Avbryt ritandet",
+    "draw_hint": "Dra en rektangel på ytan för att skapa en ram (Esc avbryter)",
+    "empty": "Inga ramar än.",
+    "default_name": "Ram {number}",
+    "name": "Ramens namn",
+    "show": "Visa ramen",
+    "move_up": "Flytta upp",
+    "move_down": "Flytta ned",
+    "delete": "Ta bort ramen",
+    "previous": "Föregående ram",
+    "next": "Nästa ram",
+    "position": "{current} / {total}",
+    "bring_along": "Ta med alla",
+    "bring_along_tooltip": "Ta med alla: flytta alla i sessionen med dig till varje ram"
+  },
   "sessions": {
     "title": "Sessioner",
     "agent_arranging": "Assistenten ordnar vyn …",

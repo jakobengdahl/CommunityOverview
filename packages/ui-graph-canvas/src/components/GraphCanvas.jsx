@@ -39,7 +39,7 @@ import {
   PaneContextMenu,
 } from './ContextMenus';
 import { useRemotePositions } from '../hooks/useRemotePositions';
-import { useAnimatedLayout } from '../hooks/useAnimatedLayout';
+import { prefersReducedMotion, useAnimatedLayout } from '../hooks/useAnimatedLayout';
 import { useViewportRequest } from '../hooks/useViewportRequest';
 import { useCardPlacer } from '../hooks/useCardPlacer';
 import { REVEALING_BODY_CLASS } from '../utils/tooltipPlacement';
@@ -625,6 +625,9 @@ function GraphCanvasInner({
   // editing shortcuts are off. Entering it refits the view, as does a resize
   // while it lasts (a fullscreen switch changes the canvas size).
   readOnly = false,
+  // A model-space area `{x, y, width, height}` (the presented frame) that the
+  // presentation refit frames instead of the whole view.
+  presentationBounds = null,
   nodePreviewEnabled = true,
   contextMenuLabels = {},
   annotationToolboxLabels = {},
@@ -1167,6 +1170,8 @@ function GraphCanvasInner({
   // do not re-run when an input changes identity.
   const fitInputsRef = useRef(null);
   fitInputsRef.current = { getFlowNodes, fitView, setViewport, fitViewInsets };
+  const presentationFitRef = useRef(null);
+  presentationFitRef.current = { bounds: presentationBounds, fitBounds };
   const fitToVisibleArea = useCallback((padding, duration) => {
     const {
       getFlowNodes: getAll,
@@ -2110,10 +2115,15 @@ function GraphCanvasInner({
   // it lasts reframes it (entering browser fullscreen resizes after the switch).
   useEffect(() => {
     if (!readOnly) return undefined;
-    let raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
+    const fit = () => {
+      const { bounds, fitBounds: fitArea } = presentationFitRef.current;
+      if (bounds) fitArea(bounds, { padding: 0, duration: prefersReducedMotion() ? 0 : 400 });
+      else fitToVisibleArea(fitPadding, 400);
+    };
+    let raf = requestAnimationFrame(fit);
     const refit = () => {
       cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
+      raf = requestAnimationFrame(fit);
     };
     window.addEventListener('resize', refit);
     return () => {
