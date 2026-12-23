@@ -1465,6 +1465,9 @@ function App() {
   // The frames panel takes Escape itself (ends drawing, then closes), so it
   // holds off the double-Escape clear like a dialog.
   const [framesPanelOpen, setFramesPanelOpen] = useState(false);
+  // Desktop-only and out of the way while presenting; hidden, it must neither
+  // take Escape nor leave the draw overlay over the canvas.
+  const framesPanelShown = framesPanelOpen && !isMobile && !fullscreenCanvasActive;
 
   // Track whether any dialog is currently open (used by the double-Escape handler).
   // useLayoutEffect runs synchronously after commit so the ref is up to date before
@@ -1497,7 +1500,7 @@ function App() {
       stagedReviewOpen ||
       switchToStagedConfirm ||
       clearConfirm ||
-      framesPanelOpen ||
+      framesPanelShown ||
       (akcShortName && akcConfig && !akcIntroShown)
     );
   }, [
@@ -1524,7 +1527,7 @@ function App() {
     stagedReviewOpen,
     switchToStagedConfirm,
     clearConfirm,
-    framesPanelOpen,
+    framesPanelShown,
     akcShortName,
     akcConfig,
     akcIntroShown,
@@ -4780,7 +4783,7 @@ function App() {
           }}
           viewportRequest={viewportRequest}
         />
-        {framesPanelOpen && frameDrawing && !fullscreenCanvasActive && (
+        {framesPanelShown && frameDrawing && (
           <FrameDrawOverlay
             frames={frames}
             viewport={frameDrawing.viewport}
@@ -4829,7 +4832,7 @@ function App() {
           )}
         </FullscreenExitButton>
       )}
-      {framesPanelOpen && !isMobile && (
+      {framesPanelShown && (
         <FramesPanel
           frames={frames}
           drawing={Boolean(frameDrawing)}
