@@ -9,7 +9,7 @@ import { headerSearch } from './helpers';
 const PANELS = [
   '.floating-header-bar',
   '#guide-target-search',
-  '.empty-canvas .floating-search',
+  '.empty-canvas',
   '.floating-toolbar',
   '.chat-panel-floating',
   '.chat-panel-minimized',
@@ -26,6 +26,10 @@ test('panels keep a 16 px margin and do not overlap at 1280 px', async ({ page }
   // The search bar is placed by measurement once the header has rendered.
   await expect(headerSearch(page)).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
 
+  // These two wait for what the server says about access and the assistant.
+  await expect(page.locator('.empty-canvas')).toBeVisible();
+  await expect(page.locator('.chat-panel-floating')).toBeVisible();
+
   const boxes = [];
   for (const selector of PANELS) {
     for (const panel of await page.locator(selector).all()) {
@@ -41,8 +45,9 @@ test('panels keep a 16 px margin and do not overlap at 1280 px', async ({ page }
     expect.arrayContaining([
       '.floating-header-bar',
       '#guide-target-search',
-      '.empty-canvas .floating-search',
+      '.empty-canvas',
       '.floating-toolbar',
+      '.chat-panel-floating',
       '.react-flow__minimap',
     ])
   );

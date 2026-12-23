@@ -5122,6 +5122,7 @@ function App() {
             canvasEmpty={nodes.length === 0 && !canvasHasAnnotations}
             canWrite={canWrite}
             llmAvailable={llmAvailable}
+            commandBoxOnly={hideClassicSurfaces}
             onCreateNode={handleCreateNodeForType}
             onTeleport={handleTeleportToSourceGraph}
             onSessions={() => setDrawerOpen(true)}

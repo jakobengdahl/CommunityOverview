@@ -8,17 +8,16 @@
   text-align: center;
   color: var(--co-text-strong);
 }
-.empty-canvas h1 {
-  font-size: clamp(1.5rem, 3vw, 2.5rem);
-  margin: 0 0 20px;
-}
 /* Centred between the node toolbar and the chat panel; the wider of the two
    takes up to 396px at its edge, and 16px is kept clear on both sides. */
 @media (min-width: 1200px) {
-  .empty-canvas .floating-search {
-    max-width: calc(100vw - 824px);
-    margin-inline: auto;
+  .empty-canvas {
+    width: min(600px, calc(100vw - 824px));
   }
+}
+.empty-canvas h1 {
+  font-size: clamp(1.5rem, 3vw, 2.5rem);
+  margin: 0 0 20px;
 }
 .empty-canvas-actions {
   display: flex;

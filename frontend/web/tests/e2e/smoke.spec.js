@@ -155,20 +155,23 @@ test.describe('desktop shell', () => {
     await mockSignedInPreferences(page);
     await openApp(page);
     const search = headerSearch(page).locator('.floating-search-input');
+    // Every search box, the one on the empty canvas included.
+    const anySearch = page.locator('.floating-search-input');
     const toolbar = page.locator('.floating-toolbar-item');
     const openMenu = () => openSessionDrawer(page);
     await expect(search).toBeVisible();
     await expect(toolbar.first()).toBeVisible();
 
     await toggleCommandBoxOnly(page, openMenu, true);
-    await expect(search).toHaveCount(0);
+    await expect(anySearch).toHaveCount(0);
     await expect(toolbar).toHaveCount(0);
     await expect(page.locator('.chat-input')).toBeVisible();
     await expect(page.locator('.command-box-hint')).toBeVisible();
 
     await page.reload();
     await expect(page.locator('.chat-input')).toBeVisible();
-    await expect(search).toHaveCount(0);
+    await expect(page.locator('.empty-canvas')).toBeVisible();
+    await expect(anySearch).toHaveCount(0);
 
     await toggleCommandBoxOnly(page, openMenu, false);
     await expect(search).toBeVisible();

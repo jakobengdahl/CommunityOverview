@@ -55,6 +55,11 @@ describe('empty canvas', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Shared' }));
     expect(select).toHaveBeenCalledWith('shared');
   });
+  it('leaves searching to the command box in command box only mode', () => {
+    render(<EmptyCanvas canvasEmpty canWrite llmAvailable commandBoxOnly />);
+    expect(screen.getByRole('region')).toBeInTheDocument();
+    expect(screen.queryByTestId('search')).not.toBeInTheDocument();
+  });
   it('disappears as soon as the first node is present', () => {
     const { rerender } = render(<EmptyCanvas canvasEmpty canWrite={false} llmAvailable={false} />);
     expect(screen.getByRole('region')).toBeInTheDocument();
