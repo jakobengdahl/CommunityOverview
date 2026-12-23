@@ -1457,7 +1457,7 @@ generic mutation tools remain available for editing and legacy configurations.
 | `get_related_nodes` | Get nodes connected through visible nodes only |
 | `find_similar_nodes` | Find nodes with similar names; an exact case-insensitive name or alias match scores 1.0 (`match_reason` says which) and ranks first |
 | `add_nodes` | Add new nodes and edges. A node `id` that is neither a UUID nor an existing node's is a placeholder: the server assigns the id, edges in the same call (and a SavedView's `metadata.node_ids`) follow it, and `id_mapping` maps placeholder to id. The in-app assistant does the same; REST `POST /api/nodes` keeps supplied ids |
-| `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship; `agent_mode` `manual` (default, `task_prompt`), `built_in` (`built_in_id`) or `external` (`external.connector_id`, `external.secret_ref`) |
+| `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship; `agent_mode` `manual` (default, `task_prompt`), `built_in` (`built_in_id`) or `external` (`external.connector_id`, `external.secret_ref`); `stringency` `free`, `follow_conventions` (default) or `strict` |
 | `get_agent_modes` | Agent modes and their configured choices; with `agent_id`, that Agent's availability (MCP only) |
 | `create_event_subscription` | Create a subscription with validated filters and a public HTTP(S) delivery URL |
 | `create_skill` | Create a Skill with nonempty content and when-to-use instructions; `discoverable` (default `false`) lists it in a `public` ARD manifest |
@@ -2141,6 +2141,7 @@ own.
 | POST | `/ui/chat/confirm` | Execute one bound pending action with `{ "token": "…", "conversation_id": "…" }` under the confirming request's authorization; returns `{ "outcome": "ok" \| "failed", "message", "result" }` (`result` is the raw tool result; refusals also carry `error_code`). A pending action's `reason` is `attachment` (a write after file content, needs an authenticated principal) or `view_replace` (a chat `clear_visualization` or `search_graph` with `action="replace_visualization"` while the browser reports a non-empty view; confirmable without sign-in, as it writes nothing). MCP clients are not held |
 | POST | `/ui/chat/confirm/status` | `{ "held": true \| false }` for the same body as `/ui/chat/confirm`: whether that conversation's pending action can still be confirmed (not run, expired or dropped). The web app asks before offering Confirm on a card restored after a reload |
 | POST | `/ui/chat/simple` | Simple chat with single message |
+| POST | `/ui/agent-stringency` | Suggest a stringency level (`level`) and a `prompt_addition` for an agent's `task_prompt`. The model gets no tools and no graph content; `502` when it gives no usable answer |
 | POST | `/ui/propose-nodes` | Extract entities from text (returns proposals) |
 | POST | `/ui/upload` | Upload and analyze document |
 | POST | `/ui/upload/extract` | Extract text only (no LLM analysis) |
@@ -2213,7 +2214,7 @@ no model reasoning, tool arguments or tool results. Each request owns its queue;
 steps go only to the requesting connection, with the same authorization and
 session context as `/ui/chat`. Disconnecting does not cancel the running chat.
 
-`/ui/chat`, `/ui/chat/stream`, `/ui/chat/simple`, `/ui/propose-nodes` and
+`/ui/chat`, `/ui/chat/stream`, `/ui/chat/simple`, `/ui/agent-stringency`, `/ui/propose-nodes` and
 `/ui/upload` (when analyzing text) wait for the LLM on a worker thread, so the
 event loop keeps answering `/health` and other requests during analysis. Their tool
 calls and every other graph access hop back to the event loop thread, carrying

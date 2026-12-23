@@ -5124,6 +5124,7 @@ function App() {
         onConfirmDelete={handleConfirmDelete}
         onConfirmSaveView={handleConfirmSaveView}
         onExportGraph={handleExportGraph}
+        llmAvailable={llmAvailable}
         onSuggestFixes={llmAvailable ? handleSuggestFixes : undefined}
         onConnectSession={handleConnectSession}
         onRenameSession={handleRenameSession}

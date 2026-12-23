@@ -338,6 +338,8 @@ class AgentConfig:
     # back to the governed default (act_after_approval) — mutating actions
     # require human approval.
     autonomy_level: str = "act_after_approval"
+    # free | follow_conventions | strict: prompt guidance only. Unset adds none.
+    stringency: Optional[str] = None
     # Skills: URLs to SKILL.md files or GitHub repos (loaded at runtime)
     skills_urls: List[str] = field(default_factory=list)
     # Skill node IDs in the graph (linked via USES_SKILL edges)
@@ -406,6 +408,7 @@ class AgentConfig:
                 metadata.get("attachment_access", "none"), agent_id=node.id
             ),
             autonomy_level=metadata.get("autonomy_level") or "act_after_approval",
+            stringency=metadata.get("stringency"),
             skills_urls=metadata.get("skills_urls", []),
             skill_node_ids=metadata.get("skill_node_ids", []),
             schedule=AgentSchedule.from_dict(metadata.get("schedule") or {}),
@@ -427,6 +430,7 @@ class AgentConfig:
             "tool_allowlist": self.tool_allowlist,
             "attachment_access": self.attachment_access,
             "autonomy_level": self.autonomy_level,
+            "stringency": self.stringency,
             "skills_urls": self.skills_urls,
             "skill_node_ids": self.skill_node_ids,
             "schedule": self.schedule.to_dict() if self.schedule else None,
