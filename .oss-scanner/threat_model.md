@@ -35,7 +35,9 @@ Treat everything below as attacker-controlled when auth is enabled and the
 attacker has no credentials, or when the attacker is a remote party the
 instance talks to:
 
-- HTTP requests to unauthenticated routes: health/info endpoints, login,
+- HTTP requests to unauthenticated routes: health/info endpoints, login, the
+  branding files, favicons and web app manifest (`backend/api_host/system_routes.py`;
+  operator-configured files beside `schema_config.json`, served sandboxed),
   `/sessions/*` and `/api/sessions/{id}/stream` (protected only by the session
   id being unguessable), the read-only `SAFE_TOOLS` path in
   `backend/api_host/tool_routes.py`, `/collect/{short_name}` (public

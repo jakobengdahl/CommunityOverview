@@ -8,7 +8,7 @@ import './NewSessionDialog.css';
  * directly into the graph, or staged for review before anything reaches it.
  * Offered only where the backend reports staged sessions.
  */
-function NewSessionDialog({ defaultMode = 'direct', onChoose, onCancel }) {
+function NewSessionDialog({ onChoose, onCancel }) {
   const { t } = useI18n();
   const dialogRef = useRef(null);
 
@@ -19,7 +19,7 @@ function NewSessionDialog({ defaultMode = 'direct', onChoose, onCancel }) {
   const option = (mode, title, hint) => (
     <button
       type="button"
-      className={`new-session-option${mode === defaultMode ? ' is-default' : ''}`}
+      className={`new-session-option${mode === 'direct' ? ' is-default' : ''}`}
       onClick={() => onChoose(mode)}
       data-testid={`new-session-${mode}`}
     >

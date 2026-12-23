@@ -29,7 +29,7 @@ shared knowledge graphs. This guide covers all user-facing features.
 5. [Session menu and settings](#5-session-menu-and-settings)
    - [Collaborating in a session](#51-collaborating-in-a-session)
    - [Recent activity (audit log)](#52-recent-activity-audit-log)
-   - [Staged sessions: review before it reaches the graph](#53-staged-sessions-review-before-it-reaches-the-graph)
+   - [Session layer](#53-session-layer)
 6. [Federation — searching across multiple graphs](#6-federation--searching-across-multiple-graphs)
 7. [Interactive guides](#7-interactive-guides)
 8. [Connecting external AI tools via MCP](#8-connecting-external-ai-tools-via-mcp)
@@ -43,6 +43,8 @@ shared knowledge graphs. This guide covers all user-facing features.
 ---
 
 ## 1. The main interface
+
+When self-hosted sign-in is enabled, the sign-in page shows an illustrative example graph if the illustration asset for the current theme is available and the viewport is wider than 700 px. The illustration does not show the installation’s graph.
 
 ![Main interface overview](images/ui-overview.png)
 *The main interface: left toolbar (node types and tools), graph canvas (centre), search bar (top), chat panel (right). Skill nodes and Agent nodes are visible in the graph alongside domain content.*
@@ -690,9 +692,8 @@ session ID and session controls; a long name is shortened, and hovering shows it
 full. Click the name (its tooltip adds "click to rename") to rename the session; the header updates straight
 away. The **Share** button beside the session ID copies a link to the session that you can
 share; "Link copied" confirms it. When the header is narrow, Share shows only its link icon. Recent nodes appear under the
-clock button when there is navigation history; choose a node to return to it. A staged
-session has an amber header and a pending-change count: select the count to review
-changes. Where staged sessions are available, the pencil button in a direct session
+clock button when there is navigation history; choose a node to return to it. A session layer has a mark and a change count in the header: select it to add
+changes to the shared graph. Where staged sessions are available, the pencil button in a direct session
 opens the option to switch. On a narrow desktop window, search may appear as an icon;
 select it to open the search field. With the desktop session drawer open, search stays
 expanded and the write-mode indicator stays fully visible; a graph name that does not
@@ -1523,120 +1524,52 @@ installation uses sign-in.
 
 ---
 
-### 5.3 Staged sessions: review before it reaches the graph
+<a id="53-staged-sessions-review-before-it-reaches-the-graph"></a>
 
-Normally every edit you make lands in the graph at once. Where the
-installation has staged sessions turned on, a session can instead **stage** its
-edits: they are held in the session, everyone in the session sees them, and
-nobody else does — until someone reviews them and **merges** them into the
-graph, or **discards** them.
+### 5.3 Session layer
 
-**Starting one.** **Start new session** in the session menu then asks how the
-session should write: **Direct session** (edits go straight into the graph, as
-before) or **Staged session**. A direct session can also be switched to staged
-with **Switch to staged…** in the header’s pencil menu. The switch applies to everyone in the session and cannot be undone: a
-staged session never goes back to direct editing. To edit the graph directly
-again, start a new session. Where the installation stages by default, the
-session the app opens with, and the one it moves you to after a session is
-deleted, is a staged session too (unless you are not allowed to stage; then
-it is direct, and says so). Opening a link to a session always joins that
-session as it is; any other link that opens something (a node or a collection form) opens in a direct session.
+A session layer holds changes in the session, visible to its participants and
+saved until someone adds them to the shared graph or discards them. It can stay
+in the session as long as needed. Availability and access depend on the installation.
 
-**Seeing what is staged.** A staged session shows a dashed amber header and a
-**Staged session** chip with the number of pending changes. Nodes changed in the session are drawn with a dashed
-amber border and a badge — *Staged: new*, *Staged: changed*, *Staged: deleted in
-graph* (the graph no longer has the node your change applies to) or *Staged:
-deleted* — and staged connections are drawn dashed. The create and edit dialogs
-say that the edit is held for review. Changes made by others in the same
-session appear for you as they happen.
+**Starting a session.** Choose **Shared graph** to write directly, or **Session
+layer** to keep changes in the session. A direct session can also switch to a
+session layer through the header. Once a session has a layer, it cannot switch
+back; start a new session to write directly again. Opening a session link keeps
+that session's existing mode.
 
-![Staged session bar and markers](images/staged-session.png)
-*A staged session: the pending count and a node changed in the session.*
+**Seeing the layer.** The header marks the session layer and shows a count.
+Layer nodes and connections have a second sheet and a label identifying their
+state. Recent sessions also show a layer badge when changes are present. On
+opening such a session, a notice explains that the changes are saved here.
 
-**Changes waiting in other sessions.** Anyone who has a staged session's link —
-who created it, opened the link or visited it before — can see that changes wait
-in it and merge them; there is no list of other people's sessions. Under
-**Recent sessions** in the session menu, and in the *Continue where you left
-off* card, a session holding staged changes carries a small amber
-**Staged · N** badge with the number waiting. Opening such a session from a link,
-the recents or **Connect to session (via ID)** shows the staged chip and a short notice,
-*This session has N staged changes waiting to be merged*, with **Review** to
-open the review. An installation may restrict who sees or may merge staged
-changes; a session you may not review shows no badge or notice.
+![Session layer bar and markers](images/staged-session.png)
+*The session layer mark and a node changed in the session.*
 
-![Staged badge in recent sessions](images/staged-session-recents.png)
-*A recent session with staged changes waiting to be merged.*
+![Session layer badge in recent sessions](images/staged-session-recents.png)
+*A recent session with changes in its layer.*
 
-**Reviewing.** Select the staged session chip to open the list of staged changes. A
-summary line at the top counts them, for example *2 new cards, 5 new connections,
-1 changed card; nothing needs a decision*. The changes are grouped under **New cards**, **New
-connections**, **Changed cards**, **Changed connections** and **Removed**. A card
-is shown by its name and type, and a connection as *Source — relationship →
-Target*, using names from the session and the graph. If a name cannot be found,
-the id is shown instead; a connection whose ends cannot be found shows *?* for
-them, followed by the connection's id. For a changed card, each changed field shows **Before**
-and **After**. If the graph changed the same field since, it also shows **Graph
-now**. Long values are cut short; select **Show more** to read all of the value.
-**Show technical details** shows the full table instead: every field's value
-**Before** (when it was first staged), in **This session** and in the **Graph
-now**, with what each change depends on and who staged it. Each change has a
-status that tells you whether it can be merged as it is:
+**Adding to the shared graph.** Select the header mark to open the panel. Pick
+what is ready; unselected changes stay in the session. Conflicts appear first
+and need a decision. A connection is described by its endpoint names; an
+unknown name is shown as a question mark. The panel shows changed values and
+can show further details. **Keep all here** closes it without discarding changes.
 
-| Status | Meaning |
-|---|---|
-| Ready | Can be merged as it is |
-| Conflict | The graph changed the same field since, to something else (or, for a delete, the node gained connections since) |
-| Gone from graph | The graph no longer holds the node or connection the change applies to |
-| Id taken | The graph now holds something with the id of a node created here |
-| Missing endpoint | A connection would point at a node that is not in the graph after the merge |
+![Add changes to the shared graph](images/staged-review.png)
+*The add-to-graph panel, including a conflict with the graph's newer value.*
 
-Anything that is not Ready needs a decision before it can be merged: **Use this
-session's version**, **Keep the graph's version** (drops your change), **Create
-as a new node** (keeps the graph's node and adds yours beside it), or, for a
-conflicting change, **Enter the values** yourself.
+Selecting a connection also selects the new nodes it needs; deselecting a node
+also deselects dependent changes. A function run's checkbox selects its changes
+together. Adding applies the selected changes as one step. If an entry changed
+since selection, it must be selected again. Retrying after a lost response does
+not apply the same addition twice. To discard selected changes, open **More
+actions** and confirm; the shared graph is not changed. If the response is lost,
+the panel checks whether the changes remain in the session.
 
-![Staged changes review](images/staged-review.png)
-*The review: a change ready to merge, and a conflict with the graph's newer
-value shown beside yours.*
-
-**Running a function into a staged session.** Invoke a version 4 function whose
-`write_target` is `session` using a manual invocation bound to an existing staged
-session, as described in the [function contract](USER_FUNCTION_CONTRACT.md#version-4-session-staged-writes).
-Its graph changes stay in that session, including changes made before a failed run.
-The review identifies each function change by function id, version and run id.
-Use the run checkbox to select or deselect its changes together; dependencies may
-also be selected or deselected. Review conflicts and merge or discard the selection
-as usual. Merging remains a reviewer action. Webhooks cannot bind a session, and
-session-targeted runs cannot attach run files.
-
-**Merging and discarding.** Tick the changes to merge or discard. Ticking a
-connection also ticks the new nodes it needs; unticking a node unticks what
-depends on it. **Merge** applies the ticked changes to the graph as one step —
-all of them or none. If any of them changed after you opened the review (someone
-staged over it, or the graph moved on), nothing is merged and the review asks
-you to look again: a change that is not as you reviewed it loses its tick, and
-a decision you made on it is cleared, until you look at it again. If the
-connection drops mid-merge, merging again is safe and never applies the changes
-twice. **Discard** drops the ticked changes from the session after you confirm;
-the graph is not touched, and a change staged over since you reviewed it is not
-discarded. If the answer to a discard is lost, the review reads the list again
-and says whether the changes are still held in the session.
-
-Opening a link to a session shows *Loading how this session writes* until
-the session has loaded, and edits wait until then: the session may be staged.
-The create and edit dialogs say meanwhile that the session's mode is being
-checked. **Retry** loads it again if that failed. File attachments are not staged: an
-attachment added to a node in a staged session is stored at once.
-
-**Deleting a staged session** drops its unmerged changes with it, and the
-delete confirmation says so. Everyone who was in it — you included — lands in a
-new, empty staged session, so nobody who was staging suddenly edits the graph
-directly. A link to a staged session that was deleted opens empty; once the
-server refuses its live connection or a rename, you are moved to a new session
-with a notice, since the canvas can no longer be saved to the deleted one. If
-the next session is refused the same way before it ever connects, you are not
-moved again: a notice says that session cannot be saved either, and its edits
-are refused rather than saved to the graph.
+While a session's mode loads, edits wait; **Retry** checks again if loading
+fails. Attachments are stored immediately. Deleting a session also discards its
+layer changes, as the confirmation explains. A replacement session retains a
+layer when one is available and permitted.
 
 ## 6. Federation — searching across multiple graphs
 

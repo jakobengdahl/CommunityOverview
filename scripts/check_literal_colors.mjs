@@ -206,9 +206,8 @@ export const CANVAS_EXCEPTIONS = [
   },
   {
     file: 'src/components/GraphCanvas.jsx',
-    literals: { '#646cff': 4, '#f0b429': 1, '#333': 1, '#9CA3AF': 1, 'rgba(': 1 },
-    // The default group colour stored on a new group; the staged edge
-    // stroke, kept with the edge look until the edge redesign; the
+    literals: { '#646cff': 4, '#333': 1, '#9CA3AF': 1, 'rgba(': 1 },
+    // The default group colour stored on a new group; the
     // background dots and minimap colours, which reactflow draws as SVG
     // attributes that do not resolve var().
   },
