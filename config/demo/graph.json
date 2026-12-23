@@ -2,160 +2,273 @@
   "version": "1.0",
   "nodes": [
     {
-      "id": "actor-harbour-city",
+      "id": "actor-northbay-nature-trust",
       "type": "Actor",
-      "name": "Harbour City",
-      "description": "Fictional coastal municipality of about 60,000 people built around an old harbour. It hosts the flood early warning pilot and coordinates the region's emergency planning.",
-      "summary": "Municipality, hosts the pilot",
-      "tags": [
-        "municipality",
-        "example"
-      ],
+      "name": "Northbay Nature Trust",
+      "description": "A fictional nature trust managing shoreline habitats and maintaining this register.",
+      "summary": "A fictional nature trust managing shoreline habitats and maintaining this register.",
+      "tags": [],
       "subtypes": [
-        "Municipality"
+        "Nature trust"
       ],
       "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "actor-coastal-research-institute",
+      "id": "actor-northbay-ranger-team",
       "type": "Actor",
-      "name": "Coastal Research Institute",
-      "description": "Fictional research institute that runs the region's tide gauges and builds the storm surge models the warning service relies on.",
-      "summary": "Models sea level and surge",
-      "tags": [
-        "research",
-        "example"
-      ],
+      "name": "Northbay ranger team",
+      "description": "Trust staff maintain sites and coordinate field work.",
+      "summary": "Trust staff maintain sites and coordinate field work.",
+      "tags": [],
       "subtypes": [
-        "Research institute"
+        "Team"
       ],
       "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "actor-regional-water-authority",
+      "id": "actor-northbay-volunteer-programme",
       "type": "Actor",
-      "name": "Regional Water Authority",
-      "description": "Fictional public body that owns and operates the drainage pumping stations and keeps the regional ground elevation model up to date.",
-      "summary": "Owns the pumping stations",
-      "tags": [
-        "water",
-        "example"
-      ],
+      "name": "Northbay volunteer programme",
+      "description": "Local volunteers help survey and care for trust sites.",
+      "summary": "Local volunteers help survey and care for trust sites.",
+      "tags": [],
       "subtypes": [
-        "Agency"
+        "Volunteer programme"
       ],
       "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "actor-island-municipalities",
+      "id": "actor-gullrock-research-station",
       "type": "Actor",
-      "name": "Island Municipalities",
-      "description": "Fictional group of three small island municipalities that share one crisis team and lead most of the community-led work.",
-      "summary": "One shared crisis team",
-      "tags": [
-        "municipality",
-        "community-led",
-        "example"
-      ],
+      "name": "Gullrock Marine Research Station",
+      "description": "A research station supplies water-quality readings for the trust.",
+      "summary": "A research station supplies water-quality readings for the trust.",
+      "tags": [],
       "subtypes": [
-        "Association"
+        "Research station"
       ],
       "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "initiative-flood-early-warning",
-      "type": "Initiative",
-      "name": "Flood early warning",
-      "description": "Pilot that combines live tide gauge readings, the ground elevation model and surge forecasts into street-level flood alerts sent to residents by text message.",
-      "summary": "Sensors, forecasts, alerts",
-      "tags": [
-        "warning",
-        "pilot"
-      ],
+      "id": "actor-eastport-environment-unit",
+      "type": "Actor",
+      "name": "Eastport Municipal Environment Unit",
+      "description": "A neighbouring landowner that administers local permits.",
+      "summary": "A neighbouring landowner that administers local permits.",
+      "tags": [],
       "subtypes": [
-        "Pilot"
+        "Municipal environment unit"
       ],
-      "metadata": {
-        "start_date": "2025-03-01",
-        "end_date": "2027-06-30"
-      },
+      "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "initiative-living-shorelines",
-      "type": "Initiative",
-      "name": "Living shorelines",
-      "description": "Restores reed belts along exposed shores so that they slow waves and hold back sediment as natural barriers, instead of building new sea walls.",
-      "summary": "Reed belts as barriers",
-      "tags": [
-        "nature-based",
-        "community-led"
-      ],
+      "id": "actor-blue-shore-grant-fund",
+      "type": "Actor",
+      "name": "Blue Shore Grant Fund",
+      "description": "A fictional fund supporting habitat stewardship.",
+      "summary": "A fictional fund supporting habitat stewardship.",
+      "tags": [],
       "subtypes": [
-        "Project"
+        "Funder"
       ],
-      "metadata": {
-        "start_date": "2024-05-01",
-        "end_date": "2028-12-31"
-      },
+      "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "initiative-neighbour-response-teams",
-      "type": "Initiative",
-      "name": "Neighbour response teams",
-      "description": "Volunteers trained street by street to check on vulnerable neighbours, move sandbags and relay alerts when a storm is forecast.",
-      "summary": "Trained street by street",
+      "id": "resource-northbay-dunes-reserve",
+      "type": "Resource",
+      "name": "Northbay Dunes reserve",
+      "description": "A dune reserve with shifting sand and ground-nesting birds.",
+      "summary": "A dune reserve with shifting sand and ground-nesting birds.",
       "tags": [
-        "volunteers",
-        "community-led"
+        "habitat"
       ],
       "subtypes": [
-        "Programme"
+        "Site"
       ],
-      "metadata": {
-        "start_date": "2025-09-01"
-      },
+      "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "initiative-backup-power-pump-stations",
-      "type": "Initiative",
-      "name": "Backup power for pump stations",
-      "description": "Installs standby generators and remote monitoring at the six pumping stations that protect the lowest-lying districts.",
-      "summary": "Generators at six stations",
+      "id": "resource-saltmeadow-wetland",
+      "type": "Resource",
+      "name": "Saltmeadow wetland",
+      "description": "A tidal wetland with saltmarsh plants and feeding birds.",
+      "summary": "A tidal wetland with saltmarsh plants and feeding birds.",
       "tags": [
-        "infrastructure"
+        "habitat"
       ],
       "subtypes": [
-        "Project"
+        "Site"
       ],
-      "metadata": {
-        "start_date": "2026-02-01",
-        "end_date": "2027-10-31"
-      },
+      "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "capability-storm-surge-modelling",
+      "id": "resource-northbay-sound-eelgrass-meadow",
+      "type": "Resource",
+      "name": "Northbay Sound eelgrass meadow",
+      "description": "A shallow-water meadow providing habitat for marine life.",
+      "summary": "A shallow-water meadow providing habitat for marine life.",
+      "tags": [
+        "habitat"
+      ],
+      "subtypes": [
+        "Site"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "resource-visitor-boardwalk",
+      "type": "Resource",
+      "name": "Visitor boardwalk",
+      "description": "A raised path directs visitors away from sensitive nesting areas.",
+      "summary": "A raised path directs visitors away from sensitive nesting areas.",
+      "tags": [
+        "habitat"
+      ],
+      "subtypes": [
+        "Equipment"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "resource-field-boat",
+      "type": "Resource",
+      "name": "Field boat Tern",
+      "description": "The trust uses this small boat for meadow surveys and seed collection.",
+      "summary": "The trust uses this small boat for meadow surveys and seed collection.",
+      "tags": [
+        "habitat"
+      ],
+      "subtypes": [
+        "Equipment"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "resource-eelgrass-seed-store",
+      "type": "Resource",
+      "name": "Eelgrass seed store",
+      "description": "A cool storage facility holds collected seeds before planting.",
+      "summary": "A cool storage facility holds collected seeds before planting.",
+      "tags": [
+        "habitat"
+      ],
+      "subtypes": [
+        "Equipment"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "resource-site-management-plan",
+      "type": "Resource",
+      "name": "Northbay site management plan",
+      "description": "The plan sets out habitat care, monitoring and visitor access.",
+      "summary": "The plan sets out habitat care, monitoring and visitor access.",
+      "tags": [
+        "habitat"
+      ],
+      "subtypes": [
+        "Plan"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "data-water-quality-readings",
+      "type": "Data",
+      "name": "Water-quality readings",
+      "description": "Measurements of water clarity and other conditions in the sound.",
+      "summary": "Measurements of water clarity and other conditions in the sound.",
+      "tags": [
+        "monitoring"
+      ],
+      "subtypes": [
+        "Measurements"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "data-dune-profile-surveys",
+      "type": "Data",
+      "name": "Dune profile surveys",
+      "description": "Repeated transects record changes in dune shape.",
+      "summary": "Repeated transects record changes in dune shape.",
+      "tags": [
+        "monitoring"
+      ],
+      "subtypes": [
+        "Survey"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "data-bird-nesting-counts",
+      "type": "Data",
+      "name": "Ground-nesting bird counts",
+      "description": "Volunteer observations track nesting activity on the reserve.",
+      "summary": "Volunteer observations track nesting activity on the reserve.",
+      "tags": [
+        "monitoring"
+      ],
+      "subtypes": [
+        "Survey"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "data-volunteer-register",
+      "type": "Data",
+      "name": "Volunteer register",
+      "description": "The register holds personal data for volunteer coordination.",
+      "summary": "The register holds personal data for volunteer coordination.",
+      "tags": [
+        "monitoring"
+      ],
+      "subtypes": [
+        "Register"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "capability-eelgrass-seed-collection",
       "type": "Capability",
-      "name": "Storm surge modelling",
-      "description": "Ability to forecast water levels along the coast up to 48 hours ahead, from weather forecasts, tides and the shape of the sea bed.",
-      "summary": "Needed by three initiatives",
+      "name": "Eelgrass seed collection",
+      "description": "Staff collect and store local eelgrass seed for replanting.",
+      "summary": "Staff collect and store local eelgrass seed for replanting.",
       "tags": [
-        "forecasting"
+        "stewardship"
       ],
       "subtypes": [],
       "metadata": {},
@@ -163,80 +276,264 @@
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "resource-evacuation-playbook",
-      "type": "Resource",
-      "name": "Evacuation playbook",
-      "description": "Step-by-step guide for neighbour response teams: who to check on first, where to go and how to pass on an alert. Published in four languages.",
-      "summary": "In four languages",
+      "id": "capability-drone-surveying",
+      "type": "Capability",
+      "name": "Drone surveying",
+      "description": "Trained staff map dune profiles from the air.",
+      "summary": "Trained staff map dune profiles from the air.",
       "tags": [
-        "guide",
-        "community-led"
+        "stewardship"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "capability-invasive-species-removal",
+      "type": "Capability",
+      "name": "Invasive species removal",
+      "description": "Staff and volunteers identify and remove invasive plants.",
+      "summary": "Staff and volunteers identify and remove invasive plants.",
+      "tags": [
+        "stewardship"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "capability-volunteer-coordination",
+      "type": "Capability",
+      "name": "Volunteer coordination",
+      "description": "The trust recruits, supports and schedules volunteers.",
+      "summary": "The trust recruits, supports and schedules volunteers.",
+      "tags": [
+        "stewardship"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-eelgrass-replanting",
+      "type": "Initiative",
+      "name": "Eelgrass replanting in Northbay Sound",
+      "description": "The trust plants local seed in suitable areas of the sound.",
+      "summary": "The trust plants local seed in suitable areas of the sound.",
+      "tags": [
+        "in place"
       ],
       "subtypes": [
-        "Guide"
+        "Measure"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-dune-fencing",
+      "type": "Initiative",
+      "name": "Brushwood dune fencing",
+      "description": "Brushwood fences trap sand and support foredune recovery.",
+      "summary": "Brushwood fences trap sand and support foredune recovery.",
+      "tags": [
+        "in place"
+      ],
+      "subtypes": [
+        "Measure"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-rugosa-removal",
+      "type": "Initiative",
+      "name": "Rugosa rose removal",
+      "description": "Repeated removal limits invasive rugosa rose on the dunes.",
+      "summary": "Repeated removal limits invasive rugosa rose on the dunes.",
+      "tags": [
+        "in place"
+      ],
+      "subtypes": [
+        "Measure"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-volunteer-beach-surveys",
+      "type": "Initiative",
+      "name": "Volunteer beach surveys",
+      "description": "Volunteers record nesting birds and changes along the beach.",
+      "summary": "Volunteers record nesting birds and changes along the beach.",
+      "tags": [
+        "in place"
+      ],
+      "subtypes": [
+        "Measure"
+      ],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "risk-dune-erosion",
+      "type": "Risk",
+      "name": "Winter storms erode the foredune",
+      "description": "Seasonal waves and wind may remove sand faster than it accumulates.",
+      "summary": "Seasonal waves and wind may remove sand faster than it accumulates.",
+      "tags": [
+        "risk"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "risk-murky-water",
+      "type": "Risk",
+      "name": "Murky water stops eelgrass growing",
+      "description": "Reduced light may prevent eelgrass seedlings from establishing.",
+      "summary": "Reduced light may prevent eelgrass seedlings from establishing.",
+      "tags": [
+        "risk"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "risk-rugosa-spread",
+      "type": "Risk",
+      "name": "Rugosa rose spreads in from neighbouring land",
+      "description": "Plants on adjacent land may recolonise cleared dunes.",
+      "summary": "Plants on adjacent land may recolonise cleared dunes.",
+      "tags": [
+        "risk"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "risk-grant-ends-2027",
+      "type": "Risk",
+      "name": "Main grant ends in 2027",
+      "description": "A funding gap could reduce the trust's capacity for field work.",
+      "summary": "A funding gap could reduce the trust's capacity for field work.",
+      "tags": [
+        "risk"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "risk-volunteer-drop-off",
+      "type": "Risk",
+      "name": "Volunteers drop off after one season",
+      "description": "The programme may lose survey capacity without continued participation.",
+      "summary": "The programme may lose survey capacity without continued participation.",
+      "tags": [
+        "risk"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "risk-trampling",
+      "type": "Risk",
+      "name": "Visitors trample nesting areas",
+      "description": "Foot traffic can disturb ground-nesting birds and damage habitat.",
+      "summary": "Foot traffic can disturb ground-nesting birds and damage habitat.",
+      "tags": [
+        "risk"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "risk-single-boat",
+      "type": "Risk",
+      "name": "Only one field boat",
+      "description": "A boat failure could interrupt water-based survey and planting work.",
+      "summary": "A boat failure could interrupt water-based survey and planting work.",
+      "tags": [
+        "risk"
+      ],
+      "subtypes": [],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "event-winter-storm-2026",
+      "type": "Event",
+      "name": "Winter storm, January 2026",
+      "description": "A winter storm shifted sand along the foredune.",
+      "summary": "A winter storm shifted sand along the foredune.",
+      "tags": [],
+      "subtypes": [
+        "Observation"
       ],
       "metadata": {
-        "identifier": "NRT-PB-2"
+        "start_date": "2026-01-15"
       },
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "legislation-coastal-flood-protection-act",
-      "type": "Legislation",
-      "name": "Coastal Flood Protection Act",
-      "description": "Fictional act requiring each coastal municipality to map flood risk and publish a flood risk management plan every six years.",
-      "summary": "Flood risk plans every six years",
-      "tags": [
-        "regulation"
+      "id": "event-spring-bird-count-2026",
+      "type": "Event",
+      "name": "Spring bird count 2026",
+      "description": "Volunteers counted nesting birds on the reserve.",
+      "summary": "Volunteers counted nesting birds on the reserve.",
+      "tags": [],
+      "subtypes": [
+        "Survey"
       ],
+      "metadata": {
+        "start_date": "2026-05-10"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "legislation-shoreline-habitats-act",
+      "type": "Legislation",
+      "name": "Shoreline Habitats Act",
+      "description": "A fictional act governing habitat work and permits.",
+      "summary": "A fictional act governing habitat work and permits.",
+      "tags": [],
       "subtypes": [
         "Act"
       ],
       "metadata": {
-        "effective_date": "2019-01-01"
+        "effective_date": "2020-01-01"
       },
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "theme-climate-adaptation",
-      "type": "Theme",
-      "name": "Climate adaptation",
-      "description": "Adjusting places, services and habits to a changing climate, here mainly to higher sea levels and stronger storms.",
-      "summary": "Cross-cutting theme",
-      "tags": [
-        "cross-cutting"
-      ],
-      "subtypes": [],
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00",
-      "updated_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "theme-community-preparedness",
-      "type": "Theme",
-      "name": "Community preparedness",
-      "description": "Residents and local groups knowing what to do, and who to help, before official responders arrive.",
-      "summary": "Residents ready before the storm",
-      "tags": [
-        "cross-cutting",
-        "community-led"
-      ],
-      "subtypes": [],
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00",
-      "updated_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "goal-no-surprises-by-2030",
+      "id": "goal-healthy-eelgrass-2030",
       "type": "Goal",
-      "name": "No surprises by 2030",
-      "description": "By 2030 every household in a flood-prone street gets at least six hours of warning before water reaches it.",
-      "summary": "Six hours of warning",
-      "tags": [
-        "warning"
-      ],
+      "name": "Healthy eelgrass across Northbay Sound by 2030",
+      "description": "Restore a healthy and monitored eelgrass meadow across the sound.",
+      "summary": "Restore a healthy and monitored eelgrass meadow across the sound.",
+      "tags": [],
       "subtypes": [],
       "metadata": {
         "target_date": "2030-12-31"
@@ -245,122 +542,56 @@
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "event-november-storm-surge",
-      "type": "Event",
-      "name": "November storm surge",
-      "description": "Storm surge that flooded the harbour district and two island villages. Two pumping stations stopped when the power failed, which started the backup power work.",
-      "summary": "Harbour flooded, 14 November",
-      "tags": [
-        "storm"
-      ],
-      "subtypes": [
-        "Storm"
-      ],
+      "id": "goal-dunes-free-of-rugosa-2029",
+      "type": "Goal",
+      "name": "Dunes free of rugosa rose by 2029",
+      "description": "Remove established rugosa rose and monitor for regrowth.",
+      "summary": "Remove established rugosa rose and monitor for regrowth.",
+      "tags": [],
+      "subtypes": [],
       "metadata": {
-        "start_date": "2025-11-14",
-        "end_date": "2025-11-15"
+        "target_date": "2029-12-31"
       },
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "event-spring-storm-exercise",
-      "type": "Event",
-      "name": "Spring storm exercise",
-      "description": "Joint exercise in which the response teams, the crisis team and the water authority play through a forecast surge from first alert to all clear.",
-      "summary": "Joint exercise, 18 April",
-      "tags": [
-        "exercise",
-        "community-led"
-      ],
-      "subtypes": [
-        "Exercise"
-      ],
-      "metadata": {
-        "start_date": "2027-04-18",
-        "end_date": "2027-04-18"
-      },
-      "created_at": "2026-12-01T09:00:00",
-      "updated_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "data-tide-gauge-readings",
-      "type": "Data",
-      "name": "Tide gauge readings",
-      "description": "Water level readings from eleven tide gauges along the coast, published every ten minutes.",
-      "summary": "Updated every ten minutes",
-      "tags": [
-        "sensor",
-        "open-data"
-      ],
-      "subtypes": [
-        "Time series"
-      ],
-      "metadata": {
-        "identifier": "TG-REGION-10MIN"
-      },
-      "created_at": "2026-12-01T09:00:00",
-      "updated_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "data-ground-elevation-model",
-      "type": "Data",
-      "name": "Ground elevation model",
-      "description": "Laser-scanned terrain model of the coastal zone on a one metre grid, surveyed in 2025.",
-      "summary": "One metre grid from 2025",
-      "tags": [
-        "geodata"
-      ],
-      "subtypes": [
-        "Raster"
-      ],
-      "metadata": {
-        "identifier": "DEM-1M-2025"
-      },
-      "created_at": "2026-12-01T09:00:00",
-      "updated_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "risk-pump-station-failure",
-      "type": "Risk",
-      "name": "Pump station failure",
-      "description": "Most pumping stations have no backup power, so a power cut during a surge stops drainage exactly when it is needed.",
-      "summary": "No backup power",
-      "tags": [
-        "infrastructure"
-      ],
+      "id": "theme-habitat-restoration",
+      "type": "Theme",
+      "name": "Habitat restoration",
+      "description": "Care for dunes, wetland and eelgrass habitats.",
+      "summary": "Care for dunes, wetland and eelgrass habitats.",
+      "tags": [],
       "subtypes": [],
       "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "risk-alert-fatigue",
-      "type": "Risk",
-      "name": "Alert fatigue",
-      "description": "If alerts go out for surges that never arrive, residents start to ignore them.",
-      "summary": "Too many false alarms",
-      "tags": [
-        "warning"
-      ],
+      "id": "theme-volunteer-programmes",
+      "type": "Theme",
+      "name": "Volunteer programmes",
+      "description": "Support volunteers who contribute to shoreline stewardship.",
+      "summary": "Support volunteers who contribute to shoreline stewardship.",
+      "tags": [],
       "subtypes": [],
       "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "active-knowledge-collection-storm-experience",
+      "id": "active-knowledge-collection-beach-survey",
       "type": "ActiveKnowledgeCollection",
-      "name": "Storm experience survey",
-      "description": "Asks residents what happened on their street during the November storm surge. Answers become events, actors and risks that wait for review.",
-      "summary": "What residents saw in the November storm",
+      "name": "Beach survey",
+      "description": "Volunteers report observations from a beach walk.",
+      "summary": "Observations from a beach walk",
       "tags": [
         "survey"
       ],
       "metadata": {
-        "short_name": "storm-experience",
-        "introduction_text": "Tell us what happened on your street during the November storm surge. Your answers help the neighbour response teams prepare for the next one.",
-        "prompt": "Ask four questions, one at a time: What happened on your street? Who helped you? What was missing? Did you lose power? Turn what happened into an Event named from the answer, who helped into Actors connected to that event, and what was missing into Risks connected to it. Record a lost-power answer as a detail on the event.",
+        "short_name": "beach-survey",
+        "introduction_text": "Tell us what you saw on your beach walk.",
+        "prompt": "Ask what was seen, which invasive plants were spotted, who was met, and whether there was erosion. Turn observations into an Event, invasive plants into Risks, and people met into Actors. Record erosion as a boolean detail on the event.",
         "link_results": true,
         "node_type_permissions": {
           "Event": {
@@ -378,39 +609,39 @@
       "updated_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "collection-response-storm-experience-0001",
+      "id": "collection-response-beach-survey-0001",
       "type": "CollectionResponse",
-      "name": "Storm experience survey — response 2026-11-20T18:04:00Z",
+      "name": "Beach survey - response 2026-11-20T18:04:00Z",
       "description": "",
       "summary": "",
       "metadata": {
-        "collection_id": "active-knowledge-collection-storm-experience",
-        "collection_short_name": "storm-experience",
+        "collection_id": "active-knowledge-collection-beach-survey",
+        "collection_short_name": "beach-survey",
         "submitted_at": "2026-11-20T18:04:00Z",
         "respondent_label": null,
         "form_title": null,
         "answers": [
           {
-            "field_id": "what_happened",
-            "label": "What happened on your street?",
+            "field_id": "what_seen",
+            "label": "What did you see?",
             "type": "text",
-            "value": "Water came over the quay and into the cellars on our side of the street."
+            "value": "Two nesting birds near the dunes."
           },
           {
-            "field_id": "who_helped",
-            "label": "Who helped you?",
+            "field_id": "invasive_plants",
+            "label": "Which invasive plants did you spot?",
             "type": "text",
-            "value": "Two people from the sailing club brought a pump."
+            "value": "Rugosa rose near the path."
           },
           {
-            "field_id": "what_was_missing",
-            "label": "What was missing?",
+            "field_id": "who_met",
+            "label": "Who did you meet?",
             "type": "text",
-            "value": "There were no sandbags anywhere nearby."
+            "value": "A member of the ranger team."
           },
           {
-            "field_id": "lost_power",
-            "label": "Did you lose power?",
+            "field_id": "erosion",
+            "label": "Was there erosion?",
             "type": "boolean",
             "value": true
           }
@@ -422,324 +653,450 @@
   ],
   "edges": [
     {
-      "id": "edge-initiative-flood-early-warning-belongs-to-actor-harbour-city",
-      "source": "initiative-flood-early-warning",
-      "target": "actor-harbour-city",
+      "id": "edge-resource-northbay-dunes-reserve-belongs-to-actor-northbay-nature-trust",
+      "source": "resource-northbay-dunes-reserve",
+      "target": "actor-northbay-nature-trust",
       "type": "BELONGS_TO",
-      "label": "Hosts the pilot",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-flood-early-warning-relates-to-actor-coastal-research-institute",
-      "source": "initiative-flood-early-warning",
-      "target": "actor-coastal-research-institute",
-      "type": "RELATES_TO",
-      "label": "Research partner",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-flood-early-warning-uses-data-tide-gauge-readings",
-      "source": "initiative-flood-early-warning",
-      "target": "data-tide-gauge-readings",
-      "type": "USES",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-initiative-flood-early-warning-uses-data-ground-elevation-model",
-      "source": "initiative-flood-early-warning",
-      "target": "data-ground-elevation-model",
-      "type": "USES",
+      "id": "edge-resource-saltmeadow-wetland-belongs-to-actor-northbay-nature-trust",
+      "source": "resource-saltmeadow-wetland",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-initiative-flood-early-warning-uses-capability-storm-surge-modelling",
-      "source": "initiative-flood-early-warning",
-      "target": "capability-storm-surge-modelling",
-      "type": "USES",
+      "id": "edge-resource-northbay-sound-eelgrass-meadow-belongs-to-actor-northbay-nature-trust",
+      "source": "resource-northbay-sound-eelgrass-meadow",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-initiative-flood-early-warning-aims-for-goal-no-surprises-by-2030",
-      "source": "initiative-flood-early-warning",
-      "target": "goal-no-surprises-by-2030",
-      "type": "AIMS_FOR",
+      "id": "edge-resource-visitor-boardwalk-belongs-to-actor-northbay-nature-trust",
+      "source": "resource-visitor-boardwalk",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-initiative-flood-early-warning-implements-legislation-coastal-flood-protection-act",
-      "source": "initiative-flood-early-warning",
-      "target": "legislation-coastal-flood-protection-act",
+      "id": "edge-resource-field-boat-belongs-to-actor-northbay-nature-trust",
+      "source": "resource-field-boat",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-resource-eelgrass-seed-store-belongs-to-actor-northbay-nature-trust",
+      "source": "resource-eelgrass-seed-store",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-resource-site-management-plan-belongs-to-actor-northbay-nature-trust",
+      "source": "resource-site-management-plan",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-northbay-ranger-team-part-of-actor-northbay-nature-trust",
+      "source": "actor-northbay-ranger-team",
+      "target": "actor-northbay-nature-trust",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-northbay-volunteer-programme-part-of-actor-northbay-nature-trust",
+      "source": "actor-northbay-volunteer-programme",
+      "target": "actor-northbay-nature-trust",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-eelgrass-replanting-belongs-to-actor-northbay-nature-trust",
+      "source": "initiative-eelgrass-replanting",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-dune-fencing-belongs-to-actor-northbay-nature-trust",
+      "source": "initiative-dune-fencing",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-rugosa-removal-belongs-to-actor-northbay-nature-trust",
+      "source": "initiative-rugosa-removal",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-volunteer-beach-surveys-belongs-to-actor-northbay-nature-trust",
+      "source": "initiative-volunteer-beach-surveys",
+      "target": "actor-northbay-nature-trust",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-gullrock-research-station-produces-data-water-quality-readings",
+      "source": "actor-gullrock-research-station",
+      "target": "data-water-quality-readings",
+      "type": "PRODUCES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-volunteer-beach-surveys-produces-data-bird-nesting-counts",
+      "source": "initiative-volunteer-beach-surveys",
+      "target": "data-bird-nesting-counts",
+      "type": "PRODUCES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-rugosa-removal-implements-legislation-shoreline-habitats-act",
+      "source": "initiative-rugosa-removal",
+      "target": "legislation-shoreline-habitats-act",
       "type": "IMPLEMENTS",
-      "label": "Warning duty",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-flood-early-warning-relates-to-theme-climate-adaptation",
-      "source": "initiative-flood-early-warning",
-      "target": "theme-climate-adaptation",
-      "type": "RELATES_TO",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-initiative-living-shorelines-belongs-to-actor-island-municipalities",
-      "source": "initiative-living-shorelines",
-      "target": "actor-island-municipalities",
-      "type": "BELONGS_TO",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-living-shorelines-relates-to-actor-regional-water-authority",
-      "source": "initiative-living-shorelines",
-      "target": "actor-regional-water-authority",
-      "type": "RELATES_TO",
-      "label": "Permits and drainage",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-living-shorelines-uses-capability-storm-surge-modelling",
-      "source": "initiative-living-shorelines",
-      "target": "capability-storm-surge-modelling",
-      "type": "USES",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-living-shorelines-aims-for-goal-no-surprises-by-2030",
-      "source": "initiative-living-shorelines",
-      "target": "goal-no-surprises-by-2030",
-      "type": "AIMS_FOR",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-living-shorelines-governed-by-legislation-coastal-flood-protection-act",
-      "source": "initiative-living-shorelines",
-      "target": "legislation-coastal-flood-protection-act",
+      "id": "edge-initiative-dune-fencing-governed-by-legislation-shoreline-habitats-act",
+      "source": "initiative-dune-fencing",
+      "target": "legislation-shoreline-habitats-act",
       "type": "GOVERNED_BY",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-initiative-living-shorelines-relates-to-theme-climate-adaptation",
-      "source": "initiative-living-shorelines",
-      "target": "theme-climate-adaptation",
-      "type": "RELATES_TO",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-neighbour-response-teams-belongs-to-actor-island-municipalities",
-      "source": "initiative-neighbour-response-teams",
-      "target": "actor-island-municipalities",
-      "type": "BELONGS_TO",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-neighbour-response-teams-produces-resource-evacuation-playbook",
-      "source": "initiative-neighbour-response-teams",
-      "target": "resource-evacuation-playbook",
-      "type": "PRODUCES",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-neighbour-response-teams-uses-capability-storm-surge-modelling",
-      "source": "initiative-neighbour-response-teams",
-      "target": "capability-storm-surge-modelling",
-      "type": "USES",
-      "label": "Forecast briefings",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-neighbour-response-teams-relates-to-theme-community-preparedness",
-      "source": "initiative-neighbour-response-teams",
-      "target": "theme-community-preparedness",
-      "type": "RELATES_TO",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-neighbour-response-teams-mitigates-risk-alert-fatigue",
-      "source": "initiative-neighbour-response-teams",
-      "target": "risk-alert-fatigue",
-      "type": "MITIGATES",
-      "label": "Explain each alert in person",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-backup-power-pump-stations-belongs-to-actor-regional-water-authority",
-      "source": "initiative-backup-power-pump-stations",
-      "target": "actor-regional-water-authority",
-      "type": "BELONGS_TO",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-initiative-backup-power-pump-stations-mitigates-risk-pump-station-failure",
-      "source": "initiative-backup-power-pump-stations",
-      "target": "risk-pump-station-failure",
-      "type": "MITIGATES",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-actor-coastal-research-institute-produces-data-tide-gauge-readings",
-      "source": "actor-coastal-research-institute",
-      "target": "data-tide-gauge-readings",
-      "type": "PRODUCES",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-actor-coastal-research-institute-produces-capability-storm-surge-modelling",
-      "source": "actor-coastal-research-institute",
-      "target": "capability-storm-surge-modelling",
-      "type": "PRODUCES",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-actor-regional-water-authority-produces-data-ground-elevation-model",
-      "source": "actor-regional-water-authority",
-      "target": "data-ground-elevation-model",
-      "type": "PRODUCES",
-      "label": "",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-actor-harbour-city-aims-for-goal-no-surprises-by-2030",
-      "source": "actor-harbour-city",
-      "target": "goal-no-surprises-by-2030",
+      "id": "edge-initiative-eelgrass-replanting-aims-for-goal-healthy-eelgrass-2030",
+      "source": "initiative-eelgrass-replanting",
+      "target": "goal-healthy-eelgrass-2030",
       "type": "AIMS_FOR",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-actor-island-municipalities-relates-to-actor-harbour-city",
-      "source": "actor-island-municipalities",
-      "target": "actor-harbour-city",
-      "type": "RELATES_TO",
-      "label": "Mutual aid agreement",
+      "id": "edge-initiative-rugosa-removal-aims-for-goal-dunes-free-of-rugosa-2029",
+      "source": "initiative-rugosa-removal",
+      "target": "goal-dunes-free-of-rugosa-2029",
+      "type": "AIMS_FOR",
+      "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-risk-pump-station-failure-threatens-goal-no-surprises-by-2030",
-      "source": "risk-pump-station-failure",
-      "target": "goal-no-surprises-by-2030",
+      "id": "edge-initiative-eelgrass-replanting-uses-data-water-quality-readings",
+      "source": "initiative-eelgrass-replanting",
+      "target": "data-water-quality-readings",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-eelgrass-replanting-uses-capability-eelgrass-seed-collection",
+      "source": "initiative-eelgrass-replanting",
+      "target": "capability-eelgrass-seed-collection",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-volunteer-beach-surveys-uses-data-volunteer-register",
+      "source": "initiative-volunteer-beach-surveys",
+      "target": "data-volunteer-register",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-dune-fencing-uses-data-dune-profile-surveys",
+      "source": "initiative-dune-fencing",
+      "target": "data-dune-profile-surveys",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-rugosa-removal-uses-capability-invasive-species-removal",
+      "source": "initiative-rugosa-removal",
+      "target": "capability-invasive-species-removal",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-northbay-ranger-team-uses-capability-drone-surveying",
+      "source": "actor-northbay-ranger-team",
+      "target": "capability-drone-surveying",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-northbay-volunteer-programme-uses-capability-volunteer-coordination",
+      "source": "actor-northbay-volunteer-programme",
+      "target": "capability-volunteer-coordination",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-eelgrass-replanting-uses-resource-field-boat",
+      "source": "initiative-eelgrass-replanting",
+      "target": "resource-field-boat",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-eelgrass-replanting-uses-resource-eelgrass-seed-store",
+      "source": "initiative-eelgrass-replanting",
+      "target": "resource-eelgrass-seed-store",
+      "type": "USES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-dune-erosion-threatens-initiative-dune-fencing",
+      "source": "risk-dune-erosion",
+      "target": "initiative-dune-fencing",
       "type": "THREATENS",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-risk-pump-station-failure-relates-to-actor-regional-water-authority",
-      "source": "risk-pump-station-failure",
-      "target": "actor-regional-water-authority",
-      "type": "RELATES_TO",
-      "label": "Owner of the stations",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-risk-pump-station-failure-relates-to-event-november-storm-surge",
-      "source": "risk-pump-station-failure",
-      "target": "event-november-storm-surge",
-      "type": "RELATES_TO",
-      "label": "Two stations stopped",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-risk-alert-fatigue-threatens-initiative-flood-early-warning",
-      "source": "risk-alert-fatigue",
-      "target": "initiative-flood-early-warning",
+      "id": "edge-risk-murky-water-threatens-goal-healthy-eelgrass-2030",
+      "source": "risk-murky-water",
+      "target": "goal-healthy-eelgrass-2030",
       "type": "THREATENS",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-event-november-storm-surge-relates-to-actor-harbour-city",
-      "source": "event-november-storm-surge",
-      "target": "actor-harbour-city",
-      "type": "RELATES_TO",
-      "label": "Harbour district flooded",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-event-spring-storm-exercise-part-of-initiative-neighbour-response-teams",
-      "source": "event-spring-storm-exercise",
-      "target": "initiative-neighbour-response-teams",
-      "type": "PART_OF",
+      "id": "edge-risk-rugosa-spread-threatens-goal-dunes-free-of-rugosa-2029",
+      "source": "risk-rugosa-spread",
+      "target": "goal-dunes-free-of-rugosa-2029",
+      "type": "THREATENS",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-event-spring-storm-exercise-relates-to-actor-regional-water-authority",
-      "source": "event-spring-storm-exercise",
-      "target": "actor-regional-water-authority",
-      "type": "RELATES_TO",
-      "label": "Takes part",
-      "metadata": {},
-      "created_at": "2026-12-01T09:00:00"
-    },
-    {
-      "id": "edge-theme-community-preparedness-part-of-theme-climate-adaptation",
-      "source": "theme-community-preparedness",
-      "target": "theme-climate-adaptation",
-      "type": "PART_OF",
+      "id": "edge-risk-grant-ends-2027-threatens-initiative-eelgrass-replanting",
+      "source": "risk-grant-ends-2027",
+      "target": "initiative-eelgrass-replanting",
+      "type": "THREATENS",
       "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-active-knowledge-collection-storm-experience-relates-to-event-november-storm-surge",
-      "source": "active-knowledge-collection-storm-experience",
-      "target": "event-november-storm-surge",
-      "type": "RELATES_TO",
-      "label": "Asks about",
+      "id": "edge-risk-volunteer-drop-off-threatens-capability-volunteer-coordination",
+      "source": "risk-volunteer-drop-off",
+      "target": "capability-volunteer-coordination",
+      "type": "THREATENS",
+      "label": "",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     },
     {
-      "id": "edge-collection-response-storm-experience-0001-relates-to-active-knowledge-collection-storm-experience",
-      "source": "collection-response-storm-experience-0001",
-      "target": "active-knowledge-collection-storm-experience",
+      "id": "edge-risk-trampling-threatens-initiative-volunteer-beach-surveys",
+      "source": "risk-trampling",
+      "target": "initiative-volunteer-beach-surveys",
+      "type": "THREATENS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-single-boat-threatens-capability-eelgrass-seed-collection",
+      "source": "risk-single-boat",
+      "target": "capability-eelgrass-seed-collection",
+      "type": "THREATENS",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-dune-fencing-mitigates-risk-dune-erosion",
+      "source": "initiative-dune-fencing",
+      "target": "risk-dune-erosion",
+      "type": "MITIGATES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-rugosa-removal-mitigates-risk-rugosa-spread",
+      "source": "initiative-rugosa-removal",
+      "target": "risk-rugosa-spread",
+      "type": "MITIGATES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-volunteer-beach-surveys-mitigates-risk-trampling",
+      "source": "initiative-volunteer-beach-surveys",
+      "target": "risk-trampling",
+      "type": "MITIGATES",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-dune-erosion-relates-to-resource-northbay-dunes-reserve",
+      "source": "risk-dune-erosion",
+      "target": "resource-northbay-dunes-reserve",
+      "type": "RELATES_TO",
+      "label": "Affects",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-murky-water-relates-to-resource-northbay-sound-eelgrass-meadow",
+      "source": "risk-murky-water",
+      "target": "resource-northbay-sound-eelgrass-meadow",
+      "type": "RELATES_TO",
+      "label": "Affects",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-rugosa-spread-relates-to-resource-northbay-dunes-reserve",
+      "source": "risk-rugosa-spread",
+      "target": "resource-northbay-dunes-reserve",
+      "type": "RELATES_TO",
+      "label": "Affects",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-trampling-relates-to-resource-northbay-dunes-reserve",
+      "source": "risk-trampling",
+      "target": "resource-northbay-dunes-reserve",
+      "type": "RELATES_TO",
+      "label": "Affects",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-risk-single-boat-relates-to-resource-field-boat",
+      "source": "risk-single-boat",
+      "target": "resource-field-boat",
+      "type": "RELATES_TO",
+      "label": "Affects",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-event-winter-storm-2026-relates-to-risk-dune-erosion",
+      "source": "event-winter-storm-2026",
+      "target": "risk-dune-erosion",
+      "type": "RELATES_TO",
+      "label": "Observed",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-event-spring-bird-count-2026-relates-to-data-bird-nesting-counts",
+      "source": "event-spring-bird-count-2026",
+      "target": "data-bird-nesting-counts",
+      "type": "RELATES_TO",
+      "label": "Recorded in",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-resource-visitor-boardwalk-relates-to-risk-trampling",
+      "source": "resource-visitor-boardwalk",
+      "target": "risk-trampling",
+      "type": "RELATES_TO",
+      "label": "Limits access",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-resource-saltmeadow-wetland-relates-to-theme-habitat-restoration",
+      "source": "resource-saltmeadow-wetland",
+      "target": "theme-habitat-restoration",
+      "type": "RELATES_TO",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-blue-shore-grant-fund-relates-to-actor-northbay-nature-trust",
+      "source": "actor-blue-shore-grant-fund",
+      "target": "actor-northbay-nature-trust",
+      "type": "RELATES_TO",
+      "label": "Funds",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-eastport-environment-unit-relates-to-risk-rugosa-spread",
+      "source": "actor-eastport-environment-unit",
+      "target": "risk-rugosa-spread",
+      "type": "RELATES_TO",
+      "label": "Neighbouring land",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-volunteer-beach-surveys-relates-to-theme-volunteer-programmes",
+      "source": "initiative-volunteer-beach-surveys",
+      "target": "theme-volunteer-programmes",
       "type": "RELATES_TO",
       "label": "",
       "metadata": {},

@@ -28,7 +28,7 @@
           "end_date"
         ],
         "category": "domain",
-        "description": "Projects, programmes and community efforts that build coastal resilience",
+        "description": "Projects, programmes and measures that care for shoreline habitats",
         "color": "#5FD6A0",
         "icon": "RocketTakeoffFill",
         "labels": {
@@ -129,7 +129,7 @@
           "end_date"
         ],
         "category": "domain",
-        "description": "Storms, exercises, meetings and other things that happen at a point in time",
+        "description": "Surveys, meetings and other things that happen at a point in time",
         "color": "#F190E0",
         "icon": "CalendarEventFill",
         "labels": {
@@ -265,8 +265,8 @@
     }
   },
   "presentation": {
-    "title": "Coastal resilience map",
-    "introduction": "A fictional coastal region preparing for storm surges and flooding.\n\nExplore who does what, which data the work depends on, and which risks stand between the region and its goals. Every name in this graph is invented.",
+    "title": "Northbay Nature Trust - Assets & Risk Register",
+    "introduction": "Explore a fictional nature trust's shoreline sites, equipment, data, measures and risks. Every organisation and place in this graph is invented.",
     "colors": {
       "Actor": "#7DB9FF",
       "Initiative": "#5FD6A0",
@@ -279,9 +279,9 @@
       "Data": "#8ADCF5",
       "Risk": "#FF5C5C"
     },
-    "prompt_prefix": "You are a knowledge agent for a fictional coastal region that maps its work on flood and storm-surge resilience: municipalities, agencies and community groups, their initiatives, the data and capabilities those depend on, and the risks to their goals. All organisations and places in this graph are invented demonstration data.",
+    "prompt_prefix": "You are a knowledge agent for a fictional nature trust mapping its shoreline assets, stewardship measures, dependencies and risks. All organisations and places in this graph are invented demonstration data.",
     "prompt_suffix": "Always ask for confirmation before making changes to the graph.",
-    "coverage_description": "A small fictional demonstration graph. It covers one coastal region and a handful of actors, initiatives, data sources and risks; it is not a complete or real picture of any place.",
+    "coverage_description": "A fictional demonstration register covering one nature trust and a selection of its shoreline assets, measures and risks.",
     "default_language": "en",
     "default_chat_collapsed": false
   }
