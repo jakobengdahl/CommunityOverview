@@ -477,12 +477,23 @@ def test_released_graph_changes_wait_for_budget_and_yield_to_new_work(tmp_path):
         late, slot = add("late"), slots.enqueue("a", now + timedelta(seconds=6)).id
         assert claim(6) is None
         assert claim(64) == slot
-        # Over budget with new work alone, only new deliveries are skipped.
         new = [add("new-0"), add("new-1")]
         assert [claim(65), claim(66)] == [new[0], None]
         assert [claim(125), claim(126), claim(127)] == [old[2], late, None]
+        assert [claim(186), claim(187)] == [new[1], None]
+        # A held slot waits for budget that new work used up, and goes first.
+        slot = slots.enqueue("a", now + timedelta(seconds=300)).id
+        assert claim(301, {("a", "schedule")}) is None
+        new = [add("new-2"), add("new-3")]
+        assert [claim(302, {("a", "schedule")}) for _ in new] == new
+        old = add("held")
+        assert claim(303, held) is None
+        # Over budget with new work alone, only new deliveries are skipped.
+        dropped = add("new-4")
+        assert claim(304) is None
+        assert [claim(363), claim(364)] == [slot, old]
         states = dict(slots._store._conn.execute("SELECT id, state FROM schedule_jobs"))
-        assert states[new[1]] == ExecutionState.CANCELLED.value
+        assert states[dropped] == ExecutionState.CANCELLED.value
     finally:
         slots.close()
 
