@@ -58,6 +58,7 @@ _API_SESSION_AWARE: Sequence[Tuple[str, str]] = (
     ("GET", r"/stats"),
     ("GET", r"/meta/subtypes"),
     ("GET", r"/meta/relationship-applicability/audit"),
+    ("GET", r"/meta/content-warnings"),
     ("GET", r"/views"),
     ("GET", r"/views/[^/]+"),
     ("GET", r"/export"),

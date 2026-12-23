@@ -6,10 +6,12 @@ import {
   ArrowCounterclockwise,
   Diagram3Fill,
   Table,
+  ExclamationTriangle,
 } from 'react-bootstrap-icons';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import { resolveColor, resolveIcon } from './FloatingToolbar';
+import ContentWarnings from './ContentWarnings';
 import './MetamodelExplorerDialog.css';
 
 // Pseudo node-type id for a relationship endpoint the schema leaves
@@ -426,28 +428,43 @@ function MetamodelExplorerDialog({ schema, stats, onClose }) {
               <Table size={13} />
               <span>{t('metamodel.view_table')}</span>
             </button>
+            <button
+              role="tab"
+              aria-selected={view === 'warnings'}
+              className={`mme-tab${view === 'warnings' ? ' active' : ''}`}
+              onClick={() => setView('warnings')}
+            >
+              <ExclamationTriangle size={13} />
+              <span>{t('metamodel.view_warnings')}</span>
+            </button>
           </div>
 
-          <input
-            type="search"
-            className="mme-filter-input"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            placeholder={t('metamodel.filter_placeholder')}
-            aria-label={t('metamodel.filter_aria_label')}
-          />
+          {view !== 'warnings' && (
+            <>
+              <input
+                type="search"
+                className="mme-filter-input"
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                placeholder={t('metamodel.filter_placeholder')}
+                aria-label={t('metamodel.filter_aria_label')}
+              />
 
-          <label className="mme-system-toggle">
-            <input
-              type="checkbox"
-              checked={showSystemTypes}
-              onChange={(e) => setShowSystemTypes(e.target.checked)}
-            />
-            <span>{t('metamodel.show_system_types')}</span>
-          </label>
+              <label className="mme-system-toggle">
+                <input
+                  type="checkbox"
+                  checked={showSystemTypes}
+                  onChange={(e) => setShowSystemTypes(e.target.checked)}
+                />
+                <span>{t('metamodel.show_system_types')}</span>
+              </label>
+            </>
+          )}
         </div>
 
-        {view === 'network' ? (
+        {view === 'warnings' ? (
+          <ContentWarnings schema={effectiveSchema} />
+        ) : view === 'network' ? (
           <div className="mme-network-view">
             <div className="mme-network-canvas">
               {visibleNodeTypes.length === 0 ? (

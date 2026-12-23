@@ -252,6 +252,30 @@ staged merges and template insertion do not list warnings; in both modes
 app's relationship type pickers offer only the types that fit. An unknown
 value is logged at startup and read as `warn`.
 
+**Content warnings.** The metamodel explorer's **Warnings** tab,
+`GET /api/meta/content-warnings` and the MCP tool `list_content_warnings` list
+what in the graph deviates. The list is computed when it is asked for, covers
+only what the caller may see, skips archived content and system nodes, and
+changes nothing.
+
+| Check | Level | Lists |
+|---|---|---|
+| `relationship_rule` | `fix` | Edges outside `source_types`/`target_types` |
+| `missing_node` | `fix` | Edges to a node that is not in the graph. Left out for a caller whose access is limited to some graphs |
+| `unknown_node_type` | `fix` | Nodes whose type is not in the schema |
+| `unknown_relationship_type` | `fix` | Edges whose type is not in the schema |
+| `duplicate_name` | `review` | Nodes of one type that share a name or alias, ignoring case and spacing |
+| `missing_description` | `review` | Nodes without a description |
+| `no_connections` | `review` | Nodes without an edge to a node the caller can see |
+
+All checks run by default. Switch one off with `schema.content_checks`; an
+unknown name or a value other than `true`/`false` is logged at startup and
+ignored:
+
+```json
+{ "schema": { "content_checks": { "missing_description": false } } }
+```
+
 ### 5. Configure presentation
 
 The presentation section controls the UI and AI behavior:

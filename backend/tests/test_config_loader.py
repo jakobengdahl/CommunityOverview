@@ -278,6 +278,30 @@ class TestConfigLoader:
         assert config_loader.relationship_rules_block() is (active == "block")
         assert "Only" in config_loader.get_node_type_names()
 
+    @pytest.mark.parametrize(
+        "configured, active",
+        [
+            (None, {}),
+            ({"no_connections": False}, {"no_connections": False}),
+            ({"no_connection": False, "duplicate_name": "no"}, {}),
+            (["no_connections"], {}),
+        ],
+    )
+    def test_content_checks(self, tmp_path, monkeypatch, configured, active):
+        """A known check can be switched off; a malformed entry costs only itself."""
+        from backend.config import config_loader
+
+        schema = {"node_types": {"Only": {"fields": ["name"]}}}
+        if configured is not None:
+            schema["content_checks"] = configured
+        config_file = tmp_path / "schema_config.json"
+        config_file.write_text(json.dumps({"schema": schema}), encoding="utf-8")
+        monkeypatch.setenv("SCHEMA_FILE", str(config_file))
+        config_loader.reset_loader()
+
+        assert config_loader.get_schema()["content_checks"] == active
+        assert "Only" in config_loader.get_node_type_names()
+
     def test_get_presentation(self):
         """Test getting presentation configuration."""
         from backend.config import config_loader

@@ -43,6 +43,7 @@ export const SESSION_AWARE = [
   ['GET', /^\/api\/stats$/],
   ['GET', /^\/api\/meta\/subtypes$/],
   ['GET', /^\/api\/meta\/relationship-applicability\/audit$/],
+  ['GET', /^\/api\/meta\/content-warnings$/],
   ['GET', /^\/api\/views$/],
   ['GET', /^\/api\/views\/[^/]+$/],
   ['GET', /^\/api\/export$/],

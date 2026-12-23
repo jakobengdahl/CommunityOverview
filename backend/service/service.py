@@ -44,7 +44,8 @@ from backend.runtime import session_context
 from backend.skills import lock as skill_lock
 from backend.config import agent_modes
 
-from . import access, attachments, queries, mutations, views, import_service
+from . import access, attachments, content_warnings, queries, mutations, views
+from . import import_service
 from . import attachment_tools, staged_review, type_conventions
 from .attachment_tools import AttachmentReadTools, ATTACHMENT_READ_DEFAULT_CHARS
 from .attachments import AttachmentSettings
@@ -1672,6 +1673,17 @@ class GraphService:
             "audit_relationship_applicability",
             lambda storage: queries.audit_relationship_applicability(
                 storage, self._authorization_hook
+            ),
+        )
+
+    def list_content_warnings(
+        self, limit: int = content_warnings.DEFAULT_LIMIT
+    ) -> Dict[str, Any]:
+        schema = queries.get_schema()
+        return self._read(
+            content_warnings.TARGET,
+            lambda storage: content_warnings.list_content_warnings(
+                storage, self._authorization_hook, schema, limit=limit
             ),
         )
 

@@ -199,6 +199,7 @@ _COMPOSING_TOOLS = frozenset(
         "get_subtypes",
         "get_type_conventions",
         "audit_relationship_applicability",
+        "list_content_warnings",
         "show_graph_widget",
     }
 )
@@ -1894,6 +1895,31 @@ def register_mcp_tools(
                 staged_state.
         """
         return service.audit_relationship_applicability()
+
+    @register_tool
+    def list_content_warnings(
+        limit: int = 20,
+        visualization_session_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        List content that breaks the graph's schema or looks unfinished.
+
+        Read-only. Level "fix": relationships between types the schema does
+        not allow or to a missing node, and types not in the schema. Level
+        "review": nodes sharing a name or alias, without a description, or
+        without connections; these can be intentional.
+
+        Args:
+            limit: Items listed per check, 1-200. `count` is always the total.
+            visualization_session_id: Optional. The session to read in; one
+                that does not exist is refused with session_not_found, and a
+                staged session is read with its staged changes applied.
+
+        Returns:
+            Dict with `warning_count` and `checks`, each with `code`, `level`,
+            `count` and `items`.
+        """
+        return service.list_content_warnings(limit)
 
     @register_tool
     def get_schema() -> Dict[str, Any]:

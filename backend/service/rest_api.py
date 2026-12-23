@@ -79,7 +79,7 @@ from backend.core.storage_search import MATCH_MODE_SUBSTRING, validate_match_mod
 from backend.runtime.authorization import use_request_authorization
 
 from . import attachments as attachment_ops
-from . import session_capture, templates
+from . import content_warnings, session_capture, templates
 from .json_response import GraphJSONRoute
 from .mutations import VALIDATION_ERROR_CODE
 from .service import GraphService
@@ -1299,6 +1299,22 @@ def _register_metadata_endpoints(router: APIRouter, service: GraphService) -> No
         """Report existing edges that violate relationship applicability rules."""
         with use_request_authorization(headers=request.headers):
             result = service.audit_relationship_applicability()
+        _raise_for_access_denied(result)
+        return result
+
+    @router.get("/meta/content-warnings")
+    async def list_content_warnings(
+        request: Request,
+        limit: int = Query(
+            content_warnings.DEFAULT_LIMIT,
+            ge=1,
+            le=content_warnings.MAX_LIMIT,
+            description="Items listed per check",
+        ),
+    ) -> Dict[str, Any]:
+        """List content that breaks the schema or looks unfinished."""
+        with use_request_authorization(headers=request.headers):
+            result = service.list_content_warnings(limit)
         _raise_for_access_denied(result)
         return result
 
