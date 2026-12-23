@@ -441,6 +441,9 @@ class StagedWrite:
             expected_session_seq=self._expected_session_seq,
             commit=commit,
         )
+        if self._expected_session_seq is not None:
+            # A batch commits once per node: its own ops are not a conflict.
+            self._expected_session_seq = applied["seq"]
         if self._on_staged is not None:
             # After the joined stage commits: the embedding job reads the
             # layer on another connection.

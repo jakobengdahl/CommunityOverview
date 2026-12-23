@@ -691,11 +691,14 @@ def batch_update_nodes(
                 }
             )
 
-    return {
+    outcome = {
         "success": True,
         "results": results,
         "counts": counts,
     }
+    if staging is not None:
+        outcome["staged"] = True
+    return outcome
 
 
 def delete_nodes(

@@ -178,6 +178,7 @@ _STAGING_TOOLS = frozenset(
         *SYSTEM_CREATE_MODELS,
         "add_nodes",
         "update_node",
+        "batch_update_nodes",
         "delete_nodes",
         "update_edge",
         "delete_edges",
@@ -1410,7 +1411,8 @@ def register_mcp_tools(
             or ``error``. A top-level ``success: true`` means the batch
             *executed* (not that every node was updated — ``counts`` show the
             breakdown). An over-cap or duplicate-id batch returns
-            ``success: false`` with no writes.
+            ``success: false`` with no writes. In a staged session the
+            result has ``staged: true``.
         """
         return service.batch_update_nodes(
             updates,
