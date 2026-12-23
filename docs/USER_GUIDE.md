@@ -1150,11 +1150,28 @@ board. Leaving returns the canvas to the pan and zoom you had before presenting,
 and the selection, assistant and drawer are as you left them. If browser fullscreen is unavailable or denied,
 presentation mode runs inside the browser window instead.
 
+**Frames** prepare a walk through the graph. Open the frames panel with the
+frame button in the header, choose **Draw frame** and drag a rectangle around
+the part of the canvas you want to show; each frame gets a name you can change,
+and the arrows in the panel set the order. The eye button shows a frame, and the
+bin deletes it. Frames are saved with the session, so everyone in it sees the
+same frames, and they are still there after a reload. In presentation mode with
+frames, the canvas starts at the first frame and the control row next to the
+close button shows the frame's number and name with back and forward buttons;
+the arrow keys and Page Up/Page Down step between frames too. Each step glides
+to the frame, or jumps when your system asks for reduced motion. Turn on **Bring
+everyone along** in the control row to move everyone else in the session with
+you to each frame, the same way **Bring everyone here** does; it turns off when
+you leave presentation mode. Frames are drawn on desktop; on a phone they can
+still be presented.
+
+![Frames](images/frames.png)
+
 Use **Create a copy** in a session's context menu to open a separate copy of
 the whole session, named “Copy of <name>” (“Kopia av <name>” in Swedish). The
 copy carries the description, positions, groups, all annotation kinds (including
 images), hidden and dimmed objects, node shapes and appearance choices (per node
-and per type) and visual settings. Graph nodes and connections remain shared and
+and per type), frames and visual settings. Graph nodes and connections remain shared and
 are never duplicated. The copy keeps the source's write mode: copying a staged
 session copies its unmerged staged changes into the copy as staged changes of its
 own, credited to you as the one who made the copy, so they can be reviewed,
