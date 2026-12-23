@@ -1060,6 +1060,18 @@ def _narrowed(world):
     return sid
 
 
+def test_rule_warnings_leave_out_edges_the_caller_cannot_see(world):
+    sid = _narrowed(world)
+    for edge_id, target in (("shown", "w"), ("hidden", "a")):
+        world.storage.add_edge(
+            Edge(id=edge_id, source="v", target=target, type="IMPLEMENTS")
+        )
+    with bind_session(sid):
+        result = world.service.update_node("v", {"subtypes": ["Agency"]})
+    assert [w["edge_id"] for w in result["warnings"]] == ["shown"]
+    assert result["warning_count"] == 1
+
+
 def test_unknown_and_hidden_endpoint_names_get_the_same_staged_refusal(world):
     sid = _narrowed(world)
     results = []

@@ -1326,8 +1326,8 @@ def register_mcp_tools(
                 error="session_seq_conflict".
 
         Returns:
-            Dict with updated node or error. ``warnings`` lists edges that
-            the new subtypes make break a relationship rule.
+            Dict with updated node or error. After a subtype change,
+            ``warnings`` lists the node's edges that break a relationship rule.
         """
         return service.update_node(
             node_id,
@@ -1411,7 +1411,9 @@ def register_mcp_tools(
             Status values are ``ok``, ``conflict``, ``not_found``, ``forbidden``,
             or ``error``. A top-level ``success: true`` means the batch
             *executed* (not that every node was updated — ``counts`` show the
-            breakdown). An over-cap or duplicate-id batch returns
+            breakdown). An ``ok`` entry also has ``warnings`` and
+            ``warning_count`` when the update changed subtypes and edges of the
+            node break a relationship rule. An over-cap or duplicate-id batch returns
             ``success: false`` with no writes.
         """
         return service.batch_update_nodes(
@@ -1902,7 +1904,9 @@ def register_mcp_tools(
         colors, and descriptions, as well as all relationship types.
 
         Returns:
-            Dict with node_types and relationship_types
+            Dict with node_types, relationship_types and relationship_rules:
+            whether an edge outside its type's source_types/target_types is
+            saved with a warning ("warn") or refused ("block")
         """
         return service.get_schema()
 

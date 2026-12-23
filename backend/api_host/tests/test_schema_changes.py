@@ -280,7 +280,9 @@ def test_blocking_rules_are_refused_while_a_stored_edge_breaks_one(live):
     def set_rules(mode):
         return live.apply(lambda raw: raw["schema"].update(relationship_rules=mode))
 
+    skill = live.skill()
     assert set_rules("warn")["accepted"] is True
+    assert live.skill() == skill
     refused = set_rules("block")
     assert refused["error_code"] == "schema_conflicts_with_graph"
     assert {c["kind"] for c in refused["conflicts"]} == {"edge"}

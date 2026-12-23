@@ -265,18 +265,6 @@ class SchemaConfig(BaseModel):
     # and reports a warning, "block" refuses it.
     relationship_rules: RelationshipRulesMode = DEFAULT_RELATIONSHIP_RULES
 
-    @model_serializer(mode="wrap")
-    def _omit_default_relationship_rules(self, handler):
-        # Dumps of profiles without the setting stay as they were; the
-        # graph-semantics skill digests them.
-        data = handler(self)
-        if (
-            isinstance(data, dict)
-            and self.relationship_rules == DEFAULT_RELATIONSHIP_RULES
-        ):
-            data.pop("relationship_rules", None)
-        return data
-
     @field_validator("node_types", mode="before")
     @classmethod
     def convert_node_types(cls, v):
