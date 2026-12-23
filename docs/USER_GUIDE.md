@@ -121,7 +121,7 @@ drawings to your view only, not nodes to the graph.
 ![Toolbar with node type icons](images/toolbar.png)
 *The left toolbar shows the configured node types and their shapes. Use the fold control to hide or show their names.*
 
-Fill in the node fields and click **Save**. The node appears in the canvas immediately.
+Enter a name and create the node. Expand **Optional fields** to add subtypes, descriptions, tags and other fields. The node appears in the canvas immediately. The same optional fields can be expanded when editing a node.
 
 **Subtypes** — most node types support an optional subtype tag (e.g. "Government agency"
 for an Actor, or "Research project" for an Initiative). The field autocompletes based on

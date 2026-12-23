@@ -42,6 +42,16 @@ describe('CreateNodeDialog', () => {
     expect(api.addNodes).not.toHaveBeenCalled();
   });
 
+  it('folds optional fields while keeping them available', () => {
+    render(<CreateNodeDialog nodeType="Actor" onClose={vi.fn()} onSave={vi.fn()} />);
+
+    const details = screen.getByText('Optional fields').closest('details');
+    expect(details.open).toBe(false);
+    expect(within(details).getByLabelText('Description')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Optional fields'));
+    expect(details.open).toBe(true);
+  });
+
   it('starts with the search text as the editable node name', () => {
     render(
       <CreateNodeDialog nodeType="Actor" initialName="Water" onClose={vi.fn()} onSave={vi.fn()} />
