@@ -34,6 +34,20 @@ describe('FullscreenExitButton', () => {
     expect(onExit).toHaveBeenCalledOnce();
   });
 
+  it('fades the frame controls with the close button', () => {
+    render(
+      <FullscreenExitButton onExit={() => {}} label="exit">
+        <button type="button">next</button>
+      </FullscreenExitButton>
+    );
+    const row = screen.getByRole('button', { name: 'next' }).parentElement;
+    act(() => vi.advanceTimersByTime(CONTROLS_IDLE_MS));
+    expect(row.dataset.idle).toBe('true');
+    expect(screen.getByRole('button', { name: 'exit' }).dataset.idle).toBe('true');
+    fireEvent.pointerMove(document);
+    expect(row.dataset.idle).toBe('false');
+  });
+
   it('a key on the faded, focused control only wakes it and cannot activate it', () => {
     render(<FullscreenExitButton onExit={() => {}} label="exit" />);
     const button = screen.getByRole('button');

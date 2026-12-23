@@ -3,6 +3,7 @@ import {
   List,
   Feather,
   XCircle,
+  BoundingBox,
   BroadcastPin,
   Easel,
   Link45deg,
@@ -83,6 +84,7 @@ function FloatingHeader({
   onToggleDrawer,
   onSummonEveryone,
   onEnterPresentation,
+  onOpenFrames,
   onCopyLink,
   onRename,
 }) {
@@ -165,6 +167,16 @@ function FloatingHeader({
             aria-label={t('summon.bring_everyone')}
           >
             <BroadcastPin size={15} />
+          </button>
+        )}
+        {onOpenFrames && (
+          <button
+            className="floating-header-present floating-header-frames"
+            onClick={() => onOpenFrames()}
+            title={t('frames.open_tooltip')}
+            aria-label={t('frames.title')}
+          >
+            <BoundingBox size={15} />
           </button>
         )}
         {onEnterPresentation && (

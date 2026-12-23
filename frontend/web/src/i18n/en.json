@@ -482,6 +482,26 @@
     "exit": "Exit presentation mode",
     "enter_tooltip": "Presentation mode: hides the chat and tools (Ctrl/Cmd+Shift+F, Esc exits)"
   },
+  "frames": {
+    "title": "Frames",
+    "open_tooltip": "Frames: draw, name and order the parts of the canvas to step through when presenting",
+    "intro": "Draw a frame around each part of the canvas you want to show. Presentation mode steps through them in this order.",
+    "draw": "Draw frame",
+    "cancel_draw": "Cancel drawing",
+    "draw_hint": "Drag a rectangle on the canvas to make a frame (Esc cancels)",
+    "empty": "No frames yet.",
+    "default_name": "Frame {number}",
+    "name": "Frame name",
+    "show": "Show frame",
+    "move_up": "Move up",
+    "move_down": "Move down",
+    "delete": "Delete frame",
+    "previous": "Previous frame",
+    "next": "Next frame",
+    "position": "{current} / {total}",
+    "bring_along": "Bring everyone along",
+    "bring_along_tooltip": "Bring everyone along: move everyone in the session with you to each frame"
+  },
   "sessions": {
     "title": "Sessions",
     "agent_arranging": "Assistant is arranging the view…",
