@@ -619,7 +619,8 @@ describe('NodeAppearanceDialog', () => {
   );
   it('validates scale and applies a type draft while preserving bindings', () => {
     const apply = vi.fn();
-    render(<NodeAppearanceDialog {...props} onApply={apply} />);
+    const preview = vi.fn();
+    render(<NodeAppearanceDialog {...props} onApply={apply} onPreview={preview} />);
     fireEvent.change(screen.getByLabelText('node_appearance.scale'), { target: { value: '11' } });
     expect(screen.getByRole('button', { name: 'node_appearance.apply' }).disabled).toBe(true);
     const statuses = screen.getAllByRole('status');
@@ -627,6 +628,9 @@ describe('NodeAppearanceDialog', () => {
     // A placement reset is announced even while the scale is invalid.
     fireEvent.change(screen.getByLabelText('node_appearance.base'), {
       target: { value: 'triangle-up' },
+    });
+    expect(preview).toHaveBeenLastCalledWith({
+      inline: { ...DEFAULT_SHAPE, base: 'triangle-up', placement: 'centre' },
     });
     expect(statuses.map((status) => status.textContent)).toContain(
       'node_appearance.placement_reset'
@@ -772,19 +776,28 @@ describe('NodeAppearanceDialog', () => {
       return { key, name, definition, revision: create.mock.calls.length, deleted: false };
     });
     const view = render(
-      <NodeAppearanceDialog {...props} savedShapes={{}} library={{ create }} onApply={apply} />
+      <NodeAppearanceDialog
+        {...props}
+        schema={CONFIG_SCHEMA}
+        shapeOverrides={{ a: { builtin: true } }}
+        savedShapes={{}}
+        library={{ create }}
+        onApply={apply}
+      />
     );
     fireEvent.click(screen.getByRole('tab', { name: 'node_appearance.apply' }));
     fireEvent.change(screen.getByLabelText('node_appearance.shape_name'), {
       target: { value: 'My card!' },
     });
     await click('node_appearance.save_named');
+    expect(screen.getByRole('button', { name: 'node_appearance.reset' }).disabled).toBe(true);
     // While the save runs the shape is locked, and an area edit made meanwhile survives it.
     const area = () => screen.getByLabelText('node_appearance.area_third');
     fireEvent.click(screen.getByRole('tab', { name: 'node_appearance.text' }));
     expect(screen.getByLabelText('node_appearance.placement').disabled).toBe(true);
     fireEvent.change(area(), { target: { value: '' } });
     await act(async () => release());
+    expect(screen.getByRole('button', { name: 'node_appearance.reset' }).disabled).toBe(false);
     expect(area().value).toBe('');
     fireEvent.change(area(), { target: { value: 'summary' } });
     fireEvent.click(screen.getByRole('tab', { name: 'node_appearance.apply' }));
@@ -796,6 +809,8 @@ describe('NodeAppearanceDialog', () => {
     view.rerender(
       <NodeAppearanceDialog
         {...props}
+        schema={CONFIG_SCHEMA}
+        shapeOverrides={{ a: { builtin: true } }}
         savedShapes={{}}
         library={{ create }}
         onApply={apply}
@@ -815,6 +830,8 @@ describe('NodeAppearanceDialog', () => {
     view.rerender(
       <NodeAppearanceDialog
         {...props}
+        schema={CONFIG_SCHEMA}
+        shapeOverrides={{ a: { builtin: true } }}
         savedShapes={{}}
         savedShapesRevision={2}
         library={{ create }}
@@ -824,6 +841,9 @@ describe('NodeAppearanceDialog', () => {
     expect(screen.queryByRole('button', { name: 'node_appearance.delete_saved' })).toBeNull();
     await click('node_appearance.review_latest');
     expect(document.querySelector('.graph-custom-node')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'node_appearance.reset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'node_appearance.apply' }));
+    expect(apply).toHaveBeenLastCalledWith('node', { ref: 'config:example' });
   });
   it('edits and deletes a saved shape only after a usage warning on the reviewed revision', async () => {
     const apply = vi.fn();

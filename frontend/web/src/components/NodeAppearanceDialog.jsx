@@ -294,7 +294,7 @@ export default function NodeAppearanceDialog({
       n.id !== node.id && (n.nodeType || n.type) === type && Object.hasOwn(shapeOverrides, n.id)
   );
   const previewSelection = JSON.stringify(
-    draft.valid ? (draft.definition ? { inline: draft.definition } : { builtin: true }) : null
+    draft.definition ? { inline: draft.definition } : { builtin: true }
   );
   useEffect(() => {
     onPreview?.(JSON.parse(previewSelection));
@@ -804,6 +804,7 @@ export default function NodeAppearanceDialog({
             </p>
           )}
           <button
+            disabled={libraryBusy}
             onClick={() => {
               const configured = schema?.node_types?.[type]?.shape;
               setEdits(configured ? { ref: `config:${configured}` } : { builtin: true });
