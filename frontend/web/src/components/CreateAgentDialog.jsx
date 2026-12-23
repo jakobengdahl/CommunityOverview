@@ -3,6 +3,7 @@ import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import { useEscapeToClose } from '../hooks/useEscapeToClose';
 import { getAgentModes } from '../services/api';
+import AgentStringency, { DEFAULT_STRINGENCY } from './AgentStringency';
 import AgentAvailability, { MODE_ERRORS } from './AgentAvailability';
 import './CreateSubscriptionDialog.css'; // Reuse the same styles
 
@@ -46,6 +47,7 @@ export default function CreateAgentDialog({
   initialData,
   onViewRuns,
   onViewProposals,
+  llmAvailable,
 }) {
   const titleId = useId();
   const mounted = useRef(false);
@@ -65,6 +67,8 @@ export default function CreateAgentDialog({
   const [aliases, setAliases] = useState('');
   const [enabled, setEnabled] = useState(true);
   const [taskPrompt, setTaskPrompt] = useState('');
+  // Empty: an agent saved without a level, whose prompt then stays as it is.
+  const [stringency, setStringency] = useState(DEFAULT_STRINGENCY);
   const [mode, setMode] = useState('manual');
   const [builtInId, setBuiltInId] = useState('');
   const [connectorId, setConnectorId] = useState('');
@@ -97,6 +101,7 @@ export default function CreateAgentDialog({
 
       const metadata = agent.metadata || {};
       setMode(metadata.agent_mode || 'manual');
+      setStringency(metadata.stringency || '');
       setBuiltInId(metadata.built_in_id || '');
       // Prefill only a stored pair the server accepts, so an invalid
       // imported value is never shown back.
@@ -283,6 +288,7 @@ export default function CreateAgentDialog({
               task_prompt: taskPrompt.trim(),
             },
             mcp_integration_ids: selectedIntegrations,
+            stringency: stringency || undefined,
             // Remove legacy key if it exists to avoid confusion
             agent: undefined,
           },
@@ -392,6 +398,7 @@ export default function CreateAgentDialog({
               task_prompt: taskPrompt.trim(),
             },
             mcp_integration_ids: selectedIntegrations,
+            stringency,
           },
         };
 
@@ -419,6 +426,20 @@ export default function CreateAgentDialog({
   };
 
   useEscapeToClose(onClose);
+
+  const stringencyField = (
+    <AgentStringency
+      value={stringency}
+      onChange={setStringency}
+      allowUnset={Boolean(initialData) && !initialData.agent.metadata?.stringency}
+      taskPrompt={taskPrompt}
+      onAddToPrompt={
+        llmAvailable && mode === 'manual'
+          ? (text) => setTaskPrompt((prompt) => `${prompt.trimEnd()}\n\n${text}`)
+          : undefined
+      }
+    />
+  );
 
   return (
     <div className="dialog-overlay" onClick={onClose}>
@@ -540,6 +561,7 @@ export default function CreateAgentDialog({
                 )}
               </div>
             )}
+            {mode === 'built_in' && stringencyField}
             {mode === 'external' && (
               <>
                 <div className="form-group">
@@ -665,6 +687,7 @@ export default function CreateAgentDialog({
                 />
                 <small>{t('agent_dialog.task_prompt_help')}</small>
               </div>
+              {stringencyField}
             </div>
           )}
 

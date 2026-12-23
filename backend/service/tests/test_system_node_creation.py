@@ -59,6 +59,7 @@ def test_agent_is_enabled_and_subscription_routes_to_its_exact_id(client):
     assert config.enabled is True
     assert config.prompts.task_prompt == "Review new initiatives"
     assert config.mcp_integration_ids == ["GRAPH"]
+    assert config.stringency == "follow_conventions"
     subscription = storage.get_node(config.subscription_id)
     delivery = subscription.metadata["delivery"]
     assert delivery["webhook_url"] == f"internal://agent/{agent.id}"

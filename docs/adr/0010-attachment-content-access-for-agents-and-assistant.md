@@ -1167,9 +1167,10 @@ result in the run has `untrusted_content: true`,
   sees that file content was in the run's context.
 
 A regression test checks that every tool in
-`MCPLoader._get_graph_mcp_tools` is either in the permitted set or in
-`MUTATING_ORIGINAL_TOOLS`, so a new `GRAPH` tool cannot slip through
-unclassified. Another checks that an Agent with no grant never receives an
+`MCPLoader._get_graph_mcp_tools` is either in the permitted set, in
+`MUTATING_ORIGINAL_TOOLS` or listed as refused in a tainted run
+(`get_type_conventions`, added later), so a new `GRAPH` tool cannot slip
+through unclassified. Another checks that an Agent with no grant never receives an
 attachment tool on the worker path, including a worker built without a
 proposal store, where the gate is not installed today.
 

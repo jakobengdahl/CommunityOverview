@@ -201,6 +201,12 @@ class UploadResponse(BaseModel):
     chat_response: Optional[ChatResponse] = None
 
 
+class AgentStringencyRequest(BaseModel):
+    """Request for /agent-stringency endpoint."""
+
+    task_prompt: str = Field(..., min_length=1, max_length=20000)
+
+
 class ProposeNodesRequest(BaseModel):
     """Request for /propose-nodes endpoint."""
 
@@ -448,6 +454,24 @@ def create_ui_router(
         except Exception as exc:
             _log_chat_exception("Error in /chat/simple endpoint", exc)
             raise HTTPException(status_code=500, detail="Internal server error")
+
+    @router.post("/agent-stringency")
+    async def suggest_agent_stringency(
+        request: AgentStringencyRequest,
+    ) -> Dict[str, str]:
+        """Suggest a stringency level and a prompt addition for an agent's task.
+
+        Reads and writes nothing in the graph; the user decides in the agent
+        dialog whether to use the suggestion.
+        """
+        try:
+            return await run_chat_off_event_loop(
+                chat_service.suggest_agent_stringency,
+                task_prompt=request.task_prompt,
+            )
+        except Exception as exc:
+            _log_chat_exception("Error in /agent-stringency endpoint", exc)
+            raise HTTPException(status_code=502, detail="No suggestion available")
 
     @router.post("/propose-nodes")
     async def propose_nodes_from_text(
