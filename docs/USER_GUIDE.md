@@ -367,13 +367,17 @@ the toolbar or via the group icon). Groups help organise large graphs without af
 the underlying data model.
 
 A group's right-click menu offers a colour, a **Text colour** for its label, a **Group
-order** row, and **Delete Group**. The label's text colour defaults to **Automatic**
+order** row, **Duplicate**, and **Delete Group**. The label's text colour defaults to **Automatic**
 (the "A" swatch), which picks dark or white text, whichever reads better on the group's
 colour.
 Deleting a group removes the box only — the nodes inside it stay on the canvas, exactly
 where they appear, and are simply no longer grouped. The deletion is recorded in the
 session panel (see [Recent activity](#52-recent-activity-audit-log)) and can be undone
 from there or with **Ctrl/Cmd+Z** while it is still your most recent undoable action.
+
+**Duplicate** copies the group box only: the copy appears just beside the original with the
+same label, description, colours and size, but empty. The nodes inside the original stay
+there and are not copied.
 
 **Group order** moves a group's background forward or backward *among your other group
 boxes only* — it never changes where a group sits relative to your graph nodes or to any
@@ -389,8 +393,8 @@ it is the same action you were already getting, named for what it does.
 
 A group box can also be locked, the same way an annotation can. A locked group stays where
 it is: you cannot drag it, resize it, rename it by double-clicking, recolour it, reorder it
-against your other groups, or delete it. Its right-click menu has a single action —
-**Unlock** — and choosing it gives the full menu back. Locking is done by an assistant or
+against your other groups, or delete it. Its right-click menu offers only **Unlock**, which
+gives the full menu back, and **Duplicate**, whose copy is not locked. Locking is done by an assistant or
 an agent on your behalf, so a group you did not lock yourself may already be locked when
 you open a shared board.
 
@@ -688,9 +692,8 @@ Unlike Layer or Delete, Duplicate still works on a **locked** annotation — loc
 protects an object from being changed, and duplicating it doesn't change it, so a locked
 annotation's right-click menu offers **Unlock** and **Duplicate** rather than Unlock
 alone. The copy itself is never locked, even when the original is: it's a new,
-independent annotation you're free to edit right away. A group box does not get a
-Duplicate action — its substance is the graph nodes it groups, not its own content, so
-copying the box alone would not be a real duplicate.
+independent annotation you're free to edit right away. A group box has Duplicate too; it
+copies the box but not the nodes inside it (see [2.5](#25-groups-and-annotations)).
 
 Right-click a node, or any annotation except a group box, and its menu provides the usual
 controls.
