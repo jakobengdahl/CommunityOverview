@@ -59,11 +59,13 @@ def test_taint_permitted_tools_are_explicit_and_classify_graph():
         "mark_nodes",
         "clear_visualization",
     }
+    # Added after the review of the permitted set, so a tainted run is refused them.
+    refused = {"get_type_conventions"}
     loader = MCPLoader([])
     assert {
         t.original_name
         for t in loader._get_graph_mcp_tools(MCPIntegration(id="GRAPH", name="Graph"))
-    } <= permitted | mutating
+    } <= permitted | mutating | refused
 
 
 @pytest.mark.parametrize("store_available", [False, True])

@@ -628,6 +628,7 @@ class AgentWorker:
                 schema=schema,
                 skills=self._cached_skills or None,
                 unavailable_integrations=unavailable or None,
+                stringency=self.config.stringency,
             )
 
             # Build user message with event

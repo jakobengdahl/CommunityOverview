@@ -57,6 +57,9 @@ class NodePermissions(CreateInput):
     delete: bool = False
 
 
+# How closely an agent is told to follow the metamodel's conventions: guidance in
+# its prompt (backend/agents/prompts.py), never a limit on what it may do.
+STRINGENCY_LEVELS = ("free", "follow_conventions", "strict")
 AUTONOMY_LEVELS = ("observe", "assist", "propose", "act_after_approval")
 # The delivery an Agent's own subscription uses; the dispatcher hands it to the
 # in-core agent runtime instead of making a request.
@@ -140,6 +143,7 @@ class _AgentMetadata(_Metadata):
     mcp_integration_ids: List[str] = Field(default_factory=list)
     tool_allowlist: Optional[List[str]] = None
     autonomy_level: Optional[Literal[AUTONOMY_LEVELS]] = None
+    stringency: Optional[Literal[STRINGENCY_LEVELS]] = None
     skills_urls: List[str] = Field(default_factory=list)
     skill_node_ids: List[str] = Field(default_factory=list)
     model_profile_id: Optional[str] = None

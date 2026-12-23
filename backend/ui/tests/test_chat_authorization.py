@@ -390,6 +390,7 @@ _UI_GRAPH_ROUTES = [
     ("post", "/ui/chat", {"json": {"messages": [{"role": "user", "content": "x"}]}}),
     ("post", "/ui/chat/simple", {"json": {"message": "x"}}),
     ("post", "/ui/propose-nodes", {"json": {"text": "x"}}),
+    ("post", "/ui/agent-stringency", {"json": {"task_prompt": "x"}}),
     ("post", "/ui/upload", {"files": {"file": ("a.txt", b"x", "text/plain")}}),
     ("get", "/ui/info", {}),
 ]

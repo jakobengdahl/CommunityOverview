@@ -762,7 +762,8 @@ The dialog names the helper agent and then asks three things, in order:
 
 1. **Wake it when** — which node types and which changes (create, update, delete) wake
    it, optionally narrowed by keywords. Leave the types empty to react to every type.
-2. **Ask it to** — what it should do when it wakes (manual mode only).
+2. **Ask it to** — what it should do when it wakes, and how closely it should follow the
+   metamodel (manual mode only; a built-in agent has the level under its definition).
 3. **Let it** — which tool sets it may use (manual mode only), and **Add without asking**,
    which is off from the start: every change a helper agent wants to make waits for
    your review as a proposal. The switch cannot be turned on here.
@@ -774,6 +775,13 @@ The dialog names the helper agent and then asks three things, in order:
 | **Enabled** | When checked, the agent begins listening to events immediately |
 | **Name / Description** | Identification — the agent appears as a node in the graph |
 | **What should it do?** | Instructions added to the agent's base system prompt to define its behaviour |
+| **How closely should it follow the metamodel?** | *Free*: conventions are suggestions. *Follow conventions* (the default): it checks how a type is used and deviates only when it says why. *Strict*: it leaves out changes that break a convention and describes them instead |
+
+The level is guidance in the agent's instructions. It does not change which tools the
+agent may use or what waits for your review. An agent saved before the setting existed
+shows **Not set** and works as before until you choose a level. When the assistant is
+available, **Suggest a level** proposes a level and an addition to your instructions; it
+changes the form only if you choose **Use suggestion**, and nothing is saved until you save.
 
 Choose a **Helper agent mode** when creating or editing a helper agent. **Manual** uses the
 instructions under **What should it do?** and MCP integrations entered in the dialog. **Built-in** uses an enabled

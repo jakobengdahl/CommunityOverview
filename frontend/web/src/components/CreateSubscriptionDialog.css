@@ -261,3 +261,18 @@
 .agent-switch:disabled {
   cursor: not-allowed;
 }
+
+.agent-suggestion {
+  margin-top: 0.75rem;
+}
+
+.agent-suggestion [role='status'] {
+  margin-top: 0.75rem;
+}
+
+.agent-suggestion blockquote {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid currentColor;
+  white-space: pre-wrap;
+}

@@ -111,6 +111,7 @@ describe('CreateAgentDialog', () => {
             enabled: true,
             prompts: { task_prompt: 'Enrich new initiatives' },
             mcp_integration_ids: ['GRAPH', 'WEB'],
+            stringency: 'follow_conventions',
           },
         },
       ],
@@ -642,5 +643,69 @@ describe('CreateAgentDialog', () => {
     });
 
     expect(delivery.ignore_origins).toEqual(['agent:p-other', 'agent:p-other']);
+  });
+
+  const stored = (metadata) => ({
+    agent: { id: 'a', name: 'A', metadata: { prompts: { task_prompt: 'x' }, ...metadata } },
+  });
+  it.each([
+    [{}, undefined, ''],
+    [{ stringency: 'strict' }, 'strict', 'strict'],
+  ])('keeps the stringency an edited agent has (%o)', async (metadata, saved, shown) => {
+    const onSave = vi.fn();
+    render(<CreateAgentDialog onClose={vi.fn()} onSave={onSave} initialData={stored(metadata)} />);
+    expect(screen.getByLabelText(d.stringency_label)).toHaveValue(shown);
+    // Without an assistant there is nobody to suggest a level.
+    expect(screen.queryByRole('button', { name: d.stringency_suggest })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: d.submit_edit }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0].agentUpdates.metadata.stringency).toBe(saved);
+  });
+
+  it('has a level for the agents that run here, and suggests one from a prompt only', () => {
+    render(<CreateAgentDialog onClose={vi.fn()} onSave={vi.fn()} llmAvailable />);
+    const shown = (mode) => {
+      typeInto(d.mode_label, mode);
+      return [
+        screen.queryByLabelText(d.stringency_label),
+        screen.queryByRole('button', { name: d.stringency_suggest }),
+      ].map(Boolean);
+    };
+    expect(shown('built_in')).toEqual([true, false]);
+    expect(shown('external')).toEqual([false, false]);
+    expect(shown('manual')).toEqual([true, true]);
+  });
+
+  it('changes the form only when a suggested level is accepted', async () => {
+    const answers = global.fetch.getMockImplementation();
+    let fail = true;
+    global.fetch.mockImplementation(async (url, options) => {
+      if (!url.includes('/agent-stringency')) return answers(url);
+      expect(JSON.parse(options.body)).toEqual({ task_prompt: 'Tidy up' });
+      const body = { level: 'strict', prompt_addition: 'Check names.' };
+      return fail
+        ? { ok: false, status: 502, json: async () => ({ detail: 'x' }) }
+        : { ok: true, status: 200, json: async () => body };
+    });
+    const onSave = vi.fn();
+    render(<CreateAgentDialog onClose={vi.fn()} onSave={onSave} llmAvailable />);
+    const suggest = screen.getByRole('button', { name: d.stringency_suggest });
+    expect(suggest).toBeDisabled();
+    typeInto(d.name_label, 'A');
+    typeInto(d.task_prompt_label, 'Tidy up');
+    fireEvent.click(suggest);
+    expect(await screen.findByText(d.stringency_suggest_failed)).toBeInTheDocument();
+
+    fail = false;
+    fireEvent.click(suggest);
+    fireEvent.click(await screen.findByRole('button', { name: d.stringency_dismiss }));
+    expect(screen.getByLabelText(d.stringency_label)).toHaveValue('follow_conventions');
+    expect(screen.getByLabelText(d.task_prompt_label)).toHaveValue('Tidy up');
+
+    fireEvent.click(suggest);
+    fireEvent.click(await screen.findByRole('button', { name: d.stringency_use }));
+    expect(screen.getByLabelText(d.stringency_label)).toHaveValue('strict');
+    expect(screen.getByLabelText(d.task_prompt_label)).toHaveValue('Tidy up\n\nCheck names.');
+    expect(onSave).not.toHaveBeenCalled();
   });
 });
