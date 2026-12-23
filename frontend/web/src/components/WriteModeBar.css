@@ -18,7 +18,7 @@
   flex-shrink: 0;
 }
 .write-mode-chip--staged {
-  border: 1px dashed var(--co-staged);
+  border: 1px solid var(--co-staged);
   background: var(--co-staged-surface);
   color: var(--co-staged-text);
   font-weight: 700;
