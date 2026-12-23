@@ -55,17 +55,18 @@ describe('template thumbnail', () => {
     expect(width).toBeLessThan(1000);
   });
 
-  it('draws groups behind nodes and notes in front, and skips unreadable annotations', () => {
+  it('draws groups and lower layers behind nodes and notes in front, and skips unreadable annotations', () => {
     const svg = draw({
       nodes: [node('a', 'Goal', 0, 0)],
       annotations: [
         { id: 'n', type: 'note', position: { x: 0, y: 200 }, color: 'pink' },
         { id: 'x', type: 'retired-kind' },
+        { id: 's', type: 'shape', style: { fill: 'gold' } },
         { id: 'g', type: 'group', position: { x: -20, y: -20 }, color: 'navy' },
       ],
     });
     const fills = [...svg.querySelectorAll('rect')].map((rect) => rect.getAttribute('fill'));
-    expect(fills).toEqual(['navy', 'teal', 'pink']);
+    expect(fills).toEqual(['navy', 'gold', 'teal', 'pink']);
   });
 
   it('includes every point of a stroke longer than a call can spread', () => {
@@ -81,7 +82,17 @@ describe('template thumbnail', () => {
     const [, y, , height] = svg.getAttribute('viewBox').split(' ').map(Number);
     expect(y).toBeLessThanOrEqual(-980);
     expect(y + height).toBeGreaterThanOrEqual(1020);
+    expect(svg.firstChild).toHaveAttribute('transform');
   });
+
+  it.each(['group', 'heatmap', 'reference'])(
+    'leaves a %s unrotated, as the canvas does',
+    (type) => {
+      const geometry = { x: 0, y: 0, w: 200, h: 40, rotation: 90 };
+      const svg = draw({ annotations: [{ id: 'r', type, geometry }] });
+      expect(svg.firstChild).not.toHaveAttribute('transform');
+    }
+  );
 
   it('draws free-form payload values it cannot use as defaults', () => {
     const odd = { toString: null, valueOf: null };
@@ -101,6 +112,7 @@ describe('template thumbnail', () => {
       annotations: [
         { id: 's', type: 'shape', style: { fill: color, border: color } },
         { id: 'n', type: 'note', color },
+        { id: 'g', type: 'group', color },
         { id: 'l', type: 'line', style: { color } },
       ],
     });
@@ -108,7 +120,7 @@ describe('template thumbnail', () => {
       el.getAttribute('fill'),
       el.getAttribute('stroke'),
     ]);
-    expect(svg.children).toHaveLength(3);
+    expect(svg.children).toHaveLength(4);
     expect(paints).not.toContain(color);
   });
 
