@@ -1047,6 +1047,14 @@ export async function getSupportedFormats() {
   return apiFetch(`${UI_API_BASE}/supported-formats`);
 }
 
+/** Ask the assistant how strictly an agent with this task should follow the metamodel. */
+export async function suggestAgentStringency(taskPrompt) {
+  return apiFetch(`${UI_API_BASE}/agent-stringency`, {
+    method: 'POST',
+    body: JSON.stringify({ task_prompt: taskPrompt }),
+  });
+}
+
 /**
  * Propose nodes from text using LLM analysis
  * @param {string} text - Text to extract nodes from

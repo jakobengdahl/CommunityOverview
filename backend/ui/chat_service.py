@@ -59,7 +59,11 @@ from backend.ui.attachment_confirmation import (
     refusal,
     request_actor,
 )
-from backend.ui import content_fixes, conversation_state as conversation_states
+from backend.ui import (
+    agent_stringency,
+    content_fixes,
+    conversation_state as conversation_states,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1631,6 +1635,14 @@ User's question: {user_message}"""
             "available_tools": list(self._tools_map.keys()),
             "graph_stats": self._graph_service.get_graph_stats(),
         }
+
+    def suggest_agent_stringency(self, task_prompt: str) -> Dict[str, str]:
+        """A proposed stringency level and prompt addition for an agent's task.
+        Raises ValueError when there is no model or no usable answer."""
+        llm_provider, error = self._processor._resolve_llm_provider(None, None, None)
+        if error:
+            raise ValueError("no language model is available")
+        return agent_stringency.suggest_stringency(llm_provider, task_prompt)
 
     def propose_nodes_from_text(
         self,

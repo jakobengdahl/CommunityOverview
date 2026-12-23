@@ -43,6 +43,7 @@ function AppDialogs({
   onConfirmSaveView,
   onExportGraph,
   onSuggestFixes,
+  llmAvailable,
   onConnectSession,
   onRenameSession,
   onConfirmDeleteSession,
@@ -275,6 +276,7 @@ function AppDialogs({
           initialData={editingAgentData}
           onViewRuns={onViewAgentRuns}
           onViewProposals={onViewAgentProposals}
+          llmAvailable={llmAvailable}
         />
       )}
 
