@@ -1,37 +1,43 @@
 {
-  "description": "Example session-layer changes for the demo seed. Not loaded at startup: create a session with write_mode staged and send these writes with its session id (add_nodes, then update_node), and they stay in that session's layer until merged or discarded.",
+  "description": "Example session-layer changes for the demo seed. Create a staged session and send add_nodes followed by update_node; changes remain staged until merged or discarded.",
   "add_nodes": {
     "nodes": [
       {
-        "id": "actor-fishery-cooperative",
+        "id": "actor-northbay-sailing-club",
         "type": "Actor",
-        "name": "Fishery Cooperative",
-        "description": "Fictional cooperative of small-boat fishers that runs the island harbours and keeps boats and crews ready to help when a storm is forecast.",
-        "summary": "Runs the small harbours",
-        "tags": ["community-led", "example"],
-        "subtypes": ["Association"]
+        "name": "Northbay Sailing Club",
+        "description": "A fictional sailing club working with the trust on mooring practices.",
+        "summary": "Local sailing club",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [
+          "Association"
+        ]
       },
       {
-        "id": "goal-shared-harbour-plan",
+        "id": "goal-shared-mooring-plan",
         "type": "Goal",
-        "name": "Shared harbour plan",
-        "description": "One storm plan for all the island harbours, agreed between the cooperative and the municipalities.",
-        "summary": "Our first idea",
-        "tags": ["draft"]
+        "name": "Shared mooring plan that spares the eelgrass",
+        "description": "Agree mooring practices that protect the eelgrass meadow.",
+        "summary": "Protect eelgrass while mooring",
+        "tags": [
+          "draft"
+        ]
       }
     ],
     "edges": [
       {
-        "id": "edge-actor-fishery-cooperative-relates-to-initiative-neighbour-response-teams",
-        "source": "actor-fishery-cooperative",
-        "target": "initiative-neighbour-response-teams",
+        "id": "edge-actor-northbay-sailing-club-relates-to-initiative-eelgrass-replanting",
+        "source": "actor-northbay-sailing-club",
+        "target": "initiative-eelgrass-replanting",
         "type": "RELATES_TO",
-        "label": "Boats and crews on call"
+        "label": "Coordinates mooring practices"
       },
       {
-        "id": "edge-actor-fishery-cooperative-aims-for-goal-shared-harbour-plan",
-        "source": "actor-fishery-cooperative",
-        "target": "goal-shared-harbour-plan",
+        "id": "edge-actor-northbay-sailing-club-aims-for-goal-shared-mooring-plan",
+        "source": "actor-northbay-sailing-club",
+        "target": "goal-shared-mooring-plan",
         "type": "AIMS_FOR",
         "label": ""
       }
@@ -39,9 +45,9 @@
   },
   "update_node": [
     {
-      "node_id": "initiative-living-shorelines",
+      "node_id": "initiative-dune-fencing",
       "updates": {
-        "description": "Restores reed belts and dunes along exposed shores so that they slow waves and hold back sediment as natural barriers, instead of building new sea walls."
+        "description": "Brushwood fences trap sand and support foredune recovery; rangers inspect them after each winter."
       }
     }
   ]

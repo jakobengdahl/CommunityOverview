@@ -32,7 +32,7 @@ config/
     skills/                   # Critical path, slip impact, status update
     templates/                # Read-only views: critical path, dependencies
     README.md                 # Operator guide (plus WALKTHROUGH.md)
-  demo/                       # Synthetic coastal-resilience demo graph
+  demo/                       # Fictional nature trust asset and risk register
     schema_config.json        # The default node types with demo colours
     graph.json                # Fictional seed: every node type, a collection
     session_layer.json        # Example changes to stage in a session layer
@@ -825,15 +825,13 @@ Every organisation, place and person in it is invented.
   (initiative or actor uses data, a resource or a capability), `THREATENS`
   (risk threatens a goal, initiative or capability) and `MITIGATES`
   (initiative or capability reduces a risk).
-- **Seed:** `graph.json` maps a fictional coastal region preparing for storm
-  surges: a municipality, a research institute, a water authority and a group
-  of island municipalities, their initiatives (flood early warning, living
-  shorelines, neighbour response teams, backup power), the data and modelling
-  those depend on, a goal, two risks, a storm and an exercise. It uses every
-  domain node type and every relationship type except `USES_SKILL`, and holds
-  one `ActiveKnowledgeCollection` (a storm experience survey, short name
-  `storm-experience`) with one `CollectionResponse`. Like any profile seed it is
-  copied only on a first start with no active graph.
+- **Seed:** `graph.json` is a single-organisation asset and risk register for
+  a fictional nature trust. It covers shoreline sites, equipment, data,
+  stewardship measures, dependencies and risks. It uses every domain node
+  type and every relationship type except `USES_SKILL`, and holds one
+  `ActiveKnowledgeCollection` (Beach survey, short name `beach-survey`) with
+  one `CollectionResponse`. Like any profile seed it is copied only on a first
+  start with no active graph.
 - **Session layer:** a seed cannot carry a staged session, since session layers
   are stored beside the graph rather than in it. `session_layer.json` holds the
   example instead: two new nodes with their edges, in the `add_nodes` shape,
