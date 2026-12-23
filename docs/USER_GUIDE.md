@@ -1510,7 +1510,15 @@ types (it is laid out for 30 and more) the map places them on several rings and 
 connection names only for the picked type. Relationship types with no configured
 source/target rule are listed separately rather than drawn to every node type. A **Table**
 tab presents the same information as two accessible data tables, for keyboard and screen
-reader use or a quick text scan. This view never lets you change the schema — editing the
+reader use or a quick text scan.
+
+The **Warnings** tab checks the graph's content against the metamodel each time you open
+it, within what you are allowed to see. **Should be fixed** lists connections between types
+the metamodel does not allow, and nodes and connections whose type is not in the metamodel. **Worth a look** lists nodes of the same type
+that share a name or alias, nodes without a description and nodes without connections; these
+can be intentional. A deployment can switch single checks off.
+
+This view never lets you change the schema — editing the
 metamodel is not part of the open-source core.
 
 #### Appearance
@@ -1714,6 +1722,7 @@ interface.
 | `delete_nodes` | Delete nodes by ID |
 | `describe_graph` | Describe visible graph content and relationship patterns, plus the coverage description when one is configured |
 | `get_graph_stats` | Get summary statistics about the graph |
+| `list_content_warnings` | List content that breaks the metamodel or looks unfinished |
 | `preview_graph_merge` | Preview what merging a small graph document into the graph would add, overwrite, skip or reject — writes nothing (see [DATA_MANAGEMENT.md](DATA_MANAGEMENT.md#previewing-a-merge-import)) |
 | `save_session_view` | Save a session at a specified revision and return its link |
 | `get_capabilities` | Discover what the server supports |
