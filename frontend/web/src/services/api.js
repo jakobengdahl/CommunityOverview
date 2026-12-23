@@ -1022,8 +1022,9 @@ export async function getChatInfo() {
  * Used during startup to decide which features to show.
  * @returns {Promise<{llm_available: boolean, llm_provider: string}>}
  */
-export async function getUiCapabilities() {
-  return apiFetch(`${UI_API_BASE}/capabilities`);
+export async function getUiCapabilities(sessionId) {
+  const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
+  return apiFetch(`${UI_API_BASE}/capabilities${query}`);
 }
 
 /**
@@ -1176,6 +1177,10 @@ export function setDisplayName(name) {
 }
 
 const SESSIONS_BASE = () => `${API_BASE}/sessions`;
+
+export async function listSessions() {
+  return apiFetch(SESSIONS_BASE());
+}
 
 export async function saveTemplate(sessionId, body) {
   return apiFetch(`${SESSIONS_BASE()}/${encodeURIComponent(sessionId)}/templates`, {
