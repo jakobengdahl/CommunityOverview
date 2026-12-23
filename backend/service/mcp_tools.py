@@ -891,81 +891,51 @@ def register_mcp_tools(
         visualization_session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Search for nodes in the graph based on text query, with optional generic
-        tag and metadata filtering.
+        Search for nodes by text query, tags and/or metadata.
 
-        The tag/metadata filters are use-case agnostic: they match on whatever
-        tags and metadata a deployment has put on its nodes and hardcode no field
-        names or values. Pass an empty query ("") to filter purely by tags and/or
-        metadata. When no filter argument is given the search behaves exactly as
-        before.
-
-        By default the query is matched lexically (substring). Multi-word or
-        natural-language queries that no node contains verbatim therefore match
-        nothing lexically; set ``match_mode="any_term"`` to match any single term
-        instead, or ``semantic=True`` to rank nodes by embedding meaning.
-        As a safety net the search falls back to semantic ranking automatically
-        when a non-empty lexical query matches no local node, so such a
-        query's local results come only from that fallback (none where no
-        embedding model is available); federated results are always matched
-        lexically in the requested ``match_mode``. The response includes a
-        ``"semantic"`` boolean
-        indicating whether semantic ranking produced the returned nodes.
+        The query is matched lexically: the whole query must appear verbatim as
+        a substring. For a multi-word or natural-language query, set
+        ``match_mode="any_term"`` to match any single term, or ``semantic=True``
+        to rank by embedding meaning. A query other than "" or "*" that
+        matches no local node falls back to semantic ranking when an
+        embedding model is available; the ``"semantic"`` boolean in the
+        result says whether that ranking was used. Federated nodes are always matched lexically.
 
         Args:
-            query: Search text, matched against a node's name, description,
-                summary, tags, subtypes, aliases and type label; local and
-                federated nodes are matched on the same fields. Use "" to match
-                on the filters alone.
+            query: Search text, matched against name, description, summary, tags,
+                subtypes, aliases and type label. Use "" to match on the filters
+                alone.
             node_types: List of node types to filter on (Actor, Initiative, etc.)
             limit: Max number of results (default 50)
             action: Optional action for frontend ('add_to_visualization' to add to current view)
             tags_any: Keep only nodes carrying at least one of these tags (OR).
             tags_all: Keep only nodes carrying every one of these tags (AND).
             tags_none: Drop nodes carrying any of these tags (exclude).
-            metadata_filters: A list of generic metadata filters, each a dict
-                ``{"key": <field>, "values": [...], "match": "any"|"all"|"none"}``.
-                ``any`` (default) keeps a node whose metadata value(s) at ``key``
-                intersect the given values; ``all`` requires every given value to
-                be present (for list-valued metadata); ``none`` excludes nodes that
-                match any given value. Values compare as strings. Multiple filters
-                combine with AND.
-            include_archived: When False (default) archived nodes and edges are
-                excluded. Set True to include archived items in the results.
-            semantic: When True, rank results by embedding meaning (cosine
-                similarity) instead of lexical substring matching. Default False
-                keeps the lexical behavior. A query other than "" or "*" that
-                matches no local node of the requested types (archived nodes
-                count only with ``include_archived``) falls back to semantic
-                ranking for local results. The check runs before tag, metadata
-                and access filters, so a match those filters remove gets no
-                fallback.
-            match_mode: How the lexical query is matched. ``"substring"``
-                (default) requires the whole query verbatim — unchanged
-                behaviour. ``"any_term"`` splits the query on whitespace into
-                distinct terms and matches nodes containing **any** of them,
-                which is what a multi-word query such as "plan pricing offering"
-                usually means; a node still ranks by its single best-matching
-                term, so more terms never outweigh a stronger match, and a term
-                you repeat counts once. Each term is matched as a
-                substring, not as a word, so pass the distinctive terms: a short
-                or common one ("a", "the") matches almost everything and pads
-                the tail of the result with noise. Applies to local and
-                federated search alike; ``semantic=True`` replaces it for local
-                results only, since federated results are always matched
-                lexically.
-            visualization_session_id: Optional browser session ID — when provided, the result
-                is pushed to that session's live canvas, if one is open. The
-                result then carries a ``visualization_delivery`` report saying
-                whether anything actually received it (``delivered``,
-                ``status``, ``live_consumers``, and a ``warning`` naming the
-                state when nothing did). A push that adds or replaces nodes
-                also writes them into the session's stored membership, but
-                whether a canvas showed it is only in this field — check it
-                rather than assuming the canvas changed. Undelivered is not
-                always discarded: a legacy registry entry with nothing draining
-                it keeps the command queued, and a browser that opens the
-                session later may still apply it.
+            metadata_filters: List of dicts
+                ``{"key": <field>, "values": [...], "match": "any"|"all"|"none"}``,
+                combined with AND. ``any`` (default) keeps a node whose metadata
+                at ``key`` has one of the values, ``all`` requires every value,
+                ``none`` excludes nodes with any of them. Values compare as
+                strings.
+            include_archived: Set True to include archived nodes and edges
+                (default False).
+            semantic: True ranks local results by embedding meaning instead of
+                lexical matching. The automatic fallback is decided before the
+                tag, metadata and access filters, so a match that those filters
+                remove gets no fallback.
+            match_mode: ``"substring"`` (default) or ``"any_term"``, which splits
+                the query on whitespace and matches nodes containing any term,
+                ranked by their single best-matching term. Terms match as
+                substrings, so pass distinctive ones: "a" or "the" matches
+                almost everything. Ignored for local results when
+                ``semantic=True``.
+            visualization_session_id: Optional browser session ID. The result is
+                also pushed to that session's live canvas and, when it adds or
+                replaces nodes, written to its stored membership. Check
+                ``visualization_delivery`` in the result (``delivered``,
+                ``status``, ``live_consumers``, ``warning``) before saying the
+                canvas changed; an undelivered push may still be applied when a
+                browser opens the session later.
 
         Returns:
             Dict with matching nodes and edges connecting them, and
@@ -1101,18 +1071,13 @@ def register_mcp_tools(
             depth: How many hops from the starting node (default 1)
             include_archived: When False (default) archived edges are not traversed
                 and archived neighbour nodes are excluded. Set True to include them.
-            visualization_session_id: Optional browser session ID — when provided, the result
-                is pushed to that session's live canvas, if one is open. The
-                result then carries a ``visualization_delivery`` report saying
-                whether anything actually received it (``delivered``,
-                ``status``, ``live_consumers``, and a ``warning`` naming the
-                state when nothing did). A push that adds or replaces nodes
-                also writes them into the session's stored membership, but
-                whether a canvas showed it is only in this field — check it
-                rather than assuming the canvas changed. Undelivered is not
-                always discarded: a legacy registry entry with nothing draining
-                it keeps the command queued, and a browser that opens the
-                session later may still apply it.
+            visualization_session_id: Optional browser session ID. The result is
+                also pushed to that session's live canvas and, when it adds or
+                replaces nodes, written to its stored membership. Check
+                ``visualization_delivery`` in the result (``delivered``,
+                ``status``, ``live_consumers``, ``warning``) before saying the
+                canvas changed; an undelivered push may still be applied when a
+                browser opens the session later.
 
         Returns:
             Dict with nodes and edges, and ``visualization_delivery`` when a
@@ -1354,27 +1319,23 @@ def register_mcp_tools(
         """
         Update multiple nodes in a single call (max 100)
 
-        Each node in the batch is processed through the same authorization,
-        validation and staging path as ``update_node``.  One node failing
-        (not found, conflict, forbidden, invalid) does **not** stop the others
-        from being applied — partial success is the default.
-
-        The call is rejected (writes nothing) when the batch exceeds 100 nodes
-        or contains duplicate node_ids.
+        Each node goes through the same checks as ``update_node``. One node
+        failing does not stop the others. The call writes nothing when it has
+        more than 100 nodes or duplicate node_ids.
 
         Args:
-            updates: List of per-node update dicts, each with:
+            updates: List of per-node dicts, each with:
 
-                * ``node_id`` (str, required): the node to update
-                * ``updates`` (dict, required): same dict as ``update_node`` —
-                  fields to update (name, description, summary, tags, aliases,
-                  metadata). ``tags`` **replace** existing tags, not append.
+                * ``node_id`` (str, required)
+                * ``updates`` (dict, required): fields to update (name,
+                  description, summary, tags, aliases, metadata). ``tags``
+                  replace the existing tags, they are not appended.
                 * ``metadata_merge`` (bool, default True): see ``update_node``.
-                * ``expected_updated_at`` (str, optional): optimistic concurrency
-                  guard, same semantics as ``update_node``.
-                * ``expected_revision`` (int, optional): the node's ``revision``
-                  must still equal this value; otherwise the per-node result has
-                  status ``conflict``.
+                * ``expected_updated_at`` (str, optional): the node gets status
+                  ``error`` if it has changed since. Prefer
+                  ``expected_revision``.
+                * ``expected_revision`` (int, optional): the node gets status
+                  ``conflict`` unless its ``revision`` equals this.
 
             event_session_id: Optional session ID for webhook loop prevention
             event_correlation_id: Optional correlation ID for chaining events
@@ -1389,36 +1350,16 @@ def register_mcp_tools(
                 error="session_seq_conflict".
 
         Returns:
-            Dict with compact result (no full node bodies):
-
-            .. code-block:: json
-
-                {
-                  "success": true,
-                  "results": [
-                    { "node_id": "a", "status": "ok", "revision": 3,
-                      "updated_at": "2025-..." },
-                    { "node_id": "b", "status": "conflict",
-                      "current_revision": 3 },
-                    { "node_id": "c", "status": "not_found",
-                      "error": "Node with ID c not found" },
-                    { "node_id": "d", "status": "forbidden" },
-                    { "node_id": "e", "status": "error",
-                      "error": "..." }
-                  ],
-                  "counts": { "ok": 1, "conflict": 1, "not_found": 1,
-                              "forbidden": 1, "error": 1 }
-                }
-
-            Status values are ``ok``, ``conflict``, ``not_found``, ``forbidden``,
-            or ``error``. A top-level ``success: true`` means the batch
-            *executed* (not that every node was updated — ``counts`` show the
-            breakdown). An ``ok`` entry also has ``warnings`` and
-            ``warning_count`` when the update changed subtypes and edges of the
-            node break a relationship rule. An over-cap or duplicate-id batch
-            returns ``success: false`` with no writes. In a staged session the
-            result has ``staged: true``, and a policy denial or a full
-            session (``layer_full``) refuses the whole batch.
+            Dict with ``success``, ``results`` and ``counts`` (per status). Each
+            result has ``node_id`` and ``status``: ``ok`` (with ``revision``,
+            ``updated_at``, and ``warnings`` and ``warning_count`` when changed
+            subtypes make edges of the node break a relationship rule),
+            ``conflict`` (with ``current_revision``), ``not_found``,
+            ``forbidden`` or ``error`` (with ``error``).
+            ``success: true`` means the batch ran, not that every node was
+            updated: read ``counts``. In a staged session the result has
+            ``staged: true``, and a policy denial or a full session
+            (``layer_full``) refuses the whole batch.
         """
         return service.batch_update_nodes(
             updates,
@@ -2516,64 +2457,38 @@ def register_mcp_tools(
     @register_tool
     def get_visualization_layout(session_id: str) -> Dict[str, Any]:
         """
-        Read the geometry of every node in an open visualization session.
+        Read the position, type and connections of every node in a session.
 
-        Returns each node's model-space position, *what it is* and how the nodes
-        connect, so an AI agent can arrange them and then call
-        ``apply_visualization_layout`` to move them.
+        Use it before ``apply_visualization_layout``.
 
-        Arranging ("tidy up", "organise"): ``suggested_positions`` is the default
-        arrangement for the visible nodes — each connected cluster laid out by
-        its edges, so a node sits next to what it relates to, unconnected nodes
-        in a compact grid after the clusters, starting where the nodes already
-        are. Pass it (or an adjusted copy) as ``positions``. Columns by type or
-        status lanes separate related nodes; use them only when the user asks
-        for that grouping. ``edges`` are the edges between this session's
-        readable nodes as ``{id, source, target, type}``; only these exist
-        between them, so never describe a connection that is not listed.
+        To tidy up or organise, pass ``suggested_positions`` (or an adjusted
+        copy) as ``positions``: it lays out the visible nodes, each connected
+        cluster by its edges and unconnected nodes in a grid after them. Use
+        columns by type or status only when the user asks for that grouping.
+        ``edges`` (``{id, source, target, type}``) are the only edges between
+        these nodes, so never describe a connection that is not listed.
 
-        Geometry contract (read this before computing positions):
-        - Coordinates are **model space**: independent of the user's zoom and pan,
-          in pixels at zoom 1. Origin is (0, 0); +x is right, +y is down.
-        - ``x``/``y`` is the node's **top-left** corner (React Flow convention).
-        - A node inside a group box is reported in this same absolute space;
-          the server stores it relative to its group, as the canvas does, and
-          converts both ways.
-        - Node width/height are not server-owned, so they are not returned per
-          node. A card node's rendered width always lies within
-          ``node_width_bounds``; a column pitch of ``node_width_bounds.max``
-          plus a gap never overlaps two card nodes horizontally. A node drawn
-          with a configured shape is sized by that shape and its scale and is
-          not covered. ``assumed_node_size`` is a typical box, not a bound, and
-          height grows with the label.
-        - ``revision`` is a monotonic counter. Pass it back as
-          ``expected_revision`` to ``apply_visualization_layout`` for optimistic
-          concurrency (the write is rejected if someone else changed the session
-          in between). A node with no recorded position yet has ``x``/``y`` null.
-        - The connected users' viewports are not reported; prefer placing nodes
-          relative to their related nodes over guessing where a viewport is,
-          especially when several clients are connected.
+        Geometry:
+        - Coordinates are model space: pixels at zoom 1, independent of zoom and
+          pan. +x is right, +y is down, ``x``/``y`` is the node's top-left
+          corner. Nodes inside a group use the same absolute space. ``x``/``y``
+          is null for a node with no position yet.
+        - Card nodes are never wider than ``node_width_bounds.max``, so columns
+          at that pitch plus a gap do not overlap. Nodes drawn as a configured
+          shape are not covered. ``assumed_node_size`` is a typical box, not a
+          bound; height grows with the label.
+        - The users' viewports are not reported; place nodes relative to the
+          nodes they relate to.
 
-        Semantics for arranging by meaning (never parse the node id for this):
-        - ``type`` is the node's graph type, e.g. "Initiative". It is null when
-          the node reference does not resolve to a node this caller may read.
-        - ``status`` is whatever the deployment stores under the node's
-          ``metadata["status"]``, trimmed, and is null when that value is blank
-          or the deployment does not use the field. It is a convention, not a
-          schema-enforced field, so treat a null as "unknown", not as "no
-          status".
-        - ``selected_node_ids`` is what the users currently have selected, the
-          same value ``get_visualization_session_state`` reports, so an arrange
-          that should respect the selection needs only this one call. It holds
-          node ids only — a selection claim can also be taken on an edge, but
-          this field is narrowed to this response's nodes, so every id in it can
-          be passed straight back to ``apply_visualization_layout``. The visible
-          set is not repeated here: it is this response's nodes with
-          ``hidden`` false.
-        - ``dimmed`` is session-local focus state (independent of ``hidden``):
-          the node is still on the canvas but rendered at reduced prominence.
-          See ``get_visualization_session_state`` for the session's global
-          ``edge_intensity`` baseline and the dimmed edge ids.
+        Fields:
+        - ``revision``: pass it as ``expected_revision`` to
+          ``apply_visualization_layout``.
+        - ``type``: the graph type, null when the node does not exist or you
+          may not read it. Never parse the node id for meaning.
+        - ``status``: the node's ``metadata["status"]``; null means unknown.
+        - ``selected_node_ids``: the nodes the users have selected.
+        - ``hidden``: not shown on the canvas. ``dimmed``: shown with reduced
+          prominence.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
@@ -2581,10 +2496,7 @@ def register_mcp_tools(
         Returns:
             Dict with revision, node_count, nodes (id/x/y/hidden/dimmed/type/status),
             edges, suggested_positions ({node_id: {x, y}}), selected_node_ids,
-            assumed_node_size, node_width_bounds (the
-            rendered min/max outer width of a card node; space columns at
-            ``max`` plus a gap to rule out horizontal overlap between card nodes — shaped
-            nodes are not covered and height has no bound)
+            assumed_node_size and node_width_bounds (min/max)
         """
         if session_manager is None:
             return {"error": "Session manager not available"}
@@ -2693,54 +2605,34 @@ def register_mcp_tools(
         """
         Move nodes in a visualization session by setting their positions.
 
-        The whole batch is applied as one atomic operation and mirrored live to
-        every connected browser, so a bulk re-layout arrives as a single change
-        rather than node-by-node jumps. The canvas tweens the batch from the
-        nodes' current positions to the targets using the animation hint below,
-        so an arrange reads as one coherent motion.
+        The batch is applied as one change and shown live, animated, in every
+        connected browser. Only the nodes you name move. Coordinates are model
+        space as ``get_visualization_layout`` reports them, absolute also for
+        group members.
 
-        Coordinates are model space (zoom/pan independent, pixels at zoom 1,
-        ``x``/``y`` = node top-left), exactly as ``get_visualization_layout``
-        reports them — absolute for a group member too, which stays in its
-        group wherever it is moved. Only the nodes you name move; a write is a partial update of
-        the position map, not a replacement. A batch is capped at 500 moves and
-        256 KiB of payload (``too_large`` above that), and each write that
-        passes those caps and fits the full budget draws from this tool's rate
-        budget, sized to the number of moves — so a single very large arrange may return ``rate_limited``
-        before the hard cap, and one with more moves than the full budget (200
-        at default settings) returns ``too_large`` and draws nothing, since
-        waiting would never admit it. The
-        budget is per tool, not per client: every MCP client on the instance
-        draws from the same one. Either
-        way, split a large session across successive writes, threading the
-        returned ``revision`` into the next ``expected_revision``.
-        Layout patterns (horizontal DAG, grid, swimlanes) and the full geometry
-        contract are documented in
-        ``docs/MCP_VISUALIZATION_LAYOUT_CONTRACT.md`` and ``backend/DEVELOPMENT.md``.
+        At most 500 moves and 256 KiB per call. Each move also draws from a rate
+        budget that all MCP clients share: ``rate_limited`` means wait, while
+        more moves than the full budget (200 by default) returns ``too_large``.
+        Split a large session over several calls, passing the returned
+        ``revision`` as the next ``expected_revision``.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
-            positions: Absolute targets ``{node_id: {"x": <n>, "y": <n>}}`` in the
-                model space described by ``get_visualization_layout``.
-            deltas: Relative moves ``{node_id: {"dx": <n>, "dy": <n>}}`` from each
-                node's current position (unknown ⇒ origin). Provide exactly one of
-                positions/deltas. Deltas are resolved to absolute positions before
-                broadcast, so every client applies identical coordinates.
-            expected_revision: If given, the write is rejected unless it equals the
-                session's current ``revision`` (optimistic concurrency). Read it
-                from ``get_visualization_layout`` first. Omit for last-write-wins.
-            animate: Whether the canvas should tween this move (default true). Send
-                the hint you intend; do not try to detect reduced motion yourself —
-                a viewer who asked for reduced motion snaps to the final positions
-                regardless (a client-side decision).
-            duration_ms: Tween duration in milliseconds (default 400).
-            easing: Tween easing, e.g. "ease-in-out" (default), "linear",
-                "ease-in", "ease-out".
+            positions: Absolute targets ``{node_id: {"x": <n>, "y": <n>}}``.
+            deltas: Relative moves ``{node_id: {"dx": <n>, "dy": <n>}}`` from
+                each node's current position (the origin if it has none). Provide
+                exactly one of positions/deltas.
+            expected_revision: Reject the write unless this equals the session's
+                current ``revision`` (from ``get_visualization_layout``). Omit
+                for last-write-wins.
+            animate: Whether the canvas animates the move (default true). Viewers
+                who asked for reduced motion never see the animation.
+            duration_ms: Animation length in milliseconds (default 400).
+            easing: "ease-in-out" (default), "linear", "ease-in" or "ease-out".
 
         Returns:
-            Dict with success, moved (node count), and the new revision. On a
-            concurrency clash returns success=false with the current revision so
-            the caller can re-read and retry. Retryable errors: revision_conflict,
+            Dict with success, moved (node count), and the new revision.
+            Retryable errors: revision_conflict (carries the current revision),
             busy, rate_limited; change the request for too_large or a validation
             error.
         """
@@ -3092,62 +2984,34 @@ def register_mcp_tools(
         """
         Put a known set of nodes on a session's canvas by their ids.
 
-        Use this when you already know which nodes belong in the view — the ids
-        from an earlier ``search_graph`` / ``get_related_nodes`` / traversal —
-        instead of crafting a search whose results happen to be exactly that
-        set. It is additive: nodes already in the session stay, and ids already
-        present are not added twice (a call that adds nothing new leaves the
-        revision untouched).
+        Use this when you already know which nodes belong in the view. Nodes
+        already in the session stay as they are, also when hidden, so a call can
+        succeed with an empty ``added``. New nodes arrive without a position;
+        arrange them with ``apply_visualization_layout``, passing the returned
+        ``revision`` as its ``expected_revision``.
 
-        Ids that do not resolve to a node you may add are skipped and returned
-        in ``skipped``, so a stale id cannot put a phantom reference in the
-        session. Only ids in **this server's own graph storage** are addable: a
-        ``search_graph`` result can also contain federated nodes, which live in a
-        remote graph, so an *unadopted* federated id is skipped. Once
-        ``adopt_federated_node`` has run, that same id names a local reference
-        and becomes addable. The nodes arrive with no position; arrange them with
-        ``apply_visualization_layout``, threading the ``revision`` returned here
-        into its ``expected_revision``.
+        Ids that do not resolve to a node you may add are returned in
+        ``skipped``. That includes federated nodes from ``search_graph`` that
+        have not been adopted into this graph.
 
-        An id already in the session is left exactly as it is — including when
-        it is currently hidden, which this tool does not undo. So a call can
-        legitimately report success with an empty ``added`` and still show
-        nothing new on the canvas.
-
-        A batch is capped at 500 distinct ids and 256 KiB of ids, and each call
-        that passes those caps and fits the full budget also draws from this
-        tool's rate budget, one unit per distinct id sent (at least one), before
-        any id is resolved — ids reported in ``skipped`` are charged too, and so
-        is a call that returns ``no_resolvable_nodes`` — so a batch well below
-        the hard caps can still return ``rate_limited``. One with more distinct
-        ids than the full budget (200 at default settings) returns ``too_large``
-        and draws nothing, since waiting would never admit it. The budget is per tool, not per client: every
-        MCP client on the instance draws from the same one. A repeated
-        id counts once against all three. Split
-        large sets across successive calls, threading the returned ``revision``
-        into the next ``expected_revision``.
+        At most 500 distinct ids and 256 KiB per call. Each distinct id, skipped
+        ones included, also draws from a rate budget that all MCP clients share:
+        ``rate_limited`` means wait, while more ids than the full budget (200 by
+        default) returns ``too_large``. Split a large set over several calls,
+        passing the returned ``revision`` as the next ``expected_revision``.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             node_ids: Ids of the nodes to add.
-            expected_revision: If given, the write is rejected unless it equals
-                the session's current ``revision`` (optimistic concurrency).
-                Omit for last-write-wins.
+            expected_revision: Reject the write unless this equals the session's
+                current ``revision``. Omit for last-write-wins.
 
         Returns:
-            Dict with success, added (ids actually added, deduplicated), skipped
-            (ids that did not resolve, deduplicated), node_count (nodes the
-            session references, hidden ones included — the same node_count
-            ``get_visualization_session``, ``get_visualization_layout`` and
-            ``get_visualization_session_state`` report; the visible count is the
-            latter's ``visible_node_count``) and the new revision. On a
-            concurrency clash returns success=false with the current revision so
-            the caller can re-read and retry. Retryable errors:
-            revision_conflict, busy, rate_limited; change the request for
-            too_large, no_resolvable_nodes (none of the ids resolve; the
-            response carries them in ``skipped``) or a validation error. An
-            unknown session is reported as not found whether or not any id
-            resolves.
+            Dict with success, added, skipped, node_count (nodes in the session,
+            hidden ones included) and the new revision. Retryable errors:
+            revision_conflict (carries the current revision), busy, rate_limited;
+            change the request for too_large, no_resolvable_nodes (no id
+            resolves), session not found or a validation error.
         """
         if session_manager is None:
             return {"success": False, "error": "Session manager not available"}
@@ -3761,39 +3625,24 @@ def register_mcp_tools(
         exclude_session_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Find sessions a `reference` annotation can point at.
+        Find sessions that a `reference` annotation can point at.
 
-        The discovery half of a session reference (`create_annotation` with
-        type `reference` and `content.target_kind` "session"): search the
-        sessions by id or display name, then pass the `session_id` you want
-        as `content.target`.
-
-        Matching is a case-insensitive substring over the session id and its
-        display name, so a partial id ("8244") and a partial name ("programme")
-        both work. An omitted or empty `query` lists the candidates, most
-        recently updated first — the same order `list_visualization_sessions`
-        uses.
-
-        Only sessions are returned: this tool reads the session index and
-        nothing else, so it can never surface a graph node as a candidate.
-        Hosted deployments additionally restrict which sessions a given viewer
-        may see; that enforcement is not in this repo, so here the result is
-        every session the caller's read authorization already allows.
+        Pass the `session_id` you want as `content.target` to
+        `create_annotation` (type `reference`, `content.target_kind` "session").
 
         Args:
             query: Optional case-insensitive substring matched against each
-                session's id and display name. Omit to list candidates.
+                session's id and display name. Omit to list all candidates, most
+                recently updated first.
             limit: Maximum number of candidates to return (1-100, default 20).
-            exclude_session_id: A session to leave out of the results —
-                normally the session you are placing the reference on, since a
-                tile pointing at the session it sits in goes nowhere. Ignored
-                when it is not a valid session id.
+            exclude_session_id: A session to leave out, normally the one you are
+                placing the reference on. Ignored when it is not a valid session
+                id.
 
         Returns:
-            Dict with success, sessions (the same lightweight projections
-            `list_visualization_sessions` returns, each usable as a
-            reference's `target` via its `session_id`), count (how many are
-            returned) and total_matches (how many matched before `limit`).
+            Dict with success, sessions (as in `list_visualization_sessions`),
+            count (how many are returned) and total_matches (how many matched
+            before `limit`).
         """
         if session_manager is None:
             return {"success": False, "error": "Session manager not available"}
@@ -4322,17 +4171,11 @@ def register_mcp_tools(
         expected_revision: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
-        Create a sticky note, or replace one by id (create/upsert).
-
-        Coordinates are model space (zoom/pan independent, pixels at zoom 1,
-        ``x``/``y`` = top-left), the same space ``list_sticky_notes`` reports.
-        Pass ``annotation_id`` to replace an existing note by its stable id
-        (an upsert — the write is idempotent for a retried call with the same
-        id); omit it to have the server mint one, returned in the result.
+        Create a sticky note, or replace one by id.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
-            x: Model-space x of the note's top-left corner.
+            x: Model-space x of the note's top-left corner (pixels at zoom 1).
             y: Model-space y of the note's top-left corner.
             text: Note body text.
             color: Optional note color (any CSS color the canvas accepts).
@@ -4342,18 +4185,20 @@ def register_mcp_tools(
             rotation: Optional rotation in degrees. Defaults to 0.
             z: Optional layer order (higher draws on top). Defaults to 0.
             locked: Whether the note starts locked against edits.
-            annotation_id: Stable id to create or replace. Omit to let the
-                server assign one.
-            expected_revision: If given, the write is rejected unless it equals
-                the session's current ``revision`` (optimistic concurrency).
-                Read it from ``list_sticky_notes`` first. Omit for last-write-wins.
+            annotation_id: Id of a note to replace, or an id of your own that
+                makes a retry safe. Omit to have the server assign one. When
+                replacing, omitted fields except `color` and `font_size` go
+                back to their defaults; use ``update_sticky_note`` to change
+                only some.
+            expected_revision: Reject the write unless this equals the session's
+                current ``revision`` (from ``list_sticky_notes``). Omit for
+                last-write-wins.
 
         Returns:
-            Dict with success, the created/replaced note, and the new revision.
-            On a concurrency clash returns success=false with the current
-            revision so the caller can re-read and retry. Retryable errors:
-            revision_conflict, lease_conflict, busy, rate_limited; change the request for
-            wrong_type or a validation error.
+            Dict with success, the note, and the new revision. Retryable errors:
+            revision_conflict (carries the current revision), lease_conflict,
+            busy, rate_limited; change the request for wrong_type or a
+            validation error.
         """
         if session_manager is None:
             return {"success": False, "error": "Session manager not available"}
@@ -4486,55 +4331,40 @@ def register_mcp_tools(
         Update a sticky note's content, style, position, size, rotation, layer
         order and/or lock state.
 
-        A partial update: only the arguments given change, everything else on
-        the note (including fields not modeled by this tool) is left as-is.
-        Position and size are model space, matching ``list_sticky_notes``.
-        This is the note equivalent of the generic ``update_annotation`` /
-        ``reorder_annotation`` / ``set_annotation_lock`` tools, which refuse
-        note ids — a note's ``rotation``/``z``/``locked`` are set here
-        instead. Like those generic tools, ``locked`` is the canvas UI's own
-        edit-lock convention, not a server-enforced permission: this tool does
-        not check the note's current ``locked`` value before applying a write.
+        Only the arguments given change. The generic annotation tools refuse
+        note ids, so set a note's rotation, layer order and lock here. The lock
+        is a canvas convention: this tool writes to a locked note too.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The note's stable id, from ``list_sticky_notes`` or a
                 prior ``create_sticky_note`` result.
-            text: New body text, if changing it.
-            color: New color, if changing it.
-            font_size: New font size in px, if changing it.
-            x: New model-space x of the top-left corner, if moving it.
-            y: New model-space y of the top-left corner, if moving it.
-            w: New width in model-space px, if resizing it.
-            h: New height in model-space px, if resizing it.
-            rotation: New rotation in degrees, if changing it.
-            z: New layer order (higher draws on top), if changing it.
-            locked: New lock state, if changing it.
-            expected_revision: If given, the write is rejected unless it equals
-                the session's current ``revision`` (optimistic concurrency).
-                Read it from ``list_sticky_notes`` first. Omit for last-write-wins.
-            base_version: If given, the write is rejected with a
-                field_conflict — rather than silently overwriting — when one
-                of the fields you are changing here (text/color/font_size/
-                x/y/w/h/rotation/z/locked) was itself changed by someone else
-                since this version. Unlike expected_revision this does not
-                reject on an unrelated change elsewhere in the session or to
-                a different field of this same note. In particular, a
-                position-only move (x/y) still resends the note's current w/h
-                inside geometry (see build_note_patch), so without
-                base_version a concurrent resize is silently clobbered even
-                though only position was meant to change — this is exactly
-                what base_version protects against. Read it from this note's
-                ``version`` in ``list_sticky_notes``/a prior write's result.
-                Omit for the pre-existing unconditional-merge behaviour.
+            text: New body text.
+            color: New color.
+            font_size: New font size in px.
+            x: New model-space x of the top-left corner.
+            y: New model-space y of the top-left corner.
+            w: New width in model-space px.
+            h: New height in model-space px.
+            rotation: New rotation in degrees.
+            z: New layer order (higher draws on top).
+            locked: New lock state.
+            expected_revision: Reject the write unless this equals the session's
+                current ``revision`` (from ``list_sticky_notes``). Omit for
+                last-write-wins.
+            base_version: The note's ``version`` as you last read it. The write
+                is rejected with field_conflict if someone else has since changed
+                a field you are changing; other changes do not matter. Position,
+                size and rotation count as one, so pass this when moving,
+                resizing or rotating a note that someone else may be editing.
+                Omit to overwrite.
 
         Returns:
-            Dict with success, the updated note, and the new revision. On a
-            concurrency clash returns success=false with the current revision
-            so the caller can re-read and retry. Retryable errors:
-            revision_conflict, lease_conflict, busy, rate_limited; change the request for
-            not_found, or field_conflict (re-read list_sticky_notes and retry
-            with the fields that are still yours to set, at the new version).
+            Dict with success, the updated note, and the new revision. Retryable
+            errors: revision_conflict (carries the current revision),
+            lease_conflict, busy, rate_limited; change the request for not_found,
+            or field_conflict (re-read list_sticky_notes and retry at the new
+            version).
         """
         if session_manager is None:
             return {"success": False, "error": "Session manager not available"}
@@ -4934,131 +4764,81 @@ def register_mcp_tools(
         expected_revision: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
-        Create an annotation, or replace one by id (create/upsert).
+        Create an annotation, or replace one by id.
 
-        Covers every v1 annotation type except `note`, `group` and `image`:
-        `text`, `label`, `line` (`arrow` accepted as an alias),
-        `shape`, `icon`, `vote_dot`, `freehand`, `heatmap`, `reference`. Use `create_sticky_note` for notes,
-        `create_group_annotation` for groups, and `create_image_annotation`
-        for images (an image's pixel content must be ingested server-side, so
-        it cannot be created from a bare envelope here). An image annotation
-        that already exists is updated, moved, reordered, locked, duplicated
-        and deleted through these generic tools like any other type.
+        Handles `text`, `label`, `line` (alias `arrow`), `shape`, `icon`,
+        `vote_dot`, `freehand`, `heatmap` and `reference`. Create the other
+        types with `create_sticky_note`, `create_group_annotation` and
+        `create_image_annotation`; an image that already exists is moved,
+        locked, reordered and deleted with the generic annotation tools.
 
-        Coordinates are model space (zoom/pan independent, pixels at zoom 1,
-        `x`/`y` = top-left or anchor point), the same space `list_annotations`
-        reports. Pass `annotation_id` to replace an existing annotation of
-        the *same* type by its stable id (an upsert — idempotent for a
-        retried call with the same id); replacing an id that already holds a
-        different type is refused rather than silently converted. Omit
-        `annotation_id` to have the server mint one, returned in the result.
+        Coordinates are model space: pixels at zoom 1, independent of zoom and
+        pan, `x`/`y` = top-left or anchor point.
 
-        `content` carries the type-specific payload verbatim (the shape
-        differs per type — see docs/ANNOTATION_CONTRACT.md), for example:
+        `content` by type:
           - text/label: {"text": "..."}
           - line: {"to": {"x": .., "y": ..}, "endArrow": true}
           - shape: {"shape": "rectangle", "text": "optional caption"}
           - icon: {"icon": "flag"}
-          - vote_dot: a plain coloured dot — no type-specific content field of
-            its own; use `style.color` to set its colour, same as `icon`
-          - heatmap: {"intensity": 7} — a soft red heat-map circle; intensity
-            is an integer 0-10 (0 invisible, 10 strongest red) and defaults to
-            5 on a fresh create. The circle's diameter is min(w, h) (w/h
-            default to 160; give one and the other matches it). Overlapping
-            circles blend into one field, so the result does not depend on
-            their z order among themselves; like `shape` it starts at z -1,
-            behind graph nodes.
+          - freehand: {"points": [{"x": .., "y": ..}, ...], "strokeWidth": 2},
+            points in absolute model space
+          - vote_dot: no fields; set its colour with `style.color`
+          - heatmap: {"intensity": 7}, an integer 0 (invisible) to 10
+            (strongest red), default 5 on create. A soft red circle with diameter
+            min(w, h); overlapping circles blend.
           - reference: {"target_kind": "session", "target": "8244-1742-3391-0057",
-            "label": "Programme overview"} — a navigational tile pointing at
-            another session, an external page or supporting material in the
-            graph. `target_kind` is one of "session" (a session id — find
-            candidates with `search_reference_target_sessions`), "url" (an
-            http/https page) or "resource" (a graph node id). BOTH
-            `target_kind` and `target` are required on a create. Optional
-            `label` (shown on the tile; falls back to the target itself),
-            `icon` (a name from the annotation icon set) and `preview`, a
-            text-only object limited to {"title", "description", "site"}.
-            A "url" target must be an http or https URL with a host:
-            `javascript:`, `data:`, `file:`, `vbscript:` and every other
-            scheme are refused as `invalid_content`, because the target is
-            rendered into a link a viewer activates. A reference is
-            annotation state — it is never written to the main graph, and a
-            "resource" reference names a node it neither creates nor owns.
-            Box defaults to 220x72.
+            "label": "Programme overview"}, a tile that links to `target`.
+            `target_kind` and `target` are required on create. `target_kind` is
+            "session" (a session id, see `search_reference_target_sessions`),
+            "url" (http or https with a host; any other scheme is refused as
+            `invalid_content`) or "resource" (a graph node id). Optional:
+            `label` (default: the target), `icon` (an annotation icon name) and
+            `preview` (text only: {"title", "description", "site"}).
 
-        `locked=True` combined with an attached/anchored binding (an
-        attachable type's `attachment`, or a `line`'s `start`/`end`
-        attachment) never stores both together — the binding is dropped in
-        the same write, the same rule `set_annotation_lock` enforces when
-        locking an already-stored annotation (dec-annotation-lock-semantics
-        point 2; see docs/ANNOTATION_CONTRACT.md's "Locking and bindings").
-        This applies to a fresh create and to an upsert-replace alike,
-        including replacing an existing unlocked, attached annotation with
-        `locked=True` and the binding either resent verbatim in `content` or
-        left out of `content` entirely — the previously stored binding is
-        looked up and dropped either way, not only a resent one.
+        `style` holds `color` and `opacity`, and for these types also:
+          - text/shape: `fontSize` (px), `font` ("serif", "monospace" or
+            "cursive"; omit for the default font) and `textAlign` (one of nine
+            box positions, "top-left" through "middle-center" to
+            "bottom-right")
+          - shape: `fill` and `border`, each a CSS colour or "transparent"
+            (default: grey fill, no border)
 
-        `text` and `shape` also read typography out of `style` (not
-        `content`): `style.fontSize` (px), `style.font` (one of the curated
-        family names GENERIC_FONT_FAMILIES in
-        packages/ui-graph-canvas/src/utils/annotations.js lists — currently
-        "serif", "monospace", "cursive"; omit for the app's own default font),
-        and `style.textAlign` (one of the nine box positions "top-left"
-        through "bottom-right", e.g. {"style": {"fontSize": 20, "font":
-        "serif", "textAlign": "middle-center"}}). All three are optional and
-        each falls back independently to what the canvas already rendered
-        before this existed, so omitting them changes nothing.
-
-        `shape` reads its fill and border out of `style` too —
-        `style.fill`/`style.border`, each either a CSS colour string or the
-        literal string "transparent" (independent of each other, e.g.
-        {"style": {"fill": "transparent", "border": "#94a3b8"}} for a
-        transparent-bodied box with a coloured outline — what the retired
-        `frame` type used to be, before it was folded into `shape`). Omitting
-        either leaves it at its default (a solid grey fill, no border), the
-        same look a plain `shape` always had.
+        `locked=True` drops any attachment (`attachment`, or a line's
+        `start`/`end` attachment), also one already stored on the annotation
+        being replaced.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             type: One of
-                text/label/line/shape/icon/vote_dot/freehand/heatmap/reference
-                ("arrow" accepted as an alias for "line"; "image" is
-                rejected — use create_image_annotation).
-            x: Model-space x of the annotation's anchor/top-left corner.
-            y: Model-space y of the annotation's anchor/top-left corner.
-            w: Optional width in model-space px. No default for most types
-                (shape usually needs one, line/icon usually don't); a
-                `heatmap` defaults to 160, and given only one of w/h the
-                other matches it. A `reference` defaults to 220 wide and 72
-                tall, each side independently, so giving only one keeps the
-                other's default.
-            h: Optional height in model-space px (same heatmap/reference
-                rules as w).
+                text/label/line/shape/icon/vote_dot/freehand/heatmap/reference.
+            x: Model-space x of the anchor/top-left corner.
+            y: Model-space y of the anchor/top-left corner.
+            w: Optional width in px. Most types have no default (a shape usually
+                needs one). heatmap: 160, and if only one of w/h is given the
+                other matches it. reference: 220.
+            h: Optional height in px. As `w`; reference: 72.
             rotation: Optional rotation in degrees.
-            content: Optional type-specific payload fields (see above).
-            style: Optional style dict (color/opacity; for
-                text/shape also fontSize/font/textAlign, and for shape also
-                fill/border — see above).
-            z: Optional layer order (higher draws on top). Defaults to 0 for
-                every type except `shape` and `heatmap`, which default to -1
-                so a freshly created one starts one layer behind the rest — the
-                semantic default described in docs/ANNOTATION_CONTRACT.md's
-                "Layer order" section. Applies only when creating (or
-                upsert-replacing without resending `z`); pass an explicit
-                value to override it.
+            content: Type-specific fields (see above).
+            style: Optional style dict (see above).
+            z: Optional layer order, higher draws on top. Default 0, but -1
+                (behind graph nodes) for shape and heatmap.
             locked: Whether the annotation starts locked against edits.
-            annotation_id: Stable id to create or replace. Omit to let the
-                server assign one.
-            expected_revision: If given, the write is rejected unless it
-                equals the session's current `revision` (optimistic
-                concurrency). Read it from `list_annotations` first. Omit
-                for last-write-wins.
+            annotation_id: Id of an annotation of the same type to replace, or
+                an id of your own that makes a retry safe. Omit to have the
+                server assign one. When replacing, omitted `w`, `h`,
+                `rotation`, `z` and `locked` go back to their defaults, while
+                omitted `content` fields, and `style` if left out entirely,
+                keep their values. Use `update_annotation` to change only
+                some fields.
+            expected_revision: Reject the write unless this equals the session's
+                current `revision` (from `list_annotations`). Omit for
+                last-write-wins.
 
         Returns:
-            Dict with success, the created/replaced annotation (same shape
-            as `list_annotations`), and the new revision. Retryable errors:
-            revision_conflict, lease_conflict, busy, rate_limited; change the request for
-            invalid_type, invalid_content, wrong_type, or too_large.
+            Dict with success, the annotation (as in `list_annotations`) and the
+            new revision. Retryable errors: revision_conflict, lease_conflict,
+            busy, rate_limited; change the request for invalid_type,
+            invalid_content, wrong_type, or too_large.
         """
         if session_manager is None:
             return {"success": False, "error": "Session manager not available"}
@@ -5293,70 +5073,46 @@ def register_mcp_tools(
         """
         Create an `image` annotation by embedding an image, or replace one by id.
 
-        Ingests the image server-side and stores the result as an embedded
-        data URI — never a remote link — so the annotation still renders if
-        the source later disappears. Give exactly one of `image_data` (a
-        `data:image/...;base64,...` string, or bare base64) or `image_url`
-        (an http(s) URL fetched once, server-side). Only PNG, JPEG and WebP
-        are accepted, validated from the decoded bytes rather than a
-        declared content-type; the image is downscaled to a longest side of
-        2560px if needed and re-encoded as WebP, preserving PNG/WebP
-        transparency.
+        Give exactly one of `image_data` and `image_url`. Only PNG, JPEG and
+        WebP are accepted. The image is stored in the session, downscaled to a
+        longest side of 2560px and re-encoded as WebP. Requests over 4 MiB are
+        refused, so use `image_url` for an image over about 3 MiB; there are
+        also caps per image, per session and on the session document
+        (too_large).
 
-        The MCP transport refuses request bodies over 4 MiB, so inline
-        `image_data` fits a source image of roughly 3 MiB at most once
-        base64-encoded; pass `image_url` for a larger image (still subject to
-        the ingest limits).
-
-        This is a separate tool from `create_annotation` because an embedded
-        image is orders of magnitude larger than the generic op-batch cap
-        that tool's writes share (see its docstring) — this tool enforces
-        its own, larger, image-specific budgets instead: a per-image cap
-        after optimization, a per-session cap on total embedded image bytes,
-        and a cap on the full session document size. Once created, an image
-        annotation is an ordinary generic annotation: `update_annotation`,
-        `delete_annotation`, `reorder_annotation` and `set_annotation_lock`
-        all act on it like any other type (moving, resizing, rotating,
-        relayering and locking touch only the envelope, not the embedded
-        bytes). `duplicate_annotation` works too, except on an annotation
-        whose stored URL is not an embedded one — a copy lands on a new id,
-        so it counts as a new reference to unvalidated content and is
-        refused. Replacing the *picture* means calling this tool
-        again with the same `annotation_id`; `create_annotation` and
-        `update_annotation` cannot set image content, so no path stores a
-        picture that has not been ingested here.
-
-        Coordinates are model space (zoom/pan independent, pixels at zoom 1,
-        `x`/`y` = top-left), the same space `list_annotations` reports.
+        Move, resize, reorder, lock and delete the image with the generic
+        annotation tools. To replace the picture, call this tool again with the
+        same `annotation_id`.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             x: Model-space x of the image's top-left corner.
             y: Model-space y of the image's top-left corner.
-            image_data: The image's bytes, as a `data:` URL or bare base64.
-                Give this or `image_url`, not both.
-            image_url: An http(s) URL to fetch the image from, server-side,
-                exactly once. Give this or `image_data`, not both.
-            w: Optional width in model-space px. Defaults to the image's
-                (possibly downscaled) pixel width.
-            h: Optional height in model-space px. Defaults to the image's
-                (possibly downscaled) pixel height.
+            image_data: The image's bytes, as a `data:image/...;base64,...` URL
+                or bare base64.
+            image_url: An http(s) URL that the server fetches once.
+            w: Optional width in model-space px. Defaults to the stored image's
+                pixel width.
+            h: Optional height in model-space px. Defaults to the stored image's
+                pixel height.
             rotation: Optional rotation in degrees.
             alt: Optional alt text for the image.
             style: Optional style dict (opacity, border, ...).
             z: Optional layer order (higher draws on top). Defaults to 0.
             locked: Whether the annotation starts locked against edits.
-            annotation_id: Stable id to create or replace. Omit to let the
-                server assign one.
-            expected_revision: If given, the write is rejected unless it
-                equals the session's current `revision` (optimistic
-                concurrency). Read it from `list_annotations` first. Omit
-                for last-write-wins.
+            annotation_id: Id of an image annotation to replace, or an id of
+                your own that makes a retry safe. Omit to have the server assign
+                one. When replacing, omitted `w`, `h`, `rotation`, `alt`, `z`
+                and `locked` go back to their defaults; an omitted `style` is
+                kept.
+            expected_revision: Reject the write unless this equals the session's
+                current `revision` (from `list_annotations`). Omit for
+                last-write-wins.
 
         Returns:
-            Dict with success, the created/replaced annotation (same shape
-            as `list_annotations`), and the new revision. Retryable errors:
-            revision_conflict, lease_conflict, busy, rate_limited; change the request for
+            Dict with success, the annotation (as in `list_annotations`), and
+            the new revision. Retryable errors: revision_conflict,
+            lease_conflict, busy, rate_limited; change the request for
             invalid_source, invalid_image, unsupported_type, fetch_failed,
             invalid_content, wrong_type or too_large.
         """
@@ -5546,61 +5302,42 @@ def register_mcp_tools(
         """
         Update an annotation's content, style, and/or geometry.
 
-        A partial update: only the arguments given change, everything else
-        on the annotation is left as-is. Position/size are model space,
-        matching `list_annotations`. Only acts on the generic types
-        `create_annotation` manages (not `note`/`group` — see its tool
-        docstring); layer order and lock state have their own tools
-        (`reorder_annotation`, `set_annotation_lock`).
+        Only the arguments given change. Works on the types `create_annotation`
+        handles and on images, not on notes or groups. Use
+        `reorder_annotation` for layer order and `set_annotation_lock` for
+        locking.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             annotation_id: The annotation's stable id, from `list_annotations`
                 or a prior `create_annotation` result.
-            x: New model-space x of the anchor/top-left corner, if moving it.
-            y: New model-space y of the anchor/top-left corner, if moving it.
-            w: New width in model-space px, if resizing it.
-            h: New height in model-space px, if resizing it.
-            rotation: New rotation in degrees, if changing it.
-            content: Type-specific payload fields to overwrite (see
-                `create_annotation`'s docstring for the shape per type).
-                `image` is rejected here: an image annotation's picture is
-                replaced by calling `create_image_annotation` again with the
-                same annotation_id, so the new bytes go through ingest.
-                For a `reference` this is a genuine partial update — send
-                just `{"label": "..."}` to rename one, or just
-                `{"target": "https://..."}` to repoint it, and the fields you
-                leave out keep their stored values. Repointing is still held
-                to the scheme rule: a `target` sent for a reference whose
-                stored `target_kind` is "url" must be an http/https URL with
-                a host, and switching kind and target together (e.g.
-                `{"target_kind": "url", "target": "https://..."}`) is judged
-                on the kind in the same write.
-            style: New style dict, if changing it (replaces the whole dict —
-                for text/shape this includes fontSize/font/textAlign, so
-                changing only one of them still means resending every style
-                field you want kept, per create_annotation's docstring).
-            expected_revision: If given, the write is rejected unless it
-                equals the session's current `revision` (optimistic
-                concurrency). Read it from `list_annotations` first. Omit
-                for last-write-wins.
-            base_version: If given, the write is rejected with a
-                field_conflict — rather than silently overwriting — when one
-                of the fields you are changing here (x/y/w/h/rotation →
-                geometry, content, style) was itself changed by someone else
-                since this version. Unlike expected_revision this does not
-                reject on an unrelated change elsewhere in the session or to
-                a different field of this same annotation. Read it from this
-                annotation's `version` in `list_annotations`/a prior write's
-                result. Omit for the pre-existing unconditional-merge
-                behaviour.
+            x: New model-space x of the anchor/top-left corner.
+            y: New model-space y of the anchor/top-left corner.
+            w: New width in model-space px.
+            h: New height in model-space px.
+            rotation: New rotation in degrees.
+            content: Type-specific fields to overwrite (see
+                `create_annotation`). For a `reference`, fields you leave out
+                keep their stored values, and a "url" target must still be an
+                http/https URL with a host. For an image, `alt` can be
+                changed here but `image` is refused: replace the picture with
+                `create_image_annotation` and the same annotation_id.
+            style: New style dict. It replaces the whole dict, so resend every
+                style field you want to keep.
+            expected_revision: Reject the write unless this equals the session's
+                current `revision` (from `list_annotations`). Omit for
+                last-write-wins.
+            base_version: The annotation's `version` as you last read it. The
+                write is rejected with field_conflict if someone else has since
+                changed a field you are changing (geometry, content or style);
+                other changes do not matter. Omit to overwrite.
 
         Returns:
             Dict with success, the updated annotation, and the new revision.
-            Retryable errors: revision_conflict, lease_conflict, busy, rate_limited; change
-            the request for not_found, invalid_content, no_fields_to_update,
-            or field_conflict (re-read list_annotations and retry with the
-            fields that are still yours to set, at the new version).
+            Retryable errors: revision_conflict, lease_conflict, busy,
+            rate_limited; change the request for not_found, invalid_content,
+            no_fields_to_update, or field_conflict (re-read list_annotations and
+            retry at the new version).
         """
         if session_manager is None:
             return {"success": False, "error": "Session manager not available"}
@@ -6017,12 +5754,9 @@ def register_mcp_tools(
         """
         Duplicate an annotation at an optional offset.
 
-        Copies every field of the existing annotation — including its
-        type-specific content and style — onto a new id, so the caller does
-        not need to know the type's payload shape to duplicate it (mirrors
-        the canvas's `duplicate` operation, docs/ANNOTATION_CONTRACT.md).
-        Only acts on the generic types `create_annotation` manages (not
-        `note`/`group`).
+        Copies every field, content and style included, onto a new id. Works
+        on the types `create_annotation` handles and on images stored in the
+        session, not on notes or groups.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
@@ -6308,33 +6042,17 @@ def register_mcp_tools(
         expected_revision: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
-        Create a `group` (node-membership box) annotation, or replace one by id.
+        Create a `group` box around graph nodes, or replace one by id.
 
-        A group is a visual box that tracks a set of graph node ids
-        (`member_node_ids`) — not attachment, and not a canonical graph
-        relationship (docs/ANNOTATION_CONTRACT.md's "Attachment and detach
-        behavior"). Use `update_group_members` to add or remove members after
-        creation.
-
-        Coordinates are model space (zoom/pan independent, pixels at zoom 1,
-        `x`/`y` = top-left), the same space `list_annotations` and
-        `get_visualization_layout` report. A node the group adopts stays
-        where it is: lay the nodes out first, then draw the box around them.
-        Every layout tool keeps reporting and taking a member's position in
-        absolute model space. Moving an existing group (an upsert with a new
-        `x`/`y`) carries its members along, as dragging it on the canvas
-        does. Pass `annotation_id` to replace an existing group by its stable id (an
-        upsert — idempotent for a retried call with the same id); replacing
-        an id that already holds a different annotation type is refused
-        rather than silently converted. Omit `annotation_id` to have the
-        server mint one, returned in the result.
-
-        Unlike the other fields, omitting `member_node_ids` on an upsert
-        leaves the group's current membership untouched rather than clearing
-        it — resending a group's label or color should not also have to
-        resend every member id, and doing so would fight
-        `update_group_members`'s own writes. Pass an explicit list
-        (including `[]`) to set membership from this call instead.
+        A group is a visual box that tracks a set of node ids
+        (`member_node_ids`); it is not a relationship in the graph. Nodes stay
+        where they are when they join a group, so lay them out first and then
+        draw the box around them. Moving an existing group (same id, new
+        `x`/`y`) carries its members along. When replacing, resend `label`,
+        `description`, `w`, `h`, `z` and `locked`: omitted ones go back to
+        their defaults, while omitted `color`, `text_color` and
+        `member_node_ids` keep their values. Coordinates are model space, and
+        members are always reported and moved in absolute coordinates.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
@@ -6346,36 +6064,27 @@ def register_mcp_tools(
             description: Optional longer description.
             color: Optional box color (any CSS color the canvas accepts).
             text_color: Optional label text color (any CSS color). Pass ""
-                for automatic — dark or white, whichever contrasts more with
-                `color`. Omit to keep the current value on an upsert.
-            member_node_ids: Optional list of graph node ids to start the
-                group with. Omit to leave current membership alone on an
-                upsert, or create an empty group. Use `update_group_members`
-                afterward for ongoing add/remove.
-            z: Optional layer order. Defaults to 0. Determines paint order
-                relative to OTHER groups only (higher z paints on top of
-                lower z among group backdrops) — it never affects a group's
-                members, which always paint above every group backdrop
-                regardless of z.
-            locked: Whether the group starts locked against edits. The canvas
-                honours it: a locked group refuses recolour, rename, resize,
-                drag and delete, and offers only unlock, duplicate and save as
-                template. A group's menu has no hide action at all, locked or
-                not.
-            annotation_id: Stable id to create or replace. Omit to let the
-                server assign one.
-            expected_revision: If given, the write is rejected unless it
-                equals the session's current `revision` (optimistic
-                concurrency). Read it from `list_annotations` first. Omit
-                for last-write-wins.
+                for automatic contrast against `color`. Omit to keep the current
+                value when replacing.
+            member_node_ids: Optional list of graph node ids. When replacing,
+                omit it to keep the current members; a list, `[]` included, sets
+                them. Use `update_group_members` to add or remove some.
+            z: Optional layer order among groups (default 0). Members always
+                draw above every group box.
+            locked: Whether the group starts locked against edits on the canvas.
+            annotation_id: Id of a group to replace, or an id of your own that
+                makes a retry safe. Omit to have the server assign one.
+            expected_revision: Reject the write unless this equals the session's
+                current `revision` (from `list_annotations`). Omit for
+                last-write-wins.
 
         Returns:
-            Dict with success, the created/replaced group (same projected
-            shape as `list_annotations`, with `label`/`description`/`color`/
-            `textColor`/`member_node_ids` under `content`; no `textColor`
-            means automatic, same as ""), and the new revision.
-            Retryable errors: revision_conflict, lease_conflict, busy, rate_limited; change
-            the request for invalid_content, wrong_type, or too_large.
+            Dict with success, the group (as in `list_annotations`, with
+            `label`/`description`/`color`/`textColor`/`member_node_ids` under
+            `content`; no `textColor` means automatic), and the new revision.
+            Retryable errors: revision_conflict, lease_conflict, busy,
+            rate_limited; change the request for invalid_content, wrong_type, or
+            too_large.
         """
         if session_manager is None:
             return {"success": False, "error": "Session manager not available"}
@@ -6504,23 +6213,9 @@ def register_mcp_tools(
         """
         Add and/or remove graph node ids from an existing group's membership.
 
-        Reads the group's current `member_node_ids`, applies the given
-        additions and removals (dedupes; a duplicate add is a no-op, an id
-        not present is dropped by a remove without error), and writes the
-        result as one `group_membership_changed` op; an added or removed node
-        stays where it is on the canvas — so the caller does not
-        have to fetch the full current list first just to add or remove one
-        id. Two calls issued back to back each compute their delta from the
-        list the previous call actually wrote, so neither has to know the
-        other's outcome in advance — but, like every other MCP annotation
-        write, this is last-write-wins under a genuine race between two
-        concurrent calls (no CRDT — see `session_manager.py`'s module
-        docstring): pass `expected_revision` if you need the write rejected
-        instead of silently applied over a concurrent change. This op has no
-        undo entry (docs/ANNOTATION_CONTRACT.md's cross-type row, and
-        `session_activity.UNDOABLE_OPS`'s docstring — membership changes are
-        not currently undoable through `undo_last_action`, unlike most other
-        annotation writes).
+        Send only the changes, not the full list. Adding a member again or
+        removing an id that is not a member does nothing. Nodes stay where they
+        are on the canvas. A membership change cannot be undone in the browser.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
@@ -6528,18 +6223,16 @@ def register_mcp_tools(
                 `create_group_annotation` or `list_annotations`).
             add_member_node_ids: Optional list of graph node ids to add.
             remove_member_node_ids: Optional list of graph node ids to remove.
-                At least one of `add_member_node_ids`/`remove_member_node_ids`
-                is required.
-            expected_revision: If given, the write is rejected unless it
-                equals the session's current `revision` (optimistic
-                concurrency). Read it from `list_annotations` first. Omit
-                for last-write-wins.
+                At least one of the two lists is required.
+            expected_revision: Reject the write unless this equals the session's
+                current `revision` (from `list_annotations`). Omit for
+                last-write-wins.
 
         Returns:
-            Dict with success, the group (same projected shape as
-            `list_annotations`), the resulting `member_node_ids`, and the new
-            revision. Retryable errors: revision_conflict, lease_conflict, busy, rate_limited;
-            change the request for invalid_content, not_found, or too_large.
+            Dict with success, the group (as in `list_annotations`), the
+            resulting `member_node_ids`, and the new revision. Retryable errors:
+            revision_conflict, lease_conflict, busy, rate_limited; change the
+            request for invalid_content, not_found, or too_large.
         """
         if session_manager is None:
             return {"success": False, "error": "Session manager not available"}
@@ -6675,39 +6368,24 @@ def register_mcp_tools(
         expected_revision: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
-        Delete a `group` (node-membership box) annotation by its stable id.
+        Delete a `group` box by its stable id.
 
-        This removes only the group box itself; its members stay where they
-        are on the canvas. `member_node_ids` names
-        graph nodes by id, not annotations the group owns — the annotation
-        model never writes graph nodes or edges
-        (docs/ANNOTATION_CONTRACT.md's "Scope" and "Persistence" sections),
-        so there is nothing else to cascade-delete. This matches the GUI's
-        own group-delete behavior (`GroupNode.jsx`'s "Delete Group" action,
-        `removeGroupKeepChildren`): it un-parents and keeps every member
-        node, never deleting or hiding them, and only removes the group
-        container. A membership change is not itself undoable through
-        `undo_last_action` (`update_group_members`'s docstring), but
-        deleting the group annotation is, like any other annotation type
-        (`session_activity.UNDOABLE_OPS`).
-
-        Only acts on `group`-typed annotations — a note or generic-type id
-        is refused as `not_found`, matching `update_group_members`'s and
-        `delete_annotation`'s cross-type boundary; use `delete_annotation`
-        for generic types and `delete_sticky_note` for notes.
+        Only the box is removed: its member nodes stay on the canvas and in the
+        graph. Refuses other annotation types as
+        `not_found`; use `delete_sticky_note` for notes and `delete_annotation`
+        for the rest.
 
         Args:
             session_id: The session ID shown in the browser header (e.g. "8244-1742-0913-5527")
             group_id: The group annotation's stable id (from
                 `create_group_annotation` or `list_annotations`).
-            expected_revision: If given, the write is rejected unless it
-                equals the session's current `revision`. Omit for
-                last-write-wins.
+            expected_revision: Reject the write unless this equals the session's
+                current `revision`. Omit for last-write-wins.
 
         Returns:
             Dict with success, deleted group_id, and the new revision.
-            Retryable errors: revision_conflict, lease_conflict, busy, rate_limited; change
-            the request for not_found.
+            Retryable errors: revision_conflict, lease_conflict, busy,
+            rate_limited; change the request for not_found.
         """
         if session_manager is None:
             return {"success": False, "error": "Session manager not available"}

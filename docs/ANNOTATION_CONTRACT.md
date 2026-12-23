@@ -1707,8 +1707,8 @@ calls `translate_freehand_points` the same way `update_annotation`'s patch
 builder already did.
 
 `duplicate_annotation` is still explicitly headless: its own docstring says
-it "only acts on the generic types `create_annotation` manages (not
-`note`/`group`)". The GUI's **Duplicate** action ([Layer order](#layer-order))
+it works on the types `create_annotation` handles and on images, "not on
+notes or groups". The GUI's **Duplicate** action ([Layer order](#layer-order))
 does not change that boundary, because it does not go through this tool at
 all — like every other GUI mutation here (Unlock included), it clones the
 browser's own ReactFlow node and lets the existing local-mutation-plus-
