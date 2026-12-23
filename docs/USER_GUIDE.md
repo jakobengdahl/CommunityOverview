@@ -1518,6 +1518,13 @@ the metamodel does not allow, and nodes and connections whose type is not in the
 that share a name or alias, nodes without a description and nodes without connections; these
 can be intentional. A deployment can switch single checks off.
 
+When the assistant is available you can select up to 20 warnings and choose **Get suggested
+fixes**. The assistant looks them up and suggests the smallest change for each. Where staged
+sessions are available it makes the changes in a staged session, a new one if you are not
+already in one, where you review and merge them as usual. Otherwise it only describes the
+changes, and makes them after you say yes. It never deletes a node while suggesting: for nodes
+that share a name it tells you which one it would keep.
+
 This view never lets you change the schema — editing the
 metamodel is not part of the open-source core.
 
