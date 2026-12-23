@@ -1,3 +1,4 @@
+# covers: backend/service/queries.py, backend/service/service.py
 """Tests for resolving the teleport route through GraphService.
 
 ``backend/federation/tests/test_teleport.py`` covers the pure resolution
@@ -617,3 +618,73 @@ def test_a_federated_id_is_unknown_with_no_federation_manager(tmp_path):
     assert service.resolve_teleport("federated::esam-main::remote-1")["status"] == (
         teleport.STATUS_UNKNOWN_NODE
     )
+
+
+def test_demo_portfolio_references_resolve_after_source_sync(tmp_path, monkeypatch):
+    """Every reference in the demo portfolio snapshot routes to its origin."""
+    from pathlib import Path
+    import asyncio
+    import httpx
+
+    from backend.federation.config import load_federation_config
+
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.setenv(
+        "FEDERATION_FILE", str(root / "config/demo/federation_config.json")
+    )
+    config = load_federation_config()
+    manager = FederationManager(config)
+    refs = json.loads(
+        (Path(__file__).parent / "fixtures/demo_portfolio_references.json").read_text()
+    )
+    assert refs and config.federation.enabled
+    assert {
+        g.graph_id: urlsplit(g.endpoints.gui_url).port for g in config.federation.graphs
+    } == {
+        "692463ff-db3d-5155-a4c1-35b503696cb3": 8101,
+        "06619d2f-ad20-500b-b8dc-6ab8686e832b": 8102,
+    }
+    assert all(not graph.capabilities.allow_write for graph in config.federation.graphs)
+
+    async def sync():
+        def respond(request):
+            assert request.url.path == "/federation/v1/graph"
+            return httpx.Response(200, json={"nodes": [], "edges": []})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            for graph in config.federation.graphs:
+                assert (await manager.sync_graph(graph.graph_id, client))["success"]
+
+    asyncio.run(sync())
+    graph_file = tmp_path / "graph.json"
+    graph_file.write_text(json.dumps({"nodes": [], "edges": []}))
+    storage = GraphStorage(str(graph_file))
+    storage.add_nodes(
+        [
+            Node(
+                id=ref["id"],
+                type=NodeType.ACTOR,
+                name=ref["id"],
+                metadata=ref["metadata"],
+            )
+            for ref in refs
+        ],
+        [],
+    )
+    service = GraphService(storage, federation_manager=manager)
+    for ref in refs:
+        metadata = ref["metadata"]
+        graph = manager.get_graph_config(metadata["origin_graph_id"])
+        assert graph is not None
+        assert ref["id"] == teleport.build_federated_node_id(
+            metadata["origin_graph_id"], metadata["origin_node_id"]
+        )
+        result = service.resolve_teleport(ref["id"])
+        assert result["status"] == "ok", result
+        assert result["origin_graph_id"] == metadata["origin_graph_id"]
+        assert result["origin_node_id"] == metadata["origin_node_id"]
+        assert parse_qs(urlsplit(result["route"]).query)["node"] == [
+            metadata["origin_node_id"]
+        ]
+        assert result["route"].startswith(graph.endpoints.gui_url)
+    storage.shutdown_events()

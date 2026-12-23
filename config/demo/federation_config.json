@@ -1,0 +1,28 @@
+{
+  "federation": {
+    "enabled": true,
+    "max_traversal_depth": 1,
+    "graphs": [
+      {
+        "graph_id": "692463ff-db3d-5155-a4c1-35b503696cb3",
+        "display_name": "Shoreline Stewardship Network",
+        "endpoints": {
+          "graph_json_url": "http://localhost:8101/federation/v1/graph",
+          "gui_url": "http://localhost:8101/web/"
+        },
+        "capabilities": {"allow_read": true, "allow_write": false},
+        "sync": {"mode": "scheduled", "interval_seconds": 300, "on_startup": true}
+      },
+      {
+        "graph_id": "06619d2f-ad20-500b-b8dc-6ab8686e832b",
+        "display_name": "Northbay Nature Trust - Assets & Risk Register",
+        "endpoints": {
+          "graph_json_url": "http://localhost:8102/federation/v1/graph",
+          "gui_url": "http://localhost:8102/web/"
+        },
+        "capabilities": {"allow_read": true, "allow_write": false},
+        "sync": {"mode": "scheduled", "interval_seconds": 300, "on_startup": true}
+      }
+    ]
+  }
+}
