@@ -197,8 +197,9 @@
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
   padding: 7px 10px;
   background: transparent;
   border: none;
@@ -322,4 +323,55 @@
 
 .session-drawer-powered-by-subtitle {
   color: var(--co-text-dim);
+}
+
+/* Desktop session navigation grows from the header and covers the toolbar. */
+.session-drawer:not(.session-drawer--mobile) {
+  position: relative;
+  inset: auto;
+  width: auto;
+  height: min(70vh, 650px);
+  box-sizing: border-box;
+  padding: 0;
+  border: var(--co-outline);
+  border-top: 0;
+  border-radius: 0 0 var(--co-radius-panel) var(--co-radius-panel);
+  transform: none;
+  display: none;
+}
+.session-drawer:not(.session-drawer--mobile).open {
+  display: flex;
+}
+.session-drawer:not(.session-drawer--mobile) .session-drawer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.session-drawer:not(.session-drawer--mobile) .session-drawer-actions .session-drawer-item {
+  width: auto;
+  flex: 1;
+}
+.session-drawer:not(.session-drawer--mobile) .session-drawer-search-input {
+  order: 2;
+  box-sizing: border-box;
+}
+.session-drawer-preview {
+  width: 100px;
+  height: 54px;
+  flex-shrink: 0;
+  background: var(--co-surface-floating);
+  border-radius: 8px;
+}
+.session-drawer-preview line {
+  stroke: var(--co-border);
+  stroke-width: 2;
+}
+.session-drawer-preview circle {
+  fill: var(--co-accent);
+}
+
+.session-drawer-session-details {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
