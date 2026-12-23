@@ -88,6 +88,7 @@ import NodeHistoryPanel from './NodeHistoryPanel';
 function MobileShell({
   sessionId,
   graphName,
+  branding,
   writeModeProps,
   onClear,
   sessions,
@@ -262,8 +263,11 @@ function MobileShell({
       <div
         className={`mobile-shell-topbar${writeModeProps?.writeMode === 'staged' ? ' is-staged' : ''}`}
       >
-        <span className="mobile-shell-topbar-title" title={graphName || t('header.title')}>
-          {sessionId ? graphName?.trim() || t('header.title') : ''}
+        <span
+          className="mobile-shell-topbar-title"
+          title={graphName || branding?.name || t('header.title')}
+        >
+          {sessionId ? graphName?.trim() || branding?.name || t('header.title') : ''}
         </span>
         {writeModeProps && <WriteModeBar {...writeModeProps} />}
         <NodeHistoryPanel />
@@ -376,6 +380,7 @@ function MobileShell({
         open={surface.isOpen('menu')}
         onClose={surface.close}
         graphName={graphName}
+        branding={branding}
         sessions={sessions}
         currentSessionId={currentSessionId}
         onNewSession={onNewSession}

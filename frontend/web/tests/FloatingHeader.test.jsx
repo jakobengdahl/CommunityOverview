@@ -158,6 +158,22 @@ describe('FloatingHeader', () => {
     expect(screen.getByText('Community Graph View')).toBeInTheDocument();
   });
 
+  it('shows the configured logotype, named by the product name, which also stands in for the title', () => {
+    render(
+      <I18nProvider>
+        <FloatingHeader
+          sessionId="1234-5678"
+          branding={{ name: 'Coastal Atlas', logo_url: '/branding/logo' }}
+        />
+      </I18nProvider>
+    );
+    expect(screen.getByRole('img', { name: 'Coastal Atlas' })).toHaveAttribute(
+      'src',
+      '/branding/logo'
+    );
+    expect(screen.getByTitle('Coastal Atlas')).toHaveClass('floating-header-title');
+  });
+
   it('hides the presence roster when the local user is alone', () => {
     const { container } = render(
       <I18nProvider>

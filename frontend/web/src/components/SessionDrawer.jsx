@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   X,
-  Feather,
   PlusCircle,
   Search,
   BoxArrowInRight,
@@ -22,6 +21,7 @@ import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { useAppInstallPrompt } from '../pwa/useAppInstallPrompt';
 import { useStagedCounts } from '../hooks/useStagedCounts';
 import SessionContextMenu from './SessionContextMenu';
+import AppLogo from './AppLogo';
 import PoweredByLink from './PoweredByLink';
 import StagedCountBadge from './StagedCountBadge';
 import './SessionDrawer.css';
@@ -151,6 +151,7 @@ function SessionRow({ children, onOpenMenu, ...props }) {
  */
 function SessionDrawer({
   graphName,
+  branding,
   open,
   onClose,
   sessions,
@@ -309,7 +310,7 @@ function SessionDrawer({
         tabIndex={-1}
       >
         <div className="session-drawer-header">
-          <Feather size={18} className="session-drawer-app-icon" />
+          <AppLogo branding={branding} className="session-drawer-app-icon" />
           <span className="session-drawer-title">{t('sessions.title')}</span>
           <button
             className="session-drawer-close"
