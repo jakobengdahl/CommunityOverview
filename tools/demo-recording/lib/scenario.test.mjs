@@ -167,6 +167,8 @@ test('the demo backend sees no app setting from the shell and loads no .env', ()
   assert.equal(env.PYTHON_DOTENV_DISABLED, '1');
   assert.equal(env.AGENTS_ENABLED, 'false');
   assert.equal(env.MCP_INTEGRATIONS, '');
+  assert.equal(env.FEDERATION_FILE, join('/work', 'config', 'federation.json'));
+  assert.equal(demoBackendEnv('/work', {}, 'demo').CONFIG_PROFILE, 'demo');
   assert.equal(env.MCP_AUTH_ENABLED, 'false');
   assert.equal(env.COMMUNITYOVERVIEW_TENANT_ID, undefined);
   // Set (blank), so a .env cannot fill it in and redirect federation/schema config.

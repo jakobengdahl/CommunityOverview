@@ -1,0 +1,87 @@
+{
+  "id": "nature-register",
+  "title": {
+    "en": "Explore the nature trust register",
+    "sv": "Utforska naturstiftelsens register"
+  },
+  "demoProfile": true,
+  "poster": "show-risk",
+  "steps": [
+    {
+      "id": "open",
+      "action": "open",
+      "path": "/",
+      "waitFor": {
+        "selector": ".react-flow"
+      },
+      "durationMs": 12000,
+      "sentenceIndex": 0,
+      "caption": {
+        "en": "Explore the nature trust's asset and risk register.",
+        "sv": "Utforska naturstiftelsens tillgångs- och riskregister."
+      }
+    },
+    {
+      "id": "search-asset",
+      "action": "type",
+      "target": {
+        "selector": ".floating-search-input"
+      },
+      "text": "Field boat Tern",
+      "waitFor": {
+        "selector": ".floating-search-result.selected"
+      },
+      "durationMs": 8000,
+      "sentenceIndex": 1,
+      "caption": {
+        "en": "Find an asset in the register.",
+        "sv": "Hitta en tillgång i registret."
+      }
+    },
+    {
+      "id": "show-asset",
+      "action": "press",
+      "key": "Enter",
+      "waitFor": {
+        "node": "Field boat Tern"
+      },
+      "durationMs": 8000,
+      "sentenceIndex": 2,
+      "caption": {
+        "en": "Add the field boat to the canvas.",
+        "sv": "Lägg till fältbåten på ytan."
+      }
+    },
+    {
+      "id": "search-risk",
+      "action": "type",
+      "target": {
+        "selector": ".floating-search-input"
+      },
+      "text": "Only one field boat",
+      "waitFor": {
+        "selector": ".floating-search-result.selected"
+      },
+      "durationMs": 8000,
+      "sentenceIndex": 3,
+      "caption": {
+        "en": "Find a risk in the same register.",
+        "sv": "Hitta en risk i samma register."
+      }
+    },
+    {
+      "id": "show-risk",
+      "action": "press",
+      "key": "Enter",
+      "waitFor": {
+        "node": "Only one field boat"
+      },
+      "durationMs": 8000,
+      "sentenceIndex": 4,
+      "caption": {
+        "en": "Place the risk beside the asset.",
+        "sv": "Placera risken bredvid tillgången."
+      }
+    }
+  ]
+}

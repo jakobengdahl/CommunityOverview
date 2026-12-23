@@ -8,12 +8,13 @@
  *   node tools/demo-recording/record.mjs --serve         # demo stack for manual takes
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scenarioOutputs, writeTake } from './lib/outputs.mjs';
 import { LANGUAGES, loadScenario } from './lib/scenario.mjs';
+import { alignScenario, buildFfmpegArgs, narrationDuration } from './lib/voiceover.mjs';
 
 const TOOL_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(TOOL_DIR, '..', '..');
@@ -25,7 +26,12 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--captions-only') args.captionsOnly = true;
     else if (argv[i] === '--serve') args.serve = true;
-    else if (argv[i] === '--out') args.out = resolve(argv[(i += 1)]);
+    else if (['--audio', '--text', '--timings'].includes(argv[i])) {
+      const key = argv[i].slice(2);
+      if (!argv[i + 1] || argv[i + 1].startsWith('--'))
+        throw new Error(`Missing value for --${key}`);
+      args[key] = resolve(argv[++i]);
+    } else if (argv[i] === '--out') args.out = resolve(argv[(i += 1)]);
     else if (argv[i] === '--help' || argv[i] === '-h') args.help = true;
     else args.names.push(argv[i]);
   }
@@ -51,31 +57,10 @@ function findFfmpeg() {
   return probe.status === 0 && probe.stdout.includes('libx264') ? candidate : null;
 }
 
-function toMp4(ffmpeg, webm, mp4) {
-  const result = spawnSync(
-    ffmpeg,
-    [
-      '-y',
-      '-loglevel',
-      'error',
-      '-i',
-      webm,
-      '-c:v',
-      'libx264',
-      '-preset',
-      'slow',
-      '-crf',
-      '20',
-      '-pix_fmt',
-      'yuv420p',
-      '-r',
-      '25',
-      '-movflags',
-      '+faststart',
-      mp4,
-    ],
-    { stdio: 'inherit' }
-  );
+function toMp4(ffmpeg, webm, mp4, audio, duration) {
+  const result = spawnSync(ffmpeg, buildFfmpegArgs(webm, mp4, audio, duration), {
+    stdio: 'inherit',
+  });
   if (result.status !== 0) throw new Error(`ffmpeg failed converting ${webm}`);
 }
 
@@ -99,15 +84,24 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log(
-      'usage: record.mjs [scenario-id | path.json ...] [--captions-only] [--out DIR] | --serve'
+      'usage: record.mjs [scenario-id | path.json ...] [--captions-only] [--out DIR] [--audio MP3 --text FILE [--timings JSON]] | --serve'
     );
     return;
+  }
+  if (
+    Boolean(args.audio) !== Boolean(args.text) ||
+    (args.timings && !args.audio) ||
+    (args.audio && (args.names.length !== 1 || args.captionsOnly || args.serve))
+  ) {
+    throw new Error(
+      'Use --audio and --text together for exactly one scenario, optionally with --timings'
+    );
   }
   if (args.serve) {
     await serve();
     return;
   }
-  const scenarios = scenarioPaths(args.names).map(loadScenario);
+  let scenarios = scenarioPaths(args.names).map(loadScenario);
 
   if (args.captionsOnly) {
     for (const scenario of scenarios) {
@@ -120,21 +114,39 @@ async function main() {
     return;
   }
 
-  // Imported here so --captions-only needs no browser or installed workspace.
-  const { startServers } = await import('./lib/servers.mjs');
-  const { recordScenario } = await import('./lib/runner.mjs');
   const ffmpeg = findFfmpeg();
+  if (!ffmpeg && args.audio) {
+    // A silent take with unaligned steps is not what was asked for.
+    throw new Error(
+      'Narration needs an ffmpeg with libx264 (set FFMPEG=/path/to/ffmpeg); nothing recorded'
+    );
+  }
   if (!ffmpeg) {
     console.log('no ffmpeg with libx264 found (set FFMPEG=/path/to/ffmpeg); skipping mp4');
   }
+  // Imported here so --captions-only needs no browser or installed workspace.
+  const { startServers } = await import('./lib/servers.mjs');
+  const { recordScenario } = await import('./lib/runner.mjs');
 
+  let duration;
+  if (args.audio) {
+    duration = narrationDuration(process.env.FFPROBE || 'ffprobe', args.audio);
+    const text = readFileSync(args.text, 'utf8');
+    const timings = args.timings ? JSON.parse(readFileSync(args.timings, 'utf8')) : undefined;
+    scenarios = scenarios.map((scenario) => alignScenario(scenario, text, duration, timings));
+  }
   for (const scenario of scenarios) {
     const outputs = scenarioOutputs(args.out, scenario);
     await writeTake(scenario, outputs, async () => {
       // A fresh copy of the seed per scenario, so every recording starts from
       // the same graph and no run sees what an earlier one created.
       const workDir = mkdtempSync(join(tmpdir(), `demo-${scenario.id}-`));
-      const servers = await startServers({ repoRoot: REPO_ROOT, workDir, seedFile: SEED_FILE });
+      const servers = await startServers({
+        repoRoot: REPO_ROOT,
+        workDir,
+        seedFile: scenario.demoProfile ? join(REPO_ROOT, 'config/demo/graph.json') : SEED_FILE,
+        profile: scenario.demoProfile ? 'demo' : 'default',
+      });
       try {
         console.log(`${scenario.id}: recording`);
         await recordScenario({ scenario, repoRoot: REPO_ROOT, outputs });
@@ -142,7 +154,7 @@ async function main() {
         await servers.stop();
         rmSync(workDir, { recursive: true, force: true });
       }
-      if (ffmpeg) toMp4(ffmpeg, outputs.webm, outputs.mp4);
+      if (ffmpeg) toMp4(ffmpeg, outputs.webm, outputs.mp4, args.audio, duration);
     });
     const written = [
       outputs.webm,

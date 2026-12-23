@@ -137,6 +137,8 @@ export function validateScenario(scenario) {
     errors.push('id must be kebab-case (a-z, 0-9, -)');
   }
   checkLocalized(scenario.title, 'title', errors);
+  if (scenario.demoProfile !== undefined && typeof scenario.demoProfile !== 'boolean')
+    errors.push('demoProfile must be a boolean');
   if (scenario.viewport !== undefined) {
     const { width, height } = scenario.viewport ?? {};
     if (width !== VIEWPORT.width || height !== VIEWPORT.height) {

@@ -1,0 +1,5 @@
+Explore the nature trust's asset and risk register.
+Find an asset in the register by searching for the field boat.
+Add the field boat to the canvas to inspect it.
+Find a risk in the same register by searching for the single boat.
+Place the risk beside the asset on the canvas.

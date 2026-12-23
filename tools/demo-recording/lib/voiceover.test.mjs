@@ -1,0 +1,101 @@
+// covers: tools/demo-recording/lib/voiceover.mjs, tools/demo-recording/record.mjs
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { alignScenario, buildFfmpegArgs, sentenceStarts } from './voiceover.mjs';
+import { loadScenario } from './scenario.mjs';
+
+const scenario = loadScenario(new URL('../scenarios/nature-register.json', import.meta.url));
+const text = 'One. Two two. Three. Four four. Five.';
+
+test('sentence starts use character weights or supplied timings and reject invalid maps', () => {
+  assert.deepEqual(sentenceStarts('A. BBB.', 6), [0, 2]);
+  assert.deepEqual(sentenceStarts('It costs 3.5 kr. Go.', 19), [0, 16]);
+  assert.deepEqual(sentenceStarts('A. BBB.', 6, { 0: 0, 1: 4.5 }), [0, 4.5]);
+  for (const timings of [{ 0: 0 }, { 0: 0, 1: 6 }, { 0: 1, 1: 0 }, { 0: 0, 1: '2' }]) {
+    assert.throws(() => sentenceStarts('A. BBB.', 6, timings));
+  }
+});
+
+test('aligned action slots follow sentence starts and reject insufficient or unordered slots', () => {
+  const aligned = alignScenario(scenario, text, 30, { 0: 0, 1: 7, 2: 12, 3: 16, 4: 24 });
+  assert.deepEqual(
+    aligned.steps.map((s) => s.durationMs),
+    [7000, 5000, 4000, 8000, 6000]
+  );
+  assert.throws(() => alignScenario(scenario, text, 30, { 0: 0, 1: 7, 2: 7.1, 3: 16, 4: 24 }));
+  assert.throws(() =>
+    alignScenario(
+      { ...scenario, steps: scenario.steps.map((s) => ({ ...s, sentenceIndex: 0 })) },
+      text,
+      30
+    )
+  );
+});
+
+test('ffmpeg maps narration and pads or trims video to the audio duration', () => {
+  assert.deepEqual(buildFfmpegArgs('video.webm', 'out.mp4', 'voice.mp3', 12.5), [
+    '-y',
+    '-loglevel',
+    'error',
+    '-i',
+    'video.webm',
+    '-i',
+    'voice.mp3',
+    '-filter_complex',
+    '[0:v]tpad=stop_mode=clone:stop_duration=12.5,trim=duration=12.5,setpts=PTS-STARTPTS[v]',
+    '-map',
+    '[v]',
+    '-map',
+    '1:a:0',
+    '-t',
+    '12.5',
+    '-c:a',
+    'aac',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'slow',
+    '-crf',
+    '20',
+    '-pix_fmt',
+    'yuv420p',
+    '-r',
+    '25',
+    '-movflags',
+    '+faststart',
+    'out.mp4',
+  ]);
+  assert.ok(!buildFfmpegArgs('v', 'o').includes('-filter_complex'));
+});
+
+test('narration without a usable ffmpeg fails before anything is recorded', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'voiceover-test-'));
+  try {
+    writeFileSync(join(dir, 'voice.mp3'), '');
+    writeFileSync(join(dir, 'text.txt'), text);
+    const out = join(dir, 'out');
+    const result = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../record.mjs', import.meta.url)),
+        'nature-register',
+        '--audio',
+        join(dir, 'voice.mp3'),
+        '--text',
+        join(dir, 'text.txt'),
+        '--out',
+        out,
+      ],
+      { env: { ...process.env, FFMPEG: join(dir, 'no-ffmpeg') }, encoding: 'utf8' }
+    );
+    assert.equal(result.status, 1);
+    assert.ok(!existsSync(out));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
