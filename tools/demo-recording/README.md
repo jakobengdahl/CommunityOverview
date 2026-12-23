@@ -14,12 +14,12 @@ already has for its e2e specs.
 
 For a scenario `<id>`, under `tools/demo-recording/out/<id>/` (git-ignored):
 
-| File | What |
-|---|---|
-| `<id>.webm` | The recording (VP9), 1600x900, the story stage size |
-| `<id>.mp4` | H.264 copy, only when an ffmpeg with libx264 is available |
-| `<id>.poster.png` | Poster frame, captured at the end of the scenario's `poster` step (else the last step) |
-| `<id>.en.vtt`, `<id>.sv.vtt` | WebVTT captions, generated from the scenario's captions |
+| File                         | What                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `<id>.webm`                  | The recording (VP9), 1600x900, the story stage size                                      |
+| `<id>.mp4`                   | H.264 video, with narration when supplied, only when an ffmpeg with libx264 is available |
+| `<id>.poster.png`            | Poster frame, captured at the end of the scenario's `poster` step (else the last step)   |
+| `<id>.en.vtt`, `<id>.sv.vtt` | WebVTT captions, generated from the scenario's captions                                  |
 
 ## Running
 
@@ -35,7 +35,7 @@ node tools/demo-recording/record.mjs --out /tmp/demos   # elsewhere than out/
 ```
 
 Each scenario gets a fresh backend on a temporary copy of
-`seed/demo-graph.json`, so no recording sees real data or what an earlier
+`seed/demo-graph.json` (or `config/demo/graph.json` for `demoProfile` scenarios), so no recording sees real data or what an earlier
 take created. The backend inherits only process basics (`PATH`, `HOME`,
 locale, virtualenv) from the shell, does not load a `.env`, and has its
 storage, state databases, agents, integrations, functions, auth and LLM
@@ -55,7 +55,45 @@ already taken rather than record whatever another server holds. Server logs go
 to `backend.log` and `web.log` in the run's temporary directory, named in any
 startup error; `DEMO_VERBOSE=1` also prints each step's spare time.
 
-### mp4
+### Narration and MP4
+
+Supply a pre-generated MP3 and its exact script for a single scenario:
+
+```bash
+node tools/demo-recording/record.mjs nature-register \
+  --audio /path/to/narration.mp3 --text tools/demo-recording/examples/nature-register.en.txt \
+  --timings /path/to/sentence-starts.json
+```
+
+`--timings` is optional. It is a JSON object mapping every zero-based sentence
+index to its start in seconds, for example `{"0": 0, "1": 7.2, "2": 12.1}`.
+Values must be strictly increasing and shorter than the MP3; the first must
+be zero. Without it, sentence starts are estimated by distributing the audio
+length in proportion to each sentence's character count. Sentences end at
+`.`, `!`, or `?` followed by whitespace or the end of the file; avoid
+abbreviations and decimal punctuation followed by whitespace. For precise
+alignment use a timing file measured from the actual recording.
+
+Each step in a narrated plan has a strictly increasing `sentenceIndex`,
+starting at 0. Its action begins at that sentence's start, and its slot ends at
+the next step's sentence start (or the audio end). Existing `durationMs` values
+remain the silent plan's target times; narration replaces them for that take.
+The recorder rejects a slot too short for the action. Captions follow the
+aligned slots, and ffmpeg freezes the last frame or trims the video to the
+narration duration. The recording is silent; the supplied narration is its
+MP4 audio track. Narration generation is external to this tool.
+
+`nature-register` is a small example using the fictional `config/demo` nature
+trust graph and schema. Its script is an example only; supply an MP3 spoken
+from that text. Each recording still uses a fresh graph copy.
+
+The reference toolchain is **FFmpeg 7.1.1** with libx264 and AAC, including
+its matching ffprobe. Install that version to reproduce the command; other
+versions are not pinned or checked by the recorder. Set `FFMPEG` and
+`FFPROBE` to binary paths if needed. ffprobe reads the MP3 duration before
+recording. If ffmpeg is unavailable or lacks libx264, the tool clearly skips
+MP4 and narration and records the silent plan; if narration is requested and
+ffprobe cannot read the file, the take fails before recording.
 
 Playwright's bundled ffmpeg cannot encode H.264, so the mp4 needs a system
 ffmpeg built with libx264 (`apt install ffmpeg`, `brew install ffmpeg`). The
@@ -109,22 +147,22 @@ One JSON file per demo in `scenarios/`, named `<id>.json`.
 
 Top level: `id` (kebab-case, matching the file name), `title` in `en` and
 `sv`, optional `viewport` (only 1600x900 is accepted), optional `poster` (a
-step id), optional `moveMs` / `typeDelayMs`, optional `chatReplies` (below),
+step id), optional `moveMs` / `typeDelayMs`, optional `chatReplies` (below), optional `demoProfile` (use the fictional `config/demo` graph and schema),
 and `steps`. The first step must be `open`.
 
 Every step has an `id`, an `action` and a `durationMs`, and may have a
 `caption` and a `waitFor` target that must be visible before the step's slot
 ends.
 
-| Action | Fields | Does |
-|---|---|---|
-| `open` | `path` | Loads an app path and waits for the network to go idle |
-| `click` | `target` | Moves the cursor to the target's centre and clicks |
-| `type` | `target`, `text` | Clicks the target, then types `text` key by key |
-| `press` | `key` | Presses a key, such as `Enter` |
-| `drag` | `from`, `to` | Presses at `from`, moves to `to`, releases |
-| `move` | `target` | Moves the cursor, e.g. off the canvas before a poster frame |
-| `pause` | | Nothing; holds the frame for the slot |
+| Action  | Fields           | Does                                                        |
+| ------- | ---------------- | ----------------------------------------------------------- |
+| `open`  | `path`           | Loads an app path and waits for the network to go idle      |
+| `click` | `target`         | Moves the cursor to the target's centre and clicks          |
+| `type`  | `target`, `text` | Clicks the target, then types `text` key by key             |
+| `press` | `key`            | Presses a key, such as `Enter`                              |
+| `drag`  | `from`, `to`     | Presses at `from`, moves to `to`, releases                  |
+| `move`  | `target`         | Moves the cursor, e.g. off the canvas before a poster frame |
+| `pause` |                  | Nothing; holds the frame for the slot                       |
 
 A target is exactly one of:
 
@@ -205,16 +243,18 @@ demo graph:
 
 ## Layout
 
-| Path | What |
-|---|---|
-| `record.mjs` | CLI |
-| `lib/scenario.mjs` | Scenario validation and the planned timeline |
-| `lib/captions.mjs` | WebVTT generation |
-| `lib/outputs.mjs` | Output paths, and writing a take's files all or nothing |
-| `lib/runner.mjs` | Plays a scenario in Chromium and records it |
-| `lib/cursor.mjs` | The cursor overlay drawn into the page |
-| `lib/servers.mjs` | Starts the backend and web dev server on the demo graph |
-| `vite.demo.config.mjs` | The web app's Vite config, proxying to the demo backend |
-| `scenarios/` | One file per demo |
-| `seed/demo-graph.json` | The synthetic demo graph |
+| Path                    | What                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `record.mjs`            | CLI                                                                                                    |
+| `lib/scenario.mjs`      | Scenario validation and the planned timeline                                                           |
+| `lib/captions.mjs`      | WebVTT generation                                                                                      |
+| `lib/voiceover.mjs`     | Sentence timing, audio duration and ffmpeg arguments                                                   |
+| `examples/`             | Narration text for the sample plan                                                                     |
+| `lib/outputs.mjs`       | Output paths, and writing a take's files all or nothing                                                |
+| `lib/runner.mjs`        | Plays a scenario in Chromium and records it                                                            |
+| `lib/cursor.mjs`        | The cursor overlay drawn into the page                                                                 |
+| `lib/servers.mjs`       | Starts the backend and web dev server on the demo graph                                                |
+| `vite.demo.config.mjs`  | The web app's Vite config, proxying to the demo backend                                                |
+| `scenarios/`            | One file per demo                                                                                      |
+| `seed/demo-graph.json`  | The synthetic demo graph                                                                               |
 | `lib/scenario.test.mjs` | Scenario, caption, output and backend-env tests (`npm run test:demo-recording`; no browser, not in CI) |

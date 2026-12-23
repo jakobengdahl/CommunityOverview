@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, openSync } from 'node:fs';
+import { copyFileSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createConnection } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -74,14 +74,14 @@ const INHERITED_ENV = [
  * so on versions without PYTHON_DOTENV_DISABLED a repo-root .env still cannot
  * point a recording at real state, a real key or a configured integration.
  */
-export function demoBackendEnv(workDir, baseEnv = process.env) {
+export function demoBackendEnv(workDir, baseEnv = process.env, profile = 'default') {
   const inherited = Object.fromEntries(
     INHERITED_ENV.filter((key) => baseEnv[key] !== undefined).map((key) => [key, baseEnv[key]])
   );
   return {
     ...inherited,
     PYTHON_DOTENV_DISABLED: '1',
-    CONFIG_PROFILE: 'default',
+    CONFIG_PROFILE: profile,
     GRAPH_BACKEND: 'file',
     SESSION_BACKEND: 'file',
     ATTACHMENT_BACKEND: 'file',
@@ -90,7 +90,7 @@ export function demoBackendEnv(workDir, baseEnv = process.env) {
     ATTACHMENT_DIR: join(workDir, 'attachments'),
     EMBEDDINGS_FILE: join(workDir, 'embeddings.pkl'),
     GRAPH_POSTGRES_DSN: '',
-    FEDERATION_FILE: '',
+    FEDERATION_FILE: join(workDir, 'config', 'federation.json'),
     GRAPH_FEDERATION_CONFIG: '',
     // Blank explicit config paths fall back to the tenant config dir, so it
     // must be blank too or a .env could still pick federation and schema.
@@ -126,7 +126,13 @@ export function demoBackendEnv(workDir, baseEnv = process.env) {
  * Refuses to run when either port is taken: attaching to a server someone
  * already started would record whatever graph that server holds.
  */
-export async function startServers({ repoRoot, workDir, seedFile, log = console.log }) {
+export async function startServers({
+  repoRoot,
+  workDir,
+  seedFile,
+  profile = 'default',
+  log = console.log,
+}) {
   for (const port of [BACKEND_PORT, WEB_PORT]) {
     if (await portInUse(port)) {
       throw new Error(
@@ -135,7 +141,12 @@ export async function startServers({ repoRoot, workDir, seedFile, log = console.
     }
   }
   mkdirSync(join(workDir, 'graph'), { recursive: true });
+  mkdirSync(join(workDir, 'config'), { recursive: true });
   copyFileSync(seedFile, join(workDir, 'graph', 'graph.json'));
+  writeFileSync(
+    join(workDir, 'config', 'federation.json'),
+    JSON.stringify({ federation: { enabled: false, graphs: [] } })
+  );
 
   // Each server logs to a file in the work directory, named in any error.
   const children = [];
@@ -176,7 +187,7 @@ export async function startServers({ repoRoot, workDir, seedFile, log = console.
         '--port',
         String(BACKEND_PORT),
       ],
-      { cwd: repoRoot, env: demoBackendEnv(workDir) }
+      { cwd: repoRoot, env: demoBackendEnv(workDir, process.env, profile) }
     );
     await waitForUrl(`http://127.0.0.1:${BACKEND_PORT}/health`, 120_000, backend);
 
