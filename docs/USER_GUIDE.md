@@ -113,14 +113,13 @@ own instance. The link opens in a new tab. An installation can hide it
 
 ### 2.1 Creating nodes
 
-Click a node type icon in the left toolbar (headed **Add to graph**) to open the
-creation dialog. Hovering or tabbing to an icon shows its name, such as
-**Create Actor**; in the mobile **Create** panel the name is shown next to the icon. The
-**Add annotation** toolbox at the bottom is different: it adds notes, shapes and
+Click a node type in the left toolbar (headed **Add to graph**) to open the
+creation dialog. The name appears beside its shape; hovering or focusing also shows
+the action, such as **Create Actor**. Annotation tools add notes, shapes and
 drawings to your view only, not nodes to the graph.
 
 ![Toolbar with node type icons](images/toolbar.png)
-*The left toolbar. Each icon represents a node type defined by the active profile. Domain types are listed first; system types (Agent, EventSubscription, Skill, etc.) appear below a divider.*
+*The left toolbar shows the configured node types and their shapes. Use the fold control to hide or show their names.*
 
 Fill in the node fields and click **Save**. The node appears in the canvas immediately.
 
@@ -395,7 +394,7 @@ you open a shared board.
 Locking protects the group box, not what is inside it. Dragging a node into or out of a
 locked group still works, so the group's membership can change even while the box cannot.
 
-The bottom annotation toolbar uses larger icons on desktop and mobile. The icon
+On wide screens the annotation toolbar appears at the bottom and can be hidden with its toggle. On narrower screens use the **Mark up** tab in the left toolbar; mobile devices use the annotation sheet. The same tools are available in each place. The selected tool is marked, and drawing colour and thickness can be chosen before drawing. The icon
 picker starts with Check and shows names on hover; icon tiles and voting-dot
 colour swatches have accessible names without visible captions. Label creation
 is no longer offered in the toolbar or canvas menu.

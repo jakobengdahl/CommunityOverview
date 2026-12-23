@@ -409,7 +409,11 @@
   "toolbar": {
     "heading": "Lägg till i grafen",
     "group": "Grupp",
-    "webhook": "Webhook"
+    "webhook": "Webhook",
+    "nodes": "Noder",
+    "markup": "Markera",
+    "fold": "Visa endast former",
+    "expand": "Visa typnamn"
   },
   "empty_canvas": {
     "find_create": "Hitta eller skapa…",

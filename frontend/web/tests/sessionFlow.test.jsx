@@ -965,6 +965,8 @@ describe('Server-backed session lifecycle', () => {
     act(() => useGraphStore.getState().updateVisualization([NODE_A], []));
     act(() => useGraphStore.getState().publishMembership('nodes_added', ['node-a']));
     await waitFor(() => expect(client).toBeTruthy());
+    // Let the echo of this client's own nodes_added land first, so the remote op is newer.
+    await waitFor(() => expect(client.appliedSeq).toBeGreaterThan(0));
     client.setBaseline({ node_refs: ['node-a'] });
     const release = client.holdLocalEdit();
     const source = FakeEventSource.instances
@@ -974,7 +976,7 @@ describe('Server-backed session lifecycle', () => {
       source.onmessage({
         data: JSON.stringify({
           type: 'op',
-          seq: 100,
+          seq: client.appliedSeq + 1,
           client_id: 'other',
           op: { op: 'nodes_removed', node_ids: ['node-a'] },
         }),

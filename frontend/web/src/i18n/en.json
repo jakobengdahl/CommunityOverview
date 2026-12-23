@@ -409,7 +409,11 @@
   "toolbar": {
     "heading": "Add to graph",
     "group": "Group",
-    "webhook": "Webhook"
+    "webhook": "Webhook",
+    "nodes": "Nodes",
+    "markup": "Mark up",
+    "fold": "Show shapes only",
+    "expand": "Show type names"
   },
   "empty_canvas": {
     "find_create": "Find or create…",
