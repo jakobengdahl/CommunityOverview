@@ -248,6 +248,7 @@ function App() {
   const dialogOpenRef = useRef(false);
   const lastEscapeRef = useRef(0);
   const [appearanceDialog, setAppearanceDialog] = useState(null);
+  const [appearancePreview, setAppearancePreview] = useState(null);
   const [appearanceError, setAppearanceError] = useState(null);
   const appearancePendingRef = useRef(null);
   const appRef = useRef(null);
@@ -348,6 +349,7 @@ function App() {
       sessionGenerationRef.current += 1;
       appearancePendingRef.current = null;
       setAppearanceDialog(null);
+      setAppearancePreview(null);
       setAppearanceError(null);
       remoteOpsChainRef.current = Promise.resolve();
     }
@@ -1854,6 +1856,9 @@ function App() {
   // Callback: Selection changed in GraphCanvas
   const handleSelectionChange = useCallback(
     (selectedNodes) => {
+      setAppearanceDialog((current) =>
+        current && !selectedNodes.some((node) => node.id === current.node.id) ? null : current
+      );
       templateSelectionRef.current = selectedNodes;
       // Store full node data for the selected nodes
       const selectedWithData = selectedNodes
@@ -1899,6 +1904,7 @@ function App() {
   const handleNodeDoubleClick = useCallback(
     async (nodeId, nodeData) => {
       // Show node details
+      setAppearanceDialog(null);
       setDetailNode({ id: nodeId, data: nodeData });
     },
     [setDetailNode]
@@ -1922,6 +1928,7 @@ function App() {
   // Callback: open the node detail dialog directly on its change-history tab
   const handleViewNodeHistory = useCallback(
     (nodeId, nodeData) => {
+      setAppearanceDialog(null);
       setDetailNode({ id: nodeId, data: nodeData || {}, view: 'history' });
     },
     [setDetailNode]
@@ -2916,20 +2923,26 @@ function App() {
     [addNodesToVisualization, updateVisualization, showNotification, createAtDropPosition]
   );
 
-  const openAppearance = useCallback((id) => {
-    const state = useGraphStore.getState();
-    const node = state.nodes.find((item) => item.id === id);
-    if (!node) return;
-    const keys = [`node:${id}`, `type:${node.nodeType || node.type}`];
-    setAppearanceError(null);
-    // The dialog's original appearance is fixed at open, so its revisions are
-    // too: Apply refuses once the store moves past them (NODE_SHAPES.md §
-    // Editor flow), and only this dialog's own settled write advances them.
-    setAppearanceDialog({
-      node,
-      revisions: Object.fromEntries(keys.map((key) => [key, state.shapeRevisions[key] || 0])),
-    });
-  }, []);
+  const openAppearance = useCallback(
+    (id) => {
+      const state = useGraphStore.getState();
+      const node = state.nodes.find((item) => item.id === id);
+      if (!node) return;
+      const keys = [`node:${id}`, `type:${node.nodeType || node.type}`];
+      closeDetailNode();
+      setAppearancePreview(null);
+      setAppearanceError(null);
+      // The dialog's original appearance is fixed at open, so its revisions are
+      // too: Apply refuses once the store moves past them (NODE_SHAPES.md §
+      // Editor flow), and only this dialog's own settled write advances them.
+      setAppearanceDialog({
+        instance: crypto.randomUUID(),
+        node,
+        revisions: Object.fromEntries(keys.map((key) => [key, state.shapeRevisions[key] || 0])),
+      });
+    },
+    [closeDetailNode]
+  );
 
   // Library writes for the appearance editor: each commits on its own and the
   // session's library cache is refreshed to the committed revision.
@@ -2970,7 +2983,7 @@ function App() {
         setAppearanceError({ dialog: appearanceDialog, code: 'changed' });
         return;
       }
-      if (!client || client.sessionId !== sessionId) {
+      if (!client || client.sessionId !== sessionId || sessionIdRef.current !== sessionId) {
         setAppearanceError({ dialog: appearanceDialog, code: 'pending' });
         return;
       }
@@ -4532,7 +4545,13 @@ function App() {
           nodePreviewEnabled={nodePreviewEnabled}
           schema={schema}
           savedShapes={savedShapes}
-          shapeOverrides={shapeOverrides}
+          shapeOverrides={
+            appearanceDialog &&
+            appearancePreview?.dialog === appearanceDialog &&
+            appearancePreview.selection
+              ? { ...shapeOverrides, [appearanceDialog.node.id]: appearancePreview.selection }
+              : shapeOverrides
+          }
           typeShapes={typeShapes}
           onContextMenuAction={handleContextMenuAction}
           onSaveSelectionAsTemplate={openTemplateDialog}
@@ -4950,6 +4969,7 @@ function App() {
 
       {appearanceDialog && (
         <NodeAppearanceDialog
+          key={appearanceDialog.instance}
           node={appearanceDialog.node}
           schema={schema}
           color={getNodeColor(appearanceDialog.node.nodeType || appearanceDialog.node.type)}
@@ -4964,6 +4984,16 @@ function App() {
             const pending = appearancePendingRef.current;
             if (pending?.dialog === appearanceDialog) pending.edited = true;
           }}
+          onPreview={(selection) =>
+            setAppearancePreview((current) => {
+              if (
+                current?.dialog === appearanceDialog &&
+                JSON.stringify(current.selection) === JSON.stringify(selection)
+              )
+                return current;
+              return { dialog: appearanceDialog, selection };
+            })
+          }
           onApply={applyAppearance}
           onClose={() => setAppearanceDialog(null)}
         />

@@ -286,6 +286,33 @@ describe('App handler wiring', () => {
     expect(captured.emptyCanvas.canvasEmpty).toBe(true);
   });
 
+  it('previews and resets the selected node, and discards drafts on selection and session switches', async () => {
+    const send = vi.spyOn(SessionSyncClient.prototype, 'sendOps').mockImplementation(() => {});
+    await renderApp();
+    act(() => canvas().onSaveView({ nodes: [] }));
+    act(() => canvas().onAppearance('a'));
+    fireEvent.change(screen.getByLabelText(en.node_appearance.scale), { target: { value: '2' } });
+    expect(canvas().shapeOverrides.a.inline.scale).toBe(2);
+    expect(store().shapeOverrides.a).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: en.node_appearance.reset }));
+    expect(canvas().shapeOverrides.a).toEqual({ builtin: true });
+    fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
+    expect(send.mock.calls[0][0][0]).toEqual(
+      expect.objectContaining({ node_id: 'a', selection: { builtin: true } })
+    );
+    act(() => canvas().onSelectionChange([{ id: 'b', type: 'custom', data: NODE_B }]));
+    expect(screen.queryByRole('complementary', { name: en.node_appearance.title })).toBeNull();
+    expect(canvas().shapeOverrides.b).toBeUndefined();
+    act(() => canvas().onAppearance('b'));
+    fireEvent.change(screen.getByLabelText(en.node_appearance.scale), { target: { value: '3' } });
+    expect(canvas().shapeOverrides.b.inline.scale).toBe(3);
+    act(() => captured.desktop.onSelectSession('8244-1742-3391-0058'));
+    await act(async () => canvas().onSaveView({ nodes: [], edges: [] }));
+    expect(screen.queryByRole('complementary', { name: en.node_appearance.title })).toBeNull();
+    expect(canvas().shapeOverrides.b).toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it.each(
     ['node', 'type'].flatMap((scope) => [
       [scope, 'none'],
@@ -301,7 +328,7 @@ describe('App handler wiring', () => {
       act(() => canvas().onSaveView({ nodes: [] }));
       act(() => canvas().onAppearance('a'));
       expect(screen.getByTestId('graph-canvas-stub').parentElement.hasAttribute('inert')).toBe(
-        true
+        false
       );
       if (scope === 'type') {
         fireEvent.click(screen.getByRole('tab', { name: en.node_appearance.apply }));
@@ -320,7 +347,11 @@ describe('App handler wiring', () => {
         }),
       ]);
       fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-      expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+      expect(
+        screen
+          .getByRole('complementary', { name: en.node_appearance.title })
+          .querySelector('[role="alert"]')
+      ).toBeTruthy();
       expect(send).toHaveBeenCalledTimes(1);
       if (edited) {
         fireEvent.click(screen.getByRole('tab', { name: en.node_appearance.shape }));
@@ -342,7 +373,11 @@ describe('App handler wiring', () => {
       await act(async () => captured.syncHandlersRef.current.onRemoteOps([acknowledged], meta));
       const revision = after === 'reconnect' ? 0 : 1;
       await waitFor(() =>
-        expect(screen.queryByRole('dialog')?.querySelector('[role="alert"]') ?? null).toBeNull()
+        expect(
+          screen
+            .queryByRole('complementary', { name: en.node_appearance.title })
+            ?.querySelector('[role="alert"]') ?? null
+        ).toBeNull()
       );
       expect(store().shapeRevisions[scope === 'node' ? 'node:a' : 'type:Actor'] || 0).toBe(
         revision
@@ -352,11 +387,19 @@ describe('App handler wiring', () => {
         if (after === 'reconnect') {
           // The dialog builds on its own write, so it waits for the reload.
           fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-          expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+          expect(
+            screen
+              .getByRole('complementary', { name: en.node_appearance.title })
+              .querySelector('[role="alert"]')
+          ).toBeTruthy();
           act(() => useGraphStore.setState({ shapeRevisions: acknowledged.revisions }));
         }
         fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-        expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeNull();
+        expect(
+          screen
+            .getByRole('complementary', { name: en.node_appearance.title })
+            .querySelector('[role="alert"]')
+        ).toBeNull();
         expect(send).toHaveBeenCalledTimes(2);
         expect(send.mock.calls[1][0][0]).toEqual(
           expect.objectContaining({
@@ -365,7 +408,7 @@ describe('App handler wiring', () => {
           })
         );
       } else {
-        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.queryByRole('complementary', { name: en.node_appearance.title })).toBeNull();
       }
     }
   );
@@ -385,7 +428,9 @@ describe('App handler wiring', () => {
         roster: [],
       });
       if (reopened) {
-        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        fireEvent.keyDown(screen.getByRole('complementary', { name: en.node_appearance.title }), {
+          key: 'Escape',
+        });
         act(() => canvas().onAppearance('b'));
       }
       await act(async () =>
@@ -394,19 +439,33 @@ describe('App handler wiring', () => {
         })
       );
       if (reopened) {
-        expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeNull();
+        expect(
+          screen
+            .getByRole('complementary', { name: en.node_appearance.title })
+            .querySelector('[role="alert"]')
+        ).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
         expect(send).toHaveBeenCalledTimes(2);
         expect(send.mock.calls[1][0][0].node_id).toBe('b');
       } else {
-        expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+        expect(
+          screen
+            .getByRole('complementary', { name: en.node_appearance.title })
+            .querySelector('[role="alert"]')
+        ).toBeTruthy();
         // A reload (or a collaborator's write) moving the revision past the
         // open dialog keeps Apply refused; reopening builds on the new state.
         act(() => useGraphStore.setState({ shapeRevisions: { 'node:a': 1 } }));
         fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-        expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+        expect(
+          screen
+            .getByRole('complementary', { name: en.node_appearance.title })
+            .querySelector('[role="alert"]')
+        ).toBeTruthy();
         expect(send).toHaveBeenCalledTimes(1);
-        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        fireEvent.keyDown(screen.getByRole('complementary', { name: en.node_appearance.title }), {
+          key: 'Escape',
+        });
         act(() => canvas().onAppearance('a'));
         fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
         expect(send).toHaveBeenCalledTimes(2);
@@ -450,10 +509,16 @@ describe('App handler wiring', () => {
     const nodes = store().nodes;
     act(() => useGraphStore.setState({ nodes: nodes.filter((node) => node.id !== 'a') }));
     fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-    expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+    expect(
+      screen
+        .getByRole('complementary', { name: en.node_appearance.title })
+        .querySelector('[role="alert"]')
+    ).toBeTruthy();
     expect(send).not.toHaveBeenCalled();
     act(() => useGraphStore.setState({ nodes }));
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('complementary', { name: en.node_appearance.title }), {
+      key: 'Escape',
+    });
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(nodeIds()).toEqual(['a', 'b']);
     expect(screen.getByTestId('graph-canvas-stub').parentElement.hasAttribute('inert')).toBe(false);

@@ -517,6 +517,25 @@ describe('NodeAppearanceDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'node_appearance.apply' }));
     expect(apply).toHaveBeenLastCalledWith('node', { builtin: true });
   });
+  it('resets an override to the configured shape and previews the reset', () => {
+    const preview = vi.fn();
+    const apply = vi.fn();
+    render(
+      <NodeAppearanceDialog
+        {...props}
+        schema={CONFIG_SCHEMA}
+        shapeOverrides={{ a: { builtin: true } }}
+        onPreview={preview}
+        onApply={apply}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('node_appearance.scale'), { target: { value: '2' } });
+    expect(preview).toHaveBeenLastCalledWith({ inline: expect.objectContaining({ scale: 2 }) });
+    fireEvent.click(screen.getByRole('button', { name: 'node_appearance.reset' }));
+    expect(preview).toHaveBeenLastCalledWith({ inline: EXAMPLE_SHAPE });
+    fireEvent.click(screen.getByRole('button', { name: 'node_appearance.apply' }));
+    expect(apply).toHaveBeenLastCalledWith('node', { ref: 'config:example' });
+  });
   it('shows retained overrides on every tab when applying to a type', () => {
     render(<NodeAppearanceDialog {...props} />);
     fireEvent.click(screen.getByRole('tab', { name: 'node_appearance.apply' }));
@@ -536,7 +555,7 @@ describe('NodeAppearanceDialog', () => {
       target: { value: 'triangle-up' },
     });
     expect(props.onApply).not.toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('complementary'), { key: 'Escape' });
     expect(props.onClose).toHaveBeenCalled();
     view.unmount();
     expect(document.activeElement).toBe(opener);
@@ -630,13 +649,11 @@ describe('NodeAppearanceDialog', () => {
       },
     });
   });
-  it('supports keyboard tabs and traps focus inside the modal', () => {
-    const canvas = document.createElement('div');
+  it('supports keyboard tabs while leaving the canvas interactive', () => {
+    const canvas = document.createElement('button');
     document.body.append(canvas);
-    const shortcut = vi.fn();
-    document.addEventListener('keydown', shortcut, true);
     const view = render(<NodeAppearanceDialog {...props} />);
-    expect(canvas.hasAttribute('inert')).toBe(true);
+    expect(canvas.hasAttribute('inert')).toBe(false);
     const first = screen.getByRole('tab', { name: 'node_appearance.shape' });
     first.focus();
     fireEvent.keyDown(first, { key: 'End' });
@@ -645,16 +662,9 @@ describe('NodeAppearanceDialog', () => {
     ).toBe('true');
     fireEvent.keyDown(document.activeElement, { key: 'Home' });
     expect(document.activeElement).toBe(first);
-    const last = screen.getByRole('button', { name: 'node_appearance.apply' });
-    last.focus();
-    fireEvent.keyDown(last, { key: 'Tab' });
-    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
-    expect(document.activeElement).not.toBe(last);
-    fireEvent.keyDown(last, { key: 'Delete' });
-    expect(shortcut).not.toHaveBeenCalled();
+    canvas.focus();
+    expect(document.activeElement).toBe(canvas);
     view.unmount();
-    expect(canvas.hasAttribute('inert')).toBe(false);
-    document.removeEventListener('keydown', shortcut, true);
     canvas.remove();
   });
   it('applies an explicitly selected configuration reference to the node', () => {

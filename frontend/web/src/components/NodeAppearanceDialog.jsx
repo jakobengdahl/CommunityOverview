@@ -7,6 +7,7 @@ import {
 import { useI18n } from '../i18n';
 import './MetamodelExplorerDialog.css';
 import './NodeAppearanceDialog.css';
+import SidePanel from './SidePanel';
 
 const BASES = ['rectangle', 'rectangle-flat', 'triangle-up', 'triangle-down'];
 const RECT = ['top', 'middle', 'bottom'].flatMap((v) =>
@@ -191,13 +192,12 @@ export default function NodeAppearanceDialog({
   library,
   onApply,
   onDraftChange,
+  onPreview,
   onClose,
   error,
 }) {
   const { t } = useI18n();
   const ref = useRef(null);
-  const opener = useRef(null);
-  const overlay = useRef(null);
   const type = node.nodeType || node.type;
   const entity = { ...node, type };
   const [written, setWritten] = useState({});
@@ -293,28 +293,12 @@ export default function NodeAppearanceDialog({
     (n) =>
       n.id !== node.id && (n.nodeType || n.type) === type && Object.hasOwn(shapeOverrides, n.id)
   );
+  const previewSelection = JSON.stringify(
+    draft.valid ? (draft.definition ? { inline: draft.definition } : { builtin: true }) : null
+  );
   useEffect(() => {
-    opener.current = document.activeElement;
-    const inerted = [];
-    for (let element = overlay.current; element?.parentElement; element = element.parentElement) {
-      for (const sibling of element.parentElement.children) {
-        if (sibling !== element && !sibling.hasAttribute('inert')) {
-          sibling.setAttribute('inert', '');
-          inerted.push(sibling);
-        }
-      }
-    }
-    ref.current?.focus();
-    const keepFocus = (event) => {
-      if (ref.current && !ref.current.contains(event.target)) ref.current.focus();
-    };
-    document.addEventListener('focusin', keepFocus);
-    return () => {
-      document.removeEventListener('focusin', keepFocus);
-      inerted.forEach((element) => element.removeAttribute('inert'));
-      opener.current?.focus();
-    };
-  }, []);
+    onPreview?.(JSON.parse(previewSelection));
+  }, [onPreview, previewSelection]);
   function announce(message) {
     setStatus((previous) => ({
       message: t(`node_appearance.${message}`),
@@ -449,32 +433,6 @@ export default function NodeAppearanceDialog({
     // original selection, which may be another live entry.
     if (!savedEntry) setEdits(({ ref: _ref, ...rest }) => ({ ...rest, builtin: true }));
   }
-  function handleKey(e) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    }
-    if (e.key === 'Tab') {
-      const items = [
-        ...ref.current.querySelectorAll(
-          'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), select:not(:disabled), [tabindex="0"]'
-        ),
-      ];
-      const first = items[0],
-        last = items[items.length - 1];
-      if (
-        e.shiftKey &&
-        (document.activeElement === first || document.activeElement === ref.current)
-      ) {
-        e.preventDefault();
-        last?.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first?.focus();
-      }
-    }
-  }
   function tabKey(e) {
     let next = tab;
     if (e.key === 'ArrowRight') next = (tab + 1) % tabs.length;
@@ -486,29 +444,19 @@ export default function NodeAppearanceDialog({
     setTab(next);
     ref.current.querySelectorAll('[role="tab"]')[next]?.focus();
   }
-  useEffect(() => {
-    const isolateKeys = (event) => {
-      event.stopPropagation();
-      if (!ref.current?.contains(event.target)) {
-        event.preventDefault();
-        return;
-      }
-      handleKey(event);
-      if (event.target.closest('[role="tablist"]')) tabKey(event);
-    };
-    window.addEventListener('keydown', isolateKeys, true);
-    return () => window.removeEventListener('keydown', isolateKeys, true);
-  });
   return (
-    <div className="mme-overlay appearance-overlay" ref={overlay} onChange={onDraftChange}>
-      <div
-        className="mme-dialog appearance-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="appearance-title"
-        tabIndex={-1}
-        ref={ref}
-      >
+    <SidePanel
+      className="appearance-dialog"
+      labelledBy="appearance-title"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          onClose();
+        }
+        if (event.target.closest('[role="tablist"]')) tabKey(event);
+      }}
+    >
+      <div ref={ref} onChange={onDraftChange}>
         <header className="mme-header">
           <div>
             <h2 id="appearance-title" className="mme-title">
@@ -855,6 +803,16 @@ export default function NodeAppearanceDialog({
               {t(error === 'failed' ? 'sessions.change_not_saved' : `node_appearance.${error}`)}
             </p>
           )}
+          <button
+            onClick={() => {
+              const configured = schema?.node_types?.[type]?.shape;
+              setEdits(configured ? { ref: `config:${configured}` } : { builtin: true });
+              setBase(null);
+              onDraftChange?.();
+            }}
+          >
+            {t('node_appearance.reset')}
+          </button>
           <button onClick={onClose}>{t('node_appearance.cancel')}</button>
           {/* A bare reference would apply the changed entry the preview does not show. */}
           <button
@@ -865,6 +823,6 @@ export default function NodeAppearanceDialog({
           </button>
         </div>
       </div>
-    </div>
+    </SidePanel>
   );
 }
