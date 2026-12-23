@@ -19,7 +19,12 @@ vi.mock('../src/store/graphStore', () => ({
     getRelationshipTypesForNodes: (sourceType, targetType) =>
       sourceType === 'Person' && targetType === 'Person'
         ? [
-            { type: 'USES', description: 'Uses something', source_types: ['Person'], target_types: ['Person'] },
+            {
+              type: 'USES',
+              description: 'Uses something',
+              source_types: ['Person'],
+              target_types: ['Person'],
+            },
             { type: 'CUSTOM_RELATION', description: 'Custom relation (details)' },
           ]
         : [],
@@ -63,9 +68,12 @@ let currentLanguage = 'en';
 
 vi.mock('../src/i18n', () => ({
   useI18n: () => ({
-    t: (key, params, fallback) => key.startsWith('relationship_type_labels.')
-      ? ({ en, sv }[currentLanguage].relationship_type_labels[key.split('.')[1]] ?? fallback ?? key)
-      : translations[currentLanguage][key] ?? fallback ?? key,
+    t: (key, params, fallback) =>
+      key.startsWith('relationship_type_labels.')
+        ? ({ en, sv }[currentLanguage].relationship_type_labels[key.split('.')[1]] ??
+          fallback ??
+          key)
+        : (translations[currentLanguage][key] ?? fallback ?? key),
     language: currentLanguage,
   }),
 }));
