@@ -487,9 +487,7 @@ function StagedReviewDialog({
                 )}
               </th>
               {['base', 'staged', 'main'].map((version) => (
-                <td key={version}>
-                  {formatValue(diff?.[version])}
-                </td>
+                <td key={version}>{formatValue(diff?.[version])}</td>
               ))}
             </tr>
           ))}

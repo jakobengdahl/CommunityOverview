@@ -5,9 +5,13 @@ vi.mock('../i18n', () => ({
   // The summary line is composed from parts; show them so a test can read it.
   useI18n: () => ({
     t: (key, params) =>
-      key === 'staged.summary.line' ? `${params.changes}; ${params.decisions}` :
-        key === 'staged.staged_by' ? `${key}: ${params.by} ${params.at}` :
-          key === 'staged.merge_incomplete' ? `${key}: ${params.names}` : key,
+      key === 'staged.summary.line'
+        ? `${params.changes}; ${params.decisions}`
+        : key === 'staged.staged_by'
+          ? `${key}: ${params.by} ${params.at}`
+          : key === 'staged.merge_incomplete'
+            ? `${key}: ${params.names}`
+            : key,
     language: 'en',
   }),
 }));
@@ -193,10 +197,16 @@ describe('StagedReviewDialog', () => {
     expect(row.querySelector('.staged-review-fields')).not.toBeNull();
     expect(row.textContent).toContain('staged.staged_by: Alice 2026-12-22T12:00:00Z');
     const endpointRows = screen.getByTestId('staged-item-edge:e1').querySelectorAll('tbody tr');
-    expect([...endpointRows[0].querySelectorAll('td')].map((cell) => cell.textContent))
-      .toEqual(['g1', 'n2', 'g2']);
-    expect([...endpointRows[1].querySelectorAll('td')].map((cell) => cell.textContent))
-      .toEqual(['', 'missing', '']);
+    expect([...endpointRows[0].querySelectorAll('td')].map((cell) => cell.textContent)).toEqual([
+      'g1',
+      'n2',
+      'g2',
+    ]);
+    expect([...endpointRows[1].querySelectorAll('td')].map((cell) => cell.textContent)).toEqual([
+      '',
+      'missing',
+      '',
+    ]);
   });
 
   it('identifies loaded and unloaded connections in a deletion warning', () => {
@@ -208,8 +218,9 @@ describe('StagedReviewDialog', () => {
     };
     renderDialog({ items: [removal], graphEntity: (kind, id) => graph[`${kind}:${id}`] || null });
     fireEvent.click(screen.getByText('staged.show_technical'));
-    expect(screen.getByTestId('staged-item-node:n1').textContent)
-      .toContain('staged.unstaged_edges A → B, unloaded');
+    expect(screen.getByTestId('staged-item-node:n1').textContent).toContain(
+      'staged.unstaged_edges A → B, unloaded'
+    );
   });
 
   it.each(['merge', 'discard'])('selects a run through the existing %s path', async (action) => {
@@ -569,7 +580,12 @@ describe('StagedReviewDialog', () => {
       Object.assign(new Error('incomplete'), {
         status: 422,
         code: 'merge_incomplete',
-        data: { missing: [{ kind: 'edge', entity_id: 'e1' }, { kind: 'node', entity_id: 'absent-id' }] },
+        data: {
+          missing: [
+            { kind: 'edge', entity_id: 'e1' },
+            { kind: 'node', entity_id: 'absent-id' },
+          ],
+        },
       })
     );
     renderDialog();
