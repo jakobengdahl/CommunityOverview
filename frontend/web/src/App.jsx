@@ -46,10 +46,16 @@ import StagedReviewDialog from './components/StagedReviewDialog';
 import StagedPendingNotice from './components/StagedPendingNotice';
 import { useToolResultCommands } from './hooks/useToolResultCommands';
 import { useViewportSummon } from './hooks/useViewportSummon';
+import { useSessionFrames } from './hooks/useSessionFrames';
+import { usePresentationFrames } from './hooks/usePresentationFrames';
+import { isFrameOp } from './utils/sessionFrames';
 import SummonNotice from './components/SummonNotice';
 import { useViewportMode } from './hooks/useViewportMode';
 import { useFullscreenCanvas } from './hooks/useFullscreenCanvas';
 import FullscreenExitButton from './components/FullscreenExitButton';
+import PresentationFrameControls from './components/PresentationFrameControls';
+import FramesPanel from './components/FramesPanel';
+import FrameDrawOverlay from './components/FrameDrawOverlay';
 import { decideClearAction } from './utils/clearBoard';
 import { nodeShareUrl, sessionShareUrl } from './utils/sessionShareUrl';
 import { openUrlFocusNode } from './utils/urlFocusNode';
@@ -1462,6 +1468,13 @@ function App() {
     }
   }, [federationDepth, maxFederationDepth, setFederationDepth]);
 
+  // The frames panel takes Escape itself (ends drawing, then closes), so it
+  // holds off the double-Escape clear like a dialog.
+  const [framesPanelOpen, setFramesPanelOpen] = useState(false);
+  // Desktop-only and out of the way while presenting; hidden, it must neither
+  // take Escape nor leave the draw overlay over the canvas.
+  const framesPanelShown = framesPanelOpen && !isMobile && !fullscreenCanvasActive;
+
   // Track whether any dialog is currently open (used by the double-Escape handler).
   // useLayoutEffect runs synchronously after commit so the ref is up to date before
   // the next paint — closing the window where a rapid double-Escape right after a
@@ -1493,6 +1506,7 @@ function App() {
       stagedReviewOpen ||
       switchToStagedConfirm ||
       clearConfirm ||
+      framesPanelShown ||
       (akcShortName && akcConfig && !akcIntroShown)
     );
   }, [
@@ -1519,6 +1533,7 @@ function App() {
     stagedReviewOpen,
     switchToStagedConfirm,
     clearConfirm,
+    framesPanelShown,
     akcShortName,
     akcConfig,
     akcIntroShown,
@@ -1787,6 +1802,7 @@ function App() {
     returnFromSummon,
     dismissSummonNotice,
     summonEveryone,
+    requestViewport,
   } = useViewportSummon({
     sessionId,
     latestViewport,
@@ -1794,6 +1810,38 @@ function App() {
     showNotification,
     t,
   });
+
+  // Session frames: drawn and ordered in the frames panel, saved with the
+  // session, stepped through in presentation mode.
+  const sendFrameOps = useCallback(
+    (ops) => {
+      const current = syncRef.current;
+      const client = current?.sessionId === sessionId ? current : ensureSyncConnected(sessionId);
+      client?.sendOps(ops);
+    },
+    [syncRef, ensureSyncConnected, sessionId]
+  );
+  const { frames, adoptFrames, applyRemoteFrameOp, addFrame, renameFrame, moveFrame, deleteFrame } =
+    useSessionFrames({ sessionId, send: sendFrameOps });
+  const framePresentation = usePresentationFrames({
+    active: fullscreenCanvasActive,
+    frames,
+    sessionId,
+    requestViewport,
+    showNotification,
+    t,
+  });
+  // While drawing: the camera the overlay draws against. The user cannot move
+  // the canvas under it, but Show and summons can, so it follows every move.
+  const [frameDrawing, setFrameDrawing] = useState(null);
+  const toggleFrameDrawing = useCallback(
+    (on) => setFrameDrawing(on ? { viewport: latestViewport.current } : null),
+    []
+  );
+  const closeFramesPanel = useCallback(() => {
+    setFrameDrawing(null);
+    setFramesPanelOpen(false);
+  }, []);
 
   // ?node=<id> opens that card: a shared card link (with ?session=, or alone
   // in a fresh session) or an arrival from a teleport, where ?from_graph names
@@ -3049,6 +3097,7 @@ function App() {
     syncRef,
     resetSessionScopedState: resetSessionScopedUi,
     onSessionPayload: adoptSessionPayload,
+    adoptFrames,
   });
   // Expose the latest applyServerSession to resyncFromServer (defined earlier).
   applyServerSessionRef.current = applyServerSession;
@@ -3321,7 +3370,9 @@ function App() {
               }
               let deferredRelease = false;
               try {
-                if (!handleStagedSessionOp(op)) {
+                if (isFrameOp(op)) {
+                  applyRemoteFrameOp(op);
+                } else if (!handleStagedSessionOp(op)) {
                   deferredRelease = op.op === 'nodes_added' || op.op === 'nodes_replaced';
                   await applyRemoteOp(
                     meta.ownAppearance ? meta.currentAppearance : op,
@@ -3501,6 +3552,7 @@ function App() {
     resyncFromServer,
     requestSessionSnapshot,
     applyRemoteOp,
+    applyRemoteFrameOp,
     applyAnnotationUpsertToCanvas,
     clearVisualization,
     resetSessionScopedUi,
@@ -4456,6 +4508,7 @@ function App() {
           onExpand={handleExpand}
           onEdit={handleEdit}
           readOnly={fullscreenCanvasActive}
+          presentationBounds={framePresentation.frame?.area ?? null}
           onAppearance={openAppearance}
           onDelete={handleDelete}
           onHide={handleHide}
@@ -4769,9 +4822,21 @@ function App() {
           sessionKey={sessionId}
           onViewportChange={(vp) => {
             latestViewport.current = vp;
+            setFrameDrawing((drawing) => (drawing ? { viewport: vp } : drawing));
           }}
           viewportRequest={viewportRequest}
         />
+        {framesPanelShown && frameDrawing && (
+          <FrameDrawOverlay
+            frames={frames}
+            viewport={frameDrawing.viewport}
+            label={t('frames.draw_hint')}
+            onDraw={(area) => {
+              addFrame(area, t('frames.default_name', { number: frames.length + 1 }));
+              setFrameDrawing(null);
+            }}
+          />
+        )}
         {fullscreenCanvasActive && presentationTitle && (
           <h1 className="presentation-title">{presentationTitle}</h1>
         )}
@@ -4795,6 +4860,7 @@ function App() {
           currentClientId={api.getClientId()}
           onClear={() => requestClear('button')}
           onSummonEveryone={summonEveryone}
+          onOpenFrames={() => setFramesPanelOpen((open) => !open)}
           drawerOpen={drawerOpen}
           onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
           onCloseDrawer={() => setDrawerOpen(false)}
@@ -4805,7 +4871,23 @@ function App() {
         />
       )}
       {fullscreenCanvasActive && (
-        <FullscreenExitButton onExit={exitFullscreenCanvas} label={t('presentation.exit')} />
+        <FullscreenExitButton onExit={exitFullscreenCanvas} label={t('presentation.exit')}>
+          {framePresentation.count > 0 && (
+            <PresentationFrameControls presentation={framePresentation} />
+          )}
+        </FullscreenExitButton>
+      )}
+      {framesPanelShown && (
+        <FramesPanel
+          frames={frames}
+          drawing={Boolean(frameDrawing)}
+          onToggleDrawing={toggleFrameDrawing}
+          onRename={renameFrame}
+          onMove={moveFrame}
+          onDelete={deleteFrame}
+          onShow={(frame) => requestViewport({ bounds: frame.area })}
+          onClose={closeFramesPanel}
+        />
       )}
       <ActivityDrawer
         open={activityOpen}

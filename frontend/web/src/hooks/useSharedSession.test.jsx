@@ -24,6 +24,7 @@ function makeDeps(overrides = {}) {
     ensureSyncConnected: vi.fn(() => ({ setBaseline: vi.fn(), sessionId: null })),
     syncRef: { current: null },
     resetSessionScopedState: vi.fn(),
+    adoptFrames: vi.fn(),
     ...overrides,
   };
 }
@@ -152,6 +153,7 @@ describe('useSharedSession.applyServerSession', () => {
 
     act(() => {
       result.current.applyServerSession({
+        id: 's1',
         state: { annotations: [] },
         resolved: { nodes: [NODE_A], edges: [] },
       });
@@ -161,6 +163,7 @@ describe('useSharedSession.applyServerSession', () => {
     expect(deps.setDimmedEdgeIds).not.toHaveBeenCalled();
     // Saved before edge intensity existed: today's look, not a new session's.
     expect(deps.setEdgeIntensity).toHaveBeenCalledWith(1);
+    expect(deps.adoptFrames).toHaveBeenCalledWith('s1', undefined);
   });
 
   // Regression (SMALL_FIXES 2026-07-10): a truthy non-array resolved.edges must

@@ -23,6 +23,7 @@ function DesktopShell({
   currentClientId,
   onClear,
   onSummonEveryone,
+  onOpenFrames,
   drawerOpen,
   onToggleDrawer,
   onCloseDrawer,
@@ -78,6 +79,7 @@ function DesktopShell({
         onToggleDrawer={onToggleDrawer}
         onSummonEveryone={onSummonEveryone}
         onEnterPresentation={onEnterFullscreen}
+        onOpenFrames={onOpenFrames}
         onCopyLink={onCopySessionLink && ((id) => onCopySessionLink(id, { notify: false }))}
         onRename={onRenameSession}
       >

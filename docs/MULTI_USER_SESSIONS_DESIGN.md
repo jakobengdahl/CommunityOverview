@@ -182,6 +182,7 @@ Op catalogue (v1):
 | `session_described` | description | LWW; server-emitted only (MCP `describe_visualization_session`), refused on `POST /ops` |
 | `selection_claimed` / `selection_released` | element_ids | claim map with TTL, see 3.5 |
 | `layout_applied` | positions map | LWW batch (single op so it wins/loses atomically) |
+| `frame_upserted` / `frame_deleted` | frame `{id, name, order, area: {x, y, width, height}}` / frame_id | LWW per frame id; at most 100 frames; delete of an unknown id is a no-op. Stored as `state.frames`; a document without the key reads as no frames, and a client that does not know these ops ignores them. Not undoable |
 
 Server behavior: ops are applied under a per-session lock in arrival order, each gets
 a monotonic `seq`, the session is persisted (debounced write-behind, flush ≤ 1 s),

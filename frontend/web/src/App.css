@@ -30,7 +30,9 @@
    moved by a summon and must still see who moved them and be able to Return.
    The presentation title lives inside .app-canvas. */
 .app.fullscreen-canvas-mode
-  > :not(.app-canvas):not(.fullscreen-canvas-exit):not(.app-summon-notice) {
+  > :not(.app-canvas):not(.fullscreen-canvas-exit):not(.presentation-frame-controls):not(
+    .app-summon-notice
+  ) {
   display: none !important;
 }
 
@@ -77,6 +79,60 @@
   transition: opacity 0.4s ease;
 }
 
+/* Frame stepping sits left of the exit control and fades with it. */
+.presentation-frame-controls {
+  position: fixed;
+  right: calc(16px + 44px + 8px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 1000;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(50% - 48px);
+  padding: 0 6px;
+  color: var(--co-text);
+  background: var(--co-surface-floating);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-xl);
+  box-sizing: border-box;
+  transition: opacity 0.4s ease;
+}
+
+.presentation-frame-controls button {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: var(--co-radius-md);
+  cursor: pointer;
+}
+
+.presentation-frame-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.presentation-frame-controls button[aria-pressed='true'] {
+  color: var(--co-accent);
+}
+
+.presentation-frame-controls button:focus-visible {
+  outline: 2px solid var(--co-accent);
+}
+
+.presentation-frame-name {
+  overflow: hidden;
+  color: var(--co-text-muted);
+  font-size: var(--co-font-size-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.presentation-frame-controls[data-idle='true'],
 .fullscreen-canvas-exit[data-idle='true'] {
   opacity: 0;
   /* An invisible control must not take the tap that wakes it. */
@@ -89,6 +145,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .presentation-frame-controls,
   .fullscreen-canvas-exit {
     transition: none;
   }

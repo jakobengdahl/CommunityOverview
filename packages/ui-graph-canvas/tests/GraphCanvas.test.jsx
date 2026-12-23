@@ -17,6 +17,7 @@ const hoisted = vi.hoisted(() => ({
   selectionOnChange: null,
   flowProps: null,
   fitView: vi.fn(),
+  fitBounds: vi.fn(),
   getViewport: vi.fn(() => ({ x: 0, y: 0, zoom: 1 })),
   setViewport: vi.fn(),
 }));
@@ -86,6 +87,7 @@ vi.mock('reactflow', () => {
     useEdgesState: (initialEdges) => [initialEdges || [], vi.fn(), vi.fn()],
     useReactFlow: () => ({
       fitView: hoisted.fitView,
+      fitBounds: hoisted.fitBounds,
       getViewport: hoisted.getViewport,
       setViewport: hoisted.setViewport,
       getNodes: () => [],
@@ -819,6 +821,12 @@ describe('GraphCanvas', () => {
     expect(hoisted.fitView).toHaveBeenCalledTimes(1);
     act(() => window.dispatchEvent(new Event('resize')));
     expect(hoisted.fitView).toHaveBeenCalledTimes(2);
+    // A presented frame is what a resize reframes, not the whole view.
+    const frame = { x: 5, y: 5, width: 100, height: 50 };
+    rerender(<GraphCanvas {...props} readOnly presentationBounds={frame} />);
+    act(() => window.dispatchEvent(new Event('resize')));
+    expect(hoisted.fitView).toHaveBeenCalledTimes(2);
+    expect(hoisted.fitBounds).toHaveBeenLastCalledWith(frame, expect.anything());
 
     const flow = hoisted.flowProps;
     expect(flow.nodesDraggable).toBe(false);
