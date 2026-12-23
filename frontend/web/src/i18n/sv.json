@@ -1317,6 +1317,7 @@
     "more_actions": "Fler åtgärder"
   },
   "node_appearance": {
+    "reset": "Återställ till konfigurerad form",
     "title": "Nodens utseende",
     "shape": "Form",
     "text": "Text",
