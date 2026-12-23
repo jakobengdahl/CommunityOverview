@@ -839,12 +839,22 @@ def cancellable(storage, runner, source, cancellation):
     return run_function(runner, spec, broker, ENVELOPE)
 
 
-def test_a_cancelled_run_is_terminated_long_before_its_deadline(runner, storage):
+@pytest.mark.parametrize("delay", [0, 0.01, 0.5])
+def test_a_cancelled_run_is_terminated_long_before_its_deadline(runner, storage, delay):
     cancellation = RunCancellation()
-    threading.Timer(0.5, cancellation.request).start()
+
+    class Runner:
+        def start(self, spec):
+            handle = runner.start(spec)
+            if delay:
+                threading.Timer(delay, cancellation.request).start()
+            else:
+                cancellation.request()  # before the run is attached
+            return handle
+
     started = time.monotonic()
     result = cancellable(
-        storage, runner, handler("while True: time.sleep(0.01)"), cancellation
+        storage, Runner(), handler("while True: time.sleep(0.01)"), cancellation
     )
     assert result.status == "cancelled" and result.code is None
     assert time.monotonic() - started < 20
@@ -877,12 +887,13 @@ def test_a_call_sent_when_the_run_is_cancelled_has_no_effect(runner, storage):
     assert len(broker_calls) == 1
 
 
-def test_a_result_sent_before_the_cancellation_stands(storage):
+@pytest.mark.parametrize("code,status", [(None, "succeeded"), ("timeout", "cancelled")])
+def test_only_a_result_sent_before_the_cancellation_stands(storage, code, status):
     broker = make_broker(storage)
     cancellation = RunCancellation()
     cancellation.request()
     object.__setattr__(broker.context, "cancellation", cancellation)
     result = _result_for(
-        SessionOutcome(code=None, output={"a": 1}), RunExit("killed"), broker
+        SessionOutcome(code=code, output={"a": 1}), RunExit("killed"), broker
     )
-    assert result.status == "succeeded"
+    assert result.status == status

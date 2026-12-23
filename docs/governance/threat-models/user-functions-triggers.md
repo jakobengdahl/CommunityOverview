@@ -255,7 +255,7 @@ claim another actor's run.
   `RunCancellation` in `runner.py` kills the supervisor, and `run_session`
   dispatches no call read after the request. The control routes require an
   `admin` decision on every graph the function is bound to, or on the local
-  graph; the actor who started a run may cancel that run.
+  graph with scope headers ignored; the actor who started a run may cancel that run.
 - **Session-staged writes.** `admit` takes the session only from the request
   context, requires `named_mode` to be `staged` and a `mutate` decision with
   `GRAPH_OPERATION_STAGE`, and refuses a graph-targeted invocation that carries

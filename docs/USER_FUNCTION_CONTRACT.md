@@ -649,16 +649,18 @@ manifest can set or avoid them, and their state survives a restart.
   runs (5 by default) from one automatic trigger kind (`webhook`, `schedule` or
   `graph_change`), the circuit for that function and trigger kind opens for a
   cooldown (300 seconds by default). Webhook invocations are then `rejected`
-  with `circuit_open`; queued schedule and graph-change deliveries stay queued,
-  using no attempt. After the cooldown runs are admitted again: a success closes
+  with `circuit_open`. Queued graph-change deliveries stay queued, using no
+  attempt, and afterwards run as the rate budget allows. Schedule slots stay
+  queued too, but as after downtime only the latest due slot then runs. After the cooldown runs are admitted again: a success closes
   the circuit, and one more failure opens it for another cooldown. `rejected` and
   `cancelled` runs do not count, and neither do manual runs, which an open
   circuit does not hold. An administrator can reset the circuit.
 
 An administrator here is a caller the authorization hook allows to administer
 every graph the function is bound to, or the instance's own graph when it is
-bound to none. The host keeps the latest 200 control actions per function with
-their actor, reason and time.
+bound to none. An operator with access to the host can also disable a function
+and reset its circuit there. The host keeps the latest 50 control actions of each
+kind per function with their actor, reason and time.
 
 ## 12. Compatibility
 

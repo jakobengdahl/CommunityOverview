@@ -116,7 +116,7 @@ def test_a_stop_request_never_hides_a_failed_start(runner, monkeypatch):
         time.sleep(step * 0.0006)
         handle.kill()
         outcomes.add(handle.wait().outcome)
-    assert outcomes <= {"failed_to_start", "runner_lost"}
+    assert outcomes <= {"failed_to_start", "runner_lost", "not_started"}
 
 
 class _FakeLibc:

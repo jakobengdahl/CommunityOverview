@@ -2435,6 +2435,18 @@ to `full` when function authors are not fully trusted; the default is `degraded`
 The kill switch, circuit breaker and cancellation of User Function Contract
 §11.1 are served by the `controls`, `circuit/reset` and `runs/{run_id}/cancel`
 routes. Each POST and PUT takes a JSON object (`{}` when no `reason` is given).
+Except for cancelling one's own run, the routes need an authorization hook that
+grants the `admin` action, which the default hook denies to everyone. Without
+one, use the host CLI. A change applies at once to a running application, but a
+run in progress loses its tools rather than being terminated:
+
+```bash
+python -m backend.functions.controls disable example \
+  --db /path/to/webhook_tokens.function_controls.db --reason "loops"
+```
+
+The other actions are `enable`, `reset` (the circuit) and `status`. The circuit
+breaker is on by default.
 `COMMUNITYOVERVIEW_FUNCTIONS_CIRCUIT_FAILURES` (default 5; 0 turns the circuit
 breaker off) sets how many consecutive failures open a circuit, and
 `COMMUNITYOVERVIEW_FUNCTIONS_CIRCUIT_COOLDOWN_SECONDS` (default 300) how long it

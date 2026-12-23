@@ -310,6 +310,16 @@ class RunHandle:
             result = RunExit(
                 "failed_to_start", wall_ms=wall_ms, detail=str(setup["setup_error"])
             )
+        elif not (final or started or lost_detail) and (
+            self._process.returncode == -signal.SIGTERM
+        ):
+            # Stopped while the supervisor itself was starting: it blocks
+            # SIGTERM before it starts the function, so nothing ran.
+            result = RunExit(
+                "not_started",
+                wall_ms=wall_ms,
+                detail="The supervisor was stopped before it started the function.",
+            )
         elif final is None or lost_detail:
             self._kill_leftovers(started)
             result = RunExit(
@@ -375,11 +385,13 @@ class RunCancellation:
         self._handle: Optional[RunHandle] = None
         self.requested = False
 
-    def request(self) -> None:
+    def request(self) -> bool:
+        """Stop the run; False when that was already asked for."""
         with self._lock:
-            self.requested = True
+            first, self.requested = not self.requested, True
             if self._handle is not None:
                 self._handle.kill()
+            return first
 
     def attach(self, handle: RunHandle) -> None:
         """Bind the started run; a request made while it started stops it now."""
@@ -757,7 +769,11 @@ def _result_for(
         log=process_exit.log,
         log_truncated=process_exit.log_truncated,
     )
-    if process_exit.outcome in ("runner_lost", "failed_to_start"):
+    cancellation = broker.context.cancellation
+    cancelled = cancellation is not None and cancellation.requested
+    if process_exit.outcome in ("runner_lost", "failed_to_start") or (
+        process_exit.outcome == "not_started" and not cancelled
+    ):
         # Nothing a run starts may outlive it; a run the runner lost control of
         # fails whatever the function reported.
         message = (
@@ -768,11 +784,11 @@ def _result_for(
         if process_exit.outcome == "failed_to_start":
             logger.warning("User function failed to start: %s", process_exit.detail)
         return FunctionRunResult(STATUS_FAILED, CODE_RUNNER_LOST, message, **common)
-    cancellation = broker.context.cancellation
-    if (
-        cancellation is not None
-        and cancellation.requested
-        and outcome.code in (CODE_CANCELLED, CODE_NO_RESULT, CODE_PROTOCOL_ERROR)
+    if cancelled and outcome.code in (
+        CODE_CANCELLED,
+        CODE_NO_RESULT,
+        CODE_PROTOCOL_ERROR,
+        CODE_TIMEOUT,
     ):
         # A result the function sent before it was stopped still stands.
         return FunctionRunResult(STATUS_CANCELLED, **common)

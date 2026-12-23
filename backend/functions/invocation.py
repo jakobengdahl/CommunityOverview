@@ -411,7 +411,7 @@ class FunctionInvocationService:
             )
             active = [
                 run_id
-                for run_id, (owner, _) in self._active.items()
+                for run_id, (owner, _) in list(self._active.items())
                 if disabled and owner == function_id
             ]
         for run_id in active:
@@ -432,8 +432,7 @@ class FunctionInvocationService:
         owner, cancellation = self._active.get(run_id, (None, None))
         if cancellation is None or owner != function_id:
             return False
-        cancellation.request()
-        if self.controls is not None:
+        if cancellation.request() and self.controls is not None:
             self.controls.record_cancel(
                 function_id, run_id, reason=reason, actor_id=actor_id
             )

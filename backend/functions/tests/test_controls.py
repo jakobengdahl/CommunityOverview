@@ -29,6 +29,7 @@ from backend.runtime.authorization import (
     GRAPH_ACTION_ADMIN,
     GraphAuthorizationDecision,
 )
+from backend.runtime.request_context import GRAPH_SCOPE_ID_HEADER
 from backend.service.actor_erasure import main as erase_main
 
 FAILED = FunctionRunResult("failed", "function_error")
@@ -151,6 +152,9 @@ def test_repeated_failures_hold_only_that_trigger_until_a_trial_succeeds(host, c
     execute.return_value = FAILED
     assert [invoke(service)["status"] for _ in range(2)] == ["failed", "failed"]
     held = invoke(service)
+    assert (
+        service.controls.describe("example")["circuits"][0]["consecutive_failures"] == 2
+    )
     assert (held["status"], held["error"]["code"]) == ("rejected", "circuit_open")
     assert execute.call_count == 2
     # A manual run is not held, and does not count either way.
@@ -258,6 +262,20 @@ def test_only_the_invoker_or_an_admin_cancels_a_run(host, actor, allowed):
     assert missing.status_code == (404 if actor == "admin" else 403)
 
 
+def test_enabling_leaves_a_running_run_alone_and_repeat_cancels_audit_once(host):
+    service, execute = host
+
+    def enable(run_id, broker):
+        service.set_disabled("example", False)
+        assert not broker.context.cancellation.requested
+        for _ in range(3):
+            assert service.cancel("example", run_id)
+
+    assert hold(execute, enable)(lambda: invoke(service))["status"] == "cancelled"
+    actions = [e["action"] for e in service.controls.describe("example")["events"]]
+    assert actions == ["cancel", "enable"]
+
+
 def test_a_cancelled_run_is_not_a_failure(host, clock):
     service, execute = host
     execute.return_value = FunctionRunResult("cancelled")
@@ -301,6 +319,7 @@ def test_resetting_the_circuit_releases_held_runs(host, clock):
     assert circuit["open"] and circuit["consecutive_failures"] == 2
     state = admin.post("/functions/example/circuit/reset", json={}).json()
     assert state["circuits"] == []
+    assert state["events"][0]["action"] == "reset_circuit"
     execute.return_value = OK
     assert invoke(service)["status"] == "succeeded"
 
@@ -316,6 +335,106 @@ def test_erasure_replaces_the_actor_of_control_events(tmp_path, capsys):
     controls = FunctionControls(path)
     try:
         assert controls.describe("example")["events"][0]["actor_id"] == "erased"
+    finally:
+        controls.close()
+
+
+def test_circuits_are_independent(tmp_path, clock):
+    controls = FunctionControls(tmp_path / "c.db", failure_threshold=2)
+    try:
+        controls.record_outcome("a", "schedule", False)
+        controls.record_outcome("a", "webhook", True)
+        controls.record_outcome("a", "schedule", False)
+        assert controls.open_circuits() == {("a", "schedule")}
+        opened = controls.describe("a")["circuits"][0]["open_until"]
+        clock.value += 10
+        for _ in range(2):
+            controls.record_outcome("b", "graph_change", False)
+        assert controls.describe("a")["circuits"][0]["open_until"] == opened
+    finally:
+        controls.close()
+
+
+def test_the_audit_is_bounded_per_function_and_action(tmp_path):
+    controls = FunctionControls(tmp_path / "c.db")
+    try:
+        controls.set_disabled("a", True)
+        controls.record_cancel("b", "run")
+        for _ in range(controls_module.MAX_EVENTS_PER_ACTION + 5):
+            controls.record_cancel("a", "run")
+        events = [event["action"] for event in controls.describe("a")["events"]]
+        assert events.count("cancel") == controls_module.MAX_EVENTS_PER_ACTION
+        assert events.count("disable") == 1
+        assert len(controls.describe("b")["events"]) == 1
+    finally:
+        controls.close()
+
+
+def test_the_scope_header_cannot_choose_the_graph_of_an_unbound_function(host):
+    service, _ = host
+    hook = service.graph_service.authorization_hook
+    hook.evaluate.side_effect = lambda context: GraphAuthorizationDecision(
+        allowed=context.graph_id == "mine"
+    )
+    response = client(service, "x").get(
+        "/functions/example/controls", headers={GRAPH_SCOPE_ID_HEADER: "mine"}
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        {},
+        {"actor_id": "a", "actor_type": "agent", "graph_id": "g"},
+        {"actor_id": "a", "actor_type": "user", "graph_id": "other"},
+    ],
+)
+def test_a_run_belongs_to_its_exact_actor_and_scope(host, caller):
+    service, _ = host
+    binding = {"actor_id": "a", "actor_type": "user", "graph_id": "g"}
+    job = service.invoke("example", {}, actor_binding=binding)
+    assert service.started_by(job, binding)
+    assert not service.started_by(job, caller)
+    assert not service.started_by(SimpleNamespace(payload={}), caller)
+    assert service.function_run("other", job.id) is None
+
+
+def test_held_graph_changes_wait_for_rate_budget_after_the_hold(tmp_path):
+    now = datetime.now(timezone.utc) + timedelta(seconds=5)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=1)
+
+    def claim(seconds, held=()):
+        return slots.claim_next(
+            "worker", now=now + timedelta(seconds=seconds), lease_seconds=60, held=held
+        )
+
+    try:
+        for index in range(2):
+            payload = {"event_id": f"evt-{index}", "origin": {}}
+            event = SimpleNamespace(to_webhook_payload=lambda p=payload: p)
+            slots.enqueue_event("a", event, {"type": "T"}, graph_id="g")
+        slots.enqueue("b", now)
+        assert claim(0, {("a", "graph_change")}).agent_id == "b"
+        assert claim(1, {("a", "graph_change")}) is None
+        first = claim(2)
+        assert first.agent_id == "a" and first.attempts == 1
+        assert claim(3) is None
+        assert claim(63).agent_id == "a"
+    finally:
+        slots.close()
+
+
+def test_host_cli_disables_without_creating_a_database(tmp_path, capsys):
+    path = tmp_path / "controls.db"
+    with pytest.raises(SystemExit):
+        controls_module.main(["disable", "example", "--db", str(path)])
+    assert not path.exists()
+    controls = FunctionControls(path)
+    try:
+        controls_module.main(["disable", "example", "--db", str(path)])
+        assert controls.disabled("example")
+        assert json.loads(capsys.readouterr().out)["disabled"]
     finally:
         controls.close()
 

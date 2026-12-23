@@ -34,7 +34,11 @@ def register_control_routes(router, service):
             )
             if function_id in bindings
         }
-        for graph_id in bound or {""}:
+        if not bound:
+            # An empty graph id falls back to the scope headers, which would
+            # let the caller choose the graph the decision is about.
+            authorize_graph_admin(service, request, "", target, scope_headers=False)
+        for graph_id in bound:
             authorize_graph_admin(service, request, graph_id, target)
 
     def administer(function_id, request, target):

@@ -4,8 +4,11 @@ The controls are host state, not manifest state: a function cannot read or
 change them, and they hold across restarts (docs/USER_FUNCTION_CONTRACT.md §11.1).
 """
 
+import argparse
+import json
 import os
 import sqlite3
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -19,7 +22,7 @@ AUTOMATIC_TRIGGERS = frozenset({"webhook", "schedule", "graph_change"})
 DEFAULT_FAILURE_THRESHOLD = 5
 DEFAULT_COOLDOWN_SECONDS = 300
 MAX_REASON_CHARS = 500
-MAX_EVENTS_PER_FUNCTION = 200
+MAX_EVENTS_PER_ACTION = 50
 _SCHEMA_VERSION = 1
 
 
@@ -175,10 +178,12 @@ class FunctionControls:
             ),
         )
         self._db.execute(
-            "DELETE FROM function_control_events WHERE function_id = ? AND id NOT IN "
-            "(SELECT id FROM function_control_events WHERE function_id = ? "
-            "ORDER BY id DESC LIMIT ?)",
-            (function_id, function_id, MAX_EVENTS_PER_FUNCTION),
+            # Per action: invokers cancelling their own runs must not push an
+            # administrator's actions out.
+            "DELETE FROM function_control_events WHERE function_id = ? AND action = ? "
+            "AND id NOT IN (SELECT id FROM function_control_events "
+            "WHERE function_id = ? AND action = ? ORDER BY id DESC LIMIT ?)",
+            (function_id, action, function_id, action, MAX_EVENTS_PER_ACTION),
         )
 
     def describe(self, function_id):
@@ -233,3 +238,33 @@ class FunctionControls:
                 "UPDATE function_control_events SET actor_id = ? WHERE actor_id = ?",
                 (replacement_token, actor_id),
             ).rowcount
+
+
+def main(argv=None):
+    """Operator CLI on the host; the running application sees changes at once."""
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("action", choices=("status", "disable", "enable", "reset"))
+    parser.add_argument("function_id")
+    parser.add_argument("--db", required=True, help="Function controls database")
+    parser.add_argument("--reason", default="")
+    args = parser.parse_args(argv)
+    # The constructor would create a database at a mistyped path.
+    if not Path(args.db).is_file():
+        parser.error("no function controls database at --db")
+    controls = FunctionControls(args.db)
+    try:
+        if args.action == "reset":
+            controls.reset_circuit(args.function_id, reason=args.reason)
+        elif args.action != "status":
+            controls.set_disabled(
+                args.function_id, args.action == "disable", reason=args.reason
+            )
+        sys.stdout.write(
+            json.dumps(controls.describe(args.function_id), indent=2) + "\n"
+        )
+    finally:
+        controls.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -29,17 +29,29 @@ def request_binding(request):
     return binding
 
 
-def authorize_graph_admin(service, request, graph_id, target):
+def authorize_graph_admin(service, request, graph_id, target, *, scope_headers=True):
     """Refuse with 403 unless the caller administers ``graph_id``."""
     from backend.runtime.authorization import (
         GRAPH_ACTION_ADMIN,
         use_request_authorization,
     )
+    from backend.runtime.request_context import (
+        GRAPH_SCOPE_ID_HEADER,
+        WORKSPACE_ID_HEADER,
+        WORKSPACE_KIND_HEADER,
+    )
     from backend.service.access import evaluate_graph_access
 
+    dropped = (
+        ()
+        if scope_headers
+        else (GRAPH_SCOPE_ID_HEADER, WORKSPACE_ID_HEADER, WORKSPACE_KIND_HEADER)
+    )
     binding = request_binding(request)
     binding["graph_id"] = graph_id
-    binding["headers"] = request.headers
+    binding["headers"] = {
+        name: value for name, value in request.headers.items() if name not in dropped
+    }
     with use_request_authorization(**binding):
         decision = evaluate_graph_access(
             service.graph_service.authorization_hook,
