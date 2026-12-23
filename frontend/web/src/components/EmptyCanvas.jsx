@@ -3,6 +3,7 @@ import { useI18n } from '../i18n';
 import useGraphStore from '../store/graphStore';
 import * as api from '../services/api';
 import FloatingSearch from './FloatingSearch';
+import TemplateThumbnail from './TemplateThumbnail';
 import './EmptyCanvas.css';
 
 export default function EmptyCanvas({
@@ -105,10 +106,12 @@ export default function EmptyCanvas({
               <button
                 type="button"
                 key={template.template_id}
+                className="empty-canvas-template"
                 disabled={busy}
                 onClick={() => insert(template)}
               >
-                {template.name}
+                <TemplateThumbnail template={template} />
+                <span>{template.name}</span>
               </button>
             ))
           )}

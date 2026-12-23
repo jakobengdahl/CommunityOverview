@@ -75,7 +75,8 @@ lines; selecting or pointing at a node draws its own connections at full strengt
 
 **Empty canvas.** Search the graph from the centre of an empty canvas, or open
 recent sessions. When your access permits creating nodes, you can also start
-from a template; an available assistant offers another way to begin. The
+from a template, picked from a list where each one shows a small drawing of its
+nodes, connections and annotations; an available assistant offers another way to begin. The
 centre disappears as soon as a node is placed on the canvas. Returning visitors
 can continue a recent session first.
 
