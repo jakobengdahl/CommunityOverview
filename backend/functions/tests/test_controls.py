@@ -339,6 +339,18 @@ def test_controls_require_admin_on_every_bound_graph(host):
         )
 
 
+def test_a_non_admin_cannot_probe_which_function_ids_exist(host):
+    service, _ = host
+    outsider, admin = client(service, "x"), client(service, "admin")
+    for path in ("/functions/example/controls", "/functions/unknown/controls"):
+        assert outsider.get(path).status_code == 403
+        assert outsider.put(path, json={"disabled": True}).status_code == 403
+    for function_id in ("example", "unknown"):
+        reset = f"/functions/{function_id}/circuit/reset"
+        assert outsider.post(reset, json={}).status_code == 403
+    assert admin.get("/functions/unknown/controls").status_code == 404
+
+
 def test_resetting_the_circuit_releases_held_runs(host, clock):
     service, execute = host
     execute.return_value = FAILED
