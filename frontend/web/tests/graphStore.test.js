@@ -165,6 +165,17 @@ describe('graphStore', () => {
       expect(chatMessages[0].content).toContain('Graph content must be written in English.');
     });
 
+    it('welcomes by the configured product name, and by the default title without one', () => {
+      const t = vi.fn((key) => (key === 'welcome.examples' ? [] : key));
+      useGraphStore.getState().setConfig({}, { branding: { name: 'Coastal Atlas' } }, t);
+      expect(t).toHaveBeenCalledWith('welcome.title_named', { name: 'Coastal Atlas' });
+
+      t.mockClear();
+      useGraphStore.getState().setConfig({}, {}, t);
+      expect(t).toHaveBeenCalledWith('welcome.title');
+      expect(t).not.toHaveBeenCalledWith('welcome.title_named', expect.anything());
+    });
+
     it('sets both config at once with setConfig', () => {
       const testSchema = {
         node_types: { Actor: { fields: ['name'], color: '#3B82F6', static: false } },

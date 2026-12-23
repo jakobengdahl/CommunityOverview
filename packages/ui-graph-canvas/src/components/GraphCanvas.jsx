@@ -125,12 +125,11 @@ const FOCUS_RADIUS_PER_NEIGHBOUR = 55;
 // Staged-session markers: English defaults, translated by the host through
 // the `stagedStateLabels` prop.
 const DEFAULT_STAGED_STATE_LABELS = {
-  created: 'Staged: new',
-  updated: 'Staged: changed',
-  orphaned: 'Staged: deleted in graph',
-  deleted: 'Staged: deleted',
+  created: 'Session layer: new',
+  updated: 'Session layer: changed',
+  orphaned: 'Session layer: deleted in graph',
+  deleted: 'Session layer: deleted',
 };
-const STAGED_EDGE_COLOR = '#f0b429';
 const NO_STAGED_STATE_LABELS = {};
 // A drawn freehand stroke takes its colour/width/smoothing/opacity from the
 // options chosen in the toolbox's pen fold-out (defaults in
@@ -1670,7 +1669,7 @@ function GraphCanvasInner({
           ...visuals.style,
           strokeOpacity: opacity,
           '--edge-opacity': opacity,
-          ...(staged ? { strokeDasharray: '6 4', stroke: STAGED_EDGE_COLOR } : null),
+          ...(staged ? { strokeDasharray: 'none' } : null),
         },
         markerStart: visuals.markerStart,
         markerEnd: visuals.markerEnd,
