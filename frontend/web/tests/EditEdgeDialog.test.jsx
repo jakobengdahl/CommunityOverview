@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 import EditEdgeDialog from '../src/components/EditEdgeDialog';
+import en from '../src/i18n/en.json';
+import sv from '../src/i18n/sv.json';
 
 vi.mock('../src/store/graphStore', () => ({
   default: () => ({
@@ -16,7 +18,10 @@ vi.mock('../src/store/graphStore', () => ({
     ],
     getRelationshipTypesForNodes: (sourceType, targetType) =>
       sourceType === 'Person' && targetType === 'Person'
-        ? [{ type: 'KNOWS', description: 'knows', labels: { en: 'knows', sv: 'känner' } }]
+        ? [
+            { type: 'USES', description: 'Uses something', source_types: ['Person'], target_types: ['Person'] },
+            { type: 'CUSTOM_RELATION', description: 'Custom relation (details)' },
+          ]
         : [],
   }),
 }));
@@ -58,12 +63,14 @@ let currentLanguage = 'en';
 
 vi.mock('../src/i18n', () => ({
   useI18n: () => ({
-    t: (key) => translations[currentLanguage][key] ?? key,
+    t: (key, params, fallback) => key.startsWith('relationship_type_labels.')
+      ? ({ en, sv }[currentLanguage].relationship_type_labels[key.split('.')[1]] ?? fallback ?? key)
+      : translations[currentLanguage][key] ?? fallback ?? key,
     language: currentLanguage,
   }),
 }));
 
-const edge = { id: 'e1', source: 'n1', target: 'n2', type: 'KNOWS', label: 'knows' };
+const edge = { id: 'e1', source: 'n1', target: 'n2', type: 'USES', label: 'knows' };
 const nodes = [
   { id: 'n1', name: 'Alice', type: 'Person' },
   { id: 'n2', name: 'Bob', type: 'Person' },
@@ -93,7 +100,8 @@ describe('EditEdgeDialog', () => {
     expect(screen.getByText('Connection')).toBeInTheDocument();
     expect(screen.getByLabelText('Type')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'No specific type' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'knows' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'uses' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Custom relation' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'employment' })).toBeNull();
     expect(screen.getByLabelText('Label')).toBeInTheDocument();
     expect(
@@ -117,14 +125,14 @@ describe('EditEdgeDialog', () => {
     const select = screen.getByLabelText('Type');
     expect(select.value).toBe('WORKS_FOR');
     expect(select.querySelector('option[value="WORKS_FOR"]')).toBeDisabled();
-    expect(select.querySelector('option[value="KNOWS"]')).not.toBeDisabled();
+    expect(select.querySelector('option[value="USES"]')).not.toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(onSave.mock.calls[0][0].type).toBe('WORKS_FOR');
   });
 
   it('does not offer types when endpoint types are unknown', () => {
     render(<EditEdgeDialog edge={edge} nodes={[]} onClose={vi.fn()} onSave={vi.fn()} />);
-    expect(screen.getByLabelText('Type').querySelector('option[value="KNOWS"]')).toBeDisabled();
+    expect(screen.getByLabelText('Type').querySelector('option[value="USES"]')).toBeDisabled();
     expect(screen.getByLabelText('Type').querySelector('option[value="WORKS_FOR"]')).toBeNull();
   });
 
@@ -251,7 +259,7 @@ describe('EditEdgeDialog', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Koppling')).toBeInTheDocument();
     expect(screen.getByLabelText('Typ')).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'känner' })).toHaveValue('KNOWS');
+    expect(screen.getByRole('option', { name: 'använder' })).toHaveValue('USES');
     expect(screen.getByRole('option', { name: 'Ingen specifik typ' })).toBeInTheDocument();
     expect(screen.getByLabelText('Etikett')).toBeInTheDocument();
     expect(

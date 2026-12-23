@@ -19,7 +19,7 @@ function clampThickness(value) {
 
 function EditEdgeDialog({ edge, nodes, onClose, onSave, onDelete }) {
   const { getRelationshipTypesForNodes } = useGraphStore();
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const [view, setView] = useState('details');
   const [formData, setFormData] = useState({
     type: '',
@@ -215,10 +215,12 @@ function EditEdgeDialog({ edge, nodes, onClose, onSave, onDelete }) {
                   )}
                   {relationshipTypes.map((rt) => (
                     <option key={rt.type || rt} value={rt.type || rt}>
-                      {rt.labels?.[language] ||
-                        rt.labels?.en ||
+                      {t(
+                        `relationship_type_labels.${rt.type || rt}`,
+                        undefined,
                         rt.description?.split('(')[0].trim() ||
-                        (rt.type || rt).replace(/_/g, ' ').toLowerCase()}
+                          (rt.type || rt).replace(/_/g, ' ').toLowerCase()
+                      )}
                     </option>
                   ))}
                 </select>
