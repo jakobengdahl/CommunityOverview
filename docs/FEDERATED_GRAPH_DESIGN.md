@@ -553,6 +553,8 @@ actions in the two places.
 - Teleport navigation: `POST /api/federation/teleport` resolves the canonical route from a
   node to the graph that owns it, with permission-denial, unavailable-graph,
   cross-deployment and backlink behaviour defined (see "Teleport navigation contract")
+- The demo profile provides local read-only source routes for portfolio references
+  (see "Local demo routes")
 - Teleport UI: an explicit action in the search result list and the node context menu,
   with ordinary selection and double-click behaviour unchanged
 - Inbound `?node=` deep link focuses a node a teleport arrived at
@@ -761,3 +763,21 @@ A user can now choose the effective federation depth at runtime from the GUI wit
 - `graph.json` metadata supports `graph_name` for local graph labeling in UI.
 
 - Optional `federation.depth_levels` can define exact selectable levels (e.g. `[1,3,5]`); levels above effective max depth are automatically excluded at runtime.
+
+### Local demo routes
+
+`config/demo/federation_config.json` is a consumer configuration for a local
+portfolio graph. It expects the network GUI and federation endpoint on
+`http://localhost:8101` and the register on `http://localhost:8102`. Run each
+source with its corresponding demo graph and enable open federation publishing
+for local use (section 1a); start the sources before the portfolio, or wait for
+the next scheduled sync after they become available. Teleport reports the graph
+unavailable until its first successful sync. The configuration grants no writes.
+
+`scripts/start-sprint.sh` and `scripts/start-sspcloud-metadata.sh` select the
+file for the `demo` profile. When starting the backend directly, set
+`FEDERATION_FILE=config/demo/federation_config.json`.
+Adjust the endpoint URLs in a local copy if the source graphs use other addresses;
+these loopback URLs are not routes to remote deployments. The portfolio reference
+snapshot in `backend/service/tests/fixtures/demo_portfolio_references.json` must
+be refreshed when the demo portfolio references change.
