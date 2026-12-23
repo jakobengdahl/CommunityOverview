@@ -1557,6 +1557,11 @@ function App() {
       if (e.key !== 'Escape') return;
       if (e.repeat) return;
       if (dialogOpenRef.current) return;
+      // An open header surface owns Escape even when focus is elsewhere.
+      if (document.querySelector('[data-header-surface-open]')) {
+        lastEscapeRef.current = 0;
+        return;
+      }
       // The command box's list or draft takes that Escape (data-owns-escape).
       if (e.target instanceof Element && e.target.closest('[data-owns-escape]')) {
         lastEscapeRef.current = 0;
@@ -2356,6 +2361,8 @@ function App() {
     }),
     [syncRef]
   );
+  // The drawer preview needs only positions, so it never waits on a baseline.
+  const getPreviewNodes = useCallback(() => captureNodesRef.current?.() || [], []);
 
   const [captureFlushQueue] = useState(createCaptureFlushQueue);
   const flushBeforeCapture = useCallback(
@@ -4358,6 +4365,7 @@ function App() {
   const shellProps = {
     flushBeforeCapture,
     getCaptureState,
+    getPreviewNodes,
     onUndoActivity: handleUndoActivity,
     graphName: stats?.federation?.local_graph_name,
     branding: presentation?.branding,

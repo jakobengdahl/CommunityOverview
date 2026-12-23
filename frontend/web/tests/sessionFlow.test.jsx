@@ -228,6 +228,11 @@ function renderApp() {
   );
 }
 
+// The header title toggles the session drawer; "Menu" is the header's action menu.
+function toggleDrawer() {
+  fireEvent.click(document.querySelector('.floating-header-title'));
+}
+
 function opsFrom(fetchMock) {
   // Flatten every op sent across all captured op-batch POSTs.
   return fetchMock.mock.calls.flatMap(([, opts]) => {
@@ -277,7 +282,7 @@ describe('Server-backed session lifecycle', () => {
     const syncState = vi.spyOn(SessionSyncClient.prototype, 'syncState');
     sessionStore.touchSession('5555-6666');
     renderApp();
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(await screen.findByText('5555-6666'));
     await waitFor(() => expect(canvasProps.shapeOverrides).toEqual(shapeOverrides));
     expect(canvasProps.typeShapes).toEqual(typeShapes);
@@ -558,7 +563,8 @@ describe('Server-backed session lifecycle', () => {
     // The user clears the materialised session: the empty membership reaches
     // the server as one explicit replace, not through the debounced autosave,
     // and the nodes leave the canvas on its broadcast.
-    fireEvent.click(screen.getByLabelText('Clear canvas'));
+    fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
+    fireEvent.click(screen.getByRole('menuitem', { name: en.header.clear_canvas_aria }));
     // Clearing asks first; confirm in the dialog.
     const confirmClear = screen.getByRole('dialog', { name: en.clear_confirm.title });
     fireEvent.click(within(confirmClear).getByRole('button', { name: en.clear_confirm.confirm }));
@@ -834,7 +840,7 @@ describe('Server-backed session lifecycle', () => {
         }),
       });
     });
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(screen.getByText('5555-6666'));
     await waitFor(() => {
       expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b']);
@@ -1721,7 +1727,7 @@ describe('Server-backed session lifecycle', () => {
     });
 
     // Open the drawer and select the seeded session
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(screen.getByText('5555-6666'));
 
     await waitFor(() => {
@@ -1785,7 +1791,7 @@ describe('Server-backed session lifecycle', () => {
 
     // Switch to a different, already-known session while that fetch is
     // still pending.
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(screen.getByText('5555-6666'));
     await waitFor(() => {
       expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b']);
@@ -1878,7 +1884,7 @@ describe('Server-backed session lifecycle', () => {
         expect(api.getSession).toHaveBeenCalledWith(oldSessionId, { resolve: true })
       );
 
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('5555-6666'));
 
       await waitFor(() => expect(targetLoads).toBe(2));
@@ -1934,17 +1940,17 @@ describe('Server-backed session lifecycle', () => {
 
     try {
       renderApp();
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('7777-8888'));
       await waitFor(() => expect(returningLoads).toBe(2));
 
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('5555-6666'));
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b']);
       });
 
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('7777-8888'));
       await waitFor(() => expect(returningLoads).toBe(4));
       await waitFor(() => {
@@ -1999,17 +2005,17 @@ describe('Server-backed session lifecycle', () => {
 
     try {
       renderApp();
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('7777-8888'));
       await waitFor(() => expect(returningLoads).toBe(2));
 
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('5555-6666'));
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b']);
       });
 
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('7777-8888'));
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-a', 'node-c']);
@@ -2203,7 +2209,7 @@ describe('Server-backed session lifecycle', () => {
       renderApp();
       const callsBeforeSwitch = api.getSession.mock.calls.length;
       holdOthers = true;
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('5555-6666'));
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b']);
@@ -2250,7 +2256,7 @@ describe('Server-backed session lifecycle', () => {
 
     try {
       renderApp();
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('7777-8888'));
       const source = await waitFor(() => {
         const found = FakeEventSource.instances.find((es) =>
@@ -2274,12 +2280,12 @@ describe('Server-backed session lifecycle', () => {
         expect(api.getNodeDetails.mock.calls.map(([id]) => id)).toContain('node-a')
       );
 
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('5555-6666'));
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b']);
       });
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('7777-8888'));
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-a', 'node-b']);
@@ -2344,7 +2350,7 @@ describe('Server-backed session lifecycle', () => {
       });
       await waitFor(() => expect(Object.values(loads)).toEqual([2]));
 
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('5555-6666'));
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b']);
@@ -2516,7 +2522,7 @@ describe('Server-backed session lifecycle', () => {
       const client = clients.find((c) => source.url.includes(`/api/sessions/${c.sessionId}/`));
       timeouts = holdRequestTimeouts();
       act(() => client.sendOps([op]));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('5555-6666'));
 
       await waitFor(() => expect(opsFrom(global.fetch)).toContainEqual(op));
@@ -2727,18 +2733,18 @@ describe('Server-backed session lifecycle', () => {
 
     try {
       renderApp();
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('7777-8888'));
       await waitFor(() => expect(returningLoads).toBe(2));
       const firstVisitTimeouts = timeouts.pending();
       expect(firstVisitTimeouts).toHaveLength(1); // the held resync's guard timer
 
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('5555-6666'));
       await waitFor(() => {
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b']);
       });
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getByText('7777-8888'));
       await waitFor(() => expect(returningLoads).toBe(4));
 
@@ -2844,7 +2850,7 @@ describe('Server-backed session lifecycle', () => {
     });
 
     renderApp();
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
 
     await waitFor(() => {
       expect(api.listServerSessions).toHaveBeenCalled();
@@ -2897,7 +2903,7 @@ describe('Server-backed session lifecycle', () => {
     sessionStore.touchSession('7777-8888');
     renderApp();
     await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(screen.getByText('7777-8888'));
     await waitFor(() =>
       expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('7777-8888')
@@ -2935,7 +2941,7 @@ describe('Server-backed session lifecycle', () => {
     sessionStore.touchSession('7777-8888');
     renderApp();
     await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     const rows = await screen.findAllByText('7777-8888');
     let row = rows.find((el) => el.closest('.session-drawer'));
     while (!row.querySelector('[aria-label="Session actions"]')) row = row.parentElement;
@@ -3154,7 +3160,7 @@ describe('Server-backed session lifecycle', () => {
       await waitFor(() =>
         expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('9999-0001')
       );
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       fireEvent.click(screen.getAllByText('7777-8888').find((el) => el.closest('.session-drawer')));
       await waitFor(() =>
         expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('7777-8888')
@@ -3199,7 +3205,7 @@ describe('Server-backed session lifecycle', () => {
     await waitFor(() =>
       expect(api.setSessionWriteMode).toHaveBeenCalledWith(startId, 'staged', 'client-test')
     );
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(screen.getAllByText('7777-8888').find((el) => el.closest('.session-drawer')));
     await waitFor(() =>
       expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('7777-8888')
@@ -3236,7 +3242,7 @@ describe('Server-backed session lifecycle', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Use session layer' }));
     fireEvent.click(await screen.findByTestId('write-mode-unknown'));
     await waitFor(() => expect(answerRetry).not.toBeNull());
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(screen.getAllByText('7777-8888').find((el) => el.closest('.session-drawer')));
     await waitFor(() =>
       expect(api.setActiveSessionForRequests).toHaveBeenLastCalledWith('7777-8888')
@@ -3268,7 +3274,7 @@ describe('Server-backed session lifecycle', () => {
       throw serverError;
     });
 
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(screen.getByText('7777-8888'));
 
     await waitFor(() => {
@@ -3298,7 +3304,7 @@ describe('Server-backed session lifecycle', () => {
         throw new Error('malformed baseline');
       });
 
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(screen.getByText('9999-0000'));
 
     await waitFor(() => {
@@ -3331,7 +3337,7 @@ describe('Server-backed session lifecycle', () => {
       roster: [],
     }));
 
-    fireEvent.click(screen.getByTitle('Menu'));
+    toggleDrawer();
     fireEvent.click(screen.getByText('aaaa-bbbb'));
 
     await waitFor(() => {
@@ -3466,7 +3472,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       // The first edit connects the stream, which the server refuses.
       act(() => {
@@ -3520,7 +3526,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       act(() => {
         useGraphStore.getState().updateVisualization([NODE_A], []);
@@ -3600,7 +3606,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       const toolbarButtons = document.querySelectorAll('.floating-toolbar-item');
       const editAndRefuse = async (id, node) => {
         await switchViaDrawer(id);
@@ -3637,7 +3643,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       act(() => {
         useGraphStore.getState().updateVisualization([NODE_A], []);
@@ -3662,7 +3668,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       openSessionAction('7777-8888', 'Name session');
       await screen.findByText('Session name');
@@ -3684,7 +3690,7 @@ describe('Server-backed session lifecycle', () => {
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
       const [startId] = api.setActiveSessionForRequests.mock.calls[0];
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       openSessionAction('7777-8888', 'Name session');
       await screen.findByText('Session name');
       fireEvent.change(document.querySelector('.input-dialog input'), {
@@ -3717,7 +3723,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       openSessionAction('7777-8888', 'Name session');
       await screen.findByText('Session name');
@@ -3748,7 +3754,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       act(() => {
         useGraphStore.getState().updateVisualization([NODE_A], []);
@@ -3767,8 +3773,9 @@ describe('Server-backed session lifecycle', () => {
       );
       // No stream has opened since, so a refused rename of the replacement is
       // not left again, and is logged as the rename it was. Still empty, it
-      // is not among the recent sessions: renamed from the header title.
-      fireEvent.click(document.querySelector('.floating-header-title-rename'));
+      // is not among the recent sessions: renamed from the header menu.
+      fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
+      fireEvent.click(screen.getByRole('menuitem', { name: en.sessions.rename_session }));
       await screen.findByText('Session name');
       // The edit's save left its own dialog open.
       const renameDialog = [...document.querySelectorAll('.input-dialog')].find(
@@ -3804,7 +3811,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       act(() => {
         useGraphStore.getState().updateVisualization([NODE_A], []);
@@ -3884,7 +3891,7 @@ describe('Server-backed session lifecycle', () => {
       api.renameServerSession.mockRejectedValue(new TypeError('Failed to fetch'));
       sessionStore.touchSession('7777-8888');
       renderApp();
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       openSessionAction('7777-8888', 'Name session');
       await screen.findByText('Session name');
@@ -3925,7 +3932,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.createSession).toHaveBeenCalled());
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       await act(async () => answer({ id: '9999-0001', write_mode: 'staged' }));
       expect(api.deleteServerSession).toHaveBeenCalledWith('9999-0001', 'client-test');
@@ -3947,7 +3954,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       // First delete, while elsewhere: its answer says staged.
       await deleteViaDrawer('7777-8888');
       await waitFor(() => expect(api.deleteServerSession).toHaveBeenCalledTimes(1));
@@ -3975,7 +3982,7 @@ describe('Server-backed session lifecycle', () => {
       api.isActiveSessionPossiblyStaged.mockReturnValue(true);
       sessionStore.touchSession('5555-6666');
       renderApp();
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('5555-6666');
       await waitFor(() =>
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b'])
@@ -4022,7 +4029,7 @@ describe('Server-backed session lifecycle', () => {
     it("a collaborator's discard drops the discarded create from this canvas only", async () => {
       sessionStore.touchSession('5555-6666');
       renderApp();
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('5555-6666');
       await waitFor(() =>
         expect(useGraphStore.getState().nodes.map((n) => n.id)).toEqual(['node-b'])
@@ -4069,7 +4076,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       await deleteViaDrawer('7777-8888');
       await waitFor(() =>
@@ -4093,7 +4100,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('7777-8888');
       await deleteViaDrawer('7777-8888');
       await waitFor(() =>
@@ -4129,7 +4136,7 @@ describe('Server-backed session lifecycle', () => {
         sessionStore.touchSession('7777-8888');
         renderApp();
         await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-        fireEvent.click(screen.getByTitle('Menu'));
+        toggleDrawer();
         await switchViaDrawer('7777-8888');
         await deleteViaDrawer('7777-8888');
         await waitFor(() => expect(api.deleteServerSession).toHaveBeenCalled());
@@ -4185,7 +4192,7 @@ describe('Server-backed session lifecycle', () => {
       const { startId } = await startUnknownAndSave();
       getSessionAnswering({ [startId]: notFound() });
       api.deleteServerSession.mockRejectedValue(notFound());
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await waitFor(() =>
         expect(screen.getAllByText(startId).some((el) => el.closest('.session-drawer'))).toBe(true)
       );
@@ -4211,7 +4218,7 @@ describe('Server-backed session lifecycle', () => {
       sessionStore.touchSession('7777-8888');
       renderApp();
       await waitFor(() => expect(api.setStagingAvailable).toHaveBeenCalledWith(true));
-      fireEvent.click(screen.getByTitle('Menu'));
+      toggleDrawer();
       await switchViaDrawer('5555-6666');
       await waitFor(() => expect(answerReread).toBeTruthy());
       await switchViaDrawer('7777-8888');

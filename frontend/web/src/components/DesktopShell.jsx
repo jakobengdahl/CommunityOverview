@@ -3,6 +3,7 @@ import FloatingSearch from './FloatingSearch';
 import FloatingToolbar from './FloatingToolbar';
 import ChatPanel from './ChatPanel';
 import SessionDrawer from './SessionDrawer';
+import useGraphStore from '../store/graphStore';
 
 /**
  * DesktopShell — the desktop chrome: FloatingHeader, SessionDrawer,
@@ -51,6 +52,7 @@ function DesktopShell({
   onSaveView,
   flushBeforeCapture,
   getCaptureState,
+  getPreviewNodes,
   onUndoActivity,
   onCreateGroup,
   onCreateActiveKnowledgeCollection,
@@ -78,31 +80,37 @@ function DesktopShell({
         onEnterPresentation={onEnterFullscreen}
         onCopyLink={onCopySessionLink && ((id) => onCopySessionLink(id, { notify: false }))}
         onRename={onRenameSession}
-      />
-      <SessionDrawer
-        graphName={graphName}
-        branding={branding}
-        open={drawerOpen}
-        onClose={onCloseDrawer}
-        sessions={sessions}
-        currentSessionId={currentSessionId}
-        onNewSession={onNewSession}
-        onConnectSession={onConnectSession}
-        onSelectSession={onSelectSession}
-        onRenameSession={onRenameSession}
-        onDeleteSession={onDeleteSession}
-        onCopySessionLink={onCopySessionLink}
-        onCopySession={onCopySession}
-        onCopyTriggerUrl={onCopyTriggerUrl}
-        onOpenSettings={onOpenSettings}
-        onOpenFirstRunGuide={onOpenFirstRunGuide}
-        showPoweredByLink={showPoweredByLink}
-        onOpenActivity={onOpenActivity}
-        canvasLocked={canvasLocked}
-        onToggleLock={onToggleLock}
-        onEnterFullscreen={onEnterFullscreen}
-        suspendEscape={suspendEscape}
-      />
+      >
+        <SessionDrawer
+          graphName={graphName}
+          branding={branding}
+          preview={
+            drawerOpen
+              ? { nodes: getPreviewNodes?.() || [], edges: useGraphStore.getState().edges }
+              : null
+          }
+          open={drawerOpen}
+          onClose={onCloseDrawer}
+          sessions={sessions}
+          currentSessionId={currentSessionId}
+          onNewSession={onNewSession}
+          onConnectSession={onConnectSession}
+          onSelectSession={onSelectSession}
+          onRenameSession={onRenameSession}
+          onDeleteSession={onDeleteSession}
+          onCopySessionLink={onCopySessionLink}
+          onCopySession={onCopySession}
+          onCopyTriggerUrl={onCopyTriggerUrl}
+          onOpenSettings={onOpenSettings}
+          onOpenFirstRunGuide={onOpenFirstRunGuide}
+          showPoweredByLink={showPoweredByLink}
+          onOpenActivity={onOpenActivity}
+          canvasLocked={canvasLocked}
+          onToggleLock={onToggleLock}
+          onEnterFullscreen={onEnterFullscreen}
+          suspendEscape={suspendEscape}
+        />
+      </FloatingHeader>
       {!hideClassicSurfaces && (
         <>
           <FloatingSearch onTeleport={onTeleportToSourceGraph} onCreateNode={onCreateNodeForType} />
