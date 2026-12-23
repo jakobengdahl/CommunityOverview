@@ -551,6 +551,7 @@ function GraphCanvasInner({
   annotationsToRestore = null,
   onAnnotationsRestored,
   onAnnotationChange,
+  onCanvasAnnotationsChange,
   // Shared hosts supply actor-scoped history; standalone canvases keep move history.
   onUndo,
   onRedo,
@@ -1796,6 +1797,12 @@ function GraphCanvasInner({
   ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(reactFlowNodes);
+  const canvasHasAnnotations = ((activeFocusRootId && preFocusRef.current?.nodes) || nodes).some(
+    (node) => node.type === 'group' || OVERLAY_TYPES.has(node.type)
+  );
+  useEffect(() => {
+    onCanvasAnnotationsChange?.(canvasHasAnnotations);
+  }, [canvasHasAnnotations, onCanvasAnnotationsChange]);
   const shapedCardSize = useCallback(
     (node) => {
       const geometry = nodeShapeLook(node)?.shapeRender.geometry;

@@ -20,6 +20,14 @@ const captured = vi.hoisted(() => ({
   captureBarrier: null,
   captureCalls: 0,
   registry: null,
+  emptyCanvas: null,
+}));
+
+vi.mock('../src/components/EmptyCanvas', () => ({
+  default: (props) => {
+    captured.emptyCanvas = props;
+    return null;
+  },
 }));
 
 vi.mock('../src/components/SaveTemplateDialog', () => ({
@@ -241,6 +249,17 @@ describe('App handler wiring', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  it('updates empty-canvas visibility when canvas-only content changes', async () => {
+    api.getPresentation.mockResolvedValueOnce({ title: 'Test', first_run_guide: false });
+    await renderApp();
+    act(() => store().clearVisualization());
+    await waitFor(() => expect(captured.emptyCanvas?.canvasEmpty).toBe(true));
+    act(() => canvas().onCanvasAnnotationsChange(true));
+    expect(captured.emptyCanvas.canvasEmpty).toBe(false);
+    act(() => canvas().onCanvasAnnotationsChange(false));
+    expect(captured.emptyCanvas.canvasEmpty).toBe(true);
   });
 
   it.each(

@@ -83,7 +83,7 @@ import { createAnnotationChangeScheduler } from './utils/annotationChangeSchedul
 import { prepareTemplateCapture } from './utils/templateCapture';
 import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
-import { hasCanvasContent, shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
+import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
 import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
 import { setCardPlacerRef, settleAssistantCards } from './utils/cardPlacement';
@@ -2174,12 +2174,6 @@ function App() {
     (viewData) => {
       const state = useGraphStore.getState();
       const targetId = sessionId;
-      setCanvasHasAnnotations(
-        hasCanvasContent({
-          annotationCount: viewData?.annotations?.length ?? 0,
-          groupCount: viewData?.groups?.length ?? 0,
-        })
-      );
       // Suppress only while the session has never materialised server-side: an
       // empty, never-edited session must not register (D13).
       //
@@ -4475,6 +4469,7 @@ function App() {
           annotationsToRestore={pendingAnnotations}
           onAnnotationsRestored={() => setPendingAnnotations(null)}
           onAnnotationChange={handleAnnotationChange}
+          onCanvasAnnotationsChange={setCanvasHasAnnotations}
           onUndo={shortcutUndo}
           onRedo={shortcutRedo}
           remotePositions={remotePositions}
@@ -4986,7 +4981,7 @@ function App() {
         !continuePanel.visible &&
         !firstRunGuide.visible && (
           <EmptyCanvas
-            canvasEmpty={nodes.length === 0}
+            canvasEmpty={nodes.length === 0 && !canvasHasAnnotations}
             canWrite={canWrite}
             llmAvailable={llmAvailable}
             onCreateNode={handleCreateNodeForType}
