@@ -180,7 +180,10 @@ fragment; hover or select the edge to read it.
 
 **Editing an edge:** Double-click an edge, or right-click it → **Edit**, to open the
 connection dialog. Changing the type or label there updates the same edge: it keeps its
-id and its **History** tab. In a staged session the change is staged like any other edit.
+id and its **History** tab. The type list shows the relationships allowed between the
+source and target, using the configured language labels where available. An existing type
+that is no longer available remains visible but cannot be selected again. In a staged
+session the change is staged like any other edit.
 Besides the relationship type and label, the **Appearance** section
 lets you control how the edge is drawn on the canvas:
 
