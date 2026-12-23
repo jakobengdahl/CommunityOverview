@@ -55,19 +55,26 @@ describe('empty canvas', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Shared' }));
     expect(select).toHaveBeenCalledWith('shared');
   });
+  it('leaves searching to the command box in command box only mode', () => {
+    render(<EmptyCanvas canvasEmpty canWrite llmAvailable commandBoxOnly />);
+    expect(screen.getByRole('region')).toBeInTheDocument();
+    expect(screen.queryByTestId('search')).not.toBeInTheDocument();
+  });
   it('disappears as soon as the first node is present', () => {
     const { rerender } = render(<EmptyCanvas canvasEmpty canWrite={false} llmAvailable={false} />);
     expect(screen.getByRole('region')).toBeInTheDocument();
     rerender(<EmptyCanvas canvasEmpty={false} canWrite={false} llmAvailable={false} />);
     expect(screen.queryByRole('region')).not.toBeInTheDocument();
   });
-  it('inserts the selected template', async () => {
+  it('lists each template with its thumbnail and inserts the selected one', async () => {
     const template = { template_id: 't1', name: 'Roadmap' };
     api.listTemplates.mockResolvedValue({ templates: [template] });
     const insert = vi.fn().mockResolvedValue();
     render(<EmptyCanvas canvasEmpty llmAvailable={false} canWrite onInsertTemplate={insert} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start from a template' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Roadmap' }));
+    const button = await screen.findByRole('button', { name: 'Roadmap' });
+    expect(button.querySelector('svg.template-thumbnail')).toBeInTheDocument();
+    fireEvent.click(button);
     await waitFor(() => expect(insert).toHaveBeenCalledWith(template));
   });
 });
