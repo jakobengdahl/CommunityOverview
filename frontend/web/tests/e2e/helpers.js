@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 
 /**
@@ -8,6 +9,11 @@ import { expect } from '@playwright/test';
  * Names carry a random token: the file persists between runs and specs run in
  * parallel, so a fixed name would match leftovers from another test.
  */
+
+/** The English UI strings, so a spec finds a control by its key, not its wording. */
+export const uiText = JSON.parse(
+  readFileSync(new URL('../../src/i18n/en.json', import.meta.url), 'utf8')
+);
 
 export function uniqueToken() {
   return `e2e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -30,15 +36,32 @@ export function canvasNode(page, name) {
 }
 
 /**
+ * The search bar beside the header. An empty canvas shows a second search box
+ * of its own, so the shared class alone matches two.
+ */
+export function headerSearch(page) {
+  return page.locator('#guide-target-search');
+}
+
+/** Opens the session drawer, which hangs off the title in the header. */
+export async function openSessionDrawer(page) {
+  await page.locator('.floating-header-title').click();
+  await expect(page.locator('.session-drawer')).toHaveClass(/\bopen\b/);
+}
+
+/**
  * Types into the floating search, waits for `name` to be offered and picks it
  * with Enter. The search bar has no submit button: typing (debounced, two or
  * more characters) opens the dropdown and Enter takes the highlighted result.
  */
 export async function addNodeViaSearch(page, query, name) {
-  const input = page.locator('.floating-search-input');
+  const search = headerSearch(page);
+  const input = search.locator('.floating-search-input');
   await input.fill(query);
   // Enter takes the highlighted result, so the node has to be the one highlighted.
-  const highlighted = page.locator('.floating-search-result.selected .floating-search-result-name');
+  const highlighted = search.locator(
+    '.floating-search-result.selected .floating-search-result-name'
+  );
   await expect(highlighted).toHaveText(name, { timeout: 15000 });
   await input.press('Enter');
   await expect(canvasNode(page, name)).toBeVisible({ timeout: 15000 });
