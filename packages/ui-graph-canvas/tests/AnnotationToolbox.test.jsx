@@ -363,11 +363,9 @@ describe('AnnotationToolbox', () => {
     expect(css).toMatch(
       /\.annotation-toolbox--sheet \.annotation-toolbox-item-label \{[^}]*display:\s*inline/
     );
-    // No OTHER variant may reveal it. Asserted by removing the sheet rule and
-    // checking what is left, rather than by a per-selector negative: that way
-    // a caption reintroduced under some future variant name still fails here.
+    // The labelled bar and sheet are the only variants that reveal captions.
     const withoutSheetRule = css.replace(
-      /\.annotation-toolbox--sheet \.annotation-toolbox-item-label \{[^}]*\}/g,
+      /\.annotation-toolbox--(?:sheet|bar) \.annotation-toolbox-item-label \{[^}]*\}/g,
       ''
     );
     expect(withoutSheetRule).not.toMatch(
@@ -1476,5 +1474,48 @@ describe('AnnotationToolbox pen options fold-out', () => {
     render(<AnnotationToolbox />);
     open();
     expect(screen.getByRole('button', { name: /^freehand$/i })).toBeTruthy();
+  });
+});
+
+describe('bar and tab variants', () => {
+  it('keeps the same ordered tools and allows the bar to be hidden', () => {
+    const bar = render(<AnnotationToolbox variant="bar" onCreate={vi.fn()} />);
+    const names = () =>
+      [...document.querySelectorAll('.annotation-toolbox-item')].map((el) =>
+        el.getAttribute('aria-label')
+      );
+    const barNames = names();
+    expect(barNames.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /collapse annotation toolbox/i }));
+    expect(names()).toHaveLength(0);
+    bar.unmount();
+    render(<AnnotationToolbox variant="sheet" onCreate={vi.fn()} />);
+    expect(names()).toEqual(barNames);
+  });
+
+  it('exposes drawing colour and width above the bar with a pressed state', () => {
+    const onFreehandOptionsChange = vi.fn();
+    render(
+      <AnnotationToolbox
+        variant="bar"
+        activeKind="freehand"
+        onCreate={vi.fn()}
+        onFreehandOptionsChange={onFreehandOptionsChange}
+      />
+    );
+    const options = document.querySelector('.annotation-toolbox-stroke-options');
+    const choices = within(options).getAllByRole('button');
+    expect(choices.filter((choice) => choice.getAttribute('aria-pressed') === 'true')).toHaveLength(
+      2
+    );
+    fireEvent.click(choices[1]);
+    expect(choices[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(onFreehandOptionsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ color: choices[1].getAttribute('aria-label') })
+    );
+    expect(screen.getByRole('button', { name: /^freehand$/i })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
   });
 });
