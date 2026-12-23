@@ -257,7 +257,7 @@ The presentation section controls the UI and AI behavior:
 | `first_run_guide` | Whether the web UI shows its short first-run guide over an empty canvas and offers **Getting started** in the session menu (default `true`). Set `false` for an installation that does its own onboarding |
 | `expand_neighbour_threshold` | How many new cards expanding a card adds without asking (default `15`). Past it the web UI asks whether to add all, the first that many, or those linked by chosen relationship types. A value that is not a positive integer falls back to the default with a warning |
 | `powered_by_link` | Whether the web UI's main menu (☰) ends with a small **Powered by CommunityOverview — open source** link to the public repository, with the app version (default `true`). Set `false` to hide it |
-| `theme` | Optional accent colour for the web UI: `accent`, `accent_hover`, `accent_contrast` (see [THEMING.md](THEMING.md)). An unknown key or a value that is not a plain CSS colour is skipped with a warning |
+| `theme` | Optional look of the installation: the web UI's colour tokens for dark and the light scheme (such as `accent`, `surface_app`, `text`, `light_surface_app`), and the product `name`, `logo` and `favicon` shown in the header, sign-in page, browser tab, web app manifest and exported file names (see [THEMING.md](THEMING.md)). An unknown key or an invalid value is skipped with a warning; a text colour below 4.5:1 on its surface warns at start-up |
 | `skills_config` | Skills loader settings (see below) |
 
 The optional top-level `ui.ai_assistant.default_collapsed` boolean controls the

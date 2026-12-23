@@ -48,6 +48,7 @@ function SimpleFloatingEdge({
   labelStyle,
   labelBgStyle,
   hoveredNodes,
+  data,
 }) {
   const sourceNode = useStore(useCallback((store) => store.nodeInternals.get(source), [source]));
   const targetNode = useStore(useCallback((store) => store.nodeInternals.get(target), [target]));
@@ -81,6 +82,10 @@ function SimpleFloatingEdge({
     targetY: ty,
   });
 
+  const length = Math.hypot(tx - sx, ty - sy);
+  const sheetX = length ? (-4 * (ty - sy)) / length : 4;
+  const sheetY = length ? (4 * (tx - sx)) / length : 0;
+
   const labelOpacity = resolveEdgeLabelOpacity(edgeStyle?.strokeOpacity);
   // A label that does not fit rests hidden and comes back on hover or
   // selection (GraphCanvas.css), rather than showing a clipped fragment.
@@ -92,6 +97,15 @@ function SimpleFloatingEdge({
   // click/right-click without thickening the visible stroke.
   return (
     <g className={labelFits ? undefined : 'edge-label-unfit'}>
+      {data?.stagedState && (
+        <path
+          className="session-layer-edge-sheet"
+          d={edgePath}
+          transform={`translate(${sheetX} ${sheetY})`}
+          fill="none"
+          style={{ strokeOpacity: edgeStyle?.strokeOpacity }}
+        />
+      )}
       <BaseEdge
         id={id}
         path={edgePath}

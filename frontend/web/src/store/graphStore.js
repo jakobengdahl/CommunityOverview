@@ -235,7 +235,10 @@ function createWelcomeMessage(presentation, t, language = 'en') {
   }
 
   if (t) {
-    const i18nTitle = t('welcome.title');
+    const productName = presentation?.branding?.name;
+    const i18nTitle = productName
+      ? t('welcome.title_named', { name: productName })
+      : t('welcome.title');
     const prompt = t('welcome.prompt');
     const examples = t('welcome.examples');
     const uploadHint = t('welcome.upload_hint');

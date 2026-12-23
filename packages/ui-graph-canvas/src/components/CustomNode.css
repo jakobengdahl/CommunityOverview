@@ -552,9 +552,18 @@ body.graph-cards-revealing .graph-node-tooltip {
 /* Staged-session markers (docs/SESSION_OVERLAY_CONTRACT.md §17): a staged
    entity must never look like one the graph holds. */
 .graph-custom-node.staged {
-  border-style: dashed;
-  border-width: 2px;
-  border-color: var(--co-staged, #f0b429) !important;
+  isolation: isolate;
+}
+
+.graph-custom-node.staged::before {
+  content: '';
+  position: absolute;
+  inset: 3px -6px -6px 3px;
+  border: 1px solid var(--co-staged, #f0b429);
+  border-radius: inherit;
+  background: var(--graph-card-node-surface);
+  z-index: -1;
+  pointer-events: none;
 }
 
 .graph-custom-node.staged-deleted,
@@ -718,8 +727,8 @@ body.graph-cards-revealing .graph-node-tooltip {
 }
 
 .graph-shaped-node.staged .graph-shape-outline {
-  stroke: var(--co-staged, #f0b429) !important;
-  stroke-dasharray: 6 4;
+  stroke-dasharray: none;
+  filter: drop-shadow(4px 4px 0 var(--co-staged, #f0b429));
 }
 
 .graph-shaped-node.staged-deleted,
