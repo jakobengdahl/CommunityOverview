@@ -25,6 +25,12 @@ from backend.llm.user_guidance import (
 )
 from backend.runtime.authorization import use_request_authorization
 from backend.runtime.session_context import current_session_id
+from backend.service.tool_profiles import (
+    OPENING_PROFILE_KEY,
+    UnknownToolProfile,
+    requested_profile,
+    tool_profile_middleware,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -127,8 +133,13 @@ def bind_request_authorization_to_asgi_app(asgi_app):
 
 
 def bind_connection_sessions(sse_app, streamable_app, manager):
-    """Carry the opening visualization session across MCP transport requests."""
+    """Carry the opening visualization session across MCP transport requests.
+
+    An SSE stream also carries its tool profile: its messages are posted to an
+    address the server hands out, which lacks the parameter that selected it.
+    """
     sse_sessions = {}
+    sse_profiles = {}
     streamable_sessions = {}
 
     async def sse(scope, receive, send):
@@ -136,13 +147,14 @@ def bind_connection_sessions(sse_app, streamable_app, manager):
             return await sse_app(scope, receive, send)
         opening = scope.get("method") == "GET"
         bound = current_session_id()
+        profile = requested_profile(scope.get("query_string", b""))
         session_ids = []
         pending = b""
         if not opening:
             query = parse_qs(scope.get("query_string", b"").decode("ascii", "ignore"))
-            scope["mcp_opening_session"] = sse_sessions.get(
-                query.get("session_id", [""])[0]
-            )
+            opened_by = query.get("session_id", [""])[0]
+            scope["mcp_opening_session"] = sse_sessions.get(opened_by)
+            scope[OPENING_PROFILE_KEY] = sse_profiles.get(opened_by)
 
         async def capture(message):
             nonlocal pending
@@ -156,6 +168,7 @@ def bind_connection_sessions(sse_app, streamable_app, manager):
                         query = parse_qs(urlsplit(line[6:]).query)
                         for sid in query.get("session_id", []):
                             sse_sessions[sid] = bound
+                            sse_profiles[sid] = profile
                             session_ids.append(sid)
             await send(message)
 
@@ -164,6 +177,7 @@ def bind_connection_sessions(sse_app, streamable_app, manager):
         finally:
             for sid in session_ids:
                 sse_sessions.pop(sid, None)
+                sse_profiles.pop(sid, None)
 
     async def streamable(scope, receive, send):
         if scope.get("type") != "http":
@@ -266,6 +280,15 @@ class MCPBrowserHandler:
             await self.sse_app(scope, receive, send)
             return
 
+        try:
+            requested_profile(scope.get("query_string", b""))
+        except UnknownToolProfile as exc:
+            response = JSONResponse(
+                {"error": "unknown_tool_profile", "message": str(exc)}, status_code=400
+            )
+            await response(scope, receive, send)
+            return
+
         # Starlette redirects /mcp -> /mcp/ before a mounted sub-app sees the
         # request. Some remote MCP clients do not tolerate redirects on POST
         # initialize, so api_host rewrites exact /mcp requests to /mcp/ before
@@ -331,6 +354,9 @@ class MCPBrowserHandler:
                         "GET /mcp": "open SSE stream for server-initiated messages (Accept: text/event-stream)",
                     },
                     "documentation": "https://modelcontextprotocol.io/",
+                    "tool_profiles": {
+                        "core": "add ?tools=core to the address to list only the tools for reading and editing nodes and edges",
+                    },
                     "available_tools": list(self.tools_map.keys()),
                 }
             )
@@ -369,6 +395,7 @@ def mount_mcp(app: FastAPI, mcp, tools_map):
     the caller enters from the app's lifespan.
     """
     _install_mcp_no_redirect_rewrite(app)
+    mcp.middleware.append(tool_profile_middleware)
 
     # Authentication is enforced by the host; accept its public Host header.
     # These are mounted ASGI apps and do not bind a socket.

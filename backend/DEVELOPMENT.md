@@ -199,6 +199,13 @@ generations. Its Streamable HTTP transport serves clients including protocol
 2026-07-28 at `/mcp`; its legacy SSE transport is available at `/mcp/sse`.
 The mount routes requests to the appropriate transport on that same instance.
 
+A client selects a tool profile with `?tools=core` on either address
+(`backend/service/tool_profiles.py`); no parameter or `?tools=full` lists every
+tool, and any other value is answered 400 `unknown_tool_profile`. The profile only
+filters `tools/list` and adds a note to the instructions. It is not access control:
+an unlisted tool still runs, under its normal authorization, when called by name.
+A new tool is left out of the core profile unless it is added to `CORE_TOOLS`.
+
 ### Production Mode
 
 ```bash
