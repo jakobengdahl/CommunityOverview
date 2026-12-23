@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { test, expect } from '@playwright/test';
-import { addNodeViaSearch, seedNode, uniqueToken } from './helpers';
+import { addNodeViaSearch, openSessionDrawer, seedNode, uniqueToken } from './helpers';
 
 /**
  * Multi-context e2e for shared sessions (design step 8).
@@ -58,9 +58,13 @@ test.describe('shared session — two users, one session', () => {
     await expect(a.locator('.react-flow')).toBeVisible();
     await expect(b.locator('.react-flow')).toBeVisible();
 
-    // Both clients render the same session id in the header.
-    await expect(a.locator('.floating-header-session-id')).toHaveText(sessionId);
-    await expect(b.locator('.floating-header-session-id')).toHaveText(sessionId);
+    // Both clients show the same session id in the header's share panel.
+    for (const page of [a, b]) {
+      await page.locator('.floating-header-copy-link').click();
+      await expect(page.locator('.floating-header-session-id')).toHaveText(sessionId);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.floating-header-share-panel')).toHaveCount(0);
+    }
 
     // Presence: once the second client joins, A sees at least one presence dot
     // (its own is shown only when another user is present).
@@ -73,8 +77,9 @@ test.describe('shared session — two users, one session', () => {
     expect(countA).toBeGreaterThan(0);
     await expect.poll(() => nodeCount(b), { timeout: 15000 }).toBe(countA);
 
-    // Annotation create fan-out: A adds a sticky note from the pane context menu.
-    await a.locator('.react-flow__pane').click({ button: 'right', position: { x: 300, y: 300 } });
+    // Annotation create fan-out: A adds a sticky note from the pane context menu,
+    // opened on bare canvas between the node toolbar and the chat panel.
+    await a.locator('.react-flow__pane').click({ button: 'right', position: { x: 600, y: 200 } });
     await a.locator('text=Add note').first().click();
     await expect(a.locator('.graph-note-node').first()).toBeVisible();
     await expect(b.locator('.graph-note-node').first()).toBeVisible({ timeout: 15000 });
@@ -142,7 +147,7 @@ test.describe('shared session — two users, one session', () => {
     });
 
     // Open the drawer and trigger delete on the current session via its ⋮ menu.
-    await a.locator('.floating-header-hamburger').click();
+    await openSessionDrawer(a);
     await a.locator('.session-drawer-session.current .session-context-menu-trigger').click();
     await a.locator('.session-context-menu-item.danger').click();
 

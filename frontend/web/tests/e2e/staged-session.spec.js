@@ -1,6 +1,14 @@
 // covers: frontend/web/src/components/WriteModeBar.jsx
 import { test, expect } from '@playwright/test';
-import { addNodeViaSearch, canvasNode, seedNode, uniqueToken } from './helpers';
+import {
+  addNodeViaSearch,
+  canvasNode,
+  headerSearch,
+  openSessionDrawer,
+  seedNode,
+  uiText,
+  uniqueToken,
+} from './helpers';
 
 // Each test walks a whole staged-session flow across several round trips.
 test.describe.configure({ timeout: 90000 });
@@ -35,7 +43,8 @@ async function editDescription(page, name, description) {
   }).toPass({ timeout: 20000 });
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByTestId('staged-edit-notice')).toBeVisible();
-  await dialog.locator('textarea').first().fill(description);
+  await dialog.locator('.node-optional-fields > summary').click();
+  await dialog.locator('#description').fill(description);
   await dialog.locator('button[type="submit"]').click();
   await expect(dialog).toBeHidden();
 }
@@ -47,7 +56,7 @@ test('session controls stay on one row across desktop and mobile', async ({ page
   await page.goto('/');
   await addNodeViaSearch(page, token, node.name);
   const header = page.locator('.floating-header-bar');
-  const search = page.locator('.floating-search');
+  const search = headerSearch(page);
   const history = page.locator('.node-history-toggle');
   await expect(history).toBeVisible();
   const assertRow = async () => {
@@ -58,12 +67,17 @@ test('session controls stay on one row across desktop and mobile', async ({ page
   };
   await assertRow();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.locator('.floating-header-hamburger').click();
+  await openSessionDrawer(page);
   await expect(page.locator('.floating-header-title')).toHaveClass(/is-expanded/);
-  await page.locator('.floating-header').evaluate(async (element) => {
-    await Promise.all(element.getAnimations().map((animation) => animation.finished));
-  });
-  await expect.poll(async () => (await header.boundingBox()).x).toBeGreaterThan(200);
+  // The drawer grows out of the header: under the bar and clear of the search.
+  const drawer = page.locator('.session-drawer');
+  await drawer.evaluate((element) =>
+    Promise.all(element.getAnimations().map((animation) => animation.finished))
+  );
+  const barBox = await header.boundingBox();
+  const drawerBox = await drawer.boundingBox();
+  expect(drawerBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 1);
+  expect(drawerBox.x + drawerBox.width).toBeLessThanOrEqual((await search.boundingBox()).x);
   await assertRow();
   await history.click();
   await expect(page.getByRole('dialog', { name: 'Recent nodes' })).toBeVisible();
@@ -99,19 +113,20 @@ test('open desktop drawer keeps search and staged status visible beside a long g
     await route.fulfill({ response, json: body });
   });
   await page.goto('/');
-  await page.locator('.floating-header-hamburger').click();
+  await openSessionDrawer(page);
   await page.locator('.session-drawer-item', { hasText: 'Start new session' }).click();
   await page.getByTestId('new-session-staged').click();
   const title = page.locator('.floating-header-title');
-  const search = page.locator('.floating-search');
+  const label = title.locator('span');
+  const search = headerSearch(page);
   const staged = page.getByTestId('write-mode-staged');
   await expect(title).toHaveAttribute('title', graphName.trim());
-  await expect(page.locator('.session-drawer-graph-name')).toHaveText(graphName.trim());
+  await expect(title).toHaveText(graphName.trim());
   await expect(staged).toBeVisible();
   await expect(search.locator('.floating-search-input')).toBeVisible();
   await expect(search).not.toHaveClass(/is-collapsed/);
-  await expect.poll(() => title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-  expect(await title.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  await expect.poll(() => label.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await label.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
   const indicatorBox = await staged.boundingBox();
   const searchBox = await search.boundingBox();
   const headerBox = await page.locator('.floating-header-bar').boundingBox();
@@ -134,7 +149,7 @@ test('staged session: edit, review a conflict, merge, discard', async ({ page, r
   await expect(page.getByTestId('write-mode-direct')).toBeVisible();
 
   // Start a staged session.
-  await page.locator('.floating-header-hamburger').click();
+  await openSessionDrawer(page);
   await page.locator('.session-drawer-item', { hasText: 'Start new session' }).click();
   await page.getByTestId('new-session-staged').click();
   await expect(page.getByTestId('write-mode-staged')).toBeVisible();
@@ -172,9 +187,9 @@ test('staged session: edit, review a conflict, merge, discard', async ({ page, r
   await review.getByTestId(`resolution-node:${seeded.id}`).selectOption('take_session');
   await review.getByTestId('staged-merge').click();
   await expect(review).toContainText('Merged 1 change(s) into the graph');
-  await expect(review).toContainText('Nothing is pending');
+  await expect(review.locator('.staged-review-empty')).toBeVisible();
   expect((await readMainNode(request, seeded.id)).description).toBe('as the session wants it');
-  await review.getByText('Close').click();
+  await review.getByRole('button', { name: uiText.staged.keep_here, exact: true }).click();
   await expect(page.getByTestId('staged-pending-count')).toHaveText('0');
 
   // Stage another edit, then discard it: the graph does not change.
@@ -185,10 +200,11 @@ test('staged session: edit, review a conflict, merge, discard', async ({ page, r
     .getByTestId(`staged-item-node:${seeded.id}`)
     .locator('input[type="checkbox"]')
     .check();
+  await review.getByRole('button', { name: uiText.staged.more_actions, exact: true }).click();
   await review.getByText('Discard 1').click();
   await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await expect(review).toContainText('Discarded 1 change(s)');
-  await review.getByText('Close').click();
+  await review.getByRole('button', { name: uiText.staged.keep_here, exact: true }).click();
   await expect(page.getByTestId('staged-pending-count')).toHaveText('0');
   expect((await readMainNode(request, seeded.id)).description).toBe('as the session wants it');
   await expect(canvasNode(page, seeded.name)).toContainText(seeded.name);
@@ -197,7 +213,7 @@ test('staged session: edit, review a conflict, merge, discard', async ({ page, r
 async function startStagedSession(page) {
   await page.goto('/');
   await expect(page.locator('.react-flow')).toBeVisible();
-  await page.locator('.floating-header-hamburger').click();
+  await openSessionDrawer(page);
   await page.locator('.session-drawer-item', { hasText: 'Start new session' }).click();
   await page.getByTestId('new-session-staged').click();
   await expect(page.getByTestId('write-mode-staged')).toBeVisible();
@@ -233,10 +249,10 @@ test('staged session: live for every participant, replaced staged when deleted',
   );
 
   // B deletes the session: the dialog warns its staged change goes with it.
-  await b.locator('.floating-header-hamburger').click();
+  await openSessionDrawer(b);
   await b.locator('.session-drawer-session.current .session-context-menu-trigger').click();
   await b.locator('.session-context-menu-item.danger').click();
-  await expect(b.getByText(/that have not been merged will be discarded/)).toBeVisible();
+  await expect(b.getByText(uiText.staged.delete_staged_warning)).toBeVisible();
   await b.getByRole('button', { name: 'Delete' }).click();
 
   // Both land in new staged sessions, never in a direct one (§13).
@@ -263,9 +279,9 @@ test('switching a direct session to staged asks first, then stages', async ({ pa
   await addNodeViaSearch(page, token, seeded.name);
 
   await page.getByTestId('write-mode-direct').click();
-  await page.getByText('Switch to staged…').click();
-  await expect(page.getByText(/This cannot be undone/)).toBeVisible();
-  await page.getByRole('button', { name: 'Switch to staged', exact: true }).click();
+  await page.getByText(uiText.staged.switch_to_staged, { exact: true }).click();
+  await expect(page.getByText(uiText.staged.switch_message)).toBeVisible();
+  await page.getByRole('button', { name: uiText.staged.switch_confirm, exact: true }).click();
   await expect(page.getByTestId('write-mode-staged')).toBeVisible();
 
   await editDescription(page, seeded.name, 'held back');
@@ -275,9 +291,9 @@ test('switching a direct session to staged asks first, then stages', async ({ pa
 
 /** Offered search results for `query`, once the dropdown shows `expected`. */
 async function searchResultNames(page, query, expected) {
-  const input = page.locator('.floating-search-input');
+  const input = headerSearch(page).locator('.floating-search-input');
   await input.fill(query);
-  const names = page.locator('.floating-search-result-name');
+  const names = headerSearch(page).locator('.floating-search-result-name');
   await expect(names.filter({ hasText: expected })).toHaveCount(1, { timeout: 15000 });
   const offered = await names.allInnerTexts();
   await input.fill('');
@@ -355,7 +371,7 @@ test('two staged sessions stay apart; a selective merge takes an edge with its n
   await expect(box(`node:${later.id}`)).not.toBeChecked();
   await review.getByTestId('staged-merge').click();
   await expect(review).toContainText('Merged 2 change(s) into the graph');
-  await review.getByText('Close').click();
+  await review.getByRole('button', { name: uiText.staged.keep_here, exact: true }).click();
   await expect(a.getByTestId('staged-pending-count')).toHaveText('1');
 
   // The merged pair is in the graph with its edge; the rest is still staged.

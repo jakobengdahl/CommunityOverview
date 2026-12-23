@@ -10,6 +10,7 @@ export default function EmptyCanvas({
   canvasEmpty,
   canWrite,
   llmAvailable,
+  commandBoxOnly = false,
   onCreateNode,
   onTeleport,
   onSessions,
@@ -62,13 +63,15 @@ export default function EmptyCanvas({
   return (
     <section className="empty-canvas" aria-labelledby="empty-canvas-title">
       <h1 id="empty-canvas-title">{t('empty_canvas.title')}</h1>
-      <FloatingSearch
-        variant="empty"
-        onTeleport={onTeleport}
-        onCreateNode={canWrite ? onCreateNode : undefined}
-        allowAsk={canWrite}
-        placeholder={t(canWrite ? 'empty_canvas.find_create' : 'floating_search.placeholder')}
-      />
+      {!commandBoxOnly && (
+        <FloatingSearch
+          variant="empty"
+          onTeleport={onTeleport}
+          onCreateNode={canWrite ? onCreateNode : undefined}
+          allowAsk={canWrite}
+          placeholder={t(canWrite ? 'empty_canvas.find_create' : 'floating_search.placeholder')}
+        />
+      )}
       <div className="empty-canvas-actions">
         {canWrite && llmAvailable && (
           <button type="button" onClick={() => setChatPanelOpen(true)}>
