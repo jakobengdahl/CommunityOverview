@@ -91,9 +91,9 @@ The reference toolchain is **FFmpeg 7.1.1** with libx264 and AAC, including
 its matching ffprobe. Install that version to reproduce the command; other
 versions are not pinned or checked by the recorder. Set `FFMPEG` and
 `FFPROBE` to binary paths if needed. ffprobe reads the MP3 duration before
-recording. If ffmpeg is unavailable or lacks libx264, the tool clearly skips
-MP4 and narration and records the silent plan; if narration is requested and
-ffprobe cannot read the file, the take fails before recording.
+recording. If narration is requested and ffmpeg is unavailable or lacks
+libx264, or ffprobe cannot read the file, the run fails before recording.
+Without narration, a missing ffmpeg only skips the MP4.
 
 Playwright's bundled ffmpeg cannot encode H.264, so the mp4 needs a system
 ffmpeg built with libx264 (`apt install ffmpeg`, `brew install ffmpeg`). The

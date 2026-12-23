@@ -1,6 +1,11 @@
-// covers: tools/demo-recording/lib/voiceover.mjs
+// covers: tools/demo-recording/lib/voiceover.mjs, tools/demo-recording/record.mjs
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { alignScenario, buildFfmpegArgs, sentenceStarts } from './voiceover.mjs';
 import { loadScenario } from './scenario.mjs';
 
@@ -65,4 +70,31 @@ test('ffmpeg maps narration and pads or trims video to the audio duration', () =
     'out.mp4',
   ]);
   assert.ok(!buildFfmpegArgs('v', 'o').includes('-filter_complex'));
+});
+
+test('narration without a usable ffmpeg fails before anything is recorded', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'voiceover-test-'));
+  try {
+    writeFileSync(join(dir, 'voice.mp3'), '');
+    writeFileSync(join(dir, 'text.txt'), text);
+    const out = join(dir, 'out');
+    const result = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../record.mjs', import.meta.url)),
+        'nature-register',
+        '--audio',
+        join(dir, 'voice.mp3'),
+        '--text',
+        join(dir, 'text.txt'),
+        '--out',
+        out,
+      ],
+      { env: { ...process.env, FFMPEG: join(dir, 'no-ffmpeg') }, encoding: 'utf8' }
+    );
+    assert.equal(result.status, 1);
+    assert.ok(!existsSync(out));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

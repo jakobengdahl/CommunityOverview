@@ -114,16 +114,22 @@ async function main() {
     return;
   }
 
-  // Imported here so --captions-only needs no browser or installed workspace.
-  const { startServers } = await import('./lib/servers.mjs');
-  const { recordScenario } = await import('./lib/runner.mjs');
   const ffmpeg = findFfmpeg();
+  if (!ffmpeg && args.audio) {
+    // A silent take with unaligned steps is not what was asked for.
+    throw new Error(
+      'Narration needs an ffmpeg with libx264 (set FFMPEG=/path/to/ffmpeg); nothing recorded'
+    );
+  }
   if (!ffmpeg) {
     console.log('no ffmpeg with libx264 found (set FFMPEG=/path/to/ffmpeg); skipping mp4');
   }
+  // Imported here so --captions-only needs no browser or installed workspace.
+  const { startServers } = await import('./lib/servers.mjs');
+  const { recordScenario } = await import('./lib/runner.mjs');
 
   let duration;
-  if (args.audio && ffmpeg) {
+  if (args.audio) {
     duration = narrationDuration(process.env.FFPROBE || 'ffprobe', args.audio);
     const text = readFileSync(args.text, 'utf8');
     const timings = args.timings ? JSON.parse(readFileSync(args.timings, 'utf8')) : undefined;
