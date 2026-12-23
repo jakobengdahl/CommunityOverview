@@ -4741,6 +4741,7 @@ function App() {
                 : null
           }
           annotationToolboxDesktopPortal={!isMobile && width <= 1100 && !hideClassicSurfaces}
+          annotationToolboxPortalOnly={isMobile}
           annotationToolboxBar
           annotationEditSheetPortalContainer={isMobile ? mobileAnnotationEditContainer : null}
           onRequestAnnotationEditSheet={isMobile ? (detailSheetController?.open ?? null) : null}

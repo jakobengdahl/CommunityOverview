@@ -442,6 +442,13 @@ function AnnotationToolbox({
         const dx = moveEvent.clientX - startX;
         const dy = moveEvent.clientY - startY;
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+        // In the compact strip, leave horizontal gestures to native scrolling.
+        // Stop listening even before the browser delivers pointercancel.
+        if (compact && Math.abs(dx) >= Math.abs(dy)) {
+          cleanup();
+          activeDragCleanupsRef.current.delete(cleanup);
+          return;
+        }
         drag.dragging = true;
         // A tap's hover/description handling is irrelevant once it is a drag.
         setHovered(null);

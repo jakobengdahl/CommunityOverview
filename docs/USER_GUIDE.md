@@ -394,7 +394,7 @@ you open a shared board.
 Locking protects the group box, not what is inside it. Dragging a node into or out of a
 locked group still works, so the group's membership can change even while the box cannot.
 
-On wide screens the annotation toolbar appears at the bottom and can be hidden with its toggle. On narrower screens use the **Mark up** tab in the left toolbar; mobile devices use the annotation sheet. The same tools are available in each place. The selected tool is marked, and drawing colour and thickness can be chosen before drawing. The icon
+On wide screens the annotation toolbar appears at the bottom and can be hidden with its toggle. On narrower screens use the **Mark up** tab in the left toolbar; mobile devices use the annotation sheet. Embedded canvases without a mobile sheet use a bottom strip that can be scrolled sideways. The same tools are available in each place. The selected tool is marked, and drawing colour and thickness can be chosen before drawing. The icon
 picker starts with Check and shows names on hover; icon tiles and voting-dot
 colour swatches have accessible names without visible captions. Label creation
 is no longer offered in the toolbar or canvas menu.
