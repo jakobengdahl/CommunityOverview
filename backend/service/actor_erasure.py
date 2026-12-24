@@ -32,6 +32,7 @@ class ActorErasureService:
         session_activity: Optional[ActorErasureStore] = None,
         staged_layers: Optional[ActorErasureStore] = None,
         merge_records: Optional[ActorErasureStore] = None,
+        layer_entries: Optional[ActorErasureStore] = None,
         function_controls: Optional[ActorErasureStore] = None,
         delivery_ledger: Optional[ActorErasureStore] = None,
     ):
@@ -42,6 +43,7 @@ class ActorErasureService:
             "session_activity": session_activity,
             "staged_layers": staged_layers,
             "merge_records": merge_records,
+            "layer_entries": layer_entries,
             "function_controls": function_controls,
             "delivery_ledger": delivery_ledger,
         }
@@ -106,8 +108,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument(
         "--postgres-schema",
-        help="PostgreSQL graph store schema whose staged-merge records to "
-        "include; connects with GRAPH_POSTGRES_DSN and GRAPH_POSTGRES_SCOPE",
+        help="PostgreSQL graph store schema whose staged-merge records and "
+        "pending staged entries to include; connects with GRAPH_POSTGRES_DSN "
+        "and GRAPH_POSTGRES_SCOPE",
     )
     args = parser.parse_args(argv)
     try:
@@ -187,31 +190,39 @@ def main(argv: Optional[list[str]] = None) -> int:
         # The DSN comes only from the environment: argv is visible to other
         # local users and it usually carries a password.
         dsn = (os.getenv("GRAPH_POSTGRES_DSN") or "").strip()
-        merge_records = None
+        opened = []
         try:
             if not dsn:
                 raise ValueError("no DSN")
-            from backend.core.postgres_backend import PostgresMergeRecords
-
-            merge_records = PostgresMergeRecords(
-                dsn,
-                schema=args.postgres_schema,
-                scope=os.getenv("GRAPH_POSTGRES_SCOPE"),
+            from backend.core.postgres_backend import (
+                PostgresLayerEntries,
+                PostgresMergeRecords,
             )
-            present = merge_records.preflight()
+
+            for name, store_cls in (
+                ("merge_records", PostgresMergeRecords),
+                ("layer_entries", PostgresLayerEntries),
+            ):
+                store = store_cls(
+                    dsn,
+                    schema=args.postgres_schema,
+                    scope=os.getenv("GRAPH_POSTGRES_SCOPE"),
+                )
+                opened.append(store)
+                if store.preflight():
+                    targets.append((name, None, lambda _, store=store: store))
+                else:
+                    opened.remove(store)
+                    store.close()
         except Exception:
             # Connection errors can quote the DSN, password included.
-            if merge_records is not None:
-                merge_records.close()
+            for store in opened:
+                store.close()
             print(
                 "error: the PostgreSQL graph store is unavailable or not writable",
                 file=sys.stderr,
             )
             return 2
-        if present:
-            targets.append(("merge_records", None, lambda _: merge_records))
-        else:
-            merge_records.close()
 
     # From here on stores may be modified, so every failure is reported per
     # store with exit 1; exit 2 is reserved for runs that touched nothing.

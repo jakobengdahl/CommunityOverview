@@ -1376,8 +1376,9 @@ is on the canvas marks that node.
 `backend/service/actor_erasure.py` replaces matching structured actor identifiers
 in mutation history, nested run-history attribution, proposal `decided_by` and
 the attribution in applied proposal results, session activity (including sessions not currently loaded), the `staged_by` (and its display name) of pending entries in
-staged sessions' layers and the merging `actor` of staged-merge records (file
-merge log and PostgreSQL `graph_merge_records`), and the actor of user-function
+staged sessions' layers (file sidecar and PostgreSQL `graph_layer_entries`) and
+the merging `actor` of staged-merge records (file merge log and PostgreSQL
+`graph_merge_records`), and the actor of user-function
 control events (`--function-controls-db`). From the user-function delivery ledger
 (`--schedule-ledger-db`) it removes the captured graph content of every
 graph-change delivery in which some value equals the actor identifier; such a
@@ -1393,17 +1394,16 @@ display names beside an erased actor id, client IDs and matching
 text or erase graph content.
 The CLI reaches the layers of the file graph backend (`<graph>.layers.json`
 next to `graph.json`) and the merge log beside them (`<graph>.merges.ndjson`).
-With `--postgres-schema` it also replaces the merging `actor` of the staged-merge
-records in that schema of the PostgreSQL graph store (`merge_records`),
-connecting with `GRAPH_POSTGRES_DSN` and `GRAPH_POSTGRES_SCOPE` from the
-environment; a DSN is never taken from the command line. It changes only the
-records of that scope (unscoped records when `GRAPH_POSTGRES_SCOPE` is unset),
-so run it once per scope. Pending entries of staged
-sessions held in PostgreSQL are not reached, so merge or discard open staged
-sessions there before maintenance: a merged session's merge record is then
-scrubbed like any other. In code, `PostgresMergeRecords.erase_actor(...,
-dry_run=True)` returns the number of merge records that would change without
-changing any.
+With `--postgres-schema` it also replaces, in that schema of the PostgreSQL graph
+store, the merging `actor` of the staged-merge records (`merge_records`) and the
+`staged_by` and `staged_by_name` of pending staged entries (`layer_entries`), so
+open staged sessions there need not be merged or discarded first. It connects
+with `GRAPH_POSTGRES_DSN` and `GRAPH_POSTGRES_SCOPE` from the environment; a DSN
+is never taken from the command line. It changes only the rows of that scope
+(unscoped rows when `GRAPH_POSTGRES_SCOPE` is unset), so run it once per scope.
+In code, `PostgresMergeRecords.erase_actor(..., dry_run=True)` and
+`PostgresLayerEntries.erase_actor(..., dry_run=True)` return the number of rows
+that would change without changing any.
 
 Stop application processes, workers and other writers before maintenance, and
 use a non-personal replacement token that does not contain the original actor
@@ -1434,7 +1434,8 @@ access to the directories its replacements are written to, and that a database
 is a current-schema store of that flag's kind. A path of the wrong kind (a file
 given as `--sessions-dir`, a directory or FIFO where a file belongs) or one that
 cannot be read or written is an invocation error, as is a PostgreSQL store that
-cannot be reached or whose merge records this connection may not update (a
+cannot be reached or whose merge records or staged entries this connection may
+not update (a
 missing privilege, a read-only server or a replica): no store is opened, changed
 or migrated. Start the application once to migrate an older
 database before running maintenance.
