@@ -164,6 +164,8 @@
     "ai_badge": "AI",
     "ai_badge_title": "Utförd av en AI-agent",
     "origin_label": "via {origin}",
+    "author_label": "av {name}",
+    "added_by_label": "tillagd i grafen av {name}",
     "view_history": "Historik",
     "no_entity_history": "Ingen historik för det här objektet ännu",
     "before": "Före",

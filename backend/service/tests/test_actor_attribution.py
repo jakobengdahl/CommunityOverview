@@ -112,6 +112,7 @@ class TestMutationAttribution:
 
 ACTOR = "member-private-123"
 TOKEN = "erased"
+ACTOR_NAME = "Private Member Name"
 
 
 @pytest.fixture(params=["memory", "sqlite"])
@@ -166,7 +167,9 @@ def test_erasure_replaces_all_attribution_and_preserves_graph_bytes(
     """All four stores erase attribution once; graph data is never rewritten."""
     runs, proposals = erasure_stores
     context = EventContext(
-        attribution=EventAttribution(actor=EventActorAttribution(actor_id=ACTOR))
+        attribution=EventAttribution(
+            actor=EventActorAttribution(actor_id=ACTOR, display_name=ACTOR_NAME)
+        )
     )
     empty_storage.add_nodes(
         [
@@ -227,6 +230,7 @@ def test_erasure_replaces_all_attribution_and_preserves_graph_bytes(
         "failed_stores": [],
     }
     assert ACTOR not in json.dumps(history.get_recent(limit=100))
+    assert ACTOR_NAME not in json.dumps(history.get_recent(limit=100))
     assert ACTOR not in json.dumps(runs.get(run.id).payload)
     assert runs.get(run.id).origin == f"agent:{TOKEN}"
     assert ACTOR not in json.dumps(runs.get(run.id).result)
@@ -785,6 +789,7 @@ def _layer_entry(entity_id, staged_by):
         "base": None,
         "staged": {"name": ACTOR, "metadata": {"staged_by": ACTOR}},
         "staged_by": staged_by,
+        "staged_by_name": f"Name of {staged_by}",
         "staged_at": "2026-01-01T00:00:00+00:00",
         "session_seq": 1,
     }
@@ -793,7 +798,8 @@ def _layer_entry(entity_id, staged_by):
 def test_cli_replaces_staged_by_in_layers_and_changes_nothing_else(
     tmp_path, monkeypatch, capsys
 ):
-    """Only `staged_by` of pending layer entries changes; a rerun counts zero."""
+    """Only `staged_by` and its name of pending layer entries change; a rerun
+    counts zero."""
     monkeypatch.delenv("AGENTS_RUN_HISTORY_DB", raising=False)
     monkeypatch.delenv("AGENTS_GOVERNANCE_DB", raising=False)
     backend = FileGraphPersistenceBackend(tmp_path / "graph.json", staged_sessions=True)
@@ -819,6 +825,7 @@ def test_cli_replaces_staged_by_in_layers_and_changes_nothing_else(
     for entry in expected:
         if entry["entity_id"] == "node-a":
             entry["staged_by"] = TOKEN
+            entry["staged_by_name"] = TOKEN
     assert sorted(after, key=lambda e: e["entity_id"]) == sorted(
         expected, key=lambda e: e["entity_id"]
     )

@@ -154,3 +154,20 @@ export function formatValue(value) {
 export function isUpdate(entry) {
   return typeof entry?.event_type === 'string' && entry.event_type.endsWith('.update');
 }
+
+/**
+ * Who made a history entry's change, by the names the server recorded from
+ * the signed-in identity, falling back to the actor id. For a change added
+ * from a session, `author` is who staged it and `addedBy` who added it to
+ * the graph, when that was someone else; otherwise `addedBy` is null.
+ *
+ * @param {object} entry - history record
+ * @returns {{ author: string|null, addedBy: string|null }}
+ */
+export function changeAuthors(entry) {
+  const actor = entry?.attribution?.actor || {};
+  const writer = actor.display_name || actor.actor_id || null;
+  if (!entry?.staged_by) return { author: writer, addedBy: null };
+  const addedBy = actor.actor_id && actor.actor_id !== entry.staged_by ? writer : null;
+  return { author: entry.staged_by_name || entry.staged_by, addedBy };
+}

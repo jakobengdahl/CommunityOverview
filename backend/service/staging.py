@@ -368,6 +368,7 @@ class StagedWrite:
         expected_session_seq: Optional[int],
         max_entries: int,
         actor: str,
+        actor_name: str = "",
         on_staged: Optional[Callable[[], None]] = None,
     ):
         self._storage = storage
@@ -376,6 +377,7 @@ class StagedWrite:
         self._expected_session_seq = expected_session_seq
         self._max_entries = max_entries
         self._actor = actor
+        self._actor_name = actor_name
         self._on_staged = on_staged
         self._batch: Optional[Layer] = None
         self._batch_context: Optional[EventContext] = None
@@ -530,6 +532,7 @@ class StagedWrite:
             "base": base,
             "staged": staged,
             "staged_by": self._actor,
+            "staged_by_name": self._actor_name,
             "staged_at": _now_iso(),
             "session_seq": None,
         }
@@ -598,6 +601,7 @@ class StagedWrite:
                     **existing,
                     "staged": updated,
                     "staged_by": self._actor,
+                    "staged_by_name": self._actor_name,
                     "staged_at": _now_iso(),
                 },
             )
@@ -614,6 +618,7 @@ class StagedWrite:
                     **existing,
                     "staged": staged,
                     "staged_by": self._actor,
+                    "staged_by_name": self._actor_name,
                     "staged_at": _now_iso(),
                 },
             )
@@ -1281,6 +1286,7 @@ class SessionGate:
             expected_session_seq=expected_session_seq,
             max_entries=self._manager.write_modes.max_entries,
             actor=actor,
+            actor_name=access.build_mutation_actor_name(target=target),
             on_staged=lambda: self._embed_in_background(session_id),
         )
 

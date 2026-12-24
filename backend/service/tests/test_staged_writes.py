@@ -428,9 +428,9 @@ def test_the_fanned_out_op_carries_what_changed_not_the_main_graph_base(world):
     op = next(e["op"] for _, e in world.published if e.get("type") == "op")
     assert op["entries"][0]["staged"] == {"description": "staged"}
     assert "base" not in op["entries"][0]
-    assert "staged_by" not in op["entries"][0]
+    assert not {"base", "staged_by", "staged_by_name"} & set(op["entries"][0])
     assert all(
-        "base" not in entry and "staged_by" not in entry
+        not {"base", "staged_by", "staged_by_name"} & set(entry)
         for entry in world.store.ops_since(sid, 0)[0]["entries"]
     )
     # Nor does the writer's own answer carry the base; only the layer does.

@@ -34,6 +34,29 @@ describe('HistoryList', () => {
     expect(screen.getByText('Eurostat')).toBeDefined();
   });
 
+  it('names who staged a session change and who added it to the graph', () => {
+    render(
+      <HistoryList
+        entries={[
+          {
+            event_id: 'e3',
+            event_type: 'node.create',
+            occurred_at: '2026-07-11T10:00:00Z',
+            entity_kind: 'node',
+            entity_id: 'n1',
+            after: { name: 'Eurostat' },
+            attribution: { actor: { actor_id: 'u2', display_name: 'Rae Reviewer' } },
+            staged_by: 'u1',
+            staged_by_name: 'Ada Author',
+          },
+        ]}
+      />
+    );
+    const authors = [...document.querySelectorAll('.history-entry-author')];
+    expect(authors.map((el) => el.textContent.includes('Ada Author'))).toEqual([true, false]);
+    expect(authors[1].textContent).toContain('Rae Reviewer');
+  });
+
   it('renders a before→after diff for updates', () => {
     render(
       <HistoryList

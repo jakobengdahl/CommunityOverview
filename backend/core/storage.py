@@ -4596,7 +4596,9 @@ class GraphStorage:
             stamps = [item.get("revision") for item in result.record["applied"]]
             fired: List[Tuple[Any, ...]] = []
             for write, entity, revision in zip(plan.writes, entities, stamps):
-                fired.append(self._apply_merged_write(write, entity, revision))
+                fired.append(
+                    (*self._apply_merged_write(write, entity, revision), write)
+                )
             for (
                 event_type,
                 kind,
@@ -4605,9 +4607,13 @@ class GraphStorage:
                 prior,
                 after,
                 staged_by,
+                write,
             ) in fired:
                 context = (event_context or EventContext()).model_copy(
-                    update={"staged_by": staged_by}
+                    update={
+                        "staged_by": staged_by,
+                        "staged_by_name": write.staged_by_name,
+                    }
                 )
                 self._emit_event(
                     event_type=event_type,

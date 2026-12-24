@@ -1551,6 +1551,9 @@ def _register_session_endpoints(
                     staged_by=access.build_mutation_actor_id(
                         target="copy_visualization_session"
                     ),
+                    staged_by_name=access.build_mutation_actor_name(
+                        target="copy_visualization_session"
+                    ),
                     authorize=True,
                 )
         except access.SessionAccessDenied as exc:

@@ -21,7 +21,11 @@ from backend.api_host.gateway_assertion import (
     build_gateway_verifier,
 )
 from backend.api_host.middleware import ActorHeaderMiddleware, add_auth_middleware
-from backend.runtime.request_context import ACTOR_ID_HEADER, AUTH_SOURCE_HEADER
+from backend.runtime.request_context import (
+    ACTOR_ID_HEADER,
+    ACTOR_NAME_HEADER,
+    AUTH_SOURCE_HEADER,
+)
 
 ISSUER = "https://gateway.example.com"
 AUDIENCE = "https://core.example.com"
@@ -86,6 +90,7 @@ def _client(config):
     async def echo(request: Request):
         return {
             "actor": request.headers.get(ACTOR_ID_HEADER),
+            "name": request.headers.get(ACTOR_NAME_HEADER),
             "source": request.headers.get(AUTH_SOURCE_HEADER),
             "assertion_header": request.headers.get(GATEWAY_ASSERTION_HEADER),
             "identity": request.scope.get(GATEWAY_IDENTITY_SCOPE_KEY),
@@ -104,25 +109,36 @@ def _basic(user="admin", password="secret"):
     return {"Authorization": f"Basic {creds}"}
 
 
-def test_valid_assertion_sets_the_actor_and_ignores_client_actor_headers(jwks_path):
+@pytest.mark.parametrize(
+    "claims,name",
+    [({}, "alice@example.org"), ({"name": "Alice Example"}, "Alice Example")],
+)
+def test_valid_assertion_sets_the_actor_and_ignores_client_actor_headers(
+    jwks_path, claims, name
+):
+    """The actor and its display name (the name claim, else the email) come
+    from the assertion, never from client actor headers."""
     client = _client(_config(jwks_path))
     resp = client.get(
         "/mcp/echo",
         headers={
-            GATEWAY_ASSERTION_HEADER: _assertion(),
+            GATEWAY_ASSERTION_HEADER: _assertion(**claims),
             ACTOR_ID_HEADER: "mallory",
+            ACTOR_NAME_HEADER: "Mallory",
             AUTH_SOURCE_HEADER: "basic",
         },
     )
     assert resp.status_code == 200
     body = resp.json()
     assert (body["actor"], body["source"]) == ("google:1234", "gateway")
+    assert body["name"] == name
     assert body["assertion_header"] is None
     assert body["identity"] == {
         "sub": "google:1234",
         "email": "alice@example.org",
         "idp": "google",
         "scope": "mcp:read mcp:write",
+        **claims,
     }
 
 

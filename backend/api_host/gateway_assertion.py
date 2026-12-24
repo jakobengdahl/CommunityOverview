@@ -27,7 +27,8 @@ _HEADER_BYTES = GATEWAY_ASSERTION_HEADER.encode("latin-1")
 ASSERTION_TYP = "co-gw+jwt"
 # Scope key holding the raw assertion the strip middleware read off the request.
 GATEWAY_ASSERTION_SCOPE_KEY = "communityoverview.gateway_assertion"
-# Scope key holding the verified identity: sub, email, idp and scope.
+# Scope key holding the verified identity: sub, email, idp, scope and, when
+# the assertion carries it, name.
 GATEWAY_IDENTITY_SCOPE_KEY = "communityoverview.gateway_identity"
 
 # The gateway mints 60 s assertions; with the skew, a captured one is usable
@@ -135,12 +136,15 @@ class GatewayAssertionVerifier:
         sub = claims["sub"]
         if not isinstance(sub, str) or not sub:
             return None
-        return {
+        identity = {
             "sub": sub,
             "email": str(claims.get("email") or ""),
             "idp": str(claims.get("idp") or ""),
             "scope": str(claims.get("scope") or ""),
         }
+        if claims.get("name"):
+            identity["name"] = str(claims["name"])
+        return identity
 
     def refresh(self) -> bool:
         """Refetch a URL JWKS if the refresh interval allows; True when reloaded."""

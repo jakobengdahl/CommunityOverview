@@ -21,8 +21,10 @@ from backend.federation.publish import FEDERATION_GRAPH_PATH
 from backend.runtime.extensions import RuntimeExtensions, bind_runtime_extensions
 from backend.runtime.request_context import (
     ACTOR_ID_HEADER,
+    ACTOR_NAME_HEADER,
     ACTOR_TYPE_HEADER,
     AUTH_SOURCE_HEADER,
+    clean_display_name,
 )
 
 from .config import AppConfig
@@ -54,7 +56,12 @@ logger = logging.getLogger(__name__)
 
 _ACTOR_HEADERS = tuple(
     name.encode("latin-1")
-    for name in (ACTOR_ID_HEADER, ACTOR_TYPE_HEADER, AUTH_SOURCE_HEADER)
+    for name in (
+        ACTOR_ID_HEADER,
+        ACTOR_TYPE_HEADER,
+        AUTH_SOURCE_HEADER,
+        ACTOR_NAME_HEADER,
+    )
 )
 # Scope key the auth middleware fills with the identity it authenticated.
 AUTHENTICATED_ACTOR_SCOPE_KEY = "communityoverview.authenticated_actor"
@@ -80,9 +87,18 @@ class ActorHeaderMiddleware:
                 headers = [h for h in headers if h[0].lower() not in _ACTOR_HEADERS]
             present = {name.lower() for name, _ in headers}
             identity = scope.get(AUTHENTICATED_ACTOR_SCOPE_KEY) or {}
+            if _ACTOR_HEADERS[0] in present:
+                # A front layer's actor keeps its own name, or none: the
+                # authenticated identity's name is someone else's.
+                present.add(_ACTOR_HEADERS[3])
             for name, value in zip(
                 _ACTOR_HEADERS,
-                (identity.get("actor_id"), "user", identity.get("auth_source")),
+                (
+                    identity.get("actor_id"),
+                    "user",
+                    identity.get("auth_source"),
+                    clean_display_name(identity.get("display_name")),
+                ),
             ):
                 if identity.get("actor_id") and value and name not in present:
                     # request_context decodes header bytes as UTF-8.
@@ -397,6 +413,9 @@ def add_auth_middleware(
                 request.scope[AUTHENTICATED_ACTOR_SCOPE_KEY] = {
                     "actor_id": identity["sub"],
                     "auth_source": "gateway",
+                    "display_name": identity.get("name")
+                    or identity.get("email")
+                    or identity["sub"],
                 }
                 return await call_next(request)
             if config.mcp_gateway_required:
@@ -552,6 +571,7 @@ def add_auth_middleware(
             request.scope[AUTHENTICATED_ACTOR_SCOPE_KEY] = {
                 "actor_id": config.auth_username,
                 "auth_source": "session",
+                "display_name": config.auth_username,
             }
             return await call_next(request)
 
@@ -594,6 +614,7 @@ def add_auth_middleware(
                 request.scope[AUTHENTICATED_ACTOR_SCOPE_KEY] = {
                     "actor_id": username,
                     "auth_source": "basic",
+                    "display_name": username,
                 }
                 # Browsers may attach cached Basic credentials to cross-site
                 # forms. Require fetch metadata or a header forms cannot set.

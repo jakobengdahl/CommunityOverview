@@ -3437,6 +3437,9 @@ def register_mcp_tools(
                 staged_by=access.build_mutation_actor_id(
                     target="copy_visualization_session"
                 ),
+                staged_by_name=access.build_mutation_actor_name(
+                    target="copy_visualization_session"
+                ),
                 authorize=True,
             )
         except OSError:

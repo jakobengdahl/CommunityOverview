@@ -71,6 +71,10 @@ class EventActorAttribution(BaseModel):
         default="", description="Generic actor identifier when available"
     )
     actor_type: str = Field(default="", description="Generic actor type when available")
+    display_name: str = Field(
+        default="",
+        description="The authenticated identity's display name, never client input",
+    )
     is_authenticated: bool = Field(default=False)
     auth_source: str = Field(default="anonymous")
     source: str = Field(
@@ -78,13 +82,17 @@ class EventActorAttribution(BaseModel):
     )
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        data = {
             "actor_id": self.actor_id,
             "actor_type": self.actor_type,
             "is_authenticated": self.is_authenticated,
             "auth_source": self.auth_source,
             "source": self.source,
         }
+        if self.display_name:
+            # Only when the auth layer named the actor, so other events read as before.
+            data["display_name"] = self.display_name
+        return data
 
 
 class EventScopeAttribution(BaseModel):
@@ -164,6 +172,9 @@ class EventContext(BaseModel):
             "(the merging actor is in attribution)"
         ),
     )
+    staged_by_name: Optional[str] = Field(
+        None, description="Display name of the actor in staged_by, when known"
+    )
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dict for JSON serialization."""
@@ -177,6 +188,8 @@ class EventContext(BaseModel):
         if self.staged_by is not None:
             # Only on a merged write, so every other event reads as before.
             data["staged_by"] = self.staged_by
+        if self.staged_by_name:
+            data["staged_by_name"] = self.staged_by_name
         return data
 
 

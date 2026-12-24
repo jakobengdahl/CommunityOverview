@@ -44,8 +44,11 @@ A write that a staged session's merge applies to the graph
 of it would, once the merge has committed, with `event_origin`
 `session-merge`, `event_correlation_id` set to the merge id, `attribution` of
 the merging actor, and one more key in `origin`: `staged_by`, the actor who
-staged the change. No other event carries `staged_by`. Staging and discarding
-fire no graph event.
+staged the change, with `staged_by_name`, their display name, when the auth
+layer gave one. No other event carries `staged_by`. Any event's
+`origin.attribution.actor` carries `display_name` when the auth layer named the
+actor (see `backend/DEVELOPMENT.md`); it is never taken from request input.
+Staging and discarding fire no graph event.
 
 ## Event Types
 

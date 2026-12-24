@@ -5773,7 +5773,8 @@ class TestSessionActivityByteCache:
 async def test_copy_session_carries_staged_changes_into_its_own_layer(
     async_copy, shared_action
 ):
-    """Staged entries land, re-keyed and staged by the copier, in the copy's
+    """Staged entries land, re-keyed and staged by the copier (under the
+    copier's display name, not the source author's), in the copy's
     layer with its canvas whole; the source, its layer and the graph are
     untouched."""
     from backend.core.tests.layer_store_contract import entry
@@ -5784,7 +5785,12 @@ async def test_copy_session_carries_staged_changes_into_its_own_layer(
     mgr = _manager(write_modes=WriteModes(backend))
     source = mgr.create_session("Staged canvas", write_mode="staged")
     entries = [
-        entry(kind, entity_id, action, session_id=source.id, stage_token="source")
+        {
+            **entry(
+                kind, entity_id, action, session_id=source.id, stage_token="source"
+            ),
+            "staged_by_name": "Source Author",
+        }
         for kind, entity_id, action in [
             ("node", "new", "create"),
             ("node", "shared", shared_action),
@@ -5813,7 +5819,9 @@ async def test_copy_session_carries_staged_changes_into_its_own_layer(
     mgr.access = Mock()
 
     copy_session = mgr.copy_session_async if async_copy else mgr.copy_session
-    copied = copy_session(source.id, staged_by="copier", authorize=True)
+    copied = copy_session(
+        source.id, staged_by="copier", authorize=True, staged_by_name="Copier"
+    )
     if async_copy:
         copied = await copied
 
@@ -5830,9 +5838,17 @@ async def test_copy_session_carries_staged_changes_into_its_own_layer(
     assert {e["session_id"] for e in layer} == {copied.id}
     assert all(e["session_seq"] <= copied.seq for e in layer)
     assert {e["staged_by"] for e in layer} == {"copier"}
+    assert {e["staged_by_name"] for e in layer} == {"Copier"}
     assert "source" not in {e["stage_token"] for e in layer}
     assert all(e["staged_at"] > s["staged_at"] for e in layer for s in layer_before)
-    drop = ("session_id", "session_seq", "stage_token", "staged_by", "staged_at")
+    drop = (
+        "session_id",
+        "session_seq",
+        "stage_token",
+        "staged_by",
+        "staged_by_name",
+        "staged_at",
+    )
     assert sorted(
         ({k: v for k, v in e.items() if k not in drop} for e in layer),
         key=lambda e: (e["kind"], e["entity_id"]),

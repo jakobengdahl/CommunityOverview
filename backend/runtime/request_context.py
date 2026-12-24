@@ -15,6 +15,11 @@ GRAPH_SCOPE_ID_ENV = "COMMUNITYOVERVIEW_GRAPH_SCOPE_ID"
 ACTOR_ID_HEADER = "x-communityoverview-actor-id"
 ACTOR_TYPE_HEADER = "x-communityoverview-actor-type"
 AUTH_SOURCE_HEADER = "x-communityoverview-auth-source"
+# Display name of the authenticated actor. Like the other actor headers it is
+# set by the auth middleware, or kept from a trusted front layer, never taken
+# from the client.
+ACTOR_NAME_HEADER = "x-communityoverview-actor-name"
+ACTOR_NAME_MAX_LENGTH = 128
 WORKSPACE_ID_HEADER = "x-communityoverview-workspace-id"
 WORKSPACE_KIND_HEADER = "x-communityoverview-workspace-kind"
 GRAPH_SCOPE_ID_HEADER = "x-communityoverview-graph-id"
@@ -45,6 +50,12 @@ def _coerce_headers(headers: Optional[Mapping[str, Any]]) -> Dict[str, str]:
             for key, value in raw
         }
     return {str(key).lower(): _clean_string(value) for key, value in headers.items()}
+
+
+def clean_display_name(value: Optional[Any]) -> str:
+    """A display name without control characters, bounded in length."""
+    text = "".join(ch for ch in _clean_string(value) if ch.isprintable())
+    return text.strip()[:ACTOR_NAME_MAX_LENGTH]
 
 
 def _source_from_values(*values: str, preferred: str) -> str:
@@ -105,12 +116,20 @@ def _resolve_request_actor_context(
         )
 
     is_authenticated = bool(resolved_actor_id)
+    # The name header names the header actor only: an explicit override or the
+    # environment's default actor is someone else.
+    display_name = (
+        clean_display_name(normalized_headers.get(ACTOR_NAME_HEADER))
+        if normalized_headers.get(ACTOR_ID_HEADER) and not _clean_string(actor_id)
+        else ""
+    )
     if not resolved_auth_source:
         resolved_auth_source = "anonymous" if not is_authenticated else "provided"
 
     return {
         "actor_id": resolved_actor_id,
         "actor_type": resolved_actor_type,
+        "display_name": display_name,
         "is_authenticated": is_authenticated,
         "auth_source": resolved_auth_source,
         "source": source,

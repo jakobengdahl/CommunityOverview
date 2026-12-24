@@ -18,7 +18,11 @@ from fastapi.testclient import TestClient
 
 from backend.api_host.config import AppConfig
 from backend.api_host.server import create_app
-from backend.api_host.middleware import add_auth_middleware
+from backend.api_host.middleware import (
+    AUTHENTICATED_ACTOR_SCOPE_KEY,
+    ActorHeaderMiddleware,
+    add_auth_middleware,
+)
 from backend.api_host.session_auth import SESSION_COOKIE_NAME, mint_session_cookie
 from backend.runtime.authorization import (
     build_graph_authorization_context,
@@ -274,6 +278,7 @@ class _FrontLayer:
             ] + [
                 (b"x-communityoverview-actor-id", "cärol".encode()),
                 (b"x-communityoverview-auth-source", b"hosted-ingress"),
+                (b"x-communityoverview-actor-name", "Cärol Front".encode()),
             ]
         await self.app(scope, receive, send)
 
@@ -281,28 +286,56 @@ class _FrontLayer:
 @pytest.mark.parametrize(
     "auth_enabled,trust,front_layer,credentials,env_actor,expected",
     [
-        (True, False, False, _auth_header("admin", "pw"), "", ("admin", "basic")),
-        (True, False, False, {"Authorization": "Bearer tok"}, "", ("", "anonymous")),
-        (False, False, False, {}, "", ("", "anonymous")),
+        (
+            True,
+            False,
+            False,
+            _auth_header("admin", "pw"),
+            "",
+            ("admin", "basic", "admin"),
+        ),
+        (
+            True,
+            False,
+            False,
+            {"Authorization": "Bearer tok"},
+            "",
+            ("", "anonymous", ""),
+        ),
+        (False, False, False, {}, "", ("", "anonymous", "")),
         # Trusted, the header wins over the authenticated identity.
-        (False, True, False, {}, "", ("bob", "proxy")),
-        (True, True, False, _auth_header("admin", "pw"), "", ("bob", "proxy")),
+        (False, True, False, {}, "", ("bob", "proxy", "Mallory")),
+        (
+            True,
+            True,
+            False,
+            _auth_header("admin", "pw"),
+            "",
+            ("bob", "proxy", "Mallory"),
+        ),
         # A front layer composed around the app sets the actor it resolved.
-        (False, True, True, {}, "", ("cärol", "hosted-ingress")),
+        (False, True, True, {}, "", ("cärol", "hosted-ingress", "Cärol Front")),
         # A non-ASCII authenticated username reaches hooks unchanged.
-        (True, False, False, _auth_header("åsa", "pw"), "", ("åsa", "basic")),
+        (True, False, False, _auth_header("åsa", "pw"), "", ("åsa", "basic", "åsa")),
         # A bearer or unauthenticated request falls back to the operator's
-        # configured default actor, never the spoofed header.
+        # configured default actor, never the spoofed header or its name.
         (
             True,
             False,
             False,
             {"Authorization": "Bearer tok"},
             "ops",
-            ("ops", "provided"),
+            ("ops", "provided", ""),
         ),
-        (False, False, False, {}, "ops", ("ops", "provided")),
-        (True, False, False, _auth_header("admin", "pw"), "ops", ("admin", "basic")),
+        (False, False, False, {}, "ops", ("ops", "provided", "")),
+        (
+            True,
+            False,
+            False,
+            _auth_header("admin", "pw"),
+            "ops",
+            ("admin", "basic", "admin"),
+        ),
     ],
 )
 def test_actor_headers_are_kept_only_with_front_layer_trust(
@@ -320,7 +353,7 @@ def test_actor_headers_are_kept_only_with_front_layer_trust(
     async def probe(request: Request):
         with use_request_authorization(headers=request.headers):
             actor = build_graph_authorization_context(action="read", target="x").actor
-        return [actor["actor_id"], actor["auth_source"]]
+        return [actor["actor_id"], actor["auth_source"], actor["display_name"]]
 
     app.add_api_route("/api/actor-probe", probe)
     if front_layer:
@@ -328,6 +361,7 @@ def test_actor_headers_are_kept_only_with_front_layer_trust(
     spoofed = {
         "x-communityoverview-actor-id": "bob",
         "x-communityoverview-auth-source": "proxy",
+        "x-communityoverview-actor-name": "Mallory",
     }
     env = {
         "COMMUNITYOVERVIEW_ACTOR_ID": env_actor,
@@ -339,6 +373,27 @@ def test_actor_headers_are_kept_only_with_front_layer_trust(
             "/api/actor-probe", headers={**spoofed, **credentials}
         )
     assert tuple(response.json()) == expected
+
+
+@pytest.mark.asyncio
+async def test_a_trusted_front_layer_actor_never_gets_the_authenticated_users_name():
+    seen = {}
+
+    async def app(scope, receive, send):
+        seen.update(dict(scope["headers"]))
+
+    scope = {
+        "type": "http",
+        "headers": [(b"x-communityoverview-actor-id", b"carol")],
+        AUTHENTICATED_ACTOR_SCOPE_KEY: {
+            "actor_id": "admin",
+            "auth_source": "basic",
+            "display_name": "Admin",
+        },
+    }
+    await ActorHeaderMiddleware(app, trust_front_layer_actor=True)(scope, None, None)
+    assert seen[b"x-communityoverview-actor-id"] == b"carol"
+    assert b"x-communityoverview-actor-name" not in seen
 
 
 @pytest.mark.parametrize(
@@ -369,6 +424,7 @@ def test_a_write_is_attributed_to_the_authenticated_actor_never_a_spoofed_header
         "x-communityoverview-actor-id": "bob",
         "x-communityoverview-actor-type": "user",
         "x-communityoverview-auth-source": "proxy",
+        "x-communityoverview-actor-name": "Mallory",
     }
     node = {"type": "Actor", "name": "n"}
     if "arguments" in body:
@@ -384,6 +440,7 @@ def test_a_write_is_attributed_to_the_authenticated_actor_never_a_spoofed_header
         assert response.status_code == 200, response.text
         attributed = response.json().get("attribution", {}).get("actor", {})
         assert attributed.get("actor_id", "") == actor
+        assert attributed.get("display_name", "") == actor
         assert attributed.get("auth_source") != "proxy"
     finally:
         os.unlink(graph_path)
