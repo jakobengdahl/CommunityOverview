@@ -31,7 +31,8 @@ endpoint for remote MCP clients.
   The actor headers, including the display name in
   `x-communityoverview-actor-name` that change history and staged review show
   as a change's author, are stripped from client requests unless
-  `TRUST_FRONT_LAYER_ACTOR` is set (`backend/api_host/middleware.py`).
+  `TRUST_FRONT_LAYER_ACTOR` is set, and even then a name arriving without an
+  actor id is dropped (`backend/api_host/middleware.py`).
 
 ## Where untrusted input enters
 

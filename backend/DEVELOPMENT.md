@@ -1385,9 +1385,12 @@ Staged entries record it as `staged_by_name`, merged events as
 `actor.display_name`, so change history and the staged review show who made a
 change by name; without one the UI shows the actor id.
 `TRUST_FRONT_LAYER_ACTOR=true` (default `false`) keeps the inbound headers
-instead, filling them from the authenticated identity only where absent. It is
+instead, filling them from the authenticated identity only where absent; an
+inbound `-actor-name` is dropped unless `-actor-id` is also set, so a name is
+never attached to an identity it did not come with. It is
 safe only behind a front layer that every request passes through and that
-strips the inbound actor headers and sets its own, such as a hosted ingress
+strips all four inbound actor headers (`-actor-id`, `-actor-type`,
+`-auth-source`, `-actor-name`) and sets its own, such as a hosted ingress
 middleware that wraps this app in-process (`app.add_middleware` after
 `create_app`), so no request reaches the app without it. Behind anything else, such
 as a reverse proxy that can be bypassed or that forwards client headers, any

@@ -264,13 +264,18 @@ def test_custom_header_does_not_replace_credentials(authorization):
 
 
 class _FrontLayer:
-    """Strips inbound actor headers and sets its own, as a hosted ingress does."""
+    """Strips inbound actor headers and sets its own, as a hosted ingress does.
 
-    def __init__(self, app):
+    With ``sets_actor=False`` it strips only id/type/auth-source and sets none,
+    leaving any client-sent name in place.
+    """
+
+    def __init__(self, app, sets_actor=True):
         self.app = app
+        self.sets_actor = sets_actor
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
+        if scope["type"] == "http" and self.sets_actor:
             scope["headers"] = [
                 (k, v)
                 for k, v in scope["headers"]
@@ -279,6 +284,15 @@ class _FrontLayer:
                 (b"x-communityoverview-actor-id", "cärol".encode()),
                 (b"x-communityoverview-auth-source", b"hosted-ingress"),
                 (b"x-communityoverview-actor-name", "Cärol Front".encode()),
+            ]
+        elif scope["type"] == "http":
+            stripped = (
+                b"x-communityoverview-actor-id",
+                b"x-communityoverview-actor-type",
+                b"x-communityoverview-auth-source",
+            )
+            scope["headers"] = [
+                (k, v) for k, v in scope["headers"] if k.lower() not in stripped
             ]
         await self.app(scope, receive, send)
 
@@ -315,6 +329,16 @@ class _FrontLayer:
         ),
         # A front layer composed around the app sets the actor it resolved.
         (False, True, True, {}, "", ("cärol", "hosted-ingress", "Cärol Front")),
+        # A front layer that sets no actor: a client name never rides along.
+        (
+            True,
+            True,
+            "no-actor",
+            _auth_header("admin", "pw"),
+            "",
+            ("admin", "basic", "admin"),
+        ),
+        (False, True, "no-actor", {}, "", ("", "anonymous", "")),
         # A non-ASCII authenticated username reaches hooks unchanged.
         (True, False, False, _auth_header("åsa", "pw"), "", ("åsa", "basic", "åsa")),
         # A bearer or unauthenticated request falls back to the operator's
@@ -357,7 +381,7 @@ def test_actor_headers_are_kept_only_with_front_layer_trust(
 
     app.add_api_route("/api/actor-probe", probe)
     if front_layer:
-        app.add_middleware(_FrontLayer)
+        app.add_middleware(_FrontLayer, sets_actor=front_layer is True)
     spoofed = {
         "x-communityoverview-actor-id": "bob",
         "x-communityoverview-auth-source": "proxy",

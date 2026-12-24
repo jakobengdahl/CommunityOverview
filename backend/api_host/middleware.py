@@ -72,7 +72,8 @@ class ActorHeaderMiddleware:
     """Make the request actor headers carry the authenticated identity only.
 
     Inbound actor headers are kept only with ``trust_front_layer_actor``, set
-    when a front layer overwrites them on every request. Must sit inside the
+    when a front layer overwrites them on every request; even then an inbound
+    name is dropped unless the front layer also set the actor id. Must sit inside the
     auth middleware, which records the identity in the scope.
     """
 
@@ -91,6 +92,10 @@ class ActorHeaderMiddleware:
                 # A front layer's actor keeps its own name, or none: the
                 # authenticated identity's name is someone else's.
                 present.add(_ACTOR_HEADERS[3])
+            elif _ACTOR_HEADERS[3] in present:
+                # A name without a front-layer actor id came from the client.
+                headers = [h for h in headers if h[0].lower() != _ACTOR_HEADERS[3]]
+                present.discard(_ACTOR_HEADERS[3])
             for name, value in zip(
                 _ACTOR_HEADERS,
                 (
