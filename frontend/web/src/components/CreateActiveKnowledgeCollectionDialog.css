@@ -1,0 +1,609 @@
+/* Collection create view: settings on the left, the guide on the right. */
+.akc-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: min(1180px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.akc-settings {
+  padding: 2rem;
+  overflow-y: auto;
+}
+
+.akc-settings h2 {
+  margin: 0 0 0.35rem;
+  color: var(--co-text-strong);
+  font-size: 1.6rem;
+}
+
+.akc-settings .form-group input[type='text'],
+.akc-settings .form-group textarea,
+.akc-settings .akc-link-row {
+  border: var(--co-outline);
+  border-radius: var(--co-radius-field);
+  background: var(--co-surface-control);
+  padding: 0.65rem 0.9rem;
+}
+
+.akc-settings .form-group > label,
+.akc-gather legend {
+  font-weight: 600;
+  color: var(--co-text-strong);
+}
+
+.akc-settings textarea {
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.akc-hint {
+  margin: 0 0 0.6rem;
+  color: var(--co-text-faint);
+  font-size: 0.85rem;
+}
+
+.akc-label-note {
+  color: var(--co-text-faint);
+  font-weight: normal;
+  font-size: 0.8rem;
+}
+
+.akc-settings input.akc-invalid {
+  border-color: var(--co-danger);
+}
+
+.form-group small.akc-error {
+  color: var(--co-danger);
+}
+
+/* What should it gather? */
+.akc-gather {
+  margin: 0 0 1.25rem;
+  padding: 0;
+  border: none;
+}
+
+.akc-gather legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.akc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.akc-chip,
+.akc-type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--co-text);
+}
+
+.akc-chip {
+  padding: 0.45rem 0.6rem 0.45rem 0.8rem;
+  border: var(--co-outline);
+  border-radius: var(--co-radius-field);
+  font-weight: 600;
+}
+
+.akc-type-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--co-text-faint);
+  flex: none;
+}
+
+.akc-chip-remove {
+  display: inline-flex;
+  padding: 0.2rem;
+  border: none;
+  border-radius: var(--co-radius-sm);
+  background: none;
+  color: var(--co-text-soft);
+  cursor: pointer;
+}
+
+.akc-chip-remove:hover {
+  background: var(--co-surface-hover);
+}
+
+.akc-chip-add {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.6rem;
+  color: var(--co-accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* The native select covers the "+ Node type" label so it opens on click. */
+.akc-chip-add select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.akc-chip-add:focus-within {
+  outline: 2px solid var(--co-accent);
+  border-radius: var(--co-radius-field);
+}
+
+/* Shortcut buttons under the instructions */
+.akc-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.akc-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--co-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--co-text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.akc-shortcuts .akc-shortcut {
+  margin-top: 0;
+}
+
+.akc-shortcut:hover {
+  background: var(--co-surface-hover);
+}
+
+/* Folded sections */
+.akc-fold {
+  border-top: 1px solid var(--co-border-subtle);
+}
+
+.akc-fold:last-of-type {
+  border-bottom: 1px solid var(--co-border-subtle);
+}
+
+.akc-fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.95rem 0;
+  color: var(--co-text-strong);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.akc-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.akc-fold summary::after {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-left: 0.25rem;
+  border-right: 1.5px solid var(--co-text-soft);
+  border-bottom: 1.5px solid var(--co-text-soft);
+  transform: rotate(45deg);
+  flex: none;
+}
+
+.akc-fold[open] summary::after {
+  transform: rotate(-135deg);
+}
+
+.akc-fold-hint {
+  margin-left: auto;
+  color: var(--co-text-soft);
+  font-weight: normal;
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.akc-fold-body {
+  padding-bottom: 0.75rem;
+}
+
+.akc-check,
+.form-group label.akc-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  color: var(--co-text);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.akc-check input,
+.akc-permissions input {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.15rem;
+  accent-color: var(--co-accent);
+  cursor: pointer;
+}
+
+.akc-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.3rem 1rem;
+  margin-top: 0.75rem;
+}
+
+.akc-table-wrap {
+  overflow-x: auto;
+}
+
+.akc-permissions {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  color: var(--co-text);
+}
+
+.akc-permissions th {
+  padding: 0.4rem 0.5rem;
+  color: var(--co-text-muted);
+  text-align: center;
+  border-bottom: 1px solid var(--co-border);
+}
+
+.akc-permissions td {
+  padding: 0.35rem 0.5rem;
+  text-align: center;
+  border-bottom: 1px solid var(--co-border-subtle);
+}
+
+.akc-permissions th:first-child,
+.akc-permissions td:first-child {
+  text-align: left;
+}
+
+/* Links */
+.akc-link {
+  margin-bottom: 1rem;
+}
+
+.akc-link-label {
+  margin: 0 0 0.4rem;
+  color: var(--co-text-muted);
+  font-size: 0.85rem;
+}
+
+.akc-link-label strong {
+  color: var(--co-text);
+}
+
+.akc-link-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.akc-link-row.is-empty {
+  opacity: 0.5;
+}
+
+.akc-link-url {
+  flex: 1;
+  font-family: monospace;
+  font-size: 0.82rem;
+  color: var(--co-text-soft);
+  word-break: break-all;
+}
+
+.akc-link-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.7rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--co-surface-button);
+  color: var(--co-text-strong);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.akc-link-copy:disabled {
+  cursor: not-allowed;
+}
+
+.akc-link-copy.is-copied {
+  background: var(--co-success);
+  color: var(--co-text-on-color);
+}
+
+.akc-actions {
+  justify-content: flex-start;
+  border-top: none;
+}
+
+.akc-actions .btn-primary,
+.akc-actions .btn-secondary {
+  padding: 0.7rem 1.4rem;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.akc-actions .btn-secondary {
+  background: none;
+}
+
+/* The guide */
+.akc-guide {
+  padding: 2rem;
+  overflow-y: auto;
+  background: var(--co-surface-control);
+  border-left: 1px solid var(--co-border-subtle);
+}
+
+.akc-guide-toggle {
+  display: none;
+}
+
+.akc-guide-tabs {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border-radius: var(--co-radius-field);
+  background: var(--co-surface-raised);
+  margin-bottom: 1.5rem;
+}
+
+.akc-guide-tab {
+  padding: 0.5rem 0.9rem;
+  border: none;
+  border-radius: var(--co-radius-lg);
+  background: none;
+  color: var(--co-text-soft);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.akc-guide-tab.is-active {
+  background: var(--co-surface-button);
+  color: var(--co-text-strong);
+}
+
+.akc-guide-panel h3 {
+  margin: 0 0 0.5rem;
+  color: var(--co-text-strong);
+  font-size: 1.35rem;
+}
+
+.akc-guide-lead {
+  margin: 0 0 1.25rem;
+  color: var(--co-text-soft);
+  line-height: 1.5;
+}
+
+.akc-guide-footer {
+  margin: 1.5rem 0 0;
+  color: var(--co-text-soft);
+  font-size: 0.9rem;
+}
+
+.akc-idea-story {
+  margin: 0 0 1rem;
+  padding: 1rem 1.25rem;
+  border-radius: var(--co-radius-field);
+  background: var(--co-light-surface-app);
+  color: var(--co-light-text);
+  line-height: 1.5;
+}
+
+.akc-idea-graph {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.akc-idea-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  width: 100%;
+}
+
+.akc-idea-edges {
+  display: flex;
+  gap: 3rem;
+  color: var(--co-text-soft);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.akc-idea-node-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+/* Solid outlines: what people tell is in the graph at once. */
+.akc-idea-node {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 12rem;
+  padding: 0.7rem 0.9rem;
+  border: 2px solid var(--co-border-strong);
+  border-radius: var(--co-radius-field);
+  background: var(--co-surface-raised);
+}
+
+.akc-idea-node-name {
+  color: var(--co-text-strong);
+  font-weight: 700;
+}
+
+.akc-idea-node-detail {
+  color: var(--co-text-soft);
+  font-size: 0.85rem;
+}
+
+.akc-type-chip {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--co-surface-button);
+  font-size: 0.8rem;
+  font-weight: 600;
+  align-self: flex-start;
+}
+
+.akc-tag {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--co-surface-button);
+  color: var(--co-text-strong);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.akc-question-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.akc-question-card {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--co-border);
+  border-radius: var(--co-radius-field);
+  background: var(--co-surface-raised);
+}
+
+.akc-question-card p {
+  margin: 0.4rem 0 0;
+  color: var(--co-text);
+  line-height: 1.45;
+}
+
+.akc-question-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--co-text-strong);
+}
+
+.akc-question-kind {
+  color: var(--co-text-soft);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.akc-question-gather {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  color: var(--co-text-soft);
+  font-size: 0.85rem;
+}
+
+/* What people see: a small copy of the light start page. */
+.akc-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 1.5rem;
+  border-radius: var(--co-radius-panel);
+  background: var(--co-light-surface-app);
+  color: var(--co-light-text);
+}
+
+.akc-preview-sender {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.akc-preview-title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.akc-preview-intro {
+  white-space: pre-line;
+  line-height: 1.5;
+}
+
+.akc-preview-start {
+  padding: 0.5rem 1.4rem;
+  border-radius: 999px;
+  background: var(--co-accent);
+  color: var(--co-accent-contrast);
+  font-weight: 700;
+}
+
+/* Narrow screens: one column, the guide first and foldable. */
+@media (max-width: 900px) {
+  .akc-dialog {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .akc-settings,
+  .akc-guide {
+    overflow: visible;
+    padding: 1.25rem;
+  }
+
+  .akc-guide {
+    order: -1;
+    border-left: none;
+    border-bottom: 1px solid var(--co-border-subtle);
+  }
+
+  .akc-guide-toggle {
+    display: block;
+    margin-bottom: 0.75rem;
+    padding: 0.4rem 0.9rem;
+    border: 1px solid var(--co-border);
+    border-radius: 999px;
+    background: none;
+    color: var(--co-text);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .akc-guide-body.is-folded {
+    display: none;
+  }
+
+  .akc-idea-row {
+    grid-template-columns: 1fr;
+  }
+}
