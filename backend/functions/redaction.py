@@ -24,7 +24,11 @@ _SECRET_NAME = re.compile(
 )
 # The password of a URL, and of a libpq or similar connection string.
 _URL_PASSWORD = re.compile(r"://[^:/@\s]*:([^\s/]*)@")
-_FIELD_PASSWORD = re.compile(r"password\s*=\s*'?([^\s;&']+)", re.IGNORECASE)
+_FIELD_PASSWORD = re.compile(
+    r"password\s*=\s*(?:'([^'\\]*(?:\\.[^'\\]*)*)'|(\S+))", re.IGNORECASE
+)
+# What may stand unescaped in a URL: nothing, a path separator, all it allows.
+_URL_SAFE = ("", "/", "/!$&'()*+,;=:@")
 
 # A token starts after a character it cannot hold, so that each stretch of text is
 # scanned once, or after an escape in quoted text.
@@ -37,12 +41,14 @@ _SHAPES = re.compile(
     r"|sk-[A-Za-z0-9_-]{16,}|xox[a-z]-[A-Za-z0-9-]{10,}"
     r"|A(?:KIA|SIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}"
     r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?)"
-    r"|(?P<header>(?i:authorization)[\"']?\s{0,3}[:=]\s{0,3}[\"']?[A-Za-z]{1,20}\s{1,3})"
-    r"[^\s\"']+"
-    # Without the header, a digit or padding tells a value from an ordinary word.
+    # A digit or padding tells a value from ordinary words.
+    r"|(?P<header>(?i:authorization)[\"']?[ \t]{0,3}[:=][ \t]{0,3})"
+    r"(?=[^\r\n0-9=]{0,512}[0-9=])[^\r\n]+"
     rf"|(?P<scheme>{_START}(?i:bearer|basic)\s{{1,3}})"
     r"(?=[A-Za-z._~+/-]*[0-9=])[A-Za-z0-9._~+/=-]{8,}"
-    r"|(?P<url>[A-Za-z0-9+.]://)[^\s/@\"'?#]{1,512}@"
+    # A password, or a user name too long to be one.
+    r"|(?P<url>[A-Za-z0-9+.]://)"
+    r"(?:[^\s/@\"'?#:]{0,256}:[^\s/@\"'?#]{1,512}|[^\s/@\"'?#:]{16,512})@"
 )
 _JSON_SCALAR = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|-?[0-9][0-9.eE+-]*')
 
@@ -55,14 +61,16 @@ def host_secrets(environ=None):
             found.add(value.strip())
         for password in _URL_PASSWORD.findall(value):
             found |= {password, unquote(password)}
-        found.update(_FIELD_PASSWORD.findall(value))
+        for quoted, plain in _FIELD_PASSWORD.findall(value):
+            # A plain one may hold a separator, or end at it.
+            found |= {quoted, plain, plain.split(";")[0], plain.split("&")[0]}
     found = {value for value in found if len(value) >= MIN_SECRET_CHARS}
     for value in tuple(found):  # As written in JSON and in a URL.
         found |= {json.dumps(value, ensure_ascii=ascii)[1:-1] for ascii in (0, 1)}
         found |= {
             encode(value, safe=safe, errors="surrogateescape")
             for encode in (quote, quote_plus)
-            for safe in ("", "/")
+            for safe in _URL_SAFE
         }
     return sorted(found, key=len, reverse=True)
 
@@ -91,11 +99,12 @@ class Redactor:
 
         Shapes are left alone: output is data, which may hold such text by right.
         """
-        text = json.dumps(value, ensure_ascii=False)
-        if not self._values.search(text):
+        if not self._secrets:
             return value
         # By scalar and not by walking the value, which may be nested deeply.
-        return json.loads(_JSON_SCALAR.sub(self._scalar, text))
+        text = json.dumps(value, ensure_ascii=False)
+        redacted = _JSON_SCALAR.sub(self._scalar, text)
+        return value if redacted == text else json.loads(redacted)
 
     def _scalar(self, match):
         scalar = match[0]
@@ -104,6 +113,8 @@ class Redactor:
         return scalar if redacted == text else json.dumps(redacted)
 
     def _cut_secret(self, text):
+        whole = text
+        # The cut may have split a character.
         text = text.rstrip("\ufffd")
         end = len(text)
         start = min(
@@ -118,5 +129,6 @@ class Redactor:
         for match in self._values.finditer(text):
             if match.start() < start < match.end():
                 start = match.start()
-        tail = REDACTED if start < end else ""
-        return self._values.sub(REDACTED, text[:start]) + tail
+        if start == end:
+            return self._values.sub(REDACTED, whole)
+        return self._values.sub(REDACTED, text[:start]) + REDACTED
