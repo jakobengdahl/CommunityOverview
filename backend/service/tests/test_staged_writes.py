@@ -1043,6 +1043,20 @@ def test_a_refused_staged_batch_carries_empty_results_and_counts(world, how):
     assert (result["results"], result["counts"]) == ([], {})
 
 
+def test_a_batch_change_that_breaks_the_entry_rules_restores_the_checked_one(world):
+    from backend.service.staging import Layer
+
+    layer = Layer(world.storage, [])
+    key = ("node", "a")
+    good = {"kind": "node", "entity_id": "a", "action": "update", "staged": {}}
+    layer.put(key, good)
+    layer.check_new_changes()
+    layer.put(key, {**good, "staged": {"name": "bad\x00"}})
+    with pytest.raises(layer_store.InvalidLayerRequest):
+        layer.check_new_changes()
+    assert layer.entry(key) is good
+
+
 # -- narrowing, saved views, adoption and the guards ------------------------
 
 
