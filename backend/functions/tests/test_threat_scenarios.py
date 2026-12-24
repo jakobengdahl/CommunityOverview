@@ -5,6 +5,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 
@@ -224,6 +225,27 @@ def test_no_log_makes_redaction_slow(unit):
     started = time.perf_counter()
     redactor.text(unit * (256 * 1024 // len(unit)), cut=True)
     assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize(
+    "secret,unit",
+    [
+        ("\\" * 20 + "password", "\\"),
+        ("\\" * 20 + "password", "%5C"),
+        ('\\"' * 8 + "password", '\\\\"'),
+    ],
+)
+def test_backslashes_in_a_host_secret_keep_redaction_linear(secret, unit):
+    redactor = Redactor([secret])
+    log = unit * (256 * 1024 // len(unit))
+    for cut in (False, True):
+        started = time.perf_counter()
+        redacted = redactor.text(log, cut=cut)
+        assert time.perf_counter() - started < 1
+        # Cut off, the end could be the start of the secret.
+        assert redacted == log if not cut else redacted.endswith(REDACTED)
+    for written in (secret, json.dumps(secret)[1:-1], quote(secret)):
+        assert redactor.text(f"a {written} b") == f"a {REDACTED} b"
 
 
 def test_a_secret_cut_off_with_the_text_is_still_removed(host, monkeypatch):

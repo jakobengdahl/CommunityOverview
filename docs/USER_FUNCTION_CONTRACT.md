@@ -597,7 +597,9 @@ those it recognizes in what the function reports with `[redacted]`:
 - in `log`, `output` and `error`, every value of at least 8 characters that the
   host's environment holds under a credential name (one with a word such as `KEY`,
   `TOKEN`, `SECRET`, `PASSWORD` or `DSN`), as the password in a URL or in a
-  `password=` field of a libpq connection string, also as written in JSON or a URL;
+  `password=` field of a libpq connection string, also as written in JSON or a URL
+  (each run of backslashes in it written either with backslashes or
+  percent-encoded throughout);
 - in `log` and `error`, also text shaped like a credential: PEM private keys, JSON
   web tokens, common API key formats, and a password or long user name in a URL;
   `Bearer` and `Basic` values with a digit or `=` in them; and the rest of the line

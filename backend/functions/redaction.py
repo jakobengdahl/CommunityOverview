@@ -91,9 +91,32 @@ def _written(char):
     return tuple(sorted(ways, key=len, reverse=True))
 
 
+def _ways(char):
+    return "(?:" + "|".join(map(re.escape, _written(char))) + ")"
+
+
+def _backslashes(run):
+    """A run of backslashes, and a quote after it, as one piece.
+
+    A backslash is written as one or two, and an escaped quote starts with one, so
+    a piece per character would match the same text in exponentially many ways.
+    A run is written either with backslashes or percent-encoded throughout.
+    """
+    count = run.count("\\")
+    encoded = f"(?:%5[Cc]){{{count}}}"
+    if not run.endswith('"'):
+        return rf"(?:\\{{{count},{2 * count}}}|{encoded})"
+    quote = _ways('"')
+    return (
+        rf'(?:\\{{{count},{2 * count + 1}}}"|\\{{{count},{2 * count}}}%22'
+        rf"|{encoded}{quote})"
+    )
+
+
 def _pattern(secret):
     return "".join(
-        "(?:" + "|".join(map(re.escape, _written(char))) + ")" for char in secret
+        _backslashes(piece) if piece[0] == "\\" else _ways(piece)
+        for piece in re.findall(r'\\+"?|[\s\S]', secret)
     )
 
 
