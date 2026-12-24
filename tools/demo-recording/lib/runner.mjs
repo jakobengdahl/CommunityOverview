@@ -1,14 +1,26 @@
 import { pathToFileURL } from 'node:url';
 import { installCursorOverlay } from './cursor.mjs';
-import { buildTimeline, DEFAULT_MOVE_MS, DEFAULT_TYPE_DELAY_MS, VIEWPORT } from './scenario.mjs';
+import {
+  buildTimeline,
+  captureSize,
+  DEFAULT_MOVE_MS,
+  DEFAULT_TYPE_DELAY_MS,
+  OPTIONAL_WAIT_MS,
+  PRESS_MS,
+  VIEWPORT,
+} from './scenario.mjs';
 import { APP_URL, requireFromWeb } from './servers.mjs';
 
 // How far a step may run past its slot before the recording is refused: past
 // this the captions, generated from the planned slots, visibly lag the video.
+// The default; a run can loosen it (--tolerance-ms) for a slower machine.
 export const OVERRUN_TOLERANCE_MS = 250;
+// Present while an open step's preparation runs, so the cover is drawn into
+// the page it loads and into no later one.
+const COVER_COOKIE = 'demo_recording_cover';
+const COVER_ID = 'demo-cover';
 const FRAME_MS = 16;
 const FIXED_CLOCK = '2026-03-02T09:30:00Z';
-const PRESS_MS = 90;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
@@ -21,13 +33,66 @@ async function loadChromium(repoRoot) {
   return playwright.chromium ?? playwright.default.chromium;
 }
 
+const TITLE_STYLE =
+  'display:grid;place-items:center;background:#10302b;color:#f4f1ea;' +
+  'font:600 44px system-ui,sans-serif';
+
 function titleCard(title) {
   const escaped = title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  return (
-    '<body style="margin:0;height:100vh;display:grid;place-items:center;' +
-    'background:#10302b;color:#f4f1ea;font:600 44px system-ui,sans-serif">' +
-    `<div>${escaped}</div></body>`
-  );
+  return `<body style="margin:0;height:100vh;${TITLE_STYLE}"><div>${escaped}</div></body>`;
+}
+
+/**
+ * The title card again, drawn over the app from its first paint while an
+ * open step prepares the view, so the recording shows the prepared view and
+ * not the clicks that led to it. The cursor overlay is hidden with it, or it
+ * would float over the card, following those clicks.
+ */
+function installCover({ title, cookie, id, style }) {
+  const covering = () => {
+    try {
+      return document.cookie.split('; ').includes(`${cookie}=1`);
+    } catch {
+      return false; // an opaque origin, such as the title card's page
+    }
+  };
+  if (!covering()) return;
+  const observer = new MutationObserver(() => add());
+  const add = () => {
+    // The cookie goes before the cover does, so removing it stays final.
+    if (!covering()) return observer.disconnect();
+    if (document.getElementById(id) || !document.documentElement) return;
+    const cover = document.createElement('div');
+    cover.id = id;
+    cover.textContent = title;
+    cover.style.cssText = `position:fixed;inset:0;z-index:2147483647;pointer-events:none;${style}`;
+    const hideCursor = document.createElement('style');
+    hideCursor.textContent = '#demo-cursor { visibility: hidden; }';
+    cover.append(hideCursor);
+    document.documentElement.append(cover);
+  };
+  add();
+  // The app may replace the document's children while it boots.
+  observer.observe(document, { childList: true, subtree: true });
+}
+
+/**
+ * Watches for the next frame Chromium paints and gives its time as
+ * `painted`, from a small screencast of its own. Playwright's `onFrame` cannot tell: at a fractional
+ * scale such as 1.2 Chromium reports a fractional viewport width, which
+ * Playwright's protocol rejects, so the callback never runs while the
+ * recording itself is unaffected. Within a frame of Playwright's own at scale 1.
+ */
+async function watchFirstFrame(context, page) {
+  const cdp = await context.newCDPSession(page);
+  const painted = new Promise((resolve) => {
+    cdp.once('Page.screencastFrame', () => {
+      resolve(Date.now());
+      cdp.detach().catch(() => {});
+    });
+  });
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 10, maxWidth: 160 });
+  return { painted };
 }
 
 /** Keep browser requests local and answer chat with synthetic replies only. */
@@ -116,13 +181,44 @@ class Pointer {
   }
 }
 
+/** One preparation entry, run directly: no cursor animation, under the cover. */
+async function prepare(page, entry, timeout) {
+  if (entry.action === 'wait') await sleep(entry.ms);
+  else if (entry.action === 'press') await page.keyboard.press(entry.key);
+  else if (entry.target.point)
+    await page.mouse[entry.action](entry.target.point.x, entry.target.point.y);
+  else {
+    const locator = locate(page, entry.target);
+    // An optional target, such as a notice that only sometimes shows, is
+    // skipped when it does not appear.
+    if (entry.optional) {
+      const shown = await locator.waitFor({ state: 'visible', timeout: OPTIONAL_WAIT_MS }).then(
+        () => true,
+        () => false
+      );
+      if (!shown) return;
+    }
+    await locator[entry.action]({ timeout });
+  }
+  if (entry.waitFor) await locate(page, entry.waitFor).waitFor({ state: 'visible', timeout });
+}
+
 async function runStep(page, pointer, step, timeout) {
   switch (step.action) {
     case 'open':
+      if (step.prepare) {
+        await page.context().addCookies([{ name: COVER_COOKIE, value: '1', url: APP_URL }]);
+      }
       // Settled, not just parsed: later steps' cursor moves stutter while the
       // app is still busy starting up, and their slots do not allow for that.
       await page.goto(new URL(step.path, APP_URL).href, { waitUntil: 'networkidle', timeout });
-      // A first event, so the overlay cursor is drawn before anything moves.
+      if (step.prepare) {
+        for (const entry of step.prepare) await prepare(page, entry, timeout);
+        await page.context().clearCookies({ name: COVER_COOKIE });
+        await page.evaluate((id) => document.getElementById(id)?.remove(), COVER_ID);
+      }
+      // A first event, so the overlay cursor is drawn before anything moves;
+      // it also puts it back where the pointer was before any preparation.
       await page.mouse.move(pointer.x, pointer.y);
       break;
     case 'click':
@@ -147,6 +243,19 @@ async function runStep(page, pointer, step, timeout) {
       await page.mouse.up();
       break;
     }
+    case 'dblclick': {
+      const point = await pointer.centerOf(step.target, timeout);
+      await pointer.moveTo(point);
+      await page.mouse.dblclick(point.x, point.y);
+      break;
+    }
+    case 'wait':
+      await sleep(step.ms);
+      break;
+    case 'sequence':
+      // Several actions in one slot, e.g. everything one narration sentence shows.
+      for (const entry of step.steps) await runStep(page, pointer, entry, timeout);
+      break;
     case 'pause':
       break;
     default:
@@ -160,9 +269,22 @@ async function runStep(page, pointer, step, timeout) {
  * planned time and must finish inside its slot, so the video follows the
  * timeline the captions are generated from.
  */
-export async function recordScenario({ scenario, repoRoot, outputs, log = console.log }) {
+export async function recordScenario({
+  scenario,
+  repoRoot,
+  outputs,
+  scale = 1,
+  toleranceMs = OVERRUN_TOLERANCE_MS,
+  log = console.log,
+}) {
+  const size = captureSize(scale);
   const chromium = await loadChromium(repoRoot);
-  const browser = await chromium.launch();
+  // The context's deviceScaleFactor alone scales screenshots, but headless
+  // Chromium still delivers screencast frames at CSS size, padded to `size`.
+  // The flag renders the window itself at the scale.
+  const browser = await chromium.launch({
+    args: scale === 1 ? [] : [`--force-device-scale-factor=${scale}`],
+  });
   try {
     // An unrecorded first load: Vite compiles modules on first request, which
     // would otherwise make the recorded load slow and of varying length.
@@ -175,7 +297,7 @@ export async function recordScenario({ scenario, repoRoot, outputs, log = consol
 
     const context = await browser.newContext({
       viewport: VIEWPORT,
-      deviceScaleFactor: 1,
+      deviceScaleFactor: scale,
       locale: 'en-US',
       timezoneId: 'UTC',
       colorScheme: 'light',
@@ -193,25 +315,26 @@ export async function recordScenario({ scenario, repoRoot, outputs, log = consol
       },
     });
     await context.addInitScript(installCursorOverlay);
+    if (scenario.steps.some((step) => step.prepare)) {
+      await context.addInitScript(installCover, {
+        title: scenario.title.en,
+        cookie: COVER_COOKIE,
+        id: COVER_ID,
+        style: TITLE_STYLE,
+      });
+    }
     // Timestamps the app shows (chat messages, history) read the same in
     // every take; timers still run, so the app behaves as it does live.
     await context.clock.setFixedTime(new Date(FIXED_CLOCK));
     await guardRequests(context, scenario.chatReplies);
 
     const page = await context.newPage();
-    // The timeline starts on the first frame the screencast delivers, which is
-    // also the video's first frame; the title card makes sure one is painted.
-    let firstFrame;
-    const started = new Promise((resolve) => {
-      firstFrame = resolve;
-    });
-    await page.screencast.start({
-      path: outputs.webm,
-      size: VIEWPORT,
-      onFrame: () => firstFrame(Date.now()),
-    });
+    // The timeline starts on the first frame painted once recording runs,
+    // which is also the video's first frame; the title card makes sure one is.
+    await page.screencast.start({ path: outputs.webm, size });
+    const { painted } = await watchFirstFrame(context, page);
     await page.setContent(titleCard(scenario.title.en));
-    const t0 = await started;
+    const t0 = await painted;
     const pointer = new Pointer(page, {
       moveMs: scenario.moveMs ?? DEFAULT_MOVE_MS,
       typeDelayMs: scenario.typeDelayMs ?? DEFAULT_TYPE_DELAY_MS,
@@ -228,7 +351,7 @@ export async function recordScenario({ scenario, repoRoot, outputs, log = consol
       if (step.id === scenario.poster) await page.screenshot({ path: outputs.poster });
       const overrun = Date.now() - (t0 + endMs);
       if (process.env.DEMO_VERBOSE) log(`    slack ${-overrun} ms`);
-      if (overrun > OVERRUN_TOLERANCE_MS) {
+      if (overrun > toleranceMs) {
         throw new Error(
           `step "${step.id}" overran its ${step.durationMs} ms slot by ${overrun} ms; ` +
             'raise its durationMs so the captions stay in sync'

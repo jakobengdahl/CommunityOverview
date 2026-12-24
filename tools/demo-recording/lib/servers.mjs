@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createConnection } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Not the dev defaults (8000/5173), so a recording can run beside a dev server.
@@ -10,6 +10,27 @@ export const BACKEND_PORT = Number(process.env.DEMO_BACKEND_PORT || 8790);
 export const WEB_PORT = Number(process.env.DEMO_WEB_PORT || 5190);
 export const APP_URL = `http://127.0.0.1:${WEB_PORT}`;
 const VITE_CONFIG = fileURLToPath(new URL('../vite.demo.config.mjs', import.meta.url));
+const DEFAULT_SEED_FILE = fileURLToPath(new URL('../seed/demo-graph.json', import.meta.url));
+
+/**
+ * The graph seed, schema and config profile a take runs on. A run's own
+ * files (`--seed`, `--schema`) win over the scenario's repo-relative ones,
+ * which win over the profile's defaults. Throws when a file is missing, so a
+ * run fails before anything is recorded.
+ */
+export function takeData(repoRoot, scenario = {}, { seed, schema } = {}) {
+  const fromRepo = (path) => path && resolve(repoRoot, path);
+  const demoSeed = scenario.demoProfile && join(repoRoot, 'config', 'demo', 'graph.json');
+  const data = {
+    seedFile: seed || fromRepo(scenario.seed) || demoSeed || DEFAULT_SEED_FILE,
+    schemaFile: schema || fromRepo(scenario.schema) || '',
+    profile: scenario.demoProfile ? 'demo' : 'default',
+  };
+  for (const file of [data.seedFile, data.schemaFile]) {
+    if (file && !existsSync(file)) throw new Error(`${file} does not exist`);
+  }
+  return data;
+}
 
 /** Resolves a package as the web workspace sees it, wherever npm placed it. */
 export function requireFromWeb(repoRoot) {
@@ -74,7 +95,12 @@ const INHERITED_ENV = [
  * so on versions without PYTHON_DOTENV_DISABLED a repo-root .env still cannot
  * point a recording at real state, a real key or a configured integration.
  */
-export function demoBackendEnv(workDir, baseEnv = process.env, profile = 'default') {
+export function demoBackendEnv(
+  workDir,
+  baseEnv = process.env,
+  profile = 'default',
+  schemaFile = ''
+) {
   const inherited = Object.fromEntries(
     INHERITED_ENV.filter((key) => baseEnv[key] !== undefined).map((key) => [key, baseEnv[key]])
   );
@@ -95,7 +121,8 @@ export function demoBackendEnv(workDir, baseEnv = process.env, profile = 'defaul
     // Blank explicit config paths fall back to the tenant config dir, so it
     // must be blank too or a .env could still pick federation and schema.
     COMMUNITYOVERVIEW_TENANT_CONFIG_DIR: '',
-    SCHEMA_FILE: '',
+    // A take's own schema comes in as an argument, never from the shell.
+    SCHEMA_FILE: schemaFile,
     GRAPH_SCHEMA_CONFIG: '',
     IMPORT_JOBS_DB: join(workDir, 'import_jobs.db'),
     COMMUNITYOVERVIEW_PRIVATE_STATE_DIR: join(workDir, 'private-state'),
@@ -122,7 +149,8 @@ export function demoBackendEnv(workDir, baseEnv = process.env, profile = 'defaul
 }
 
 /**
- * Starts the backend on a fresh copy of `seedFile` and the Vite dev server.
+ * Starts the backend on fresh copies of `seedFile` and `schemaFile` (when
+ * given; else the profile's schema) and the Vite dev server.
  * Refuses to run when either port is taken: attaching to a server someone
  * already started would record whatever graph that server holds.
  */
@@ -130,6 +158,7 @@ export async function startServers({
   repoRoot,
   workDir,
   seedFile,
+  schemaFile = '',
   profile = 'default',
   log = console.log,
 }) {
@@ -143,6 +172,9 @@ export async function startServers({
   mkdirSync(join(workDir, 'graph'), { recursive: true });
   mkdirSync(join(workDir, 'config'), { recursive: true });
   copyFileSync(seedFile, join(workDir, 'graph', 'graph.json'));
+  // A copy, so schema edits made during a take never reach the source file.
+  const schemaCopy = schemaFile && join(workDir, 'config', 'schema_config.json');
+  if (schemaCopy) copyFileSync(schemaFile, schemaCopy);
   writeFileSync(
     join(workDir, 'config', 'federation.json'),
     JSON.stringify({ federation: { enabled: false, graphs: [] } })
@@ -187,7 +219,7 @@ export async function startServers({
         '--port',
         String(BACKEND_PORT),
       ],
-      { cwd: repoRoot, env: demoBackendEnv(workDir, process.env, profile) }
+      { cwd: repoRoot, env: demoBackendEnv(workDir, process.env, profile, schemaCopy) }
     );
     await waitForUrl(`http://127.0.0.1:${BACKEND_PORT}/health`, 120_000, backend);
 

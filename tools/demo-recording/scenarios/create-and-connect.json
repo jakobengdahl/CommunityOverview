@@ -38,10 +38,16 @@
     },
     {
       "id": "type-description",
-      "action": "type",
-      "target": { "selector": "#create-description" },
-      "text": "Pools sensor data from local businesses.",
-      "durationMs": 4200
+      "action": "sequence",
+      "steps": [
+        { "action": "click", "target": { "selector": ".node-optional-fields > summary" } },
+        {
+          "action": "type",
+          "target": { "selector": "#create-description" },
+          "text": "Pools sensor data from local businesses."
+        }
+      ],
+      "durationMs": 5200
     },
     {
       "id": "save-node",
