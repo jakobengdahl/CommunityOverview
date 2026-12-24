@@ -147,7 +147,8 @@ print(json.dumps({"jsonrpc": "2.0", "method": "result", "params": result}))
     assert run["output"] == {"nested": [{REDACTED: "x" + REDACTED}]}
 
 
-@pytest.mark.parametrize("nesting", [1, 5000])
+# The JSON encoder of Python 3.11 refuses about 1000 levels, and the runner refuses such output first.
+@pytest.mark.parametrize("nesting", [1, 800])
 def test_redaction_changes_only_the_secret_in_an_output(nesting):
     output = {"a\n": [1.5, None, 'x"y', "é\ud800"], "n": 1234567890}
     leaking = {SECRET: ["x" + SECRET, 1234567890, 'x"y', 1.5]}
