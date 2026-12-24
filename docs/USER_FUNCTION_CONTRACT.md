@@ -677,10 +677,10 @@ means the same as in §11.1.
 - **Validation.** An administrator can list every installed or enabled function
   with its state: `invalid` with the reason the manifest failed (§4.3),
   `not_enabled` with the grants that are missing, `disabled` (§11.1) or `ready`.
-  It also says whether the function accepts an empty input, which is what a
-  schedule slot or graph change gives it. An `input_schema` that refers to a definition it does not have is `invalid`
-  when an empty input reaches the reference; otherwise only an input that reaches
-  it is rejected.
+  Unless `invalid`, it also shows whether an empty input is accepted, which is
+  what a schedule slot or graph change gives it. An `input_schema` that refers to
+  a definition it does not have is `invalid` when an empty input reaches the
+  reference; otherwise only an input that reaches it is rejected.
 - **Dry run.** The host runs the function as usual but makes none of its writes.
   A write call passes the same grant, argument and access checks, and is then
   answered as if it had succeeded. Only the form and limits of each node and edge
