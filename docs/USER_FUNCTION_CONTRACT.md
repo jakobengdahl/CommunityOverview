@@ -672,10 +672,13 @@ manifest can set or avoid them, and their state survives a restart.
   with `circuit_open`. Queued graph-change deliveries stay queued, using no
   attempt. Afterwards a retry runs in due order, but those not yet attempted run
   after newer deliveries, as the rate budget those leave allows, so they can
-  arrive out of order. While they use up that budget,
-  newer graph changes join them and a due schedule slot waits, so a later slot
-  can supersede it. Schedule slots stay queued too, but as after downtime only
-  the latest due slot then runs. After the cooldown runs are admitted again: a
+  arrive out of order. One that came due more than 15 minutes ago no longer
+  yields and runs in due order within the function's budget, so newer
+  deliveries at the rate limit cannot hold it back indefinitely. While held
+  deliveries use up that budget, newer graph changes join them and a due
+  schedule slot waits, so a later slot can supersede it. Schedule slots stay
+  queued too, but as after downtime only the latest due slot then runs. After
+  the cooldown runs are admitted again: a
   success closes the circuit, and one more failure opens it for another
   cooldown. `rejected` and `cancelled` runs do not count, and neither do manual
   runs, which an open circuit does not hold. An administrator can reset the
