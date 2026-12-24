@@ -1349,6 +1349,8 @@ class GraphService:
                     event_correlation_id=event_correlation_id,
                     staging=staging,
                 ),
+                results=[],
+                counts={},
             )
 
     @_session_write
