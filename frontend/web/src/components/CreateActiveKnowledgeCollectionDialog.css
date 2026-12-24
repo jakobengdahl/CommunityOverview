@@ -1,5 +1,5 @@
 /* Collection create view: settings on the left, the guide on the right. */
-.akc-dialog {
+.dialog-content.akc-dialog {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   width: min(1180px, calc(100vw - 32px));
@@ -570,7 +570,7 @@
 
 /* Narrow screens: one column, the guide first and foldable. */
 @media (max-width: 900px) {
-  .akc-dialog {
+  .dialog-content.akc-dialog {
     grid-template-columns: minmax(0, 1fr);
     overflow-y: auto;
   }
