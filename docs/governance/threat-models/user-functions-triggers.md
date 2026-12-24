@@ -313,8 +313,9 @@ claim another actor's run.
   authorization hook per record, so graph content or tool results a function
   puts in any of these are readable by whoever can read run history.
 - Redaction matches values and shapes. A secret that a function encodes or splits,
-  or that the host reads from a file or a secret store, passes unless its shape is
-  known, and nothing is removed from what a function writes to the graph.
+  or that the host reads from a file or a secret store, passes in the output, and in
+  the log and error unless its shape is known. Nothing is removed from what a
+  function writes to the graph.
 - Error text that the authorization hook or a service result returns reaches
   the function after `_sanitize` trims and truncates it; it is not replaced by
   a fixed message, so whatever detail that text carries is visible to function

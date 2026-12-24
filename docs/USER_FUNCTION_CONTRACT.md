@@ -596,15 +596,15 @@ those it recognizes in what the function reports with `[redacted]`:
 
 - in `log`, `output` and `error`, every value of at least 8 characters that the
   host's environment holds under a credential name (one with a word such as `KEY`,
-  `TOKEN`, `SECRET`, `PASSWORD` or `DSN`) or as the password in a URL, also as
-  written in JSON or a URL;
-- in `log` and `error`, also text shaped like a credential: private keys, JSON web
-  tokens, common API key formats, `Bearer` and `Basic` values, and credentials in
-  a URL.
+  `TOKEN`, `SECRET`, `PASSWORD` or `DSN`) or as the password in a URL or
+  connection string, also as written in JSON or a URL;
+- in `log` and `error`, also text shaped like a credential: PEM private keys, JSON
+  web tokens, common API key formats, `Authorization` headers, `Bearer` and
+  `Basic` values with a digit or `=` in them, and credentials in a URL.
 
-`output_schema` is checked before this. A secret the function has encoded, split
-or received from elsewhere without such a shape is not recognized, so a function
-must not report secrets. Tool arguments and
+`output_schema` is checked before this. A secret that the function has encoded or
+split, or that is not in the host's environment and, in `log` and `error`, has no
+such shape, is not recognized. A function must therefore not report secrets. Tool arguments and
 results are not recorded, because they may hold graph content the run record's
 readers should not see.
 

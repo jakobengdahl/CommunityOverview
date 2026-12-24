@@ -29,6 +29,7 @@ from backend.agents.execution import (
     utcnow,
 )
 from backend.functions.broker import BrokerContext, FunctionBroker, valid_grant
+from backend.functions.protocol import MAX_ERROR_CODE, MAX_ERROR_TEXT
 from backend.functions.redaction import Redactor, host_secrets
 from backend.functions.runner import (
     HardenedSubprocessRunner,
@@ -1063,11 +1064,14 @@ class FunctionInvocationService:
                 "output": redact.value(outcome.output),
                 "error": {
                     "code": outcome.code,
-                    "message": redact.text(outcome.message, cut=True)[:500]
+                    "message": redact.text(
+                        outcome.message, cut=len(outcome.message) >= MAX_ERROR_TEXT
+                    )[:500]
                     or "Function run failed.",
-                    "function_code": redact.text(outcome.function_error_code, cut=True)[
-                        :200
-                    ],
+                    "function_code": redact.text(
+                        outcome.function_error_code,
+                        cut=len(outcome.function_error_code) >= MAX_ERROR_CODE,
+                    )[:200],
                 }
                 if outcome.code
                 else None,

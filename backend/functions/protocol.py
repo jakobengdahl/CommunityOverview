@@ -42,7 +42,8 @@ CODE_TIMEOUT = "timeout"
 CODE_CANCELLED = "cancelled"
 
 _READ_CHUNK = 64 * 1024
-_MAX_ERROR_TEXT = 1000
+MAX_ERROR_TEXT = 1000
+MAX_ERROR_CODE = 100
 
 
 @dataclass
@@ -356,8 +357,8 @@ def _finish(params: Any, max_output_bytes: int, outcome: Any) -> SessionOutcome:
             return outcome(
                 CODE_PROTOCOL_ERROR, error_message="result.error must be an object."
             )
-        code = str(error.get("code") or "")[:100]
-        message = str(error.get("message") or "")[:_MAX_ERROR_TEXT]
+        code = str(error.get("code") or "")[:MAX_ERROR_CODE]
+        message = str(error.get("message") or "")[:MAX_ERROR_TEXT]
         if code == CODE_MEMORY_EXCEEDED:
             return outcome(CODE_MEMORY_EXCEEDED, error_message=message)
         return outcome(

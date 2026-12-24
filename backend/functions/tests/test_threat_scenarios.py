@@ -2,6 +2,7 @@
 """Attacks and failures end to end: the threats of user-functions-triggers.md."""
 
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ import pytest
 from backend.agents.execution import RetryPolicy, SqliteExecutionStore
 from backend.agents.run_history import function_run_to_dict
 from backend.functions import invocation
+from backend.functions.protocol import MAX_ERROR_TEXT
 from backend.functions.redaction import REDACTED, Redactor, host_secrets
 from backend.functions.runner import (
     FunctionRunResult,
@@ -145,37 +147,113 @@ print(json.dumps({"jsonrpc": "2.0", "method": "result", "params": result}))
     assert run["output"] == {"nested": [{REDACTED: "x" + REDACTED}]}
 
 
+@pytest.mark.parametrize("nesting", [1, 5000])
+def test_redaction_changes_only_the_secret_in_an_output(nesting):
+    output = {"a\n": [1.5, None, 'x"y', "é\ud800"], "n": 1234567890}
+    leaking = {SECRET: ["x" + SECRET, 1234567890, 'x"y', 1.5]}
+    for _ in range(nesting):
+        output, leaking = [output], [leaking]
+    redactor = Redactor(host_secrets({"A_KEY": SECRET, "PIN_TOKEN": "1234567890"}))
+    assert Redactor([]).value(output) is output
+    assert Redactor([]).value({"a": SECRET}) == {"a": SECRET}
+    redacted = redactor.value(leaking)
+    for _ in range(nesting):
+        redacted = redacted[0]
+    assert redacted == {REDACTED: ["x" + REDACTED, REDACTED, 'x"y', 1.5]}
+
+
 @pytest.mark.parametrize(
-    "text,kept",
+    "text,expected",
     [
-        ("Authorization: Bearer abc.def-123456", "Authorization: Bearer "),
-        ("https://user:hunter22@example.org/x", "https://"),
-        ("ghp_" + "a" * 36, ""),
-        ("-----BEGIN PRIVATE KEY-----\nMIIabc", ""),
-        ("eyJhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl", ""),
+        ("Authorization: Bearer abcdefghijkl", "Authorization: Bearer #"),
+        ("sent Bearer abc.def-123456", "sent Bearer #"),
+        ("Basic dXNlcjpwYXNzd29yZA==", "Basic #"),
+        ("https://user:hunter22@example.org/x", "https://#@example.org/x"),
+        ("'\\nghp_" + "a" * 36 + "'", "'\\n#'"),
+        ("sk-" + "a" * 20, "#"),
+        ("xoxb-" + "1" * 12, "#"),
+        ("AKIA" + "A" * 16, "#"),
+        ("AIza" + "a" * 35, "#"),
+        ("eyJhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl", "#"),
+        ("-----BEGIN PRIVATE KEY-----\nMIIabc", "#"),
     ],
 )
-def test_a_log_loses_text_shaped_like_a_credential(text, kept):
-    suffix = "@example.org/x" if "example" in text else ""
-    assert Redactor([]).text(text) == kept + REDACTED + suffix
+def test_a_log_loses_text_shaped_like_a_credential(text, expected):
+    assert Redactor([]).text(text) == expected.replace("#", REDACTED)
 
 
-def test_a_secret_cut_off_with_the_log_is_still_removed():
-    redactor = Redactor(host_secrets({"DB_PASSWORD": "hunter2-hunter2"}))
-    assert redactor.text("tried hunter2-h", cut=True) == "tried " + REDACTED
-    assert redactor.text("tried hunter2-h") == "tried hunter2-h"
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Basic validation failed: bearer authentication missing",
+        "see https://example.org?mail=a@b.se",
+        "task-user-function-safety-observability",
+    ],
+)
+def test_a_log_keeps_ordinary_text(text):
+    assert Redactor([]).text(text) == text
 
 
-def test_only_credentials_are_taken_for_secrets():
+@pytest.mark.parametrize(
+    "unit",
+    ["-eyJ", "eyJ", "\\neyJaaaaaaaa.", "sk-", "Bearer ", "bearer a", "a://", "Basic\n"]
+    + ["-----BEGIN PRIVATE KEY-----", "Authorization: a ", "hunter2-"],
+)
+def test_no_log_makes_redaction_slow(unit):
+    redactor = Redactor(["hunter2-hunter2"])
+    started = time.perf_counter()
+    redactor.text(unit * (256 * 1024 // len(unit)), cut=True)
+    assert time.perf_counter() - started < 5
+
+
+def test_a_secret_cut_off_with_the_text_is_still_removed(host, monkeypatch):
+    monkeypatch.setenv("DB_PASSWORD", "hunter2-hunter2")
+    monkeypatch.setenv("SHORT_KEY", "hunter2-")
+    result = FunctionRunResult(
+        "failed",
+        "function_error",
+        "x" * 990 + " hunter2-h",
+        function_error_code="x" * 95 + " hunt",
+        log="tried hunter2-h\ufffd",
+        log_truncated=True,
+    )
+    result.message = result.message[-MAX_ERROR_TEXT:]
+    monkeypatch.setattr(invocation, "run_function", lambda *args: result)
+    # Only the first 500 characters of a message are kept, so look at the whole.
+    redactor = Redactor(host_secrets())
+    assert redactor.text(result.message, cut=True) == "x" * 990 + " " + REDACTED
+    service = host.start(example={})
+    run = function_run_to_dict(
+        service.invoke("example", {}, actor_binding={"actor_id": "a"})
+    )
+    assert run["log"] == "tried " + REDACTED
+    assert run["error"]["function_code"] == "x" * 95 + " " + REDACTED
+    # Text that was not cut keeps an ending that happens to match.
+    assert redactor.text("on the hunt") == "on the hunt"
+
+
+def test_credentials_are_found_by_name_and_in_every_written_form():
     found = host_secrets(
         {
-            "DATABASE_URL": "postgresql://app:p%40ssword1@db/app",
-            "SERVICE_TOKEN_CURRENT": "token-value",
+            "DATABASE_URL": "postgresql://app:p%40ss#word1@db/app",
+            "CONNECTION": "host=db password='fieldpass' user=app",
+            "SERVICE_TOKEN_CURRENT": "token-value\n",
+            "API_KEYS": 'ö"/+ 678',
+            "PGPASSWORD": "raw\udcff-byte",
             "SHORT_KEY": "abc",
+            "LLM_MAX_TOKENS": "16000",
             "HOME": "/home/application",
+            "KEYBOARD": "international",
         }
     )
-    assert set(found) == {"p%40ssword1", "p@ssword1", "p%2540ssword1", "token-value"}
+    assert {"p%40ss#word1", "p@ss#word1", "fieldpass", "token-value"} <= set(found)
+    forms = ['ö"/+ 678', 'ö\\"/+ 678', '\\u00f6\\"/+ 678', "%C3%B6%22/%2B%20678"]
+    forms += ["%C3%B6%22%2F%2B%20678", "%C3%B6%22%2F%2B+678"]
+    assert set(forms) <= set(found)
+    assert not {"abc", "16000", "/home/application", "international"} & set(found)
+    assert Redactor(["password1-extended", "password1"]).text("password1-extended") == (
+        REDACTED
+    )
 
 
 # --- event storms -------------------------------------------------------------
