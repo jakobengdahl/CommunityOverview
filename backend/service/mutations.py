@@ -232,6 +232,37 @@ def assign_node_ids(
     return nodes, edges, mapping
 
 
+def node_from_input(item: Dict[str, Any]) -> Node:
+    """The node a caller's ``add_nodes`` entry describes, validated; keys the
+    model does not know are folded into metadata."""
+    node_dict = {
+        k: v for k, v in dict(item).items() if k not in _SERVER_OWNED_NODE_FIELDS
+    }
+    extra = {k: v for k, v in node_dict.items() if k not in _NODE_MODEL_FIELDS}
+    if extra:
+        meta = dict(node_dict.get("metadata") or {})
+        meta.update(extra)
+        node_dict["metadata"] = meta
+        for k in extra:
+            node_dict.pop(k)
+    node = Node(**node_dict)
+    depth_error = metadata_depth_error(node.metadata)
+    if depth_error:
+        raise ValueError(depth_error)
+    return node
+
+
+def edge_from_input(item: Dict[str, Any]) -> Edge:
+    """The edge a caller's ``add_nodes`` entry describes, validated."""
+    edge = Edge(
+        **{k: v for k, v in dict(item).items() if k not in _SERVER_OWNED_FIELDS}
+    )
+    depth_error = metadata_depth_error(edge.metadata)
+    if depth_error:
+        raise ValueError(depth_error)
+    return edge
+
+
 def add_nodes(
     storage: "GraphStorage",
     hook: "GraphAuthorizationHook",
@@ -266,24 +297,10 @@ def add_nodes(
         denied.setdefault("added_edge_ids", [])
         return denied
 
-    # Convert dicts to Node/Edge objects; fold unknown keys into metadata
     try:
         node_objects = []
         for n in nodes:
-            node_dict = {
-                k: v for k, v in dict(n).items() if k not in _SERVER_OWNED_NODE_FIELDS
-            }
-            extra = {k: v for k, v in node_dict.items() if k not in _NODE_MODEL_FIELDS}
-            if extra:
-                meta = dict(node_dict.get("metadata") or {})
-                meta.update(extra)
-                node_dict["metadata"] = meta
-                for k in extra:
-                    node_dict.pop(k)
-            node = Node(**node_dict)
-            depth_error = metadata_depth_error(node.metadata)
-            if depth_error:
-                raise ValueError(depth_error)
+            node = node_from_input(n)
             if node.type_str in _SAVED_VIEW_NODE_TYPES:
                 annotation_error = saved_view_annotation_error(node.metadata)
                 if annotation_error:
@@ -303,13 +320,7 @@ def add_nodes(
             system_node_rules.check_write(None, node, node_objects)
         edge_objects = []
         for e in edges:
-            edge = Edge(
-                **{k: v for k, v in dict(e).items() if k not in _SERVER_OWNED_FIELDS}
-            )
-            depth_error = metadata_depth_error(edge.metadata)
-            if depth_error:
-                raise ValueError(depth_error)
-            edge_objects.append(edge)
+            edge_objects.append(edge_from_input(e))
     except SkillNodeLocked as e:
         return write_error_result(e, added_node_ids=[], added_edge_ids=[])
     except Exception as e:

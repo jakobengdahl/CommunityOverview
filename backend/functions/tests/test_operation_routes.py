@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from backend.agents.execution import RetryPolicy, SqliteExecutionStore
 from backend.api_host.middleware import AUTHENTICATED_ACTOR_SCOPE_KEY
-from backend.functions import invocation
+from backend.functions import broker, invocation
 from backend.functions.controls import FunctionControls
 from backend.functions.operation_routes import register_operation_routes
 from backend.functions.runner import FunctionRunResult, RunnerProbe
@@ -87,16 +87,16 @@ def app(tmp_path, monkeypatch, storage):
     )
     ran = SimpleNamespace(calls=[], envelopes=[], answers=[], result=None)
 
-    def run(runner, spec, broker, envelope):
+    def run(runner, spec, tools, envelope):
         ran.envelopes.append(envelope)
         ran.answers = [
-            broker.handle_request(
+            tools.handle_request(
                 {"id": 1, "params": {"name": name, "arguments": arguments}}
             )
             for name, arguments in ran.calls
         ]
         return ran.result or FunctionRunResult(
-            "succeeded", output={}, tool_calls=broker.tool_calls
+            "succeeded", output={}, tool_calls=tools.tool_calls
         )
 
     monkeypatch.setattr(invocation, "run_function", run)
@@ -125,7 +125,7 @@ def app(tmp_path, monkeypatch, storage):
     controls.close()
 
 
-def deliver(app, name="evt", depth=0):
+def deliver(app, name="evt", origin=None):
     """A captured change; returns the delivery's id."""
     data = {"id": "n", "type": "Task", "name": "New", "metadata": {"note": "private"}}
     data["metadata"]["origin_graph_id"] = "g"
@@ -139,9 +139,8 @@ def deliver(app, name="evt", depth=0):
         origin=SimpleNamespace(event_origin="ui"),
         to_webhook_payload=lambda: {
             "event_id": name,
-            "origin": {},
+            "origin": origin or {},
             "entity": entity,
-            "chain_depth": depth,
         },
     )
     app.service.scheduler.on_graph_event(event)
@@ -168,7 +167,7 @@ def test_listing_reports_every_validation_state_to_an_admin_only(app):
     install(app.root, "broken", contract_version="99")
     install(app.root, "schema", input_schema={"type": "nonsense"})
     install(app.root, "waiting", grants=[], triggers=[{"kind": "manual"}])
-    install(app.root, "dangling", input_schema={"properties": {"a": {"$ref": "#/x"}}})
+    install(app.root, "dangling", input_schema={"$ref": "#/x"})
     app.service.enabled["dangling"] = MANIFEST["grants"]
     install(app.root, ".hidden")
     app.service.enabled["partial"] = ["graph:read"]
@@ -223,19 +222,22 @@ def test_a_dry_run_answers_writes_without_making_them(app):
             },
         ),
         ("graph.update_node", {"node_id": "new", "updates": {"name": "Newer"}}),
+        # Like the service, it ignores an id among the updates.
+        ("graph.update_node", {"node_id": "n1", "updates": {"id": "x", "tags": []}}),
         ("graph.attach_run_file", {"node_id": "n1", "file_id": "f"}),
         ("graph.add", {"nodes": [{"type": "Actor", "name": "\ud800"}]}),
-        ("graph.add", {"nodes": [{"type": "Actor", "name": "x" * 300_000}]}),
+        ("graph.add", {"nodes": [{"type": "Actor", "name": "x", "tags": "x"}]}),
     ]
     run = app.client.post("/functions/example/dry-run", json={"trigger": "webhook"})
     assert run.json()["status"] == "succeeded" and run.json()["dry_run"]
-    added, updated, absent, found, linked, renamed, *refused, large = app.ran.answers
+    added, updated, absent, found, linked, renamed, again, *refused = app.ran.answers
     assert len(linked["result"]["added_edge_ids"]) == 1
     # A later write builds on an earlier one.
     assert renamed["result"]["node"]["type"] == "Actor"
+    assert [again["result"]["node"][key] for key in ("id", "name")] == ["n1", "After"]
     codes = [answer["error"]["data"]["code"] for answer in refused]
-    assert codes == ["tool_failed"] * 2
-    assert "result" in large
+    assert codes == ["tool_failed"] * 3
+    assert {"revision", "updated_at", "metadata"} <= set(added["result"]["nodes"][0])
     assert added["result"]["added_node_ids"] == [added["result"]["nodes"][0]["id"]]
     assert updated["result"]["node"]["name"] == "After"
     assert updated["result"]["node"]["metadata"]["kept"] == 1
@@ -246,16 +248,35 @@ def test_a_dry_run_answers_writes_without_making_them(app):
     assert [item["tool"] for item in proposed] == [
         "graph.add",
         "graph.update_node",
-        "graph.update_node",
         "graph.add",
         "graph.update_node",
-        "graph.add",
+        "graph.update_node",
     ]
-    assert proposed[-1]["arguments"] is None
     assert proposed[1]["arguments"]["updates"] == update
     # Readers of run history may lack access to the graph.
     recorded = app.service.store.get(run.json()["id"])
     assert "Extra" not in json.dumps([recorded.payload, recorded.result])
+
+
+def test_a_dry_run_collects_a_bounded_amount_of_writes(app, monkeypatch):
+    monkeypatch.setattr(broker, "MAX_PROPOSED_BYTES", 300)
+    node = {"type": "Actor", "name": "x" * 100}
+    app.ran.calls = [("graph.add", {"nodes": [node]})] * 3
+    run = app.client.post("/functions/example/dry-run", json={}).json()
+    assert len(run["proposed_writes"]) == 1
+    codes = [answer["error"]["data"]["code"] for answer in app.ran.answers[1:]]
+    assert codes == ["limit_exceeded"] * 2
+
+
+def test_a_dry_run_of_a_delivery_keeps_its_place_in_the_chain(app):
+    limit = app.service.chain_depth_limit
+    for depth, status in ((limit - 1, "succeeded"), (limit, "rejected")):
+        origin = {"event_origin": "agent:a", "event_causation_depth": depth}
+        body = {"delivery_id": deliver(app, f"evt-{depth}", origin)}
+        path = "/functions/example/dry-run"
+        run = app.client.post(path, json={"trigger": "graph_change", **body}).json()
+        assert run["status"] == status
+    assert app.ran.envelopes[-1]["invocation"]["chain_depth"] == limit
 
 
 def test_a_dry_run_is_neither_counted_nor_held_by_the_circuit(app):

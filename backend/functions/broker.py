@@ -28,7 +28,6 @@ import json
 import logging
 import re
 import time
-import uuid
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping
@@ -38,9 +37,15 @@ from backend.runtime.authorization import (
     GRAPH_ACTION_READ,
     use_request_authorization,
 )
+from backend.core.storage import build_node_update
 from backend.service import access
 from backend.service.attachments import FEDERATED_NODE_PREFIX
-from backend.service.mutations import _FEDERATION_BOOKKEEPING_METADATA_KEYS
+from backend.service.mutations import (
+    _FEDERATION_BOOKKEEPING_METADATA_KEYS,
+    edge_from_input,
+    node_from_input,
+)
+from backend.service.serializers import serialize_edge, serialize_node
 
 logger = logging.getLogger(__name__)
 
@@ -64,8 +69,8 @@ ERR_ISOLATION_BELOW_MINIMUM = "isolation_below_minimum"
 # Contract maximums (§8).
 MAX_TOOL_CALLS = 200
 MAX_MESSAGE_BYTES = 1024 * 1024
-# Write arguments a dry run reports; a call past this is listed without them.
-MAX_PROPOSED_BYTES = 256 * 1024
+# Write arguments a dry run may collect in host memory.
+MAX_PROPOSED_BYTES = 4 * 1024 * 1024
 
 # These system actors are confined to the graph that authorized the trigger.
 _GRAPH_BOUND_ACTORS = frozenset(
@@ -580,7 +585,7 @@ class FunctionBroker:
                 # checked so revoking it stops reads mid-run (§7.2).
                 return self._call_run_file_tool(spec, call_args)
             if ctx.dry_run and spec.action == GRAPH_ACTION_MUTATE:
-                result = self._simulate(name, spec, arguments)
+                result = self._simulate(name, spec, arguments, call_args)
             elif name == "graph.attach_run_file":
                 from backend.runtime.extensions import (
                     bind_execution_context,
@@ -620,7 +625,7 @@ class FunctionBroker:
         # handle_request then measures the whole response envelope.
         return json.loads(json.dumps(result, default=str))
 
-    def _simulate(self, name, spec: ToolSpec, arguments) -> Dict[str, Any]:
+    def _simulate(self, name, spec: ToolSpec, arguments, call_args) -> Dict[str, Any]:
         """Answer a write as the service would, without changing anything."""
         if spec.method == "add_node_attachment":
             raise BrokerError(ERR_TOOL_FAILED, "A dry run has no run files.")
@@ -629,43 +634,46 @@ class FunctionBroker:
             json.dumps(proposal, ensure_ascii=False, allow_nan=False).encode("utf-8")
         except ValueError:  # Also a lone surrogate; the caller could not read it.
             raise BrokerError(ERR_TOOL_FAILED, "The arguments are not valid JSON text.")
-        size = wire_size(proposal)
-        kept = self._proposed_bytes + size <= MAX_PROPOSED_BYTES
-        if kept:
-            self._proposed_bytes += size
-        self._context.proposed_writes.append(
-            proposal if kept else {"tool": name, "arguments": None}
-        )
-        if spec.method == "add_nodes":
-            nodes, edges = (
-                [
-                    {**item, "id": item.get("id") or str(uuid.uuid4())}
-                    for item in proposal["arguments"].get(key) or []
-                ]
-                for key in ("nodes", "edges")
+        self._proposed_bytes += wire_size(proposal)
+        if self._proposed_bytes > MAX_PROPOSED_BYTES:
+            raise BrokerError(
+                ERR_LIMIT_EXCEEDED, "The dry run has used its budget for writes."
             )
-            self._simulated_nodes.update((node["id"], node) for node in nodes)
-            return {
-                "success": True,
-                "added_node_ids": [node["id"] for node in nodes],
-                "added_edge_ids": [edge["id"] for edge in edges],
-                "nodes": nodes,
-                "edges": edges,
-            }
-        node = self._simulated_nodes.get(arguments["node_id"])
-        if node is None:
-            current = self._service.get_node_details(arguments["node_id"])
+        node_id = call_args.get("node_id")
+        if spec.method == "update_node" and node_id not in self._simulated_nodes:
+            current = self._service.get_node_details(node_id)
             if current.get("success") is False:
                 return current
-            node = current["node"]
-        node, updates = dict(node), proposal["arguments"]["updates"]
-        if not isinstance(updates, Mapping):
-            return {"success": False, "error": "updates must be an object"}
-        metadata = {**(node.get("metadata") or {}), **(updates.get("metadata") or {})}
-        node.update(updates)
-        node["metadata"] = {k: v for k, v in metadata.items() if v is not None}
-        self._simulated_nodes[node["id"]] = node
-        return {"success": True, "node": node, "nodes": [node]}
+            self._simulated_nodes[node_id] = current["node"]
+        try:
+            if spec.method == "update_node":
+                node = serialize_node(
+                    build_node_update(
+                        self._simulated_nodes[node_id],
+                        call_args["updates"],
+                        metadata_merge=call_args.get("metadata_merge", False),
+                    )
+                )
+                self._simulated_nodes[node_id] = node
+                self._context.proposed_writes.append(proposal)
+                return {"success": True, "node": node, "nodes": [node]}
+            nodes = [
+                serialize_node(node_from_input(item)) for item in call_args["nodes"]
+            ]
+            edges = [
+                serialize_edge(edge_from_input(item)) for item in call_args["edges"]
+            ]
+        except Exception:
+            raise BrokerError(ERR_TOOL_FAILED, "Error validating input.")
+        self._simulated_nodes.update((node["id"], node) for node in nodes)
+        self._context.proposed_writes.append(proposal)
+        return {
+            "success": True,
+            "added_node_ids": [node["id"] for node in nodes],
+            "added_edge_ids": [edge["id"] for edge in edges],
+            "nodes": nodes,
+            "edges": edges,
+        }
 
     def _call_run_file_tool(
         self, spec: ToolSpec, call_args: Dict[str, Any]

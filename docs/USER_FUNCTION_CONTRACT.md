@@ -377,7 +377,7 @@ A tool call the broker refuses returns a JSON-RPC error with the numeric
 | `grant_denied` | The function's enabled grants do not cover the tool. |
 | `access_denied` | The run's actor may not perform this action on this graph. |
 | `invalid_arguments` | The arguments failed validation, including a scope-changing argument. |
-| `limit_exceeded` | The run has used its tool-call budget (§8). |
+| `limit_exceeded` | The run has used its tool-call budget (§8), or a dry run its budget for writes (§11.2). |
 | `concurrent_call` | A request arrived while an earlier one was unanswered (§6.2). |
 | `tool_failed` | The underlying operation failed; `message` carries a sanitized reason. |
 | `isolation_below_minimum` | The run does not meet a host tool’s minimum isolation level (version 8). |
@@ -677,14 +677,22 @@ means the same as in §11.1.
 - **Validation.** An administrator can list every installed or enabled function
   with its state: `invalid` with the reason the manifest failed (§4.3),
   `not_enabled` with the grants that are missing, `disabled` (§11.1) or `ready`.
+  An `input_schema` that refers to a definition it does not have is `invalid`
+  when an empty input reaches the reference; otherwise only an input that reaches
+  it is rejected.
 - **Dry run.** The host runs the function as usual but makes none of its writes.
   A write call passes the same grant, argument and access checks, and is then
-  answered as if it had succeeded, without checking that the graph would have
-  accepted its content. A later write can build on the change, but a read does
-  not show it. Host tools and `graph.attach_run_file` fail with `tool_failed`. The response lists the write calls with their arguments, or
-  without them past 256 KiB. The run record is marked `dry_run` and does not hold
-  that list. The function is not told that the run is a dry run, and network or
-  file access that its isolation leaves open (§3.1) is not simulated.
+  answered as if it had succeeded. Only the form and limits of each node and edge
+  are validated: a conflict with the schema or with what the graph holds, such as
+  a missing endpoint or a failed `expected_revision`, is not found. A later write
+  can build on the change, but a read does not show it. Host tools and
+  `graph.attach_run_file` fail with `tool_failed`, and so does a write whose text
+  is not valid Unicode. The response lists the write calls that would have been
+  made; past 4 MiB of arguments, further writes fail with `limit_exceeded`. The
+  run record is marked `dry_run` and does not hold that list. The run has its own
+  correlation id and no idempotency key. The function is not told that the run is
+  a dry run, and network or file access that its isolation leaves open (§3.1) is
+  not simulated.
   - A `manual` dry run needs the access that invoking a graph-targeted function
     needs, also when the function targets a session. For another
     trigger the caller must be an administrator, and the run acts with the

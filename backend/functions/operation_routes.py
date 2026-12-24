@@ -9,7 +9,7 @@ from fastapi import HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.agents.run_history import function_run_to_dict
-from backend.functions.invocation import _schema, load_manifest
+from backend.functions.invocation import _valid_input, load_manifest
 from backend.functions.routes import (
     authorize_function_admin,
     bound_graphs,
@@ -28,23 +28,6 @@ class DryRunRequest(BaseModel):
     # For graph_change: an entity written by hand, or a captured delivery's.
     entity: dict[str, Any] | None = None
     delivery_id: str | None = None
-
-
-def _resolve_references(schema):
-    """Raise when a reference has no target, which fails every run that reaches it."""
-    validator = _schema(schema)
-
-    def check(value):
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if key in {"$ref", "$dynamicRef", "$recursiveRef"}:
-                    validator.evolve(schema={key: item}).is_valid(None)
-                check(item)
-        elif isinstance(value, list):
-            for item in value:
-                check(item)
-
-    check(schema)
 
 
 def validation_state(service, function_id):
@@ -66,8 +49,9 @@ def validation_state(service, function_id):
     }
     try:
         manifest, _ = load_manifest(service.root, function_id)
-        for schema in ("input_schema", "output_schema"):
-            _resolve_references(manifest.get(schema, {}))
+        # Raises when the schema refers to a definition it does not have, which an
+        # invocation rejects as an invalid manifest.
+        _valid_input(manifest, {})
     except json.JSONDecodeError:
         return {**state, "state": "invalid", "error": "function.json is not JSON"}
     except OSError:
