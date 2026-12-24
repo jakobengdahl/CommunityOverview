@@ -597,7 +597,9 @@ those it recognizes in what the function reports with `[redacted]`:
 - in `log`, `output` and `error`, every value of at least 8 characters that the
   host's environment holds under a credential name (one with a word such as `KEY`,
   `TOKEN`, `SECRET`, `PASSWORD` or `DSN`), as the password in a URL or in a
-  `password=` field of a libpq connection string, also as written in JSON or a URL;
+  `password=` field of a libpq connection string, also as written in JSON or a URL
+  (each run of backslashes in it written either with backslashes or
+  percent-encoded throughout);
 - in `log` and `error`, also text shaped like a credential: PEM private keys, JSON
   web tokens, common API key formats, and a password or long user name in a URL;
   `Bearer` and `Basic` values with a digit or `=` in them; and the rest of the line
@@ -670,10 +672,13 @@ manifest can set or avoid them, and their state survives a restart.
   with `circuit_open`. Queued graph-change deliveries stay queued, using no
   attempt. Afterwards a retry runs in due order, but those not yet attempted run
   after newer deliveries, as the rate budget those leave allows, so they can
-  arrive out of order. While they use up that budget,
-  newer graph changes join them and a due schedule slot waits, so a later slot
-  can supersede it. Schedule slots stay queued too, but as after downtime only
-  the latest due slot then runs. After the cooldown runs are admitted again: a
+  arrive out of order. One that came due more than 15 minutes ago no longer
+  yields and runs in due order within the function's budget, so newer
+  deliveries at the rate limit cannot hold it back indefinitely. While held
+  deliveries use up that budget, newer graph changes join them and a due
+  schedule slot waits, so a later slot can supersede it. Schedule slots stay
+  queued too, but as after downtime only the latest due slot then runs. After
+  the cooldown runs are admitted again: a
   success closes the circuit, and one more failure opens it for another
   cooldown. `rejected` and `cancelled` runs do not count, and neither do manual
   runs, which an open circuit does not hold. An administrator can reset the

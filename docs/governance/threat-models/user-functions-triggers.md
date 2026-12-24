@@ -285,7 +285,10 @@ claim another actor's run.
 - **Credentials in run records.** `Redactor` in
   [redaction.py](../../../backend/functions/redaction.py) removes the credentials
   in the host's environment from a run's log, output and error before the record
-  is stored, and credential-shaped text from its log and error.
+  is stored, and credential-shaped text from its log and error. For given host
+  credentials its patterns take time linear in the text, whatever the function
+  writes, so a crafted log cannot stall the host; `test_threat_scenarios.py` bounds a 256 KiB log against host
+  credentials made of backslashes and escaped quotes.
 - **Session-staged writes.** `admit` takes the session only from the request
   context, requires `named_mode` to be `staged` and a `mutate` decision with
   `GRAPH_OPERATION_STAGE`, and refuses a graph-targeted invocation that carries

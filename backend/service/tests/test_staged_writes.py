@@ -1032,6 +1032,56 @@ def test_staging_while_a_batch_holds_the_session_lock_is_busy(world):
     assert world.layer(sid) == {}
 
 
+def test_an_exception_escaping_a_batch_stages_nothing(world, monkeypatch):
+    from backend.service import mutations
+
+    original = mutations.update_node
+    calls = []
+
+    def update_then_fail(*args, **kwargs):
+        calls.append(args[2])
+        if len(calls) == 2:
+            raise RuntimeError("boom")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(mutations, "update_node", update_then_fail)
+    sid = world.staged_session()
+    with bind_session(sid), pytest.raises(RuntimeError):
+        world.service.batch_update_nodes(
+            [
+                {"node_id": "a", "updates": {"name": "A1"}},
+                {"node_id": "b", "updates": {"name": "B1"}},
+            ]
+        )
+    assert calls == ["a", "b"]
+    assert world.layer(sid) == {}
+
+
+@pytest.mark.parametrize("how", ["seq_conflict", "unknown_session"])
+def test_a_refused_staged_batch_carries_empty_results_and_counts(world, how):
+    sid = world.staged_session() if how == "seq_conflict" else "1111-2222-3333-4444"
+    with bind_session(sid):
+        result = world.service.batch_update_nodes(
+            [{"node_id": "a", "updates": {"name": "A1"}}], expected_session_seq=99
+        )
+    assert result["success"] is False
+    assert (result["results"], result["counts"]) == ([], {})
+
+
+def test_a_batch_change_that_breaks_the_entry_rules_restores_the_checked_one(world):
+    from backend.service.staging import Layer
+
+    layer = Layer(world.storage, [])
+    key = ("node", "a")
+    good = {"kind": "node", "entity_id": "a", "action": "update", "staged": {}}
+    layer.put(key, good)
+    layer.check_new_changes()
+    layer.put(key, {**good, "staged": {"name": "bad\x00"}})
+    with pytest.raises(layer_store.InvalidLayerRequest):
+        layer.check_new_changes()
+    assert layer.entry(key) is good
+
+
 # -- narrowing, saved views, adoption and the guards ------------------------
 
 

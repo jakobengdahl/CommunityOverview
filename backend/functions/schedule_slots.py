@@ -61,6 +61,11 @@ def _retry_at(policy: RetryPolicy, attempts: int, ts: float) -> float:
 GRAPH_DELIVERY_RETENTION_SECONDS = 30 * 86400
 GRAPH_PURGE_INTERVAL = 3600
 
+# A released graph change yields to newer deliveries only this long after it
+# came due; then it runs in due order, so new work at the rate limit cannot
+# starve it.
+HELD_YIELD_SECONDS = 15 * 60
+
 
 def _drop_captured_content(conn, job_id, payload):
     """Keep a delivery's identity but none of the graph content it captured."""
@@ -599,7 +604,8 @@ class ScheduleSlots:
                 )
                 # A hold builds a backlog. What it held back later waits for rate
                 # budget, as a retry does, instead of being skipped; first attempts
-                # of graph changes, which can be many, also run last.
+                # of graph changes, which can be many, also run last until they
+                # have waited HELD_YIELD_SECONDS.
                 # A new delivery finding the budget used up by that backlog joins
                 # it: admitted later as new, it would push others over the limit.
                 conn.execute(
@@ -641,7 +647,8 @@ class ScheduleSlots:
                                      THEN 'graph_change' ELSE 'schedule' END)
                           NOT IN (SELECT value FROM json_each(?))
                     ORDER BY (attempts = 0 AND idempotency_key GLOB 'function-graph:*'
-                              AND id IN (SELECT job_id FROM schedule_held)),
+                              AND id IN (SELECT job_id FROM schedule_held)
+                              AND run_at > ?),
                              run_at, created_at LIMIT 1
                 """,
                     (
@@ -651,6 +658,7 @@ class ScheduleSlots:
                         ts - 60,
                         self.rate_limit,
                         held_pairs,
+                        ts - HELD_YIELD_SECONDS,
                     ),
                 ).fetchone()
                 if row is None:
