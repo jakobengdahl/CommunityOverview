@@ -257,8 +257,9 @@ class ScheduleSlots:
         """Delete finished graph deliveries, with their event identities, past retention.
 
         Retention runs from finishing, or for a replay from the capture of the
-        delivery it repeats. Pending, running and uncertain deliveries are kept
-        so retry and recovery still find them. Runs at most once per purge interval.
+        delivery it repeats; a replay still pending past that is deleted too.
+        Other pending, running and uncertain deliveries are kept so retry and
+        recovery still find them. Runs at most once per purge interval.
         """
         ts = now.timestamp()
         if self._purged_at is not None and ts - self._purged_at < GRAPH_PURGE_INTERVAL:
@@ -269,6 +270,7 @@ class ScheduleSlots:
             ExecutionState.DEAD_LETTER.value,
             ExecutionState.CANCELLED.value,
         ]
+        cutoff = ts - self.graph_retention_seconds
         with self._store._lock:
             conn = self._store._conn
             conn.execute("BEGIN IMMEDIATE")
@@ -277,9 +279,10 @@ class ScheduleSlots:
                     (row[0],)
                     for row in conn.execute(
                         "SELECT id FROM schedule_jobs WHERE idempotency_key GLOB 'function-graph:*' "
-                        "AND state IN (?, ?, ?) "
-                        "AND COALESCE(json_extract(payload, '$.captured_at'), finished_at) <= ?",
-                        (*terminal, ts - self.graph_retention_seconds),
+                        "AND ((state IN (?, ?, ?) "
+                        "AND COALESCE(json_extract(payload, '$.captured_at'), finished_at) <= ?) "
+                        "OR (state = ? AND json_extract(payload, '$.captured_at') <= ?))",
+                        (*terminal, cutoff, ExecutionState.PENDING.value, cutoff),
                     )
                 ]
                 conn.executemany(
@@ -416,7 +419,9 @@ class ScheduleSlots:
                         (
                             SqliteExecutionStore._row_to_job(row)
                             for row in rows
-                            if json.loads(row["payload"]).get("batch_fingerprint")
+                            # An erased batch is skipped; later events must not join it.
+                            if not json.loads(row["payload"]).get("erased")
+                            and json.loads(row["payload"]).get("batch_fingerprint")
                             == fingerprint
                             and json.loads(row["payload"]).get("graph_id")
                             == job.payload["graph_id"]

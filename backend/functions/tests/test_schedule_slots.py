@@ -953,8 +953,11 @@ def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path):
             assert claimed.id == replay.id
             slots.fail(replay.id, attempt=1, now=finished)
             chain.append(replay.id)
+        # A replay still pending, e.g. held, expires with the capture as well.
+        held, _ = slots.replay_graph_delivery("example", "g", chain[-1], now)
+        chain.append(held.id)
         # Each replay finished within the last minute, its capture did not.
-        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 3
+        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 4
         assert all(slots._store._get_by_id(job_id) is None for job_id in chain)
     finally:
         slots.close()
@@ -968,13 +971,18 @@ def test_erasure_drops_ledger_content_that_names_the_actor(tmp_path, capsys):
     now = datetime.now(timezone.utc) + timedelta(seconds=1)
     named = {"id": "n", "data": {"after": {"metadata": {"created_by": "person"}}}}
     delivery = _dead_graph_delivery(slots, named, now)
-    event = SimpleNamespace(to_webhook_payload=lambda: {"event_id": "f", "origin": {}})
-    pending = slots.enqueue_event("example", event, named, graph_id="g")
+    batching = {"debounce_seconds": 10, "batch_size": 3}
+
+    def event(event_id):
+        return SimpleNamespace(
+            to_webhook_payload=lambda: {"event_id": event_id, "origin": {}}
+        )
+
+    pending = slots.enqueue_event(
+        "example", event("f"), named, graph_id="g", batching=batching
+    )
     other = slots.enqueue_event(
-        "other",
-        SimpleNamespace(to_webhook_payload=lambda: {"event_id": "g", "origin": {}}),
-        {"id": "person-two"},
-        graph_id="g",
+        "other", event("g"), {"id": "person-two"}, graph_id="g", batching=batching
     )
     slots.close()
     args = ["--actor-id", "person", "--replacement-token", "erased"]
@@ -983,6 +991,11 @@ def test_erasure_drops_ledger_content_that_names_the_actor(tmp_path, capsys):
     assert b"created_by" not in path.read_bytes()
     slots = ScheduleSlots(path)
     try:
+        # A later event does not join the erased batch, which dispatch skips.
+        later = slots.enqueue_event(
+            "example", event("h"), {"id": "n"}, graph_id="g", batching=batching
+        )
+        assert later.id != pending.id
         assert slots._store._get_by_id(other.id).payload["entity"] == {
             "id": "person-two"
         }
@@ -993,7 +1006,7 @@ def test_erasure_drops_ledger_content_that_names_the_actor(tmp_path, capsys):
             service,
             "w",
             actor_binding={"graph_id": "g"},
-            now=now,
+            now=now + timedelta(seconds=10),
             lease_seconds=10,
             graph_event_filter=lambda job: job.payload["entity"],
         )
