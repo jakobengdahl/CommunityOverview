@@ -35,6 +35,24 @@ test('aligned action slots follow sentence starts and reject insufficient or uno
       30
     )
   );
+  // Everything one sentence shows is a single sequence step with one slot.
+  const [open, search, ...rest] = scenario.steps;
+  const sentence = {
+    ...search,
+    action: 'sequence',
+    steps: [
+      { action: 'click', target: search.target },
+      { action: 'type', target: search.target, text: search.text },
+    ],
+  };
+  const combined = { ...scenario, steps: [open, sentence, ...rest] };
+  const sentenceMs = 2 * (700 + 90 + 300) + search.text.length * 70;
+  const starts = (seconds) => ({ 0: 0, 1: 7, 2: 7 + seconds, 3: 16, 4: 24 });
+  assert.equal(
+    alignScenario(combined, text, 30, starts(sentenceMs / 1000)).steps[1].durationMs,
+    sentenceMs
+  );
+  assert.throws(() => alignScenario(combined, text, 30, starts(sentenceMs / 1000 - 0.1)));
 });
 
 test('ffmpeg maps narration and pads or trims video to the audio duration', () => {
@@ -71,6 +89,30 @@ test('ffmpeg maps narration and pads or trims video to the audio duration', () =
     'out.mp4',
   ]);
   assert.ok(!buildFfmpegArgs('v', 'o').includes('-filter_complex'));
+  const tuned = buildFfmpegArgs('v', 'o', undefined, undefined, { crf: 16 });
+  assert.equal(tuned[tuned.indexOf('-crf') + 1], '16');
+});
+
+function record(args, env = {}) {
+  return spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('../record.mjs', import.meta.url)), ...args],
+    { env: { ...process.env, ...env }, encoding: 'utf8' }
+  );
+}
+
+test('an invalid scale, CRF or tolerance stops the run before anything is recorded', () => {
+  const out = join(tmpdir(), `demo-options-test-${process.pid}`);
+  for (const option of [
+    ['--scale', '1.25'],
+    ['--crf', '52'],
+    ['--tolerance-ms', '-1'],
+    ['--seed', join(out, 'missing.json')],
+  ]) {
+    const result = record(['create-and-connect', ...option, '--out', out]);
+    assert.equal(result.status, 1, option.join(' '));
+    assert.ok(!existsSync(out), option.join(' '));
+  }
 });
 
 test('narration without a usable ffmpeg fails before anything is recorded', () => {
@@ -79,10 +121,8 @@ test('narration without a usable ffmpeg fails before anything is recorded', () =
     writeFileSync(join(dir, 'voice.mp3'), '');
     writeFileSync(join(dir, 'text.txt'), text);
     const out = join(dir, 'out');
-    const result = spawnSync(
-      process.execPath,
+    const result = record(
       [
-        fileURLToPath(new URL('../record.mjs', import.meta.url)),
         'nature-register',
         '--audio',
         join(dir, 'voice.mp3'),
@@ -91,7 +131,7 @@ test('narration without a usable ffmpeg fails before anything is recorded', () =
         '--out',
         out,
       ],
-      { env: { ...process.env, FFMPEG: join(dir, 'no-ffmpeg') }, encoding: 'utf8' }
+      { FFMPEG: join(dir, 'no-ffmpeg') }
     );
     assert.equal(result.status, 1);
     assert.ok(!existsSync(out));

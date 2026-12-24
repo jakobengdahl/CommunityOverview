@@ -69,7 +69,10 @@ export function alignScenario(scenario, text, duration, timings) {
   return aligned;
 }
 
-export function buildFfmpegArgs(webm, mp4, audio, duration) {
+export const DEFAULT_CRF = 20;
+
+/** A lower `crf` gives higher quality and a larger file (libx264 takes 0-51). */
+export function buildFfmpegArgs(webm, mp4, audio, duration, { crf = DEFAULT_CRF } = {}) {
   const args = ['-y', '-loglevel', 'error', '-i', webm];
   if (audio)
     args.push(
@@ -92,7 +95,7 @@ export function buildFfmpegArgs(webm, mp4, audio, duration) {
     '-preset',
     'slow',
     '-crf',
-    '20',
+    String(crf),
     '-pix_fmt',
     'yuv420p',
     '-r',
