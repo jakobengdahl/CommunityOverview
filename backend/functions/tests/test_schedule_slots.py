@@ -362,6 +362,38 @@ def test_released_graph_changes_wait_for_budget_and_yield_to_new_work(tmp_path):
         slots.close()
 
 
+def test_deferred_held_retry_frees_its_backlog_admission(tmp_path):
+    """A deferred retry's admission no longer counts as backlog."""
+    policy = RetryPolicy(max_attempts=2, base_seconds=0)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=1)
+    try:
+        job = slots.enqueue("a", TIMEPOINT, retry_policy=policy)
+        slots.claim_next("w", now=TIMEPOINT, lease_seconds=10)
+        slots.fail(job.id, attempt=1, now=TIMEPOINT)
+        later = TIMEPOINT + timedelta(seconds=60)
+        assert (
+            slots.claim_next("w", now=later, lease_seconds=10, held={("a", "schedule")})
+            is None
+        )
+        retry = slots.claim_next("w", now=later, lease_seconds=10)
+        assert (retry.id, retry.attempts) == (job.id, 2)
+        slots._defer_retry(retry, (later + timedelta(hours=1)).timestamp(), later)
+        first = slots.enqueue("a", later + timedelta(seconds=1)).id
+        assert (
+            slots.claim_next("w", now=later + timedelta(seconds=1), lease_seconds=10).id
+            == first
+        )
+        # Over budget with new work alone, a new slot is skipped, not held.
+        second = later + timedelta(seconds=2)
+        slots.enqueue("a", second)
+        assert slots.claim_next("w", now=second, lease_seconds=10) is None
+        skipped = slots.enqueue("a", second)
+        assert skipped.state == ExecutionState.CANCELLED
+        assert skipped.dead_letter_reason == "rate limited"
+    finally:
+        slots.close()
+
+
 def test_retries_of_held_deliveries_do_not_make_new_ones_rate_limited(tmp_path):
     now = datetime.now(timezone.utc) + timedelta(seconds=5)
     policy = RetryPolicy(max_attempts=2, base_seconds=0)
