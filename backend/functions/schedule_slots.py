@@ -59,6 +59,18 @@ GRAPH_DELIVERY_RETENTION_SECONDS = 30 * 86400
 GRAPH_PURGE_INTERVAL = 3600
 
 
+def _drop_captured_content(conn, job_id, payload):
+    """Keep a delivery's identity but none of the graph content it captured."""
+    payload["entity"] = None
+    for entry in payload.get("entries") or []:
+        entry["entity"] = None
+    payload["erased"] = True
+    conn.execute(
+        "UPDATE schedule_jobs SET payload = ? WHERE id = ?",
+        (json.dumps(payload), job_id),
+    )
+
+
 REPLAYABLE_STATES = frozenset({ExecutionState.DEAD_LETTER, ExecutionState.CANCELLED})
 
 
@@ -238,14 +250,7 @@ class ScheduleSlots:
                     ]
                     if not mentions(captured):
                         continue
-                    payload["entity"] = None
-                    for entry in payload.get("entries") or []:
-                        entry["entity"] = None
-                    payload["erased"] = True
-                    conn.execute(
-                        "UPDATE schedule_jobs SET payload = ? WHERE id = ?",
-                        (json.dumps(payload), row["id"]),
-                    )
+                    _drop_captured_content(conn, row["id"], payload)
                     count += 1
                 conn.commit()
             except Exception:
@@ -257,9 +262,11 @@ class ScheduleSlots:
         """Delete finished graph deliveries, with their event identities, past retention.
 
         Retention runs from finishing, or for a replay from the capture of the
-        delivery it repeats; a replay still pending past that is deleted too.
-        Other pending, running and uncertain deliveries are kept so retry and
-        recovery still find them. Runs at most once per purge interval.
+        delivery it repeats; a replay still pending past that is deleted too,
+        and one still running, possibly uncertain, keeps only its identity, as
+        after an erasure. Other pending, running and uncertain deliveries are
+        kept so retry and recovery still find them. Runs at most once per purge
+        interval.
         """
         ts = now.timestamp()
         if self._purged_at is not None and ts - self._purged_at < GRAPH_PURGE_INTERVAL:
@@ -289,6 +296,15 @@ class ScheduleSlots:
                     "DELETE FROM graph_batch_members WHERE job_id = ?", ids
                 )
                 conn.executemany("DELETE FROM schedule_jobs WHERE id = ?", ids)
+                running = conn.execute(
+                    "SELECT id, payload FROM schedule_jobs "
+                    "WHERE idempotency_key GLOB 'function-graph:*' AND state = ? "
+                    "AND json_extract(payload, '$.captured_at') <= ? "
+                    "AND json_extract(payload, '$.erased') IS NOT 1",
+                    (ExecutionState.RUNNING.value, cutoff),
+                ).fetchall()
+                for row in running:
+                    _drop_captured_content(conn, row[0], json.loads(row[1]))
                 conn.commit()
                 return len(ids)
             except Exception:

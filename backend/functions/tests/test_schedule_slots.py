@@ -941,7 +941,8 @@ def _dead_graph_delivery(slots, entity, now):
     return slots.fail(claimed.id, attempt=1, now=now)
 
 
-def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path):
+@pytest.mark.parametrize("left_running", [False, True])
+def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path, left_running):
     slots = ScheduleSlots(tmp_path / "graph.db", graph_retention_seconds=60)
     now = datetime.now(timezone.utc) + timedelta(seconds=1)
     try:
@@ -953,12 +954,24 @@ def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path):
             assert claimed.id == replay.id
             slots.fail(replay.id, attempt=1, now=finished)
             chain.append(replay.id)
-        # A replay still pending, e.g. held, expires with the capture as well.
+        # A replay still pending, e.g. held, expires with the capture as well;
+        # one left running, maybe uncertain, keeps its identity but no content.
         held, _ = slots.replay_graph_delivery("example", "g", chain[-1], now)
-        chain.append(held.id)
+        if left_running:
+            slots.claim_next("w", now=now + timedelta(seconds=59), lease_seconds=1)
+        else:
+            chain.append(held.id)
         # Each replay finished within the last minute, its capture did not.
-        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 4
+        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 3 + (
+            not left_running
+        )
         assert all(slots._store._get_by_id(job_id) is None for job_id in chain)
+        if left_running:
+            kept = slots._store._get_by_id(held.id)
+            assert kept.state == ExecutionState.RUNNING
+            assert kept.payload["erased"] is True
+            assert kept.payload["entity"] is None
+            assert b'"id": "n"' not in (tmp_path / "graph.db").read_bytes()
     finally:
         slots.close()
 

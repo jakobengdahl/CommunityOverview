@@ -271,8 +271,9 @@ claim another actor's run.
   `_filter_graph_event` before a dry run or a replay sees it, and a replay has one
   fixed key per delivery, so a repeated request cannot repeat its side effects.
   A replay carries the capture time of the first delivery in its chain as
-  `captured_at`, and `purge_graph_deliveries` expires it from there, so replays
-  cannot keep captured content past the retention window.
+  `captured_at`, and `purge_graph_deliveries` expires it from there, dropping
+  only the content of one still running, which may be uncertain and so keeps its
+  identity, so replays cannot keep captured content past the retention window.
 - **Erasure of captured content.** `ScheduleSlots.erase_actor`, reached through
   `actor_erasure.py --schedule-ledger-db`, drops the captured content of every
   delivery holding the actor id as a value and marks it erased; `dispatch` skips

@@ -732,7 +732,8 @@ means the same as in §11.1.
   the request returns the same replay, so a delivery is replayed at most once; to
   try again, replay the replay. The rate limit delays a replay and never skips it.
   A replay, and a replay of it, is deleted 30 days after the original delivery
-  captured the change, so replays do not keep captured content longer. A delivery
+  captured the change, so replays do not keep captured content longer; one still
+  running then loses its captured content and keeps only its record. A delivery
   whose captured content an actor erasure removed is skipped and cannot be dry-run
   or replayed.
   A function that ran and failed may already have made some of its writes, and
