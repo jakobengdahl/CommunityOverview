@@ -270,6 +270,14 @@ claim another actor's run.
   authorization. The delivery list omits captured content, a captured event passes
   `_filter_graph_event` before a dry run or a replay sees it, and a replay has one
   fixed key per delivery, so a repeated request cannot repeat its side effects.
+  A replay carries the capture time of the first delivery in its chain as
+  `captured_at`, and `purge_graph_deliveries` expires it from there, so replays
+  cannot keep captured content past the retention window.
+- **Erasure of captured content.** `ScheduleSlots.erase_actor`, reached through
+  `actor_erasure.py --schedule-ledger-db`, drops the captured content of every
+  delivery holding the actor id as a value and marks it erased; `dispatch` skips
+  such a delivery and replay and dry run refuse it. The ledger connection uses
+  `secure_delete`, so purged and erased content is overwritten in the file.
 - **Credentials in run records.** `Redactor` in
   [redaction.py](../../../backend/functions/redaction.py) removes the credentials
   in the host's environment from a run's log, output and error before the record
@@ -347,7 +355,10 @@ claim another actor's run.
   them as untrusted.
 - Graph-change projection relies on schema `sensitive_fields`. A secret stored
   in a path not marked sensitive, or declared by a trigger, enters the envelope
-  and the ledger. Finished deliveries remain in the ledger for 30 days.
+  and the ledger. Finished deliveries remain in the ledger for 30 days, replays
+  30 days from the original capture. Erasure matches the actor id only as a
+  whole value: graph content naming the person in free text stays until it
+  expires.
 - Chain-depth tracking covers function- and agent-origin events only. Merged
   staged writes fire events with origin `session-merge`, so a chain restarts at
   depth zero after a merge; the merge step is the control.

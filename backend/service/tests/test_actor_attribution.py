@@ -30,6 +30,7 @@ from backend.core.session_store import (
 )
 from backend.core.storage_backends import FileGraphPersistenceBackend
 from backend.functions.controls import FunctionControls
+from backend.functions.schedule_slots import ScheduleSlots
 from backend.service.actor_erasure import ActorErasureService, main
 
 from typing import TYPE_CHECKING
@@ -217,6 +218,7 @@ def test_erasure_replaces_all_attribution_and_preserves_graph_bytes(
             "staged_layers": 0,
             "merge_records": 0,
             "function_controls": 0,
+            "delivery_ledger": 0,
         },
         "failed_stores": [],
     }
@@ -266,6 +268,7 @@ def test_erasure_handles_absent_stores_and_unloaded_sessions(tmp_path):
         "staged_layers": 0,
         "merge_records": 0,
         "function_controls": 0,
+        "delivery_ledger": 0,
     }
     assert cold.get(session.id).activity_log[0]["actor"] == TOKEN
     missing = GraphHistoryStore(tmp_path / "absent" / "history.ndjson")
@@ -364,6 +367,7 @@ def test_cli_close_failure_after_erasure_reports_store_with_exit_1(
             "staged_layers": 0,
             "merge_records": 0,
             "function_controls": 0,
+            "delivery_ledger": 0,
         },
         "failed_stores": ["proposals"],
     }
@@ -444,6 +448,7 @@ def test_cli_erases_durable_stores_and_outputs_only_counts(
         "staged_layers": 0,
         "merge_records": 0,
         "function_controls": 0,
+        "delivery_ledger": 0,
     }
     assert main(args) == 0
     assert set(json.loads(capsys.readouterr().out)["counts"].values()) == {0}
@@ -661,6 +666,7 @@ def test_erasure_preserves_entity_and_execution_content(erasure_stores, tmp_path
             "staged_layers": 0,
             "merge_records": 0,
             "function_controls": 0,
+            "delivery_ledger": 0,
         }
         cleaned = history.get_recent()[0]
         for key in ("before", "after", "patch"):
@@ -1053,6 +1059,12 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
     controls = FunctionControls(tmp_path / "db" / "controls.db")
     controls.set_disabled("example", True, actor_id=ACTOR)
     controls.close()
+    ledger = ScheduleSlots(tmp_path / "db" / "ledger.db")
+    event = types.SimpleNamespace(
+        to_webhook_payload=lambda: {"event_id": "e", "origin": {}}
+    )
+    ledger.enqueue_event("example", event, {"actor": ACTOR}, graph_id="g")
+    ledger.close()
     sessions = tmp_path / "sessions"
     FileSessionPersistenceBackend(sessions).save(
         {"id": "1234-5678", "activity_log": [{"id": "a", "actor": ACTOR}]}
@@ -1168,6 +1180,7 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
     args += ["--run-history-db", str(tmp_path / "db" / "runs.db")]
     args += ["--governance-db", str(tmp_path / "db" / "proposals.db")]
     args += ["--function-controls-db", str(tmp_path / "db" / "controls.db")]
+    args += ["--schedule-ledger-db", str(tmp_path / "db" / "ledger.db")]
     args += ["--layers-path", str(graph.layers_path), "--postgres-schema", "public"]
     try:
         code = main(args)

@@ -731,6 +731,10 @@ means the same as in §11.1.
   of that moment; the original keeps its record. Repeating
   the request returns the same replay, so a delivery is replayed at most once; to
   try again, replay the replay. The rate limit delays a replay and never skips it.
+  A replay, and a replay of it, is deleted 30 days after the original delivery
+  captured the change, so replays do not keep captured content longer. A delivery
+  whose captured content an actor erasure removed is skipped and cannot be dry-run
+  or replayed.
   A function that ran and failed may already have made some of its writes, and
   a replay makes them again unless the function guards against that. Schedule slots
   cannot be replayed.
@@ -857,8 +861,11 @@ increase the causing event's depth by one; other events start at depth zero.
 Admission records refusals above the configured depth limit. One event has one
 durable delivery identity per function, retained independently of run history.
 A delivery that has finished (succeeded, dead-lettered or skipped, including
-rate-limited) is deleted with its identity 30 days after it finished; pending,
-running and uncertain deliveries are kept. Only events emitted by writes on the
+rate-limited) is deleted with its identity 30 days after it finished, a replay
+30 days after its original captured the change (§11.2); pending, running and
+uncertain deliveries are kept. Actor erasure (`backend/service/actor_erasure.py
+--schedule-ledger-db`) removes the captured content of every delivery holding
+the erased actor id as a value. Only events emitted by writes on the
 instance that runs the scheduler are delivered: changes reported from another
 writer (`external-change`) carry no reliable causation and never trigger a function.
 Graph events use the same retry policy, rate budget and delivery ledger as

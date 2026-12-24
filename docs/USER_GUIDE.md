@@ -1375,13 +1375,18 @@ in mutation history, nested run-history attribution, proposal `decided_by` and
 the attribution in applied proposal results, session activity (including sessions not currently loaded), the `staged_by` of pending entries in
 staged sessions' layers and the merging `actor` of staged-merge records (file
 merge log and PostgreSQL `graph_merge_records`), and the actor of user-function
-control events (`--function-controls-db`). Supply the optional
+control events (`--function-controls-db`). From the user-function delivery ledger
+(`--schedule-ledger-db`) it removes the captured graph content of every
+graph-change delivery in which some value equals the actor identifier; such a
+delivery is skipped if still due and can no longer be dry-run or replayed.
+Supply the optional
 stores to its constructor. An absent store returns zero; PostgreSQL graph storage
 has no mutation-history sidecar, so omit that store. Graph nodes and edges are
 never written. Record IDs, timestamps, decision status and unrelated actors are
 preserved. This replaces attribution, including actor/delegation objects,
 `staged_by` in event origins and activity records, client IDs and matching
-`agent:<id>` origins; it does not search free text or erase graph content.
+`agent:<id>` origins; apart from the delivery ledger, it does not search free
+text or erase graph content.
 The CLI reaches the layers of the file graph backend (`<graph>.layers.json`
 next to `graph.json`) and the merge log beside them (`<graph>.merges.ndjson`).
 With `--postgres-schema` it also replaces the merging `actor` of the staged-merge
@@ -1407,6 +1412,7 @@ python -m backend.service.actor_erasure \
   --run-history-db /path/to/runs.db \
   --governance-db /path/to/proposals.db \
   --function-controls-db /path/to/webhook_tokens.function_controls.db \
+  --schedule-ledger-db /path/to/webhook_tokens.schedule_slots.db \
   --sessions-dir /path/to/sessions \
   --layers-path /path/to/graph.layers.json \
   --postgres-schema public

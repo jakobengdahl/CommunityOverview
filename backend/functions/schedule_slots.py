@@ -25,6 +25,7 @@ from backend.agents.execution import (
 )
 from backend.agents.execution.store import JobNotFoundError
 from backend.agents.execution.models import ABANDONED_REASON
+from backend.core.actor_attribution import preflight_sqlite, validate_erasure
 
 
 def _valid_retry_policy(policy: RetryPolicy) -> bool:
@@ -52,7 +53,8 @@ def _retry_at(policy: RetryPolicy, attempts: int, ts: float) -> float:
 
 
 # Graph events are delivered once from the in-process listener; an identity only
-# has to outlive redelivery of the same event, not run history.
+# has to outlive redelivery of the same event, not run history. A replay counts
+# from the capture of the delivery it repeats, so replays cannot extend it.
 GRAPH_DELIVERY_RETENTION_SECONDS = 30 * 86400
 GRAPH_PURGE_INTERVAL = 3600
 
@@ -84,6 +86,8 @@ class _LedgerStore:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(path), timeout=5, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # Purged and erased graph content must not survive in free pages.
+        self._conn.execute("PRAGMA secure_delete=ON")
         try:
             self._conn.execute("BEGIN IMMEDIATE")
             if self._conn.execute(
@@ -198,11 +202,63 @@ class ScheduleSlots:
     def close(self):
         self._store.close()
 
+    @staticmethod
+    def preflight(path):
+        """Erasure preflight: False if absent, raise unless a writable ledger."""
+        return preflight_sqlite(path, "schedule_jobs", 0)
+
+    def erase_actor(self, actor_id, replacement_token):
+        """Drop the captured graph content of every delivery holding the actor id.
+
+        The content is graph data, not attribution, so it is removed rather than
+        rewritten. Such a delivery is skipped if still due and cannot be replayed.
+        """
+        validate_erasure(actor_id, replacement_token)
+
+        def mentions(value):
+            if isinstance(value, dict):
+                return any(mentions(item) for item in value.values())
+            if isinstance(value, list):
+                return any(mentions(item) for item in value)
+            return value == actor_id
+
+        count = 0
+        with self._store._lock:
+            conn = self._store._conn
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                rows = conn.execute(
+                    "SELECT id, payload FROM schedule_jobs "
+                    "WHERE idempotency_key GLOB 'function-graph:*'"
+                ).fetchall()
+                for row in rows:
+                    payload = json.loads(row["payload"])
+                    captured = [payload.get("entity")] + [
+                        entry.get("entity") for entry in payload.get("entries") or []
+                    ]
+                    if not mentions(captured):
+                        continue
+                    payload["entity"] = None
+                    for entry in payload.get("entries") or []:
+                        entry["entity"] = None
+                    payload["erased"] = True
+                    conn.execute(
+                        "UPDATE schedule_jobs SET payload = ? WHERE id = ?",
+                        (json.dumps(payload), row["id"]),
+                    )
+                    count += 1
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        return count
+
     def purge_graph_deliveries(self, now: datetime):
         """Delete finished graph deliveries, with their event identities, past retention.
 
-        Pending, running and uncertain deliveries are kept so retry and recovery
-        still find them. Runs at most once per purge interval.
+        Retention runs from finishing, or for a replay from the capture of the
+        delivery it repeats. Pending, running and uncertain deliveries are kept
+        so retry and recovery still find them. Runs at most once per purge interval.
         """
         ts = now.timestamp()
         if self._purged_at is not None and ts - self._purged_at < GRAPH_PURGE_INTERVAL:
@@ -221,7 +277,8 @@ class ScheduleSlots:
                     (row[0],)
                     for row in conn.execute(
                         "SELECT id FROM schedule_jobs WHERE idempotency_key GLOB 'function-graph:*' "
-                        "AND state IN (?, ?, ?) AND finished_at <= ?",
+                        "AND state IN (?, ?, ?) "
+                        "AND COALESCE(json_extract(payload, '$.captured_at'), finished_at) <= ?",
                         (*terminal, ts - self.graph_retention_seconds),
                     )
                 ]
@@ -732,6 +789,9 @@ class ScheduleSlots:
             )
             return None
         if graph_event:
+            if job.payload.get("erased"):
+                self._skip(job, now, "erased")
+                return None
             entity, newly_refused = self._graph_entity(job, graph_event_filter)
             if newly_refused:
                 with self._store._lock:
@@ -766,7 +826,7 @@ class ScheduleSlots:
     def _graph_entity(self, job, graph_event_filter):
         """A delivery's entity as the current manifest and schema allow it, with
         the batch members now refused; None when nothing is left to deliver."""
-        if graph_event_filter is None:
+        if graph_event_filter is None or job.payload.get("erased"):
             return None, []
         if "entries" not in job.payload:
             return graph_event_filter(job), []
@@ -848,13 +908,22 @@ class ScheduleSlots:
             return None
         if job.state not in REPLAYABLE_STATES:
             raise ValueError("Only a failed or skipped delivery can be replayed")
+        if job.payload.get("erased"):
+            raise ValueError("The delivery's captured content was erased")
         replay = ExecutionJob(
             agent_id=function_id,
             kind=ExecutionKind.SCHEDULED,
             idempotency_key=f"{job.idempotency_key}:replay",
             correlation_id=job.correlation_id,
             run_at=now,
-            payload={**job.payload, "replay_of": job.id},
+            payload={
+                **job.payload,
+                "replay_of": job.id,
+                # A replay of a replay keeps the first capture time.
+                "captured_at": job.payload.get(
+                    "captured_at", job.created_at.timestamp()
+                ),
+            },
         )
         with self._store._lock:
             queued = self._store.enqueue(replay)

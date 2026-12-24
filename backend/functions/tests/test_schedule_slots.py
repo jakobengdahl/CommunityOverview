@@ -932,3 +932,75 @@ def test_graph_retention_purges_only_finished_deliveries_and_their_identity(
     assert again.id not in (done.id, retry.id)
     assert slots.purge_graph_deliveries(later + timedelta(days=1)) == 0
     slots.close()
+
+
+def _dead_graph_delivery(slots, entity, now):
+    event = SimpleNamespace(to_webhook_payload=lambda: {"event_id": "e", "origin": {}})
+    slots.enqueue_event("example", event, entity, graph_id="g")
+    claimed = slots.claim_next("w", now=now, lease_seconds=10)
+    return slots.fail(claimed.id, attempt=1, now=now)
+
+
+def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path):
+    slots = ScheduleSlots(tmp_path / "graph.db", graph_retention_seconds=60)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    try:
+        delivery = _dead_graph_delivery(slots, {"id": "n"}, now)
+        chain = [delivery.id]
+        for finished in (now + timedelta(seconds=30), now + timedelta(seconds=59)):
+            replay, _ = slots.replay_graph_delivery("example", "g", chain[-1], now)
+            claimed = slots.claim_next("w", now=finished, lease_seconds=10)
+            assert claimed.id == replay.id
+            slots.fail(replay.id, attempt=1, now=finished)
+            chain.append(replay.id)
+        # Each replay finished within the last minute, its capture did not.
+        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 3
+        assert all(slots._store._get_by_id(job_id) is None for job_id in chain)
+    finally:
+        slots.close()
+
+
+def test_erasure_drops_ledger_content_that_names_the_actor(tmp_path, capsys):
+    from backend.service.actor_erasure import main as erase_main
+
+    path = tmp_path / "graph.db"
+    slots = ScheduleSlots(path)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    named = {"id": "n", "data": {"after": {"metadata": {"created_by": "person"}}}}
+    delivery = _dead_graph_delivery(slots, named, now)
+    event = SimpleNamespace(to_webhook_payload=lambda: {"event_id": "f", "origin": {}})
+    pending = slots.enqueue_event("example", event, named, graph_id="g")
+    other = slots.enqueue_event(
+        "other",
+        SimpleNamespace(to_webhook_payload=lambda: {"event_id": "g", "origin": {}}),
+        {"id": "person-two"},
+        graph_id="g",
+    )
+    slots.close()
+    args = ["--actor-id", "person", "--replacement-token", "erased"]
+    assert erase_main([*args, "--schedule-ledger-db", str(path)]) == 0
+    assert json.loads(capsys.readouterr().out)["counts"]["delivery_ledger"] == 2
+    assert b"created_by" not in path.read_bytes()
+    slots = ScheduleSlots(path)
+    try:
+        assert slots._store._get_by_id(other.id).payload["entity"] == {
+            "id": "person-two"
+        }
+        with pytest.raises(ValueError):
+            slots.replay_graph_delivery("example", "g", delivery.id, now)
+        service = SimpleNamespace(invoke=lambda *a, **k: pytest.fail("delivered"))
+        slots.dispatch(
+            service,
+            "w",
+            actor_binding={"graph_id": "g"},
+            now=now,
+            lease_seconds=10,
+            graph_event_filter=lambda job: job.payload["entity"],
+        )
+        skipped = slots._store._get_by_id(pending.id)
+        assert (skipped.state, skipped.dead_letter_reason) == (
+            ExecutionState.CANCELLED,
+            "erased",
+        )
+    finally:
+        slots.close()
