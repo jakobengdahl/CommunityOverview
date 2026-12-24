@@ -853,7 +853,7 @@ def test_graph_batch_records_member_refusal_across_retry(tmp_path, monkeypatch):
             now=now,
             lease_seconds=10,
             graph_event_filter=lambda member: (
-                member.payload["entity"]
+                {"filtered": True}
                 if member.payload["entity"]["id"] == "accepted"
                 else None
             ),
@@ -866,9 +866,9 @@ def test_graph_batch_records_member_refusal_across_retry(tmp_path, monkeypatch):
             ("rejected", "trigger_changed"),
         ]
         assert [
-            entry["event_id"]
+            (entry["event_id"], entry["entity"])
             for entry in service.invoke.call_args.kwargs["entity"]["events"]
-        ] == ["accepted"]
+        ] == [("accepted", {"filtered": True})]
         slots.close()
         slots = ScheduleSlots(tmp_path / "slots.db")
         monkeypatch.setattr(slots, "_retry_declared", lambda *args: policy)

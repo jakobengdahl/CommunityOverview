@@ -377,7 +377,7 @@ A tool call the broker refuses returns a JSON-RPC error with the numeric
 | `grant_denied` | The function's enabled grants do not cover the tool. |
 | `access_denied` | The run's actor may not perform this action on this graph. |
 | `invalid_arguments` | The arguments failed validation, including a scope-changing argument. |
-| `limit_exceeded` | The run has used its tool-call budget (§8). |
+| `limit_exceeded` | The run has used its tool-call budget (§8), or a dry run its budget for writes (§11.2). |
 | `concurrent_call` | A request arrived while an earlier one was unanswered (§6.2). |
 | `tool_failed` | The underlying operation failed; `message` carries a sanitized reason. |
 | `isolation_below_minimum` | The run does not meet a host tool’s minimum isolation level (version 8). |
@@ -651,8 +651,9 @@ manifest can set or avoid them, and their state survives a restart.
   `graph_change`), the circuit for that function and trigger kind opens for a
   cooldown (300 seconds by default). Webhook invocations are then `rejected`
   with `circuit_open`. Queued graph-change deliveries stay queued, using no
-  attempt. Afterwards they run after newer deliveries, as the rate budget those
-  leave allows, so they can arrive out of order. While they use up that budget,
+  attempt. Afterwards a retry runs in due order, but those not yet attempted run
+  after newer deliveries, as the rate budget those leave allows, so they can
+  arrive out of order. While they use up that budget,
   newer graph changes join them and a due schedule slot waits, so a later slot
   can supersede it. Schedule slots stay queued too, but as after downtime only
   the latest due slot then runs. After the cooldown runs are admitted again: a
@@ -676,20 +677,32 @@ means the same as in §11.1.
 - **Validation.** An administrator can list every installed or enabled function
   with its state: `invalid` with the reason the manifest failed (§4.3),
   `not_enabled` with the grants that are missing, `disabled` (§11.1) or `ready`.
+  Unless `invalid`, it also shows whether an empty input is accepted, which is
+  what a schedule slot or graph change gives it. An `input_schema` that refers to
+  a definition it does not have is `invalid` when an empty input reaches the
+  reference; otherwise only an input that reaches it is rejected.
 - **Dry run.** The host runs the function as usual but makes none of its writes.
   A write call passes the same grant, argument and access checks, and is then
-  answered as if it had succeeded, without checking that the graph would have
-  accepted its content; a later read does not show the change. Host tools fail
-  with `tool_failed`. The response lists the write calls with their arguments, or
-  without them past 256 KiB. The run record is marked `dry_run` and does not hold
-  that list. The function is not told that the run is a dry run, and network or
-  file access that its isolation leaves open (§3.1) is not simulated.
-  - A `manual` dry run needs the same access as invoking the function. For another
+  answered as if it had succeeded. Only the form and limits of each node and edge
+  are validated: a conflict with the schema, with the rules for system node types
+  or with what the graph holds, such as a missing endpoint or a failed
+  `expected_revision`, is not found. The answer holds `success`, the ids and the
+  nodes and edges, whose `revision` does not advance, and no other field. A later
+  write can build on the change, but a read does not show it. Host tools and
+  `graph.attach_run_file` fail with `tool_failed`, and so does a write whose text
+  is not valid Unicode. The response lists the write calls that would have been
+  made; past 4 MiB of arguments, further writes fail with `limit_exceeded`. The
+  run record is marked `dry_run` and does not hold that list. The run has its own
+  correlation id and no idempotency key. The function is not told that the run is
+  a dry run, and network or file access that its isolation leaves open (§3.1) is
+  not simulated.
+  - A `manual` dry run needs the access that invoking a graph-targeted function
+    needs, also when the function targets a session. For another
     trigger the caller must be an administrator, and the run acts with the
     caller's own access, confined to the graph the trigger is bound to. A
     `graph_change` dry run takes either an `entity` written by the caller, which
-    is delivered as given, or a captured delivery, which is filtered as a real
-    delivery would be now.
+    is delivered as given, or a captured delivery, which is filtered as its
+    replay would be now. A session-targeted function has only a `manual` dry run.
   - It never uses a staged session. It is `rejected` for a function that is not
     enabled or is disabled. An open circuit and the webhook switches do not hold
     it, and its outcome does not count toward the circuit. It counts as the
@@ -697,7 +710,8 @@ means the same as in §11.1.
 - **Replay.** An administrator can list the graph-change deliveries the host
   still keeps, without the graph content they captured, and replay one that ended
   as `dead_letter` or `cancelled`. The replay is a new delivery of the same
-  captured change with its own attempts; the original keeps its record. Repeating
+  captured change with its own attempts, each filtered by the manifest and schema
+  of that moment; the original keeps its record. Repeating
   the request returns the same replay, so a delivery is replayed at most once; to
   try again, replay the replay. The rate limit delays a replay and never skips it.
   A function that ran and failed may already have made some of its writes, and

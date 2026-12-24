@@ -772,14 +772,18 @@ class ScheduleSlots:
             return graph_event_filter(job), []
         from types import SimpleNamespace
 
-        with self._store._lock:
-            refused = {
-                row[0]
-                for row in self._store._conn.execute(
-                    "SELECT event_id FROM graph_batch_members WHERE job_id = ? AND refusal_reason IS NOT NULL",
-                    (job.id,),
-                )
-            }
+        refused = set()
+        # A finished delivery's events count again for its replay, so they do
+        # for a dry run of it.
+        if job.state not in REPLAYABLE_STATES:
+            with self._store._lock:
+                refused = {
+                    row[0]
+                    for row in self._store._conn.execute(
+                        "SELECT event_id FROM graph_batch_members WHERE job_id = ? AND refusal_reason IS NOT NULL",
+                        (job.id,),
+                    )
+                }
         entries, newly_refused = [], []
         for entry in job.payload["entries"]:
             if entry["event_id"] in refused:
@@ -833,7 +837,8 @@ class ScheduleSlots:
         return [delivery_to_dict(SqliteExecutionStore._row_to_job(row)) for row in rows]
 
     def replay_graph_delivery(self, function_id, graph_id, delivery_id, now):
-        """Queue a failed or skipped delivery once more, as a new delivery.
+        """Queue a failed or skipped delivery once more, as a new delivery;
+        that delivery and whether this call made it, or None when not found.
 
         The original stays as it is, and repeating the call returns the same
         replay, so a repeated request cannot repeat side effects.
@@ -852,14 +857,14 @@ class ScheduleSlots:
             payload={**job.payload, "replay_of": job.id},
         )
         with self._store._lock:
-            replay = self._store.enqueue(replay)
+            queued = self._store.enqueue(replay)
             # As with a held delivery, the rate limit delays a replay and never
             # skips it.
             self._store._conn.execute(
-                "INSERT OR IGNORE INTO schedule_held VALUES (?)", (replay.id,)
+                "INSERT OR IGNORE INTO schedule_held VALUES (?)", (queued.id,)
             )
             self._store._conn.commit()
-        return replay
+        return queued, queued.id == replay.id
 
     def captured_entity(self, job, graph_event_filter):
         return self._graph_entity(job, graph_event_filter)[0]

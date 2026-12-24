@@ -590,7 +590,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | POST | `/api/functions/{function_id}/webhook` | Run with the graph-bound function bearer token and JSON input, or multipart JSON input plus run-scoped files for version 3 or later functions (see User Function Contract §12) |
 | PUT | `/api/functions/{function_id}/webhook-settings` | Graph admin sets `enabled` and `allow_write` |
 | POST | `/api/functions/{function_id}/invoke` | Manually run an enabled operator function; accepts `input`, optional `correlation_id`, and `Idempotency-Key`; returns a run record; version 4 session-targeted functions require the staged-session header (see *Manual user functions*) |
-| GET | `/api/functions` | The installed or enabled functions the caller administers, each with its validation `state` (`invalid`, `not_enabled`, `disabled`, `ready`), `error`, `missing_grants` and `open_circuits` (see *User-function dry runs and replay*) |
+| GET | `/api/functions` | The installed or enabled functions the caller administers, each with its validation `state` (`invalid`, `not_enabled`, `disabled`, `ready`), `error`, `missing_grants`, `open_circuits` and, unless invalid, `accepts_empty_input` (see *User-function dry runs and replay*) |
 | POST | `/api/functions/{function_id}/dry-run` | Run without making any write: `trigger` (default `manual`), `input`, and for `graph_change` either `entity` or `delivery_id`. Returns the run record plus `proposed_writes` |
 | GET | `/api/functions/{function_id}/deliveries` | Function admin lists graph-change deliveries, newest first, without graph content; optional `state` and `limit` (default 100, at most 500) |
 | POST | `/api/functions/{function_id}/deliveries/{delivery_id}/replay` | Function admin queues a failed or skipped delivery again. `202` with the new delivery, the same one when repeated; `409` when the delivery has not failed or the function cannot run |
@@ -2472,7 +2472,7 @@ include it in backups, or a disabled function is enabled again after a restore.
 ### User-function dry runs and replay
 
 User Function Contract §11.2 defines the listing, dry run and replay. Apart from
-a manual dry run, which needs what a manual invocation needs, the routes need the
+a manual dry run, which needs the graph access of a manual invocation, the routes need the
 `admin` action, as the operator controls do. To see what a function would do with
 a delivery that failed, and then deliver it again:
 

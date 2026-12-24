@@ -181,12 +181,13 @@ class TestGraphServiceCRUD:
         assert len(result["added_node_ids"]) == 1
 
     def test_add_nodes_with_edges(self, empty_service: GraphService):
-        """Test adding nodes with edges."""
+        """Nodes and edges are added; a caller's revision is ignored."""
         nodes = [
             {"id": "n1", "type": "Actor", "name": "Actor 1"},
             {"id": "n2", "type": "Initiative", "name": "Init 1"},
         ]
-        edges = [{"source": "n1", "target": "n2", "type": "BELONGS_TO"}]
+        edge = {"source": "n1", "target": "n2", "type": "BELONGS_TO"}
+        edges = [{**edge, "revision": "x"}]
         result = empty_service.add_nodes(nodes=nodes, edges=edges)
 
         assert result["success"] is True

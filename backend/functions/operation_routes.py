@@ -9,7 +9,7 @@ from fastapi import HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.agents.run_history import function_run_to_dict
-from backend.functions.invocation import load_manifest
+from backend.functions.invocation import _valid_input, load_manifest
 from backend.functions.routes import (
     authorize_function_admin,
     bound_graphs,
@@ -49,6 +49,9 @@ def validation_state(service, function_id):
     }
     try:
         manifest, _ = load_manifest(service.root, function_id)
+        # Raises when the schema refers to a definition it does not have, which an
+        # invocation rejects as an invalid manifest.
+        accepts_empty_input = _valid_input(manifest, {})
     except json.JSONDecodeError:
         return {**state, "state": "invalid", "error": "function.json is not JSON"}
     except OSError:
@@ -66,6 +69,8 @@ def validation_state(service, function_id):
         **state,
         "state": code,
         "missing_grants": missing,
+        # Schedule and graph-change runs get no input of their own.
+        "accepts_empty_input": accepts_empty_input,
         "name": manifest["name"],
         "version": manifest["version"],
         "contract_version": manifest["contract_version"],
@@ -111,7 +116,7 @@ def register_operation_routes(router, service):
     @router.post("/functions/{function_id}/dry-run")
     def dry_run(function_id: str, body: DryRunRequest, request: Request):
         binding = request_binding(request)
-        entity = body.entity
+        entity, chain_depth = body.entity, 0
         if len(json.dumps([body.input, entity])) > MAX_DRY_RUN_BYTES:
             raise HTTPException(status_code=413, detail="Dry-run input too large")
         if body.trigger != "graph_change" and (entity or body.delivery_id):
@@ -147,6 +152,7 @@ def register_operation_routes(router, service):
                         status_code=409,
                         detail="The delivery no longer matches the function's trigger",
                     )
+                chain_depth = delivery.payload.get("chain_depth", 0)
         try:
             job, proposed = service.dry_run(
                 function_id,
@@ -154,6 +160,7 @@ def register_operation_routes(router, service):
                 trigger=body.trigger,
                 actor_binding=binding,
                 entity=entity,
+                chain_depth=chain_depth,
             )
         except SessionRefused as exc:
             raise HTTPException(status_code=exc.status, detail=exc.to_result())
@@ -183,18 +190,20 @@ def register_operation_routes(router, service):
     )
     def replay(function_id: str, delivery_id: str, request: Request):
         scheduler, graph_id = deliveries(function_id, request, "replay_delivery")
-        if validation_state(service, function_id)["state"] != "ready":
+        state = validation_state(service, function_id)
+        if state["state"] != "ready" or not state["accepts_empty_input"]:
             # Its delivery would be rejected, which is final.
             raise HTTPException(status_code=409, detail="The function cannot run now")
         try:
-            queued = scheduler.slots.replay_graph_delivery(
+            replayed = scheduler.slots.replay_graph_delivery(
                 function_id, graph_id, delivery_id, datetime.now(timezone.utc)
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
-        if queued is None:
+        if replayed is None:
             raise HTTPException(status_code=404, detail="Delivery not found")
-        if service.controls is not None:
+        queued, created = replayed
+        if created and service.controls is not None:
             service.controls.record_replay(
                 function_id,
                 delivery_id,
