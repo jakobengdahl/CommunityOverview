@@ -10,7 +10,8 @@ The function chooses the text, so every pattern here must take linear time.
 import json
 import os
 import re
-from urllib.parse import quote, quote_plus, unquote
+from functools import lru_cache
+from urllib.parse import unquote
 
 REDACTED = "[redacted]"
 # Shorter values would blank out ordinary words.
@@ -27,8 +28,6 @@ _URL_PASSWORD = re.compile(r"://[^:/@\s]*:([^\s/]*)@")
 _FIELD_PASSWORD = re.compile(
     r"password\s*=\s*(?:'([^'\\]*(?:\\.[^'\\]*)*)'|(\S+))", re.IGNORECASE
 )
-# What may stand unescaped in a URL: nothing, a path separator, all it allows.
-_URL_SAFE = ("", "/", "/!$&'()*+,;=:@")
 
 # A token starts after a character it cannot hold, so that each stretch of text is
 # scanned once, or after an escape in quoted text.
@@ -41,14 +40,15 @@ _SHAPES = re.compile(
     r"|sk-[A-Za-z0-9_-]{16,}|xox[a-z]-[A-Za-z0-9-]{10,}"
     r"|A(?:KIA|SIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}"
     r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?)"
-    # A digit or padding tells a value from ordinary words.
+    # A digit or padding tells a value from ordinary words, or nothing after it.
     r"|(?P<header>(?i:authorization)[\"']?[ \t]{0,3}[:=][ \t]{0,3})"
-    r"(?=[^\r\n0-9=]{0,512}[0-9=])[^\r\n]+"
+    r"(?=[^\r\n0-9=]{0,512}[0-9=]|(?i:bearer|basic) \S{8,}(?:[\r\n]|\Z))"
+    r"(?:(?!-----BEGIN)[^\r\n])+"
     rf"|(?P<scheme>{_START}(?i:bearer|basic)\s{{1,3}})"
     r"(?=[A-Za-z._~+/-]*[0-9=])[A-Za-z0-9._~+/=-]{8,}"
     # A password, or a user name too long to be one.
     r"|(?P<url>[A-Za-z0-9+.]://)"
-    r"(?:[^\s/@\"'?#:]{0,256}:[^\s/@\"'?#]{1,512}|[^\s/@\"'?#:]{16,512})@"
+    r"(?:[^\s/\"'?#:]{0,256}:[^\s/@\"'?#]{1,512}|[^\s/@\"'?#:]{16,512})@"
 )
 _JSON_SCALAR = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|-?[0-9][0-9.eE+-]*')
 
@@ -63,23 +63,35 @@ def host_secrets(environ=None):
             found |= {password, unquote(password)}
         for quoted, plain in _FIELD_PASSWORD.findall(value):
             # A plain one may hold a separator, or end at it.
-            found |= {quoted, plain, plain.split(";")[0], plain.split("&")[0]}
+            first = re.split("[&;,]", plain)[0]
+            found |= {re.sub(r"\\(.)", r"\1", quoted), plain, first, unquote(first)}
     found = {value for value in found if len(value) >= MIN_SECRET_CHARS}
-    for value in tuple(found):  # As written in JSON and in a URL.
-        found |= {json.dumps(value, ensure_ascii=ascii)[1:-1] for ascii in (0, 1)}
-        found |= {
-            encode(value, safe=safe, errors="surrogateescape")
-            for encode in (quote, quote_plus)
-            for safe in _URL_SAFE
-        }
     return sorted(found, key=len, reverse=True)
+
+
+@lru_cache(maxsize=4096)
+def _written(char):
+    """The ways ``char`` is written in plain text, JSON and a URL, longest first."""
+    if char.isascii() and (char.isalnum() or char in "-._~"):
+        return (char,)
+    escaped = "".join(f"%{byte:02X}" for byte in char.encode(errors="surrogateescape"))
+    ways = {char, json.dumps(char)[1:-1], escaped, escaped.lower()}
+    if char == " ":
+        ways.add("+")
+    return tuple(sorted(ways, key=len, reverse=True))
+
+
+def _pattern(secret):
+    return "".join(
+        "(?:" + "|".join(map(re.escape, _written(char))) + ")" for char in secret
+    )
 
 
 class Redactor:
     def __init__(self, secrets):
         self._secrets = secrets
         # A pattern that never matches, when there is nothing to look for.
-        self._values = re.compile("|".join(map(re.escape, secrets)) or r"(?!)")
+        self._values = re.compile("|".join(map(_pattern, secrets)) or r"(?!)")
 
     def text(self, text, *, cut=False):
         """``text`` without credentials; ``cut`` when its end was cut off, which
@@ -118,13 +130,7 @@ class Redactor:
         text = text.rstrip("\ufffd")
         end = len(text)
         start = min(
-            (
-                end - size
-                for secret in self._secrets
-                for size in range(MIN_CUT_CHARS, min(len(secret), end + 1))
-                if text.endswith(secret[:size])
-            ),
-            default=end,
+            (self._cut_start(text, secret) for secret in self._secrets), default=end
         )
         for match in self._values.finditer(text):
             if match.start() < start < match.end():
@@ -132,3 +138,26 @@ class Redactor:
         if start == end:
             return self._values.sub(REDACTED, whole)
         return self._values.sub(REDACTED, text[:start]) + REDACTED
+
+    @staticmethod
+    def _cut_start(text, secret):
+        """Where the start of ``secret`` that ends ``text`` begins, or its end."""
+        end = len(text)
+        first = re.compile(_pattern(secret[0]))
+        longest = sum(len(_written(char)[0]) for char in secret)
+        for match in first.finditer(text, max(0, end - longest)):
+            if end - match.start() < MIN_CUT_CHARS:
+                break
+            reached = {match.start()}
+            for char in secret:
+                reached = {
+                    at + len(way)
+                    for at in reached
+                    for way in _written(char)
+                    if text.startswith(way, at) or way.startswith(text[at:end])
+                }
+                if not reached or max(reached) >= end:
+                    break
+            if reached and max(reached) >= end:
+                return match.start()
+        return end

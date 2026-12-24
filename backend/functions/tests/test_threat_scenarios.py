@@ -170,7 +170,11 @@ def test_redaction_changes_only_the_secret_in_an_output(nesting):
     [
         ('Authorization: Digest a="b", c="d"\nx', "Authorization: #\nx"),
         ("{'Authorization': '0123abcd'}", "{'Authorization': #"),
-        ("ssh://" + "a" * 20 + "@example.org", "ssh://#@example.org"),
+        ("Authorization: Bearer abcdefgh", "Authorization: #"),
+        ("Authorization: x1 -----BEGIN PRIVATE KEY-----\nMII", "Authorization: ##"),
+        ("ssh://" + "a" * 16 + "@example.org", "ssh://#@example.org"),
+        ("redis://:hunter22@example.org", "redis://#@example.org"),
+        ("https://a@b.se:hunter22@example.org", "https://#@example.org"),
         ("sent Bearer abc.def-123456", "sent Bearer #"),
         ("Basic dXNlcjpwYXNzd29yZA==", "Basic #"),
         ("https://user:hunter22@example.org/x", "https://#@example.org/x"),
@@ -193,6 +197,8 @@ def test_a_log_loses_text_shaped_like_a_credential(text, expected):
         "Basic validation failed: bearer authentication missing",
         "see https://example.org?mail=a@b.se, cloned ssh://git@example.org/x",
         "Authorization: access denied for user\nLine 2",
+        "Authorization:\nretry 3 of 5",
+        "Authorization: Bearer credentials missing",
         "task-user-function-safety-observability",
     ],
 )
@@ -243,30 +249,47 @@ def test_a_secret_cut_off_with_the_text_is_still_removed(host, monkeypatch):
     assert overlapping.text("x abcd1234abcd", cut=True) == "x " + REDACTED
 
 
-def test_credentials_are_found_by_name_and_in_every_written_form():
+def test_credentials_are_found_by_name_and_as_passwords():
     found = host_secrets(
         {
             "DATABASE_URL": "postgresql://app:p%40ss#word1@db/app",
-            "CONNECTION": "host=db password='field pass' user=app",
+            "QUERY_URL": "postgresql://db/app?password=p%40ssword2&user=app",
+            "CONNECTION": r"host=db password='field\' pass' user=app",
             "OTHER_CONNECTION": "password=plain&field;user=app",
-            "DB_PASS": "pass-only-value",
             "SERVICE_TOKEN_CURRENT": "token-value\n",
-            "API_KEYS": 'ö"/+ 678',
-            "PGPASSWORD": "raw\udcff-byte",
+            "DB_PASS": "pass-only-value",
+            "API_KEYS": "abcdefgh",
             "SHORT_KEY": "abc",
             "LLM_MAX_TOKENS": "16000",
             "HOME": "/home/application",
             "KEYBOARD": "international",
         }
     )
-    assert {"p%40ss#word1", "p@ss#word1", "field pass", "token-value"} <= set(found)
-    forms = ['ö"/+ 678', 'ö\\"/+ 678', '\\u00f6\\"/+ 678', "%C3%B6%22/%2B%20678"]
-    forms += ["%C3%B6%22%2F%2B%20678", "%C3%B6%22%2F%2B+678"]
-    assert set(forms) <= set(found)
-    assert {"plain&field", "pass-only-value", "%C3%B6%22/+%20678"} <= set(found)
+    assert {"p%40ss#word1", "p@ss#word1", "p@ssword2", "field' pass"} <= set(found)
+    assert {"plain&field;user=app", "token-value"} <= set(found)
+    assert {"pass-only-value", "abcdefgh"} <= set(found)
     assert not {"abc", "16000", "/home/application", "international"} & set(found)
     nested = Redactor(host_secrets({"A_KEY": "password1", "B_KEY": "password1-more"}))
     assert nested.text("password1-more") == REDACTED
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        'ö"/+ =!\udcff8',
+        'ö\\"/+ =!\udcff8',
+        '\\u00f6\\"/+ =!\\udcff8',
+        "%C3%B6%22%2F%2B%20%3D%21%FF8",
+        "%c3%b6%22%2f%2b+%3d!%ff8",
+        "%C3%B6%22/+%20=!%FF8",
+    ],
+)
+def test_a_secret_is_found_as_written_in_json_and_in_a_url(written):
+    redactor = Redactor(host_secrets({"API_KEY": 'ö"/+ =!\udcff8'}))
+    assert redactor.text(f"a {written} b") == f"a {REDACTED} b"
+    # From the first whole character on, which takes at most six.
+    for size in range(6, len(written)):
+        assert redactor.text("a " + written[:size], cut=True) == "a " + REDACTED
 
 
 # --- event storms -------------------------------------------------------------

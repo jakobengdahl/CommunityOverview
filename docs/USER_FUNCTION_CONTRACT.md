@@ -596,17 +596,21 @@ those it recognizes in what the function reports with `[redacted]`:
 
 - in `log`, `output` and `error`, every value of at least 8 characters that the
   host's environment holds under a credential name (one with a word such as `KEY`,
-  `TOKEN`, `SECRET`, `PASSWORD` or `DSN`) or as the password in a URL or
-  connection string, also as written in JSON or a URL;
+  `TOKEN`, `SECRET`, `PASSWORD` or `DSN`), as the password in a URL or in a
+  `password=` field of a libpq connection string, also as written in JSON or a URL;
 - in `log` and `error`, also text shaped like a credential: PEM private keys, JSON
-  web tokens, common API key formats, `Authorization` headers, `Bearer` and
-  `Basic` values with a digit or `=` in them, and credentials in a URL.
+  web tokens, common API key formats, and a password or long user name in a URL;
+  `Bearer` and `Basic` values with a digit or `=` in them; and the rest of the line
+  after `Authorization:` where it holds a digit or `=`, or is only a `Bearer` or
+  `Basic` value.
 
-`output_schema` is checked before this. A secret that the function has encoded or
-split, or that is not in the host's environment and, in `log` and `error`, has no
-such shape, is not recognized. A function must therefore not report secrets. Tool arguments and
-results are not recorded, because they may hold graph content the run record's
-readers should not see.
+Where a log or an error was cut off, an ending of at least 4 characters that could
+be the start of such an environment value goes too. `output_schema` is checked
+before this. A secret that the function has encoded or split, or that is not in the
+host's environment and, in `log` and `error`, has no such shape, is not recognized.
+A function must therefore not report secrets. Tool arguments and results are not
+recorded, because they may hold graph content the run record's readers should not
+see.
 
 Run-level error codes are a closed set:
 
