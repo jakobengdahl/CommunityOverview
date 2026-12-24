@@ -313,11 +313,9 @@ class ScheduleSlots:
         ]
         cutoff = ts - self.graph_retention_seconds
         # A replay queued before replays carried captured_at counts from its
-        # own creation, which follows the capture it repeats.
-        captured = (
-            "COALESCE(json_extract(payload, '$.captured_at'), CASE WHEN "
-            "json_extract(payload, '$.replay_of') IS NOT NULL THEN created_at END)"
-        )
+        # own creation, which follows the capture it repeats: the captured
+        # time below is COALESCE($.captured_at, created_at for a replay). The
+        # queries are literal SQL so nothing is formatted into them.
         with self._store._lock:
             conn = self._store._conn
             conn.execute("BEGIN IMMEDIATE")
@@ -327,8 +325,12 @@ class ScheduleSlots:
                     for row in conn.execute(
                         "SELECT id FROM schedule_jobs WHERE idempotency_key GLOB 'function-graph:*' "
                         "AND ((state IN (?, ?, ?) "
-                        f"AND COALESCE({captured}, finished_at) <= ?) "
-                        f"OR (state = ? AND {captured} <= ?))",
+                        "AND COALESCE(json_extract(payload, '$.captured_at'), CASE WHEN "
+                        "json_extract(payload, '$.replay_of') IS NOT NULL THEN created_at END, "
+                        "finished_at) <= ?) "
+                        "OR (state = ? AND COALESCE(json_extract(payload, '$.captured_at'), "
+                        "CASE WHEN json_extract(payload, '$.replay_of') IS NOT NULL "
+                        "THEN created_at END) <= ?))",
                         (*terminal, cutoff, ExecutionState.PENDING.value, cutoff),
                     )
                 ]
@@ -339,7 +341,8 @@ class ScheduleSlots:
                 running = conn.execute(
                     "SELECT id, payload FROM schedule_jobs "
                     "WHERE idempotency_key GLOB 'function-graph:*' AND state = ? "
-                    f"AND {captured} <= ? "
+                    "AND COALESCE(json_extract(payload, '$.captured_at'), CASE WHEN "
+                    "json_extract(payload, '$.replay_of') IS NOT NULL THEN created_at END) <= ? "
                     "AND json_extract(payload, '$.erased') IS NOT 1",
                     (ExecutionState.RUNNING.value, cutoff),
                 ).fetchall()
