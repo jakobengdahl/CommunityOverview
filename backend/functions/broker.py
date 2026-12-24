@@ -342,6 +342,8 @@ class FunctionBroker:
         self._calls_made = 0
         self.tool_calls: List[ToolCallRecord] = []
         self._proposed_bytes = 0
+        # Nodes as the dry run's writes would have left them, for later writes.
+        self._simulated_nodes: Dict[str, Dict[str, Any]] = {}
         # Requests beyond the budget are counted, not recorded, so a function
         # cannot grow host memory or the run record by repeating refused calls.
         self.calls_over_budget = 0
@@ -620,7 +622,13 @@ class FunctionBroker:
 
     def _simulate(self, name, spec: ToolSpec, arguments) -> Dict[str, Any]:
         """Answer a write as the service would, without changing anything."""
+        if spec.method == "add_node_attachment":
+            raise BrokerError(ERR_TOOL_FAILED, "A dry run has no run files.")
         proposal = {"tool": name, "arguments": copy.deepcopy(dict(arguments))}
+        try:
+            json.dumps(proposal, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except ValueError:  # Also a lone surrogate; the caller could not read it.
+            raise BrokerError(ERR_TOOL_FAILED, "The arguments are not valid JSON text.")
         size = wire_size(proposal)
         kept = self._proposed_bytes + size <= MAX_PROPOSED_BYTES
         if kept:
@@ -636,6 +644,7 @@ class FunctionBroker:
                 ]
                 for key in ("nodes", "edges")
             )
+            self._simulated_nodes.update((node["id"], node) for node in nodes)
             return {
                 "success": True,
                 "added_node_ids": [node["id"] for node in nodes],
@@ -643,17 +652,19 @@ class FunctionBroker:
                 "nodes": nodes,
                 "edges": edges,
             }
-        current = self._service.get_node_details(arguments["node_id"])
-        if current.get("success") is False:
-            return current
-        if spec.method != "update_node":
-            return {"success": True}
-        node, updates = dict(current["node"]), proposal["arguments"]["updates"]
+        node = self._simulated_nodes.get(arguments["node_id"])
+        if node is None:
+            current = self._service.get_node_details(arguments["node_id"])
+            if current.get("success") is False:
+                return current
+            node = current["node"]
+        node, updates = dict(node), proposal["arguments"]["updates"]
         if not isinstance(updates, Mapping):
             return {"success": False, "error": "updates must be an object"}
         metadata = {**(node.get("metadata") or {}), **(updates.get("metadata") or {})}
         node.update(updates)
         node["metadata"] = {k: v for k, v in metadata.items() if v is not None}
+        self._simulated_nodes[node["id"]] = node
         return {"success": True, "node": node, "nodes": [node]}
 
     def _call_run_file_tool(

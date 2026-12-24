@@ -61,7 +61,7 @@ def app(tmp_path, monkeypatch, storage):
             return GraphAuthorizationDecision(
                 allowed=admin or context.action != GRAPH_ACTION_ADMIN,
                 graph_access=GraphAccessNarrowing(
-                    enabled=True, include_graph_ids=("g",)
+                    enabled=True, include_graph_ids=("g", "other", "token")
                 ),
             )
 
@@ -125,7 +125,7 @@ def app(tmp_path, monkeypatch, storage):
     controls.close()
 
 
-def deliver(app, name="evt"):
+def deliver(app, name="evt", depth=0):
     """A captured change; returns the delivery's id."""
     data = {"id": "n", "type": "Task", "name": "New", "metadata": {"note": "private"}}
     data["metadata"]["origin_graph_id"] = "g"
@@ -137,7 +137,12 @@ def deliver(app, name="evt"):
     }
     event = SimpleNamespace(
         origin=SimpleNamespace(event_origin="ui"),
-        to_webhook_payload=lambda: {"event_id": name, "origin": {}, "entity": entity},
+        to_webhook_payload=lambda: {
+            "event_id": name,
+            "origin": {},
+            "entity": entity,
+            "chain_depth": depth,
+        },
     )
     app.service.scheduler.on_graph_event(event)
     return app.slots.graph_deliveries("example", "g")[0]["id"]
@@ -162,7 +167,10 @@ def tick(app, seconds):
 def test_listing_reports_every_validation_state_to_an_admin_only(app):
     install(app.root, "broken", contract_version="99")
     install(app.root, "schema", input_schema={"type": "nonsense"})
-    install(app.root, "waiting")
+    install(app.root, "waiting", grants=[], triggers=[{"kind": "manual"}])
+    install(app.root, "dangling", input_schema={"properties": {"a": {"$ref": "#/x"}}})
+    app.service.enabled["dangling"] = MANIFEST["grants"]
+    install(app.root, ".hidden")
     app.service.enabled["partial"] = ["graph:read"]
     install(app.root, "partial")
     app.service.enabled["missing"] = []
@@ -171,6 +179,7 @@ def test_listing_reports_every_validation_state_to_an_admin_only(app):
     listed = app.client.get("/functions").json()["functions"]
     assert {item["id"]: item["state"] for item in listed} == {
         "broken": "invalid",
+        "dangling": "invalid",
         "example": "disabled",
         "missing": "invalid",
         "partial": "not_enabled",
@@ -206,10 +215,27 @@ def test_a_dry_run_answers_writes_without_making_them(app):
         ),
         ("graph.update_node", {"node_id": "absent", "updates": {"name": "x"}}),
         ("graph.search", {"query": "Extra"}),
+        (
+            "graph.add",
+            {
+                "nodes": [{"id": "new", "type": "Actor", "name": "New"}],
+                "edges": [{"source": "new", "target": "n1", "type": "RELATES_TO"}],
+            },
+        ),
+        ("graph.update_node", {"node_id": "new", "updates": {"name": "Newer"}}),
+        ("graph.attach_run_file", {"node_id": "n1", "file_id": "f"}),
+        ("graph.add", {"nodes": [{"type": "Actor", "name": "\ud800"}]}),
+        ("graph.add", {"nodes": [{"type": "Actor", "name": "x" * 300_000}]}),
     ]
     run = app.client.post("/functions/example/dry-run", json={"trigger": "webhook"})
     assert run.json()["status"] == "succeeded" and run.json()["dry_run"]
-    added, updated, absent, found = app.ran.answers
+    added, updated, absent, found, linked, renamed, *refused, large = app.ran.answers
+    assert len(linked["result"]["added_edge_ids"]) == 1
+    # A later write builds on an earlier one.
+    assert renamed["result"]["node"]["type"] == "Actor"
+    codes = [answer["error"]["data"]["code"] for answer in refused]
+    assert codes == ["tool_failed"] * 2
+    assert "result" in large
     assert added["result"]["added_node_ids"] == [added["result"]["nodes"][0]["id"]]
     assert updated["result"]["node"]["name"] == "After"
     assert updated["result"]["node"]["metadata"]["kept"] == 1
@@ -221,7 +247,11 @@ def test_a_dry_run_answers_writes_without_making_them(app):
         "graph.add",
         "graph.update_node",
         "graph.update_node",
+        "graph.add",
+        "graph.update_node",
+        "graph.add",
     ]
+    assert proposed[-1]["arguments"] is None
     assert proposed[1]["arguments"]["updates"] == update
     # Readers of run history may lack access to the graph.
     recorded = app.service.store.get(run.json()["id"])
@@ -264,6 +294,9 @@ def test_only_an_admin_dry_runs_an_automatic_trigger(app, trigger):
         ({"trigger": "graph_change"}, 422),
         ({"trigger": "graph_change", "entity": {}, "delivery_id": "x"}, 422),
         ({"trigger": "manual", "entity": {"id": "n"}}, 422),
+        ({"trigger": "manual", "delivery_id": "x"}, 422),
+        ({"trigger": "graph_change", "entity": {}, "input": {"a": 1}}, 422),
+        ({"trigger": "graph_change", "entity": {"id": "x" * 70_000}}, 413),
         ({"trigger": "graph_change", "delivery_id": "absent"}, 404),
         ({"input": {"text": "x" * 70_000}}, 413),
     ],
@@ -273,6 +306,55 @@ def test_a_dry_run_refuses_a_malformed_request(app, body, status):
         status
     )
     assert not app.ran.envelopes
+
+
+def test_a_dry_run_reads_only_the_graph_of_its_trigger(app):
+    graphs = {"webhook": "token", "schedule": "g", "graph_change": "g"}
+    app.service.webhook_graph_bindings["example"] = "other"
+    app.service.webhook_token_store = {"example": {"graph_id": "token"}}
+    app.graph.add_nodes(
+        [
+            {
+                "id": graph_id,
+                "type": "Actor",
+                "name": graph_id,
+                "metadata": {"origin_graph_id": graph_id},
+            }
+            for graph_id in ("g", "other", "token")
+        ],
+        [],
+    )
+    triggers = [*MANIFEST["triggers"], {"kind": "schedule", "interval_seconds": 60}]
+    (app.root / "example" / "function.json").write_text(
+        json.dumps({**MANIFEST, "triggers": triggers})
+    )
+    app.ran.calls = [
+        ("graph.get_node", {"node_id": name}) for name in ("g", "other", "token")
+    ]
+
+    def readable(**body):
+        run = app.client.post("/functions/example/dry-run", json=body).json()
+        assert run["status"] == "succeeded", run
+        return [
+            answer["result"]["node"]["id"]
+            for answer in app.ran.answers
+            if "result" in answer
+        ]
+
+    assert readable() == ["g", "other", "token"]
+    for trigger, graph_id in graphs.items():
+        entity = {"entity": {"id": "n"}} if trigger == "graph_change" else {}
+        assert readable(trigger=trigger, **entity) == [graph_id]
+
+
+def test_a_session_targeted_function_has_only_a_manual_dry_run(app):
+    changes = {"contract_version": "8", "write_target": "session"}
+    install(app.root, "staged", triggers=MANIFEST["triggers"][:2], **changes)
+    app.service.enabled["staged"] = MANIFEST["grants"]
+    app.service.webhook_graph_bindings["staged"] = "g"
+    path = "/functions/staged/dry-run"
+    assert app.client.post(path, json={}).json()["status"] == "succeeded"
+    assert app.client.post(path, json={"trigger": "webhook"}).status_code == 403
 
 
 def test_a_captured_delivery_is_filtered_by_the_schema_of_today(app):
@@ -313,12 +395,45 @@ def test_a_failed_delivery_is_replayed_once_per_request_and_keeps_its_record(app
         "dead_letter"
     )
     actions = app.service.controls.describe("example")["events"]
-    assert {event["actor_id"] for event in actions if event["action"] == "replay"} == {
-        "admin"
-    }
+    actors = [event["actor_id"] for event in actions if event["action"] == "replay"]
+    assert actors == ["admin"]
     # A delivery that succeeded is never repeated.
     path = f"/functions/example/deliveries/{replayed.id}/replay"
     assert app.client.post(path).status_code == 409
+
+
+def test_a_refused_batch_can_be_tried_and_replayed_once_it_matches_again(app):
+    batching = {**TRIGGER, "batch_size": 2, "debounce_seconds": 1}
+    (app.root / "example" / "function.json").write_text(
+        json.dumps({**MANIFEST, "contract_version": "7", "triggers": [batching]})
+    )
+    first = deliver(app, "one")
+    assert deliver(app, "two") == first
+    app.sensitive["Task"] = ["metadata"]
+    tick(app, 5)
+    assert app.slots.graph_delivery("example", "g", first).state.value == "cancelled"
+    app.sensitive.clear()
+    body = {"trigger": "graph_change", "delivery_id": first}
+    dry = app.client.post("/functions/example/dry-run", json=body).json()
+    assert dry["status"] == "succeeded"
+    path = f"/functions/example/deliveries/{first}/replay"
+    assert app.client.post(path).status_code == 202
+    tick(app, 70)
+    previewed, delivered = (envelope["entity"] for envelope in app.ran.envelopes)
+    assert len(previewed["events"]) == 2 and previewed == delivered
+
+
+def test_each_delivery_has_its_own_replay(app):
+    deliveries = [deliver(app, "one"), deliver(app, "two")]
+    app.sensitive["Task"] = ["metadata"]
+    tick(app, 1)
+    tick(app, 2)
+    app.sensitive.clear()
+    replays = [
+        app.client.post(f"/functions/example/deliveries/{item}/replay").json()
+        for item in deliveries
+    ]
+    assert [replay["replay_of"] for replay in replays] == deliveries
 
 
 def test_a_replay_waits_until_the_function_can_run(app):

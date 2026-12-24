@@ -2472,7 +2472,7 @@ include it in backups, or a disabled function is enabled again after a restore.
 ### User-function dry runs and replay
 
 User Function Contract §11.2 defines the listing, dry run and replay. Apart from
-a manual dry run, which needs what a manual invocation needs, the routes need the
+a manual dry run, which needs the graph access of a manual invocation, the routes need the
 `admin` action, as the operator controls do. To see what a function would do with
 a delivery that failed, and then deliver it again:
 

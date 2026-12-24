@@ -715,7 +715,16 @@ class FunctionInvocationService:
             return admitted
         return self.execute(admitted, input, entity=entity)
 
-    def dry_run(self, function_id, input, *, trigger, actor_binding, entity=None):
+    def dry_run(
+        self,
+        function_id,
+        input,
+        *,
+        trigger,
+        actor_binding,
+        entity=None,
+        chain_depth=0,
+    ):
         """Run the function without making its writes; the run record and the
         write calls it would have made.
 
@@ -727,6 +736,7 @@ class FunctionInvocationService:
             input,
             trigger=trigger,
             actor_binding=actor_binding,
+            chain_depth=chain_depth,
             dry_run=True,
         )
         if not isinstance(admitted, Admission):
@@ -861,7 +871,7 @@ class FunctionInvocationService:
             )
             if (
                 manifest is not None
-                and not dry_run
+                and not (dry_run and trigger == "manual")
                 and manifest.get("write_target", "graph") != write_target
                 and not (trigger in {"schedule", "graph_change"} and code is not None)
             ):
