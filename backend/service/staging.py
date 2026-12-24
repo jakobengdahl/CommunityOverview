@@ -193,7 +193,9 @@ class Layer:
             (e["kind"], e["entity_id"]): e for e in entries
         }
         self._changed: Dict[LayerKey, Optional[Dict[str, Any]]] = {}
-        self._checked: set = set()
+        # Each change as it passed the entry rules: what a later change to the
+        # same key that breaks them is taken back to.
+        self._checked: Dict[LayerKey, Optional[Dict[str, Any]]] = {}
         # Visibility, validation, the base and the answer must use the same
         # main entity even if a direct write lands while this op is running.
         self._main_nodes: Dict[str, Optional[Dict[str, Any]]] = {}
@@ -218,16 +220,23 @@ class Layer:
     def check_new_changes(self) -> None:
         """Hold the changes made since the last call to the store's entry
         rules; if one breaks them, take them all back and raise."""
-        new = [key for key in self._changed if key not in self._checked]
+        new = [
+            key
+            for key, entry in self._changed.items()
+            if key not in self._checked or self._checked[key] is not entry
+        ]
         try:
             for key in new:
                 if self._changed[key] is not None:
                     layer_store.check_entry(self._changed[key])
         except layer_store.InvalidLayerRequest:
             for key in new:
-                del self._changed[key]
+                if key in self._checked:
+                    self._changed[key] = self._checked[key]
+                else:
+                    del self._changed[key]
             raise
-        self._checked.update(new)
+        self._checked.update((key, self._changed[key]) for key in new)
 
     def current_entries(self) -> Dict[LayerKey, Dict[str, Any]]:
         self.read_all = True
