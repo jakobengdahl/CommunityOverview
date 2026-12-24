@@ -148,8 +148,9 @@ ffmpeg -i tools/demo-recording/out/<id>/<id>.webm -c:v libx264 -crf 20 -pix_fmt 
 - Before recording, an unrecorded page load warms Vite's module cache; the
   `open` step then waits for the network to go idle.
 - The page clock is fixed, so timestamps in the UI read the same in every take.
-- Validation checks each slot is long enough for its planned cursor and typing
-  time plus some headroom.
+- Validation checks each slot is long enough for its planned cursor, click and
+  typing time plus some headroom; a `sequence` gets that headroom once per
+  entry other than `wait`, as the same steps would standalone.
 
 ## Scenario files
 

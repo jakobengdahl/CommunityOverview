@@ -46,7 +46,7 @@ test('aligned action slots follow sentence starts and reject insufficient or uno
     ],
   };
   const combined = { ...scenario, steps: [open, sentence, ...rest] };
-  const sentenceMs = 700 + 700 + search.text.length * 70 + 300;
+  const sentenceMs = 2 * (700 + 90 + 300) + search.text.length * 70;
   const starts = (seconds) => ({ 0: 0, 1: 7, 2: 7 + seconds, 3: 16, 4: 24 });
   assert.equal(
     alignScenario(combined, text, 30, starts(sentenceMs / 1000)).steps[1].durationMs,

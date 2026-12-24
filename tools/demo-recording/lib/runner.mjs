@@ -6,6 +6,7 @@ import {
   DEFAULT_MOVE_MS,
   DEFAULT_TYPE_DELAY_MS,
   OPTIONAL_WAIT_MS,
+  PRESS_MS,
   VIEWPORT,
 } from './scenario.mjs';
 import { APP_URL, requireFromWeb } from './servers.mjs';
@@ -20,7 +21,6 @@ const COVER_COOKIE = 'demo_recording_cover';
 const COVER_ID = 'demo-cover';
 const FRAME_MS = 16;
 const FIXED_CLOCK = '2026-03-02T09:30:00Z';
-const PRESS_MS = 90;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);

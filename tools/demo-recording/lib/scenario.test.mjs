@@ -93,7 +93,7 @@ function compoundScenario() {
       { action: 'wait', ms: 400 },
       { action: 'type', target: { selector: '#name' }, text: 'ab' },
     ],
-    durationMs: 2500,
+    durationMs: 2700,
   });
   return scenario;
 }
@@ -101,8 +101,14 @@ function compoundScenario() {
 test('sequences and preparation validate as their parts, and their slots cover all of it', () => {
   assert.deepEqual(validateScenario(compoundScenario()), []);
   const breakages = {
-    // dblclick 700 + wait 400 + type 700 + 2 * 70, plus 300 headroom.
-    'sequence slot shorter than its entries': (s) => (s.steps[2].durationMs = 2200),
+    // dblclick 700 + wait 400 + type (700 + 90 press + 2 * 70), plus 300 headroom per non-wait entry.
+    'sequence slot shorter than its entries': (s) => (s.steps[2].durationMs = 2600),
+    // Seven clicks need 7 * (700 + 90 + 300), not 7 * 700 + 300.
+    'sequence slot without each click press and headroom': (s) =>
+      Object.assign(s.steps[2], {
+        steps: Array.from({ length: 7 }, () => ({ action: 'click', target: { node: 'A' } })),
+        durationMs: 7600,
+      }),
     // optional 1500 + wait 500 + headroom over a 2000 ms open slot.
     'open slot shorter than its preparation waits': (s) => (s.steps[0].durationMs = 2000),
     'sequence nested in a sequence': (s) =>

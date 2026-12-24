@@ -36,8 +36,11 @@ export const DEFAULT_MOVE_MS = 700;
 export const DEFAULT_TYPE_DELAY_MS = 70;
 // How long an optional preparation step waits for its target before skipping.
 export const OPTIONAL_WAIT_MS = 1500;
+// How long a click holds the button down; the recorder sleeps it on every click.
+export const PRESS_MS = 90;
 // What a slot must leave over after its planned cursor and typing time, for
-// clicks, page reactions and network round trips on a local server.
+// page reactions and network round trips on a local server. A sequence gets it
+// once per entry that acts on the page, as the same steps standalone would.
 const SLOT_HEADROOM_MS = 300;
 
 const ACTIONS = {
@@ -230,6 +233,7 @@ export function plannedActionMs(step, scenario = {}) {
         0
       );
     case 'click':
+      return moveMs + PRESS_MS;
     case 'dblclick':
     case 'move':
       return moveMs;
@@ -238,7 +242,7 @@ export function plannedActionMs(step, scenario = {}) {
     case 'sequence':
       return sum(step.steps);
     case 'type':
-      return moveMs + step.text.length * typeDelayMs;
+      return moveMs + PRESS_MS + step.text.length * typeDelayMs;
     case 'drag':
       return 2 * moveMs;
     default:
@@ -319,7 +323,11 @@ export function validateScenario(scenario) {
     if (!(Number.isInteger(step.durationMs) && step.durationMs > 0)) {
       errors.push(`${where}.durationMs must be a positive integer`);
     } else if (errors.length === before) {
-      const needed = plannedActionMs(step, scenario) + SLOT_HEADROOM_MS;
+      const acting =
+        step.action === 'sequence'
+          ? step.steps.filter((entry) => entry.action !== 'wait').length
+          : 1;
+      const needed = plannedActionMs(step, scenario) + Math.max(1, acting) * SLOT_HEADROOM_MS;
       if (step.durationMs < needed) {
         errors.push(
           `${where}.durationMs is ${step.durationMs}; this step needs at least ${needed}`
