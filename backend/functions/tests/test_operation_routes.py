@@ -350,7 +350,12 @@ def test_a_dry_run_reads_only_the_graph_of_its_trigger(app):
         json.dumps({**MANIFEST, "triggers": triggers})
     )
     app.ran.calls = [
-        ("graph.get_node", {"node_id": name}) for name in ("g", "other", "token")
+        (tool, {"node_id": name, **arguments})
+        for tool, arguments in (
+            ("graph.get_node", {}),
+            ("graph.update_node", {"updates": {"name": "x"}}),
+        )
+        for name in ("g", "other", "token")
     ]
 
     def readable(**body):
@@ -362,10 +367,10 @@ def test_a_dry_run_reads_only_the_graph_of_its_trigger(app):
             if "result" in answer
         ]
 
-    assert readable() == ["g", "other", "token"]
+    assert readable() == ["g", "other", "token"] * 2
     for trigger, graph_id in graphs.items():
         entity = {"entity": {"id": "n"}} if trigger == "graph_change" else {}
-        assert readable(trigger=trigger, **entity) == [graph_id]
+        assert readable(trigger=trigger, **entity) == [graph_id] * 2
 
 
 def test_a_session_targeted_function_has_only_a_manual_dry_run(app):
@@ -465,6 +470,10 @@ def test_a_replay_waits_until_the_function_can_run(app):
     tick(app, 1)
     assert app.client.post(path).status_code == 409  # disabled
     app.service.set_disabled("example", False)
+    manifest = app.root / "example" / "function.json"
+    manifest.write_text(json.dumps({**MANIFEST, "input_schema": {"required": ["a"]}}))
+    assert app.client.post(path).status_code == 409  # would be refused its input
+    manifest.write_text(json.dumps(MANIFEST))
     assert app.client.post(path).status_code == 202
 
 

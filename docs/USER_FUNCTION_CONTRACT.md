@@ -677,15 +677,18 @@ means the same as in §11.1.
 - **Validation.** An administrator can list every installed or enabled function
   with its state: `invalid` with the reason the manifest failed (§4.3),
   `not_enabled` with the grants that are missing, `disabled` (§11.1) or `ready`.
-  An `input_schema` that refers to a definition it does not have is `invalid`
+  It also says whether the function accepts an empty input, which is what a
+  schedule slot or graph change gives it. An `input_schema` that refers to a definition it does not have is `invalid`
   when an empty input reaches the reference; otherwise only an input that reaches
   it is rejected.
 - **Dry run.** The host runs the function as usual but makes none of its writes.
   A write call passes the same grant, argument and access checks, and is then
   answered as if it had succeeded. Only the form and limits of each node and edge
-  are validated: a conflict with the schema or with what the graph holds, such as
-  a missing endpoint or a failed `expected_revision`, is not found. A later write
-  can build on the change, but a read does not show it. Host tools and
+  are validated: a conflict with the schema, with the rules for system node types
+  or with what the graph holds, such as a missing endpoint or a failed
+  `expected_revision`, is not found. The answer holds `success`, the ids and the
+  nodes and edges, whose `revision` does not advance, and no other field. A later
+  write can build on the change, but a read does not show it. Host tools and
   `graph.attach_run_file` fail with `tool_failed`, and so does a write whose text
   is not valid Unicode. The response lists the write calls that would have been
   made; past 4 MiB of arguments, further writes fail with `limit_exceeded`. The

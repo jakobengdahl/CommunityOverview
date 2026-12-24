@@ -51,7 +51,7 @@ def validation_state(service, function_id):
         manifest, _ = load_manifest(service.root, function_id)
         # Raises when the schema refers to a definition it does not have, which an
         # invocation rejects as an invalid manifest.
-        _valid_input(manifest, {})
+        accepts_empty_input = _valid_input(manifest, {})
     except json.JSONDecodeError:
         return {**state, "state": "invalid", "error": "function.json is not JSON"}
     except OSError:
@@ -69,6 +69,8 @@ def validation_state(service, function_id):
         **state,
         "state": code,
         "missing_grants": missing,
+        # Schedule and graph-change runs get no input of their own.
+        "accepts_empty_input": accepts_empty_input,
         "name": manifest["name"],
         "version": manifest["version"],
         "contract_version": manifest["contract_version"],
@@ -188,7 +190,8 @@ def register_operation_routes(router, service):
     )
     def replay(function_id: str, delivery_id: str, request: Request):
         scheduler, graph_id = deliveries(function_id, request, "replay_delivery")
-        if validation_state(service, function_id)["state"] != "ready":
+        state = validation_state(service, function_id)
+        if state["state"] != "ready" or not state["accepts_empty_input"]:
             # Its delivery would be rejected, which is final.
             raise HTTPException(status_code=409, detail="The function cannot run now")
         try:
