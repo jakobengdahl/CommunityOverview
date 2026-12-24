@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.agents.run_history import function_run_to_dict
 from backend.functions.controls import MAX_REASON_CHARS
-from backend.functions.routes import authorize_graph_admin, request_binding
+from backend.functions.routes import authorize_function_admin, request_binding
 
 
 class ReasonRequest(BaseModel):
@@ -21,30 +21,7 @@ def register_control_routes(router, service):
     controls = service.controls
 
     def authorize(function_id, request, target):
-        """Require admin on every graph the function is bound to.
-
-        A function without a binding acts on whichever graph its invoker
-        names, so controlling it takes admin on the instance's own graph.
-        """
-        bound = {
-            bindings[function_id]
-            for bindings in (
-                getattr(service, "webhook_graph_bindings", {}),
-                getattr(service, "schedule_graph_bindings", {}),
-            )
-            if function_id in bindings
-        }
-        # A webhook runs on its token's graph, also after the setting changed.
-        tokens = getattr(service, "webhook_token_store", None)
-        token = tokens.get(function_id) if tokens is not None else None
-        if token:
-            bound.add(token["graph_id"])
-        if not bound:
-            # An empty graph id falls back to the scope headers, which would
-            # let the caller choose the graph the decision is about.
-            authorize_graph_admin(service, request, "", target, scope_headers=False)
-        for graph_id in bound:
-            authorize_graph_admin(service, request, graph_id, target)
+        authorize_function_admin(service, request, function_id, target)
 
     def administer(function_id, request, target):
         authorize(function_id, request, target)

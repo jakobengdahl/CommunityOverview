@@ -590,6 +590,10 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | POST | `/api/functions/{function_id}/webhook` | Run with the graph-bound function bearer token and JSON input, or multipart JSON input plus run-scoped files for version 3 or later functions (see User Function Contract §12) |
 | PUT | `/api/functions/{function_id}/webhook-settings` | Graph admin sets `enabled` and `allow_write` |
 | POST | `/api/functions/{function_id}/invoke` | Manually run an enabled operator function; accepts `input`, optional `correlation_id`, and `Idempotency-Key`; returns a run record; version 4 session-targeted functions require the staged-session header (see *Manual user functions*) |
+| GET | `/api/functions` | The installed or enabled functions the caller administers, each with its validation `state` (`invalid`, `not_enabled`, `disabled`, `ready`), `error`, `missing_grants` and `open_circuits` (see *User-function dry runs and replay*) |
+| POST | `/api/functions/{function_id}/dry-run` | Run without making any write: `trigger` (default `manual`), `input`, and for `graph_change` either `entity` or `delivery_id`. Returns the run record plus `proposed_writes` |
+| GET | `/api/functions/{function_id}/deliveries` | Function admin lists graph-change deliveries, newest first, without graph content; optional `state` and `limit` (default 100, at most 500) |
+| POST | `/api/functions/{function_id}/deliveries/{delivery_id}/replay` | Function admin queues a failed or skipped delivery again. `202` with the new delivery, the same one when repeated; `409` when the delivery has not failed or the function cannot run |
 | GET | `/api/functions/{function_id}/controls` | Function admin reads the kill switch, circuits and recent control actions (see *User-function operator controls*) |
 | PUT | `/api/functions/{function_id}/controls` | Function admin sets `disabled`, with an optional `reason`; disabling cancels running runs |
 | POST | `/api/functions/{function_id}/circuit/reset` | Function admin closes the function's open circuits; optional `reason` |
@@ -2464,6 +2468,25 @@ stays open. A held webhook call gets `503`. Because a rejected record keeps its
 `Idempotency-Key`, a sender retrying after the cooldown needs a new key. State is
 kept in `webhook_tokens.function_controls.db` beside the webhook token database;
 include it in backups, or a disabled function is enabled again after a restore.
+
+### User-function dry runs and replay
+
+User Function Contract §11.2 defines the listing, dry run and replay. Apart from
+a manual dry run, which needs what a manual invocation needs, the routes need the
+`admin` action, as the operator controls do. To see what a function would do with
+a delivery that failed, and then deliver it again:
+
+```bash
+curl -n -X POST http://localhost:8000/api/functions/example/dry-run \
+  -H 'Content-Type: application/json' \
+  -d '{"trigger": "graph_change", "delivery_id": "job-..."}'
+curl -n -X POST http://localhost:8000/api/functions/example/deliveries/job-.../replay
+```
+
+The body of a dry run is limited to 64 KiB of `input` and `entity`. Deliveries
+exist only while the scheduler runs, that is when a function is bound to a graph
+in `COMMUNITYOVERVIEW_FUNCTIONS_SCHEDULE_GRAPHS`, and are kept for 30 days after
+they finish.
 
 ### Function CLI and run history
 

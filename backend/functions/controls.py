@@ -164,6 +164,10 @@ class FunctionControls:
         with self._lock, self._db:
             self._event(function_id, "cancel", reason, actor_id, run_id)
 
+    def record_replay(self, function_id, delivery_id, *, actor_id=None):
+        with self._lock, self._db:
+            self._event(function_id, "replay", "", actor_id, delivery_id)
+
     def _event(self, function_id, action, reason, actor_id, run_id=None):
         self._db.execute(
             "INSERT INTO function_control_events "

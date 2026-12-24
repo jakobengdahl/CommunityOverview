@@ -82,6 +82,11 @@ claim another actor's run.
   and `POST /functions/{id}/runs/{run_id}/cancel` in
   [control_routes.py](../../../backend/functions/control_routes.py): the kill
   switch, circuit reset, run cancellation and a free-text `reason`.
+- `GET /functions`, `POST /functions/{id}/dry-run`,
+  `GET /functions/{id}/deliveries` and
+  `POST /functions/{id}/deliveries/{delivery_id}/replay` in
+  [operation_routes.py](../../../backend/functions/operation_routes.py): the
+  dry run's trigger, input and event, and the id of a captured delivery.
 - `POST /functions/{id}/webhook` in
   [webhook.py](../../../backend/functions/webhook.py): the `Authorization`
   header, `Idempotency-Key`, and a JSON body or a multipart body with one `input`
@@ -256,6 +261,15 @@ claim another actor's run.
   dispatches no call read after the request. The control routes require an
   `admin` decision on every graph the function is bound to, or on the local
   graph with scope headers ignored; the actor who started a run may cancel that run.
+- **Dry run and replay.** `_dispatch` in `broker.py` answers a `mutate` tool from
+  `_simulate` in a dry run, after the grant, argument and access checks, and
+  refuses host tools. A dry run for an automatic trigger and every delivery route
+  require the same `admin` decision as the controls; the run uses the caller's
+  own access, and `graph_bound` confines it to the trigger's graph. The write
+  arguments go only to the caller, because run history has no per-record
+  authorization. The delivery list omits captured content, a captured event passes
+  `_filter_graph_event` before a dry run or a replay sees it, and a replay has one
+  fixed key per delivery, so a repeated request cannot repeat its side effects.
 - **Session-staged writes.** `admit` takes the session only from the request
   context, requires `named_mode` to be `staged` and a `mutate` decision with
   `GRAPH_OPERATION_STAGE`, and refuses a graph-targeted invocation that carries
@@ -282,6 +296,9 @@ claim another actor's run.
 - Function code is trusted to the extent of its enabled grants and the invoking
   actor's access. A `graph:write` function may make any write the actor could,
   and writes made before a timeout or kill stay in the graph.
+- A dry run executes the function's code, so what the code can do outside the
+  tool calls at isolation level `degraded` is not simulated. A replay of a run
+  that failed after some of its writes makes those writes again.
 - Run records include the function's own captured log, its output and its
   error message and `function_code`, which `function_run_to_dict` in
   [run_history.py](../../../backend/agents/run_history.py) returns as stored.

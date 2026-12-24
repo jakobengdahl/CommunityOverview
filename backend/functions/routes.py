@@ -62,6 +62,37 @@ def authorize_graph_admin(service, request, graph_id, target, *, scope_headers=T
         raise HTTPException(status_code=403, detail="Access denied")
 
 
+def bound_graphs(service, function_id):
+    """The graphs the function's triggers act on, by trigger kind."""
+    webhook = getattr(service, "webhook_graph_bindings", {}).get(function_id)
+    # A webhook runs on its token's graph, also after the setting changed.
+    tokens = getattr(service, "webhook_token_store", None)
+    token = tokens.get(function_id) if tokens is not None else None
+    schedule = getattr(service, "schedule_graph_bindings", {}).get(function_id)
+    return {
+        "configured_webhook": webhook,
+        "webhook": token["graph_id"] if token else webhook,
+        "schedule": schedule,
+        "graph_change": schedule,
+    }
+
+
+def authorize_function_admin(service, request, function_id, target):
+    """Refuse with 403 unless the caller administers every graph the function is
+    bound to.
+
+    A function without a binding acts on whichever graph its invoker names, so
+    administering it takes admin on the instance's own graph.
+    """
+    bound = {g for g in bound_graphs(service, function_id).values() if g is not None}
+    if not bound:
+        # An empty graph id falls back to the scope headers, which would let the
+        # caller choose the graph the decision is about.
+        authorize_graph_admin(service, request, "", target, scope_headers=False)
+    for graph_id in bound:
+        authorize_graph_admin(service, request, graph_id, target)
+
+
 def register_function_routes(router, service):
     @router.post("/functions/{function_id}/invoke")
     def invoke_function(function_id: str, body: InvocationRequest, request: Request):

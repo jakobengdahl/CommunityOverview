@@ -221,8 +221,8 @@ does not provide.
 Loading a manifest does not make it runnable. An operator enables a function,
 and each grant it declares, explicitly in instance configuration. A function
 that is not enabled, or that declares a grant the operator has not enabled, is
-listed with its validation state and every invocation of it is `rejected`
-(§11). Enabling a function is an operator action; a function cannot enable
+listed with its validation state (§11.2) and every invocation of it is
+`rejected` (§11). Enabling a function is an operator action; a function cannot enable
 itself or another function. An operator can also disable an enabled function at
 run time (§11.1).
 
@@ -667,6 +667,42 @@ or the instance's own graph when it is bound to none. An operator with access to
 the host can also disable a function and reset its circuit there. The host keeps
 the latest 50 control actions of each kind per function with their actor, reason
 and time.
+
+### 11.2 Validation, dry runs and replay
+
+These too belong to the host and apply to every contract version. "Administrator"
+means the same as in §11.1.
+
+- **Validation.** An administrator can list every installed or enabled function
+  with its state: `invalid` with the reason the manifest failed (§4.3),
+  `not_enabled` with the grants that are missing, `disabled` (§11.1) or `ready`.
+- **Dry run.** The host runs the function as usual but makes none of its writes.
+  A write call passes the same grant, argument and access checks, and is then
+  answered as if it had succeeded, without checking that the graph would have
+  accepted its content; a later read does not show the change. Host tools fail
+  with `tool_failed`. The response lists the write calls with their arguments, or
+  without them past 256 KiB. The run record is marked `dry_run` and does not hold
+  that list. The function is not told that the run is a dry run, and network or
+  file access that its isolation leaves open (§3.1) is not simulated.
+  - A `manual` dry run needs the same access as invoking the function. For another
+    trigger the caller must be an administrator, and the run acts with the
+    caller's own access, confined to the graph the trigger is bound to. A
+    `graph_change` dry run takes either an `entity` written by the caller, which
+    is delivered as given, or a captured delivery, which is filtered as a real
+    delivery would be now.
+  - It never uses a staged session. It is `rejected` for a function that is not
+    enabled or is disabled. An open circuit and the webhook switches do not hold
+    it, and its outcome does not count toward the circuit. It counts as the
+    function's one running run (§8).
+- **Replay.** An administrator can list the graph-change deliveries the host
+  still keeps, without the graph content they captured, and replay one that ended
+  as `dead_letter` or `cancelled`. The replay is a new delivery of the same
+  captured change with its own attempts; the original keeps its record. Repeating
+  the request returns the same replay, so a delivery is replayed at most once; to
+  try again, replay the replay. The rate limit delays a replay and never skips it.
+  A function that ran and failed may already have made some of its writes, and
+  a replay makes them again unless the function guards against that. Schedule slots
+  cannot be replayed.
 
 ## 12. Compatibility
 

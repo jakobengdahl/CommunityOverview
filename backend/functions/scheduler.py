@@ -34,6 +34,7 @@ class FunctionScheduler:
         sensitive_fields=None,
     ):
         self.service = service
+        service.scheduler = self
         self.slots = slots
         self.graph_bindings = graph_bindings
         self.local_graph_id = local_graph_id
@@ -193,6 +194,10 @@ class FunctionScheduler:
                     else None
                 ),
             )
+
+    def captured_entity(self, delivery):
+        """What the delivery would hand the function now, or None."""
+        return self.slots.captured_entity(delivery, self._filter_graph_event)
 
     def _filter_graph_event(self, job):
         from types import SimpleNamespace

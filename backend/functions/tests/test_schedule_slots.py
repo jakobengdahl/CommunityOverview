@@ -386,6 +386,41 @@ def test_retries_of_held_deliveries_do_not_make_new_ones_rate_limited(tmp_path):
         slots.close()
 
 
+def test_a_retry_due_behind_a_hold_goes_first_and_costs_no_new_delivery(tmp_path):
+    now = datetime.now(timezone.utc) + timedelta(seconds=5)
+    policy = RetryPolicy(max_attempts=2, base_seconds=0)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=1)
+
+    def claim(seconds, held=()):
+        job = slots.claim_next(
+            "worker", now=now + timedelta(seconds=seconds), lease_seconds=60, held=held
+        )
+        return job and (job.id, job.attempts)
+
+    try:
+        first, second = (
+            slots.enqueue_event(
+                "a",
+                SimpleNamespace(
+                    to_webhook_payload=lambda: {"event_id": name, "origin": {}}
+                ),
+                {"type": "T"},
+                graph_id="g",
+                retry_policy=policy,
+            ).id
+            for name in ("first", "second")
+        )
+        assert claim(0) == (first, 1)
+        slots.fail(first, attempt=1, now=now)
+        assert claim(61, {("a", "graph_change")}) is None
+        assert claim(62) == (first, 2)
+        new = slots.enqueue("a", now + timedelta(seconds=63)).id
+        assert claim(63) is None
+        assert [claim(123), claim(184)] == [(new, 1), (second, 1)]
+    finally:
+        slots.close()
+
+
 def test_enqueue_lock_failure_rolls_back(tmp_path):
     path = tmp_path / "slots.db"
     slots = ScheduleSlots(path)

@@ -57,6 +57,26 @@ GRAPH_DELIVERY_RETENTION_SECONDS = 30 * 86400
 GRAPH_PURGE_INTERVAL = 3600
 
 
+REPLAYABLE_STATES = frozenset({ExecutionState.DEAD_LETTER, ExecutionState.CANCELLED})
+
+
+def delivery_to_dict(job):
+    """A graph-change delivery as an operator sees it: no graph content."""
+    return {
+        "id": job.id,
+        "function_id": job.agent_id,
+        "state": job.state.value,
+        "reason": job.dead_letter_reason,
+        "attempts": job.attempts,
+        "event_count": len(job.payload.get("entries") or [None]),
+        "correlation_id": job.correlation_id,
+        "replay_of": job.payload.get("replay_of"),
+        "created_at": job.created_at.isoformat(),
+        "run_at": job.run_at.isoformat() if job.run_at else None,
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+    }
+
+
 class _LedgerStore:
     """Private persistence for schedule jobs, never the execution queue."""
 
@@ -465,14 +485,14 @@ class ScheduleSlots:
                     [json.dumps(pair, separators=(",", ":")) for pair in held]
                 )
                 # A hold builds a backlog. What it held back later waits for rate
-                # budget, as a retry does, instead of being skipped; graph changes,
-                # which can be many, also run last.
+                # budget, as a retry does, instead of being skipped; first attempts
+                # of graph changes, which can be many, also run last.
                 # A new delivery finding the budget used up by that backlog joins
                 # it: admitted later as new, it would push others over the limit.
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO schedule_held SELECT id FROM schedule_jobs
-                    WHERE kind = ? AND state = ? AND attempts = 0 AND run_at <= ?
+                    WHERE kind = ? AND state = ? AND run_at <= ?
                       -- the row's (function id, trigger) pair as compact JSON
                       AND (json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
                                       THEN 'graph_change' ELSE 'schedule' END)
@@ -507,7 +527,7 @@ class ScheduleSlots:
                       AND json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
                                      THEN 'graph_change' ELSE 'schedule' END)
                           NOT IN (SELECT value FROM json_each(?))
-                    ORDER BY (idempotency_key GLOB 'function-graph:*'
+                    ORDER BY (attempts = 0 AND idempotency_key GLOB 'function-graph:*'
                               AND id IN (SELECT job_id FROM schedule_held)),
                              run_at, created_at LIMIT 1
                 """,
@@ -712,57 +732,14 @@ class ScheduleSlots:
             )
             return None
         if graph_event:
-            if "entries" in job.payload:
-                from types import SimpleNamespace
-
-                entries = []
+            entity, newly_refused = self._graph_entity(job, graph_event_filter)
+            if newly_refused:
                 with self._store._lock:
-                    refused = {
-                        row[0]
-                        for row in self._store._conn.execute(
-                            "SELECT event_id FROM graph_batch_members WHERE job_id = ? AND refusal_reason IS NOT NULL",
-                            (job.id,),
-                        )
-                    }
-                newly_refused = []
-                for entry in job.payload["entries"]:
-                    if entry["event_id"] in refused:
-                        continue
-                    member_payload = {
-                        **job.payload,
-                        "entity": entry["entity"],
-                        "node_types": entry["node_types"],
-                        "projection": entry.get("projection"),
-                    }
-                    filtered = (
-                        graph_event_filter(
-                            SimpleNamespace(
-                                agent_id=job.agent_id, payload=member_payload
-                            )
-                        )
-                        if graph_event_filter
-                        else None
+                    self._store._conn.executemany(
+                        "UPDATE graph_batch_members SET refusal_reason = 'trigger_changed' WHERE job_id = ? AND event_id = ?",
+                        [(job.id, event_id) for event_id in newly_refused],
                     )
-                    if filtered is not None:
-                        entries.append(
-                            {
-                                "event_id": entry["event_id"],
-                                "correlation_id": entry["correlation_id"],
-                                "entity": filtered,
-                            }
-                        )
-                    else:
-                        newly_refused.append(entry["event_id"])
-                if newly_refused:
-                    with self._store._lock:
-                        self._store._conn.executemany(
-                            "UPDATE graph_batch_members SET refusal_reason = 'trigger_changed' WHERE job_id = ? AND event_id = ?",
-                            [(job.id, event_id) for event_id in newly_refused],
-                        )
-                        self._store._conn.commit()
-                entity = {"events": entries} if entries else None
-            else:
-                entity = graph_event_filter(job) if graph_event_filter else None
+                    self._store._conn.commit()
             if entity is None:
                 self._skip(job, now, "trigger_changed")
                 return None
@@ -785,6 +762,107 @@ class ScheduleSlots:
         )
         self._finish_result(service, job, result, datetime.now(timezone.utc))
         return result
+
+    def _graph_entity(self, job, graph_event_filter):
+        """A delivery's entity as the current manifest and schema allow it, with
+        the batch members now refused; None when nothing is left to deliver."""
+        if graph_event_filter is None:
+            return None, []
+        if "entries" not in job.payload:
+            return graph_event_filter(job), []
+        from types import SimpleNamespace
+
+        with self._store._lock:
+            refused = {
+                row[0]
+                for row in self._store._conn.execute(
+                    "SELECT event_id FROM graph_batch_members WHERE job_id = ? AND refusal_reason IS NOT NULL",
+                    (job.id,),
+                )
+            }
+        entries, newly_refused = [], []
+        for entry in job.payload["entries"]:
+            if entry["event_id"] in refused:
+                continue
+            payload = {
+                **job.payload,
+                "entity": entry["entity"],
+                "node_types": entry["node_types"],
+                "projection": entry.get("projection"),
+            }
+            filtered = graph_event_filter(
+                SimpleNamespace(agent_id=job.agent_id, payload=payload)
+            )
+            if filtered is None:
+                newly_refused.append(entry["event_id"])
+            else:
+                entries.append(
+                    {
+                        "event_id": entry["event_id"],
+                        "correlation_id": entry["correlation_id"],
+                        "entity": filtered,
+                    }
+                )
+        return ({"events": entries} if entries else None), newly_refused
+
+    # -- operator access to graph-change deliveries ------------------------
+
+    def graph_delivery(self, function_id, graph_id, delivery_id):
+        """One delivery of the function for the graph, or None."""
+        with self._store._lock:
+            job = self._store._get_by_id(delivery_id)
+        if (
+            job is None
+            or job.agent_id != function_id
+            or not job.idempotency_key.startswith("function-graph:")
+            or job.payload.get("graph_id") != graph_id
+        ):
+            return None
+        return job
+
+    def graph_deliveries(self, function_id, graph_id, *, state=None, limit=100):
+        """The latest deliveries, without the graph content they captured."""
+        with self._store._lock:
+            rows = self._store._conn.execute(
+                "SELECT * FROM schedule_jobs WHERE agent_id = ? "
+                "AND idempotency_key GLOB 'function-graph:*' "
+                "AND json_extract(payload, '$.graph_id') = ? "
+                "AND (? IS NULL OR state = ?) ORDER BY created_at DESC LIMIT ?",
+                (function_id, graph_id, state, state, limit),
+            ).fetchall()
+        return [delivery_to_dict(SqliteExecutionStore._row_to_job(row)) for row in rows]
+
+    def replay_graph_delivery(self, function_id, graph_id, delivery_id, now):
+        """Queue a failed or skipped delivery once more, as a new delivery.
+
+        The original stays as it is, and repeating the call returns the same
+        replay, so a repeated request cannot repeat side effects.
+        """
+        job = self.graph_delivery(function_id, graph_id, delivery_id)
+        if job is None:
+            return None
+        if job.state not in REPLAYABLE_STATES:
+            raise ValueError("Only a failed or skipped delivery can be replayed")
+        replay = ExecutionJob(
+            agent_id=function_id,
+            kind=ExecutionKind.SCHEDULED,
+            idempotency_key=f"{job.idempotency_key}:replay",
+            correlation_id=job.correlation_id,
+            run_at=now,
+            payload={**job.payload, "replay_of": job.id},
+        )
+        with self._store._lock:
+            replay = self._store.enqueue(replay)
+            # As with a held delivery, the rate limit delays a replay and never
+            # skips it.
+            self._store._conn.execute(
+                "INSERT OR IGNORE INTO schedule_held VALUES (?)", (replay.id,)
+            )
+            self._store._conn.commit()
+        return replay
+
+    def captured_entity(self, job, graph_event_filter):
+        return self._graph_entity(job, graph_event_filter)[0]
 
     def _defer_retry(self, job, run_at, now):
         with self._store._lock:
