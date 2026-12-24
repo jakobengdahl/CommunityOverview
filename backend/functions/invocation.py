@@ -29,6 +29,8 @@ from backend.agents.execution import (
     utcnow,
 )
 from backend.functions.broker import BrokerContext, FunctionBroker, valid_grant
+from backend.functions.protocol import MAX_ERROR_CODE, MAX_ERROR_TEXT
+from backend.functions.redaction import Redactor, host_secrets
 from backend.functions.runner import (
     HardenedSubprocessRunner,
     RunCancellation,
@@ -1056,13 +1058,20 @@ class FunctionInvocationService:
                 outcome.status, outcome.code = "failed", "runner_lost"
             if outcome.code is not None and outcome.code not in _FAILURE_CODES:
                 outcome.status, outcome.code = "failed", "runner_lost"
+            redact = Redactor(host_secrets())
             result = {
                 "status": outcome.status,
-                "output": outcome.output,
+                "output": redact.value(outcome.output),
                 "error": {
                     "code": outcome.code,
-                    "message": outcome.message[:500] or "Function run failed.",
-                    "function_code": outcome.function_error_code[:200],
+                    "message": redact.text(
+                        outcome.message, cut=len(outcome.message) >= MAX_ERROR_TEXT
+                    )[:500]
+                    or "Function run failed.",
+                    "function_code": redact.text(
+                        outcome.function_error_code,
+                        cut=len(outcome.function_error_code) >= MAX_ERROR_CODE,
+                    )[:200],
                 }
                 if outcome.code
                 else None,
@@ -1072,7 +1081,7 @@ class FunctionInvocationService:
                     "peak_memory_kib": outcome.peak_memory_kib,
                 },
                 "isolation": {"level": probe.level, "missing": list(probe.missing)},
-                "log": outcome.log,
+                "log": redact.text(outcome.log, cut=outcome.log_truncated),
                 "log_truncated": outcome.log_truncated,
             }
         except Exception:

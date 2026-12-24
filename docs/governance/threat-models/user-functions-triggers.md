@@ -270,6 +270,10 @@ claim another actor's run.
   authorization. The delivery list omits captured content, a captured event passes
   `_filter_graph_event` before a dry run or a replay sees it, and a replay has one
   fixed key per delivery, so a repeated request cannot repeat its side effects.
+- **Credentials in run records.** `Redactor` in
+  [redaction.py](../../../backend/functions/redaction.py) removes the credentials
+  in the host's environment from a run's log, output and error before the record
+  is stored, and credential-shaped text from its log and error.
 - **Session-staged writes.** `admit` takes the session only from the request
   context, requires `named_mode` to be `staged` and a `mutate` decision with
   `GRAPH_OPERATION_STAGE`, and refuses a graph-targeted invocation that carries
@@ -283,7 +287,9 @@ claim another actor's run.
   [service.py](../../../backend/service/service.py), authorized as
   `GRAPH_OPERATION_MERGE`.
 - Behaviour is exercised by the tests in
-  [backend/functions/tests/](../../../backend/functions/tests/).
+  [backend/functions/tests/](../../../backend/functions/tests/);
+  `test_threat_scenarios.py` runs secret leakage, event storms, internal
+  addresses and host failures end to end.
 
 ## Residual risk
 
@@ -306,6 +312,10 @@ claim another actor's run.
   [agent_routes.py](../../../backend/api_host/agent_routes.py) do not apply the
   authorization hook per record, so graph content or tool results a function
   puts in any of these are readable by whoever can read run history.
+- Redaction matches values and shapes. A secret that a function encodes or splits,
+  or that the host reads from a file or a secret store, passes in the output, and in
+  the log and error unless its shape is known. Nothing is removed from what a
+  function writes to the graph.
 - Error text that the authorization hook or a service result returns reaches
   the function after `_sanitize` trims and truncates it; it is not replaced by
   a fixed message, so whatever detail that text carries is visible to function
