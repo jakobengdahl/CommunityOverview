@@ -33,6 +33,7 @@ class ActorErasureService:
         staged_layers: Optional[ActorErasureStore] = None,
         merge_records: Optional[ActorErasureStore] = None,
         function_controls: Optional[ActorErasureStore] = None,
+        delivery_ledger: Optional[ActorErasureStore] = None,
     ):
         self._stores = {
             "mutation_history": mutation_history,
@@ -42,6 +43,7 @@ class ActorErasureService:
             "staged_layers": staged_layers,
             "merge_records": merge_records,
             "function_controls": function_controls,
+            "delivery_ledger": delivery_ledger,
         }
 
     def erase_actor(self, actor_id: str, replacement_token: str) -> dict:
@@ -90,6 +92,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         "(webhook_tokens.function_controls.db beside the webhook token database)",
     )
     parser.add_argument(
+        "--schedule-ledger-db",
+        help="User-function schedule and graph-change delivery ledger "
+        "(webhook_tokens.schedule_slots.db beside the webhook token database)",
+    )
+    parser.add_argument(
         "--sessions-dir", help="Directory containing session JSON files"
     )
     parser.add_argument(
@@ -114,6 +121,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
         from backend.core.storage_backends import StagedLayersFile
         from backend.functions.controls import FunctionControls
+        from backend.functions.schedule_slots import ScheduleSlots
     except Exception:
         print("error: actor attribution erasure failed", file=sys.stderr)
         return 2
@@ -146,6 +154,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                 args.function_controls_db,
                 FunctionControls,
                 FunctionControls.preflight,
+            ),
+            (
+                "delivery_ledger",
+                args.schedule_ledger_db,
+                ScheduleSlots,
+                ScheduleSlots.preflight,
             ),
             (
                 "session_activity",

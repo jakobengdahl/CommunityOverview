@@ -483,5 +483,11 @@ def test_deliveries_of_another_graph_or_function_are_not_found(app):
     assert app.client.get("/functions/example/deliveries").json() == {"deliveries": []}
     path = f"/functions/example/deliveries/{delivery}/replay"
     assert app.client.post(path).status_code == 404
+    dry = {"trigger": "graph_change", "delivery_id": delivery}
+    assert app.client.post("/functions/example/dry-run", json=dry).status_code == 404
     app.service.scheduler.graph_bindings["example"] = "g"
     assert app.slots.graph_delivery("second", "g", delivery) is None
+    del app.service.schedule_graph_bindings["example"]
+    dry = {"trigger": "graph_change", "entity": {"id": "n"}}
+    assert app.client.post("/functions/example/dry-run", json=dry).status_code == 409
+    assert not app.ran.envelopes

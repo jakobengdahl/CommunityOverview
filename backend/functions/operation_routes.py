@@ -146,6 +146,11 @@ def register_operation_routes(router, service):
                 )
                 if delivery is None:
                     raise HTTPException(status_code=404, detail="Delivery not found")
+                if delivery.payload.get("erased"):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="The delivery's captured content was erased",
+                    )
                 entity = scheduler.captured_entity(delivery)
                 if entity is None:
                     raise HTTPException(

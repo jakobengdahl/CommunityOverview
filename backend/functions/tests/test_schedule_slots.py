@@ -1000,3 +1000,171 @@ def test_graph_retention_purges_only_finished_deliveries_and_their_identity(
     assert again.id not in (done.id, retry.id)
     assert slots.purge_graph_deliveries(later + timedelta(days=1)) == 0
     slots.close()
+
+
+def _dead_graph_delivery(slots, entity, now):
+    event = SimpleNamespace(to_webhook_payload=lambda: {"event_id": "e", "origin": {}})
+    slots.enqueue_event("example", event, entity, graph_id="g")
+    claimed = slots.claim_next("w", now=now, lease_seconds=10)
+    return slots.fail(claimed.id, attempt=1, now=now)
+
+
+@pytest.mark.parametrize("left_running", [False, True])
+def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path, left_running):
+    slots = ScheduleSlots(tmp_path / "graph.db", graph_retention_seconds=60)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    try:
+        delivery = _dead_graph_delivery(slots, {"id": "n"}, now)
+        chain = [delivery.id]
+        for finished in (now + timedelta(seconds=30), now + timedelta(seconds=59)):
+            replay, _ = slots.replay_graph_delivery("example", "g", chain[-1], now)
+            claimed = slots.claim_next("w", now=finished, lease_seconds=10)
+            assert claimed.id == replay.id
+            slots.fail(replay.id, attempt=1, now=finished)
+            chain.append(replay.id)
+        # A replay still pending, e.g. held, expires with the capture as well;
+        # one left running, maybe uncertain, keeps its identity but no content.
+        held, _ = slots.replay_graph_delivery("example", "g", chain[-1], now)
+        if left_running:
+            slots.claim_next("w", now=now + timedelta(seconds=59), lease_seconds=1)
+        else:
+            chain.append(held.id)
+        # Each replay finished within the last minute, its capture did not.
+        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 3 + (
+            not left_running
+        )
+        assert all(slots._store._get_by_id(job_id) is None for job_id in chain)
+        if left_running:
+            kept = slots._store._get_by_id(held.id)
+            assert kept.state == ExecutionState.RUNNING
+            assert kept.payload["erased"] is True
+            assert kept.payload["entity"] is None
+            assert b'"id": "n"' not in (tmp_path / "graph.db").read_bytes()
+    finally:
+        slots.close()
+
+
+def test_erasure_drops_ledger_content_that_names_the_actor(tmp_path, capsys):
+    from backend.service.actor_erasure import main as erase_main
+
+    path = tmp_path / "graph.db"
+    slots = ScheduleSlots(path)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    named = {"id": "n", "data": {"after": {"metadata": {"created_by": "person"}}}}
+    delivery = _dead_graph_delivery(slots, named, now)
+    batching = {"debounce_seconds": 10, "batch_size": 3}
+
+    def event(event_id):
+        return SimpleNamespace(
+            to_webhook_payload=lambda: {"event_id": event_id, "origin": {}}
+        )
+
+    pending = slots.enqueue_event(
+        "example", event("f"), named, graph_id="g", batching=batching
+    )
+    other = slots.enqueue_event(
+        "other", event("g"), {"id": "person-two"}, graph_id="g", batching=batching
+    )
+    slots.close()
+    args = ["--actor-id", "person", "--replacement-token", "erased"]
+    assert erase_main([*args, "--schedule-ledger-db", str(path)]) == 0
+    assert json.loads(capsys.readouterr().out)["counts"]["delivery_ledger"] == 2
+    assert b"created_by" not in path.read_bytes()
+    slots = ScheduleSlots(path)
+    try:
+        # A later event does not join the erased batch, which dispatch skips.
+        later = slots.enqueue_event(
+            "example", event("h"), {"id": "n"}, graph_id="g", batching=batching
+        )
+        assert later.id != pending.id
+        assert slots._store._get_by_id(other.id).payload["entity"] == {
+            "id": "person-two"
+        }
+        with pytest.raises(ValueError):
+            slots.replay_graph_delivery("example", "g", delivery.id, now)
+        service = SimpleNamespace(invoke=lambda *a, **k: pytest.fail("delivered"))
+        slots.dispatch(
+            service,
+            "w",
+            actor_binding={"graph_id": "g"},
+            now=now + timedelta(seconds=10),
+            lease_seconds=10,
+            graph_event_filter=lambda job: job.payload["entity"],
+        )
+        skipped = slots._store._get_by_id(pending.id)
+        assert (skipped.state, skipped.dead_letter_reason) == (
+            ExecutionState.CANCELLED,
+            "erased",
+        )
+    finally:
+        slots.close()
+
+
+def test_replays_queued_without_a_capture_time_expire_from_their_creation(tmp_path):
+    slots = ScheduleSlots(tmp_path / "graph.db", graph_retention_seconds=60)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    try:
+        delivery = _dead_graph_delivery(slots, {"id": "n"}, now)
+        finished, _ = slots.replay_graph_delivery("example", "g", delivery.id, now)
+        slots.claim_next("w", now=now + timedelta(seconds=59), lease_seconds=10)
+        slots.fail(finished.id, attempt=1, now=now + timedelta(seconds=59))
+        pending, _ = slots.replay_graph_delivery("example", "g", finished.id, now)
+        slots._store._conn.execute(
+            "UPDATE schedule_jobs SET payload = json_remove(payload, '$.captured_at')"
+        )
+        slots._store._conn.commit()
+        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 3
+        assert slots._store._get_by_id(pending.id) is None
+    finally:
+        slots.close()
+
+
+def test_free_space_from_before_secure_delete_is_scrubbed_once(tmp_path):
+    path = tmp_path / "graph.db"
+    ScheduleSlots(path).close()
+    legacy = sqlite3.connect(path)
+    legacy.execute("PRAGMA secure_delete=OFF")
+    legacy.execute("DROP TABLE IF EXISTS schedule_scrubbed")
+    legacy.execute("CREATE TABLE leftover (content TEXT)")
+    legacy.execute("INSERT INTO leftover VALUES (?)", ("captured-secret" * 400,))
+    legacy.commit()
+    legacy.execute("DROP TABLE leftover")
+    legacy.commit()
+    legacy.close()
+    assert b"captured-secret" in path.read_bytes()
+    ScheduleSlots(path).close()
+    assert b"captured-secret" not in path.read_bytes()
+
+
+def test_retry_policy_write_cannot_undo_a_concurrent_erasure(tmp_path, monkeypatch):
+    path = tmp_path / "graph.db"
+    slots = ScheduleSlots(path)
+    other = ScheduleSlots(path)
+    other._store._conn.execute("PRAGMA busy_timeout=0")
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    event = SimpleNamespace(to_webhook_payload=lambda: {"event_id": "e", "origin": {}})
+    slots.enqueue_event("example", event, {"id": "person"}, graph_id="g")
+    job = slots.claim_next("w", now=now, lease_seconds=10)
+    policy = RetryPolicy(max_attempts=2, base_seconds=60)
+    monkeypatch.setattr(slots, "_read_retry_policy", lambda *args: policy)
+    read = slots._store._get_by_id
+    blocked = []
+
+    def read_then_erase(job_id):
+        current = read(job_id)
+        try:
+            other.erase_actor("person", "erased")
+        except sqlite3.OperationalError:
+            blocked.append(job_id)
+        return current
+
+    monkeypatch.setattr(slots._store, "_get_by_id", read_then_erase)
+    try:
+        assert slots._retry_declared(None, job) == policy
+        if blocked:
+            other.erase_actor("person", "erased")
+        payload = read(job.id).payload
+        assert (payload["erased"], payload["entity"]) == (True, None)
+    finally:
+        slots.close()
+        other.close()
