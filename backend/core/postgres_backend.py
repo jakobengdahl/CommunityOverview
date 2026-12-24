@@ -4117,15 +4117,16 @@ class PostgresGraphPersistenceBackend:
         self._pool.close()
 
 
-class PostgresMergeRecords:
-    """Actor erasure over a PostgreSQL graph store's staged-merge records.
+class _PostgresLayerErasure:
+    """Actor erasure over one layer-store table of a PostgreSQL graph store.
 
-    Operator maintenance with writers stopped, the counterpart of the file
-    backend's StagedLayersFile merge log: only the merging `actor` of rows in
-    graph_merge_records is rewritten, in place. Nothing is created, so a
-    schema without the table is an absent store. Only rows of this scope
-    (unscoped rows when none is given) are touched.
+    Operator maintenance with writers stopped, rewriting attribution in place
+    in one transaction. Nothing is created, so a schema without the table is
+    an absent store. Only rows of this scope (unscoped rows when none is
+    given) are touched.
     """
+
+    _TABLE = ""
 
     def __init__(
         self, conninfo: str, *, schema: str = "public", scope: Optional[str] = None
@@ -4140,11 +4141,7 @@ class PostgresMergeRecords:
             return (
                 conn.execute(
                     "SELECT to_regclass(%s)",
-                    (
-                        sql.Identifier(backend.schema, "graph_merge_records").as_string(
-                            conn
-                        ),
-                    ),
+                    (sql.Identifier(backend.schema, self._TABLE).as_string(conn),),
                 ).fetchone()[0]
                 is not None
             )
@@ -4170,6 +4167,16 @@ class PostgresMergeRecords:
             return 0
         return self._update(actor_id, replacement_token, dry_run=dry_run)
 
+    @staticmethod
+    def statement(
+        table: sql.Composable, actor_id: str, replacement_token: str
+    ) -> Tuple[sql.Composed, Tuple]:
+        """The UPDATE for `table`, its values bound to its Placeholders.
+
+        Ends in its WHERE clause, so the caller's scope predicate follows.
+        """
+        raise NotImplementedError
+
     def _update(self, actor_id: str, replacement_token: str, *, dry_run: bool) -> int:
         backend = self._backend
         with backend._connection() as conn:
@@ -4178,19 +4185,10 @@ class PostgresMergeRecords:
                 # The predicate as well as the policy: a role that bypasses
                 # row-level security would otherwise reach every scope.
                 scope, params = backend._layer_scope()
-                # A JSON string comparison, as the file log's `==`: an actor
-                # stored as another JSON type is not this actor.
-                cursor = conn.execute(
-                    sql.SQL(
-                        "UPDATE {} SET doc = jsonb_set(doc, '{{actor}}', %s)"
-                        " WHERE doc->'actor' = %s{}"
-                    ).format(backend._table("graph_merge_records"), scope),
-                    (
-                        psycopg.types.json.Jsonb(replacement_token),
-                        psycopg.types.json.Jsonb(actor_id),
-                        *params,
-                    ),
+                statement, values = self.statement(
+                    backend._table(self._TABLE), actor_id, replacement_token
                 )
+                cursor = conn.execute(statement + scope, (*values, *params))
                 count = cursor.rowcount
                 if dry_run:
                     raise psycopg.Rollback()
@@ -4200,8 +4198,65 @@ class PostgresMergeRecords:
         self._backend.close()
 
 
+class PostgresMergeRecords(_PostgresLayerErasure):
+    """Actor erasure over graph_merge_records, the counterpart of the file
+    backend's StagedLayersFile merge log: only the merging `actor` changes."""
+
+    _TABLE = "graph_merge_records"
+
+    @staticmethod
+    def statement(
+        table: sql.Composable, actor_id: str, replacement_token: str
+    ) -> Tuple[sql.Composed, Tuple]:
+        # A JSON string comparison, as the file log's `==`: an actor stored
+        # as another JSON type is not this actor.
+        return (
+            sql.SQL(
+                "UPDATE {t} SET doc = jsonb_set(doc, '{{actor}}', {token})"
+                " WHERE doc->'actor' = {actor}"
+            ).format(t=table, token=sql.Placeholder(), actor=sql.Placeholder()),
+            (
+                psycopg.types.json.Jsonb(replacement_token),
+                psycopg.types.json.Jsonb(actor_id),
+            ),
+        )
+
+
+class PostgresLayerEntries(_PostgresLayerErasure):
+    """Actor erasure over graph_layer_entries, the pending entries of staged
+    sessions, as StagedLayersFile does for `<stem>.layers.json`: an entry
+    staged by the actor gets the token as its `staged_by`, and as its
+    `staged_by_name` where it has one; nothing else of the entry changes."""
+
+    _TABLE = "graph_layer_entries"
+
+    @staticmethod
+    def statement(
+        table: sql.Composable, actor_id: str, replacement_token: str
+    ) -> Tuple[sql.Composed, Tuple]:
+        by, name = sql.Literal("staged_by"), sql.Literal("staged_by_name")
+        token = psycopg.types.json.Jsonb(replacement_token)
+        # `?` asks for the key, as the file path's `in`: a name present but
+        # null is replaced too, and an entry without one gets none.
+        return (
+            sql.SQL(
+                "UPDATE {t} SET doc = doc || jsonb_build_object({by}, {token})"
+                " || CASE WHEN doc ? {name} THEN jsonb_build_object({name}, {token})"
+                " ELSE jsonb_build_object() END WHERE doc->{by} = {actor}"
+            ).format(
+                t=table,
+                by=by,
+                name=name,
+                token=sql.Placeholder(),
+                actor=sql.Placeholder(),
+            ),
+            (token, token, psycopg.types.json.Jsonb(actor_id)),
+        )
+
+
 __all__ = [
     "PostgresGraphPersistenceBackend",
+    "PostgresLayerEntries",
     "PostgresMergeRecords",
     # The two a host must be able to catch, so they belong in a curated list
     # as much as the tuning constants do.
