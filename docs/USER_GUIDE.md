@@ -1364,7 +1364,10 @@ changes — with undo) and **Graph** (a read-only log of
 everything that has changed in the graph itself, newest first). They are
 deliberately separate: session activity lives with the session and disappears
 with it; graph history is the permanent audit trail. Both tabs, and a node's
-**History** tab, show the same timeline: who did what, and when. Your latest
+**History** tab, show the same timeline: who did what, and when. In graph
+history the author is the signed-in user's name as the server knows it from
+sign-in, never a name typed into the app; a change added from a session names
+who made it and, when someone else added it to the graph, who did that. Your latest
 change in the session carries an **Undo** button. Clicking a row about a node that
 is on the canvas marks that node.
 
@@ -1372,7 +1375,7 @@ is on the canvas marks that node.
 `ActorErasureService.erase_actor(actor_id, replacement_token)` in
 `backend/service/actor_erasure.py` replaces matching structured actor identifiers
 in mutation history, nested run-history attribution, proposal `decided_by` and
-the attribution in applied proposal results, session activity (including sessions not currently loaded), the `staged_by` of pending entries in
+the attribution in applied proposal results, session activity (including sessions not currently loaded), the `staged_by` (and its display name) of pending entries in
 staged sessions' layers and the merging `actor` of staged-merge records (file
 merge log and PostgreSQL `graph_merge_records`), and the actor of user-function
 control events (`--function-controls-db`). From the user-function delivery ledger
@@ -1384,7 +1387,8 @@ stores to its constructor. An absent store returns zero; PostgreSQL graph storag
 has no mutation-history sidecar, so omit that store. Graph nodes and edges are
 never written. Record IDs, timestamps, decision status and unrelated actors are
 preserved. This replaces attribution, including actor/delegation objects,
-`staged_by` in event origins and activity records, client IDs and matching
+`staged_by` and `staged_by_name` in event origins and activity records,
+display names beside an erased actor id, client IDs and matching
 `agent:<id>` origins; apart from the delivery ledger, it does not search free
 text or erase graph content.
 The CLI reaches the layers of the file graph backend (`<graph>.layers.json`
@@ -1614,7 +1618,9 @@ opening such a session, a notice explains that the changes are saved here.
 what is ready; unselected changes stay in the session. Conflicts appear first
 and need a decision. A connection is described by its endpoint names; an
 unknown name is shown as a question mark. The panel shows changed values and
-can show further details. **Keep all here** closes it without discarding changes.
+can show further details, including who made each change: the signed-in name of
+whoever last changed it in the session, or their user id when no name is
+known. **Keep all here** closes it without discarding changes.
 
 ![Add changes to the shared graph](images/staged-review.png)
 *The add-to-graph panel, including a conflict with the graph's newer value.*

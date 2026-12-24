@@ -6,6 +6,7 @@ import {
   computeDiff,
   formatValue,
   isUpdate,
+  changeAuthors,
 } from '../utils/history';
 import ActivityTimeline from './ActivityTimeline';
 import './HistoryList.css';
@@ -52,7 +53,7 @@ function HistoryDiff({ entry, t }) {
 
 /**
  * One history record as a timeline item: event type and entity, an AI badge,
- * relative time (absolute on hover), origin, and a diff for updates. A node
+ * relative time (absolute on hover), author, origin, and a diff for updates. A node
  * entry the caller can show gets a headline that marks that node.
  */
 function historyItem(entry, { t, language, onSelectNode, canSelectNode }) {
@@ -60,6 +61,7 @@ function historyItem(entry, { t, language, onSelectNode, canSelectNode }) {
   const rel = relativeTime(entry.occurred_at);
   const abs = absoluteTime(entry.occurred_at, language);
   const name = entityName(entry);
+  const { author, addedBy } = changeAuthors(entry);
   const selectable =
     onSelectNode && entry.entity_kind === 'node' && canSelectNode?.(entry.entity_id);
 
@@ -86,6 +88,16 @@ function historyItem(entry, { t, language, onSelectNode, canSelectNode }) {
     detail: (
       <>
         {isUpdate(entry) && <HistoryDiff entry={entry} t={t} />}
+        {author && (
+          <span className="history-entry-author">
+            {t('history.author_label', { name: author })}
+          </span>
+        )}
+        {addedBy && (
+          <span className="history-entry-author">
+            {t('history.added_by_label', { name: addedBy })}
+          </span>
+        )}
         {entry.event_origin && (
           <span className="history-entry-origin">
             {t('history.origin_label', { origin: entry.event_origin })}

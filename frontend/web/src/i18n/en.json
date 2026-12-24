@@ -164,6 +164,8 @@
     "ai_badge": "AI",
     "ai_badge_title": "Performed by an AI agent",
     "origin_label": "via {origin}",
+    "author_label": "by {name}",
+    "added_by_label": "added to the graph by {name}",
     "view_history": "History",
     "no_entity_history": "No history for this item yet",
     "before": "Before",

@@ -1,3 +1,4 @@
+# covers: backend/runtime/request_context.py
 """Targeted tests for public request actor/scope context seams."""
 
 
@@ -48,21 +49,28 @@ class TestRequestActorService:
         monkeypatch.setenv("COMMUNITYOVERVIEW_ACTOR_TYPE", "service")
         monkeypatch.setenv("COMMUNITYOVERVIEW_AUTH_SOURCE", "gateway")
 
-        result = get_request_actor_context(
-            headers={
-                "x-communityoverview-actor-id": "header-actor",
-                "x-communityoverview-actor-type": "member",
-                "x-communityoverview-auth-source": "proxy",
-            }
-        )
+        headers = {
+            "x-communityoverview-actor-id": "header-actor",
+            "x-communityoverview-actor-type": "member",
+            "x-communityoverview-auth-source": "proxy",
+            "x-communityoverview-actor-name": "Header\x07 Actor",
+        }
+        result = get_request_actor_context(headers=headers)
 
         assert result == {
             "actor_id": "header-actor",
             "actor_type": "member",
+            "display_name": "Header Actor",
             "is_authenticated": True,
             "auth_source": "proxy",
             "source": "request",
         }
+        # The name belongs to the header actor, never an override or env actor.
+        overridden = get_request_actor_context(headers=headers, actor_id="other")
+        assert overridden["display_name"] == ""
+        del headers["x-communityoverview-actor-id"]
+        assert get_request_actor_context(headers=headers)["actor_id"] == "env-actor"
+        assert get_request_actor_context(headers=headers)["display_name"] == ""
 
 
 class TestRequestScopeService:

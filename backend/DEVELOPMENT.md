@@ -1368,19 +1368,29 @@ cached browser credentials; it also applies to raw-body routes.
 
 The request actor that the authorization hook, audit records and runtime context
 see is the authenticated identity: `ActorHeaderMiddleware` strips the inbound
-`x-communityoverview-actor-id`, `-actor-type` and `-auth-source` headers on every
-request, auth active or not, and the auth middleware then supplies the Basic
-username (or the configured user, for a session cookie) with auth source `basic`
-or `session`. A bearer token carries no user, so its requests bring no actor
-of their own. Any field still empty after this falls back to the operator's
+`x-communityoverview-actor-id`, `-actor-type`, `-auth-source` and `-actor-name`
+headers on every request, auth active or not, and the auth middleware then
+supplies the Basic username (or the configured user, for a session cookie) with
+auth source `basic` or `session`, and that username as the actor's display
+name. A bearer token carries no user, so its requests bring no actor of their
+own. Any field still empty after this falls back to the operator's
 `COMMUNITYOVERVIEW_ACTOR_ID`, `_ACTOR_TYPE` and `_AUTH_SOURCE` environment
 variables (`backend/runtime/request_context.py`): with those set, a bearer or
 unauthenticated request gets that configured default actor, never one a client
-chose; with them unset it has no actor (auth source `anonymous`).
+chose; with them unset it has no actor (auth source `anonymous`). The display
+name (`x-communityoverview-actor-name`, at most 128 printable characters) has no
+environment default; it is read only for an actor that came from the headers.
+Staged entries record it as `staged_by_name`, merged events as
+`origin.staged_by_name` and every mutation's attribution as
+`actor.display_name`, so change history and the staged review show who made a
+change by name; without one the UI shows the actor id.
 `TRUST_FRONT_LAYER_ACTOR=true` (default `false`) keeps the inbound headers
-instead, filling them from the authenticated identity only where absent. It is
+instead, filling them from the authenticated identity only where absent; an
+inbound `-actor-name` is dropped unless `-actor-id` is also set, so a name is
+never attached to an identity it did not come with. It is
 safe only behind a front layer that every request passes through and that
-strips the inbound actor headers and sets its own, such as a hosted ingress
+strips all four inbound actor headers (`-actor-id`, `-actor-type`,
+`-auth-source`, `-actor-name`) and sets its own, such as a hosted ingress
 middleware that wraps this app in-process (`app.add_middleware` after
 `create_app`), so no request reaches the app without it. Behind anything else, such
 as a reverse proxy that can be bypassed or that forwards client headers, any
@@ -1390,8 +1400,9 @@ Behind the MCP OAuth gateway with gateway verification configured
 (`MCP_GATEWAY_*` above, [ADR 0017](../docs/adr/0017-gateway-user-assertion.md)),
 `/mcp` and `/mcp/*` are decided first by the gateway's signed user assertion in
 `X-CommunityOverview-Gateway-Assertion`: a verified one authenticates the
-request as its `sub` with auth source `gateway`, and its `sub`, `email`, `idp`
-and `scope` are left in the request scope under
+request as its `sub` with auth source `gateway` and display name its `name`
+claim, else its `email`, else its `sub`; its `sub`, `email`, `idp`, `scope` and
+any `name` are left in the request scope under
 `communityoverview.gateway_identity`; one that fails is 401, never a fall-through
 to anonymous or to core credentials. Every other path keeps the handling it has
 without the gateway. The header is removed from every request by the outermost

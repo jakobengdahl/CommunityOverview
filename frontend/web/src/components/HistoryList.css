@@ -86,6 +86,12 @@
   max-width: 40%;
 }
 
+.history-entry-author {
+  font-size: 0.68rem;
+  color: var(--co-text-dim);
+  margin-right: 6px;
+}
+
 .history-entry-origin {
   font-size: 0.68rem;
   color: var(--co-text-dim);

@@ -394,6 +394,7 @@ class Review:
             # the version of the entry its caller reviewed (§11.4).
             "version": entry_version(entry),
             "staged_by": entry.get("staged_by"),
+            "staged_by_name": entry.get("staged_by_name") or None,
             "staged_at": entry.get("staged_at"),
         }
         if entry.get("function_origin") is not None:
@@ -958,6 +959,7 @@ def plan_merge(
             None if status == STATUS_CLEAN else TAKE_SESSION
         )
         staged_by = entry.get("staged_by")
+        staged_by_name = entry.get("staged_by_name") or None
         checks.append(MergeCheck.entry_unchanged(kind, entity_id, entry_version(entry)))
         if expected and key in expected:
             checks.append(MergeCheck.entry_unchanged(kind, entity_id, expected[key]))
@@ -983,6 +985,7 @@ def plan_merge(
                         entity_id,
                         expected_revision=_revision(main),
                         staged_by=staged_by,
+                        staged_by_name=staged_by_name,
                     )
                 )
                 continue
@@ -1004,6 +1007,7 @@ def plan_merge(
                             _main_doc(review.storage, ("edge", edge_id))
                         ),
                         staged_by=staged_by,
+                        staged_by_name=staged_by_name,
                     )
                 )
             checks.append(
@@ -1019,6 +1023,7 @@ def plan_merge(
                     entity_id,
                     expected_revision=_revision(main),
                     staged_by=staged_by,
+                    staged_by_name=staged_by_name,
                 )
             )
             continue
@@ -1069,7 +1074,13 @@ def plan_merge(
             for end in (doc["source"], doc["target"]):
                 checks.append(MergeCheck.node_exists(end))
         write = SessionMergeWrite(
-            kind, "upsert", target_id, doc, staged_by=staged_by, **expectation
+            kind,
+            "upsert",
+            target_id,
+            doc,
+            staged_by=staged_by,
+            staged_by_name=staged_by_name,
+            **expectation,
         )
         (node_upserts if kind == "node" else edge_upserts).append(write)
         if kind == "node" and not write.expect_absent:

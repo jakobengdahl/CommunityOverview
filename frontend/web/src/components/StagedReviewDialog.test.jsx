@@ -153,7 +153,9 @@ describe('StagedReviewDialog', () => {
     const update = {
       ...CONFLICT,
       status: 'clean',
-      staged_by: 'Alice',
+      // The recorded display name is shown, not the actor id.
+      staged_by: 'actor-7',
+      staged_by_name: 'Alice',
       staged_at: '2026-12-22T12:00:00Z',
       fields: {
         description: { base: 'short', staged: long, main: 'short', conflict: false },

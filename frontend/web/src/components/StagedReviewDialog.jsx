@@ -25,6 +25,7 @@ import {
   refusalText,
   reviewDrift,
   reviewSummary,
+  stagedAuthor,
   unresolvedKeys,
 } from '../utils/stagedReview';
 import './StagedReviewDialog.css';
@@ -680,9 +681,9 @@ function StagedReviewDialog({
             )}
             {technical ? renderTechnical(item) : item.action === 'update' && renderChanges(item)}
 
-            {(item.staged_by || item.staged_at) && (
+            {(stagedAuthor(item) || item.staged_at) && (
               <p className="staged-review-meta">
-                {t('staged.staged_by', { by: item.staged_by || '?', at: item.staged_at || '' })}
+                {t('staged.staged_by', { by: stagedAuthor(item) || '?', at: item.staged_at || '' })}
               </p>
             )}
 

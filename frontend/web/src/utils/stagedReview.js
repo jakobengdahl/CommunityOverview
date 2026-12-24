@@ -328,6 +328,14 @@ function currentValue(item, field) {
 }
 
 /**
+ * Who staged an entry: the display name the server recorded from the signed-in
+ * identity, else the actor id, else null.
+ */
+export function stagedAuthor(item) {
+  return item?.staged_by_name || item?.staged_by || null;
+}
+
+/**
  * The name of node `id`: as the staged layer holds it, else as the graph
  * does, else a placeholder with its ID.
  * @param {string} id
