@@ -8,9 +8,14 @@ import './styles/fonts.css';
 import './styles/tokens.css';
 import './index.css';
 
+// The collection start page (App.jsx routes ?collect= to the kiosk) is always light.
+const forcedAppearance = new URLSearchParams(window.location.search).get('collect')
+  ? 'light'
+  : undefined;
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <AppearanceProvider>
+    <AppearanceProvider forced={forcedAppearance}>
       <I18nProvider>
         <App />
       </I18nProvider>

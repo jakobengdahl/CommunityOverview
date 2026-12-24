@@ -1,9 +1,12 @@
-import { useState, useEffect, useCallback, useId } from 'react';
-import { ClipboardFill } from 'react-bootstrap-icons';
+import { useState, useCallback, useId, useRef } from 'react';
+import { ClipboardFill, PlusLg, XLg } from 'react-bootstrap-icons';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import { useEscapeToClose } from '../hooks/useEscapeToClose';
-import './CreateSubscriptionDialog.css'; // Reuse the same styles
+import { getTypeLabel } from '../commands/appCommands';
+import CollectionGuide from './CollectionGuide';
+import './CreateSubscriptionDialog.css'; // Shared dialog, form and button styles
+import './CreateActiveKnowledgeCollectionDialog.css';
 
 const EXCLUDED_TYPES = [
   'SavedView',
@@ -41,20 +44,73 @@ const ASSISTANT_TOOLS = [
   { name: 'save_collection_response', label: 'Save a collection response' },
 ];
 
+const SHORTCUTS = ['tag', 'connect', 'ask'];
+
+// A type missing from the stored permissions may not be touched (the server
+// reads it that way), so the editor shows it with every operation off.
+const NO_PERMS = { create: false, update: false, delete: false };
+
 function filterExcludedPermissions(nodeTypePermissions = {}) {
   return Object.fromEntries(
-    Object.entries(nodeTypePermissions).filter(([type]) => !EXCLUDED_TYPES.includes(type))
+    Object.entries(nodeTypePermissions)
+      .filter(([type]) => !EXCLUDED_TYPES.includes(type))
+      .map(([type, ops]) => [type, ops || NO_PERMS])
+  );
+}
+
+/** Append a sentence to free text, after a blank line when the text has content. */
+function appendSentence(text, sentence) {
+  const kept = text.trimEnd();
+  return kept ? `${kept}\n\n${sentence}` : sentence;
+}
+
+function storedToolState(meta) {
+  // A stored tool_allowlist (non-empty array) means the assistant is
+  // restricted to those tools; anything else means unrestricted.
+  if (Array.isArray(meta.tool_allowlist) && meta.tool_allowlist.length > 0) {
+    const allowed = new Set(meta.tool_allowlist);
+    return {
+      restrict: true,
+      tools: Object.fromEntries(ASSISTANT_TOOLS.map((t) => [t.name, allowed.has(t.name)])),
+    };
+  }
+  return {
+    restrict: false,
+    tools: Object.fromEntries(ASSISTANT_TOOLS.map((t) => [t.name, true])),
+  };
+}
+
+function LinkRow({ label, help, url, placeholder, copyTitle, copied, onCopy, t }) {
+  return (
+    <div className="akc-link">
+      <p className="akc-link-label">
+        <strong>{label}</strong> {help}
+      </p>
+      <div className={`akc-link-row${url ? '' : ' is-empty'}`}>
+        <span className="akc-link-url">{url || placeholder}</span>
+        <button
+          type="button"
+          className={`akc-link-copy${copied ? ' is-copied' : ''}`}
+          onClick={onCopy}
+          disabled={!url}
+          title={copyTitle}
+        >
+          <ClipboardFill size={12} />
+          {copied ? t('active_data_collection.copied') : t('active_data_collection.copy')}
+        </button>
+      </div>
+    </div>
   );
 }
 
 /**
  * Dialog for creating/editing an ActiveKnowledgeCollection node.
  *
- * An ActiveKnowledgeCollection enables structured data gathering through
- * a special AI-assistant kiosk. It stores:
- *   - Basic info: name, short_name (slug), description
- *   - Collection config: introduction text, AI prompt
- *   - Node type permissions: per-type create/update/delete flags
+ * Settings on the left, a static guide on the right. The stored fields are
+ * unchanged: name, description, aliases and metadata (short_name,
+ * introduction_text, prompt, link_results, node_type_permissions,
+ * tool_allowlist). A new collection starts with the starting instructions and
+ * no node type chosen; an existing one opens with exactly what is stored.
  *
  * Two shareable URLs are generated:
  *   1. Kiosk URL (/collect/{shortName}) — focused AI chat, no graph UI
@@ -63,88 +119,62 @@ function filterExcludedPermissions(nodeTypePermissions = {}) {
 export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave, initialData }) {
   const titleId = useId();
   const schema = useGraphStore((state) => state.schema);
-  const { t } = useI18n();
+  const senderName = useGraphStore((state) => state.presentation?.branding?.name);
+  const { t, language } = useI18n();
+  const isNew = !initialData;
+  const node = initialData?.node || {};
+  const meta = node.metadata || {};
 
   // Basic info
-  const [name, setName] = useState('');
-  const [shortName, setShortName] = useState('');
-  const [description, setDescription] = useState('');
-  const [aliases, setAliases] = useState('');
+  const [name, setName] = useState(node.name || '');
+  const [shortName, setShortName] = useState(meta.short_name || '');
+  const [description, setDescription] = useState(node.description || '');
+  const [aliases, setAliases] = useState((node.aliases || []).join(', '));
 
   // Collection configuration
-  const [introductionText, setIntroductionText] = useState('');
-  const [prompt, setPrompt] = useState('');
+  const [introductionText, setIntroductionText] = useState(meta.introduction_text || '');
+  const [prompt, setPrompt] = useState(() =>
+    isNew ? t('active_data_collection.instructions_starter') : meta.prompt || ''
+  );
   // Link each submission's response node to every node created/updated in that run.
-  const [linkResults, setLinkResults] = useState(true);
+  const [linkResults, setLinkResults] = useState(meta.link_results !== false);
 
-  // Node type permissions: { TypeName: { create: bool, update: bool, delete: bool } }
-  const [nodeTypePermissions, setNodeTypePermissions] = useState({});
+  // Node type permissions: { TypeName: { create: bool, update: bool, delete: bool } }.
+  // A type is "gathered" when the assistant may create it.
+  const [nodeTypePermissions, setNodeTypePermissions] = useState(() =>
+    filterExcludedPermissions(meta.node_type_permissions || {})
+  );
 
   // Tool access: when restrictTools is false the assistant is unrestricted (no
   // allowlist saved). When true, only the checked tools are saved as the
   // per-collection tool_allowlist and enforced server-side.
-  const [restrictTools, setRestrictTools] = useState(false);
-  const [allowedTools, setAllowedTools] = useState(() =>
-    Object.fromEntries(ASSISTANT_TOOLS.map((t) => [t.name, true]))
-  );
+  const [restrictTools, setRestrictTools] = useState(() => storedToolState(meta).restrict);
+  const [allowedTools, setAllowedTools] = useState(() => storedToolState(meta).tools);
 
   // Copy feedback states
   const [copiedKiosk, setCopiedKiosk] = useState(false);
   const [copiedFull, setCopiedFull] = useState(false);
 
+  const promptRef = useRef(null);
+
   // All domain node types from schema (excluding system types listed above)
   const nodeTypes = schema?.node_types
-    ? Object.keys(schema.node_types).filter((t) => !EXCLUDED_TYPES.includes(t))
+    ? Object.keys(schema.node_types).filter((type) => !EXCLUDED_TYPES.includes(type))
     : [];
-
-  // Initialize form with initialData if provided (edit mode)
-  useEffect(() => {
-    if (initialData?.node) {
-      const node = initialData.node;
-      setName(node.name || '');
-      setDescription(node.description || '');
-      setAliases((node.aliases || []).join(', '));
-
-      const meta = node.metadata || {};
-      setShortName(meta.short_name || '');
-      setIntroductionText(meta.introduction_text || '');
-      setPrompt(meta.prompt || '');
-      setLinkResults(meta.link_results !== false);
-
-      if (meta.node_type_permissions) {
-        setNodeTypePermissions(filterExcludedPermissions(meta.node_type_permissions));
-      }
-
-      // A stored tool_allowlist (non-empty array) means the assistant is
-      // restricted to those tools; anything else means unrestricted.
-      if (Array.isArray(meta.tool_allowlist) && meta.tool_allowlist.length > 0) {
-        const allowed = new Set(meta.tool_allowlist);
-        setRestrictTools(true);
-        setAllowedTools(
-          Object.fromEntries(ASSISTANT_TOOLS.map((t) => [t.name, allowed.has(t.name)]))
-        );
-      } else {
-        setRestrictTools(false);
-      }
-    }
-  }, [initialData]);
-
-  // Initialise default permissions when schema loads and we have node types
-  useEffect(() => {
-    if (nodeTypes.length > 0 && Object.keys(nodeTypePermissions).length === 0 && !initialData) {
-      const defaults = {};
-      nodeTypes.forEach((type) => {
-        defaults[type] = { create: true, update: true, delete: false };
-      });
-      setNodeTypePermissions(defaults);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodeTypes.length, initialData]);
+  const permissionTypes = [
+    ...nodeTypes,
+    ...Object.keys(nodeTypePermissions).filter((type) => !nodeTypes.includes(type)),
+  ];
+  const chosenTypes = permissionTypes.filter((type) => nodeTypePermissions[type]?.create);
+  const addableTypes = nodeTypes.filter((type) => !nodeTypePermissions[type]?.create);
+  const changesExisting = Object.values(nodeTypePermissions).some(
+    (ops) => ops?.update || ops?.delete
+  );
 
   // Auto-generate a slug from the name (only when creating, not editing)
   const handleNameChange = (value) => {
     setName(value);
-    if (!initialData) {
+    if (isNew) {
       const slug = value
         .toLowerCase()
         .replace(/\s+/g, '-')
@@ -158,16 +188,27 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
   const handlePermissionChange = (type, field, value) => {
     setNodeTypePermissions((prev) => ({
       ...prev,
-      [type]: {
-        ...(prev[type] || { create: true, update: true, delete: false }),
-        [field]: value,
-      },
+      [type]: { ...(prev[type] || NO_PERMS), [field]: value },
     }));
   };
 
   const handleToolToggle = (toolName, value) => {
     setAllowedTools((prev) => ({ ...prev, [toolName]: value }));
   };
+
+  // A shortcut only writes a sentence to complete; the caret lands after it.
+  const insertShortcut = (key) => {
+    const next = appendSentence(prompt, t(`active_data_collection.shortcut_${key}_text`));
+    setPrompt(next);
+    setTimeout(() => {
+      const el = promptRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.length, next.length);
+    }, 0);
+  };
+
+  const introSuggestion = t('active_data_collection.intro_suggestion');
 
   const isShortNameValid = (value) => /^[a-z0-9]([a-z0-9-]{0,98}[a-z0-9])?$/.test(value);
 
@@ -177,19 +218,17 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
   const copyToClipboard = useCallback(async (text, setCopied) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
     } catch {
       // Fallback for older browsers
       const el = document.createElement('textarea');
       el.value = text;
       document.body.appendChild(el);
       el.select();
-      document.execCommand('copy');
+      document.execCommand?.('copy');
       document.body.removeChild(el);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
     }
+    setCopied?.(true);
+    if (setCopied) setTimeout(() => setCopied(false), 2000);
   }, []);
 
   const handleSubmit = (e) => {
@@ -210,6 +249,13 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
       return;
     }
 
+    // Only a new collection must gather something: an existing one is saved
+    // with whatever types it already stores, even none.
+    if (isNew && chosenTypes.length === 0) {
+      alert(t('active_data_collection.alert_no_types'));
+      return;
+    }
+
     // Guard the "empty ⇒ unrestricted" model against a misleading UI outcome:
     // an enabled restriction with nothing checked would save an empty allowlist,
     // which the backend treats as "all tools". That inverts the admin's intent,
@@ -219,6 +265,14 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
       alert(t('active_data_collection.alert_no_tools'));
       return;
     }
+
+    // A new collection lists every type, so the editor shows the full table
+    // later; an existing one keeps the types it stores plus any the user set.
+    const permissions = isNew
+      ? Object.fromEntries(
+          permissionTypes.map((type) => [type, nodeTypePermissions[type] || NO_PERMS])
+        )
+      : nodeTypePermissions;
 
     const nodeObject = {
       name: name.trim(),
@@ -235,7 +289,7 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
         introduction_text: introductionText.trim(),
         prompt: prompt.trim(),
         link_results: linkResults,
-        node_type_permissions: filterExcludedPermissions(nodeTypePermissions),
+        node_type_permissions: filterExcludedPermissions(permissions),
         // Empty array = unrestricted (all tools). The backend normalizes a
         // falsy/empty allowlist to "no restriction", so turning restriction off
         // reliably clears any previously stored allowlist on update. When
@@ -244,10 +298,11 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
       },
     };
 
-    if (initialData?.node?.id) {
-      nodeObject.id = initialData.node.id;
+    if (node.id) {
+      nodeObject.id = node.id;
     }
 
+    if (isNew) copyToClipboard(kioskUrl);
     onSave(nodeObject);
     onClose();
   };
@@ -259,473 +314,342 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
   return (
     <div className="dialog-overlay" onClick={onClose}>
       <div
-        className="dialog-content subscription-dialog"
-        style={{ maxWidth: '680px' }}
+        className="dialog-content akc-dialog"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <h2 id={titleId}>
-          {initialData
-            ? t('active_data_collection.title_edit')
-            : t('active_data_collection.title_create')}
-        </h2>
-        <p className="dialog-description">{t('active_data_collection.dialog_description')}</p>
+        <form className="akc-settings" onSubmit={handleSubmit}>
+          <h2 id={titleId}>
+            {isNew
+              ? t('active_data_collection.heading_create')
+              : t('active_data_collection.heading_edit')}
+          </h2>
+          <p className="dialog-description">{t('active_data_collection.lead')}</p>
 
-        <form onSubmit={handleSubmit}>
-          {/* ── Section 1: Basic Info ─────────────────────────────── */}
-          <div className="form-section">
-            <h3>{t('active_data_collection.section_basic')}</h3>
+          <div className="form-group">
+            <label htmlFor="akc-name">{t('active_data_collection.name_label')}</label>
+            <input
+              id="akc-name"
+              type="text"
+              value={name}
+              onChange={(e) => handleNameChange(e.target.value)}
+              placeholder={t('active_data_collection.name_placeholder')}
+              required
+            />
+          </div>
 
-            <div className="form-group">
-              <label htmlFor="akc-name">{t('active_data_collection.name_label')} *</label>
-              <input
-                id="akc-name"
-                type="text"
-                value={name}
-                onChange={(e) => handleNameChange(e.target.value)}
-                placeholder={t('active_data_collection.name_placeholder')}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="akc-short-name">
-                {t('active_data_collection.short_name_label')} *{' '}
-                <span
-                  style={{
-                    color: 'var(--co-text-faint)',
-                    fontWeight: 'normal',
-                    fontSize: '0.8rem',
-                  }}
-                >
-                  {t('active_data_collection.short_name_note')}
-                </span>
-              </label>
-              <input
-                id="akc-short-name"
-                type="text"
-                value={shortName}
-                onChange={(e) =>
-                  setShortName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))
-                }
-                placeholder={t('active_data_collection.short_name_placeholder')}
-                required
-                style={shortNameInvalid ? { borderColor: 'var(--co-danger)' } : {}}
-              />
-              {shortNameInvalid && (
-                <small style={{ color: 'var(--co-danger)' }}>
-                  {t('active_data_collection.short_name_invalid')}
-                </small>
+          <fieldset className="akc-gather">
+            <legend>{t('active_data_collection.gather_label')}</legend>
+            <p className="akc-hint">{t('active_data_collection.gather_help')}</p>
+            <div className="akc-chips">
+              {chosenTypes.map((type) => {
+                const label = getTypeLabel(schema, type, language);
+                const color = schema?.node_types?.[type]?.color;
+                return (
+                  <span key={type} className="akc-chip" data-node-type={type}>
+                    <span
+                      className="akc-type-dot"
+                      style={color ? { background: color } : undefined}
+                    />
+                    {label}
+                    <button
+                      type="button"
+                      className="akc-chip-remove"
+                      aria-label={t('active_data_collection.gather_remove', { type: label })}
+                      onClick={() => handlePermissionChange(type, 'create', false)}
+                    >
+                      <XLg size={10} />
+                    </button>
+                  </span>
+                );
+              })}
+              {chosenTypes.length === 0 && (
+                <span className="akc-hint">{t('active_data_collection.gather_none')}</span>
               )}
-              {!shortNameInvalid && <small>{t('active_data_collection.short_name_help')}</small>}
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="akc-description">
-                {t('active_data_collection.description_label')}
-              </label>
-              <textarea
-                id="akc-description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={t('active_data_collection.description_placeholder')}
-                rows={2}
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="akc-aliases">{t('active_data_collection.aliases_label')}</label>
-              <input
-                id="akc-aliases"
-                type="text"
-                value={aliases}
-                onChange={(e) => setAliases(e.target.value)}
-                placeholder={t('active_data_collection.aliases_placeholder')}
-              />
-            </div>
-          </div>
-
-          {/* ── Section 2: Collection Configuration ──────────────── */}
-          <div className="form-section">
-            <h3>{t('active_data_collection.section_config')}</h3>
-
-            <div className="form-group">
-              <label htmlFor="akc-intro">{t('active_data_collection.intro_label')}</label>
-              <textarea
-                id="akc-intro"
-                value={introductionText}
-                onChange={(e) => setIntroductionText(e.target.value)}
-                placeholder={t('active_data_collection.intro_placeholder')}
-                rows={4}
-              />
-              <small>{t('active_data_collection.intro_help')}</small>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="akc-prompt">{t('active_data_collection.prompt_label')}</label>
-              <textarea
-                id="akc-prompt"
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder={t('active_data_collection.prompt_placeholder')}
-                rows={8}
-                style={{ fontFamily: 'monospace', fontSize: '0.85rem' }}
-              />
-              <small>{t('active_data_collection.prompt_help')}</small>
-            </div>
-
-            <div className="form-group">
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '0.5rem',
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={linkResults}
-                  onChange={(e) => setLinkResults(e.target.checked)}
-                  style={{
-                    accentColor: 'var(--co-accent)',
-                    width: '1rem',
-                    height: '1rem',
-                    marginTop: '0.15rem',
-                    cursor: 'pointer',
-                  }}
-                />
-                <span>{t('active_data_collection.link_results_label')}</span>
-              </label>
-              <small>{t('active_data_collection.link_results_help')}</small>
-            </div>
-          </div>
-
-          {/* ── Section 3: Node Type Permissions ─────────────────── */}
-          <div className="form-section">
-            <h3>{t('active_data_collection.section_permissions')}</h3>
-            <p
-              style={{
-                margin: '0 0 0.75rem 0',
-                color: 'var(--co-text-faint)',
-                fontSize: '0.85rem',
-              }}
-            >
-              {t('active_data_collection.permissions_help')}
-            </p>
-
-            {nodeTypes.length === 0 ? (
-              <p style={{ color: 'var(--co-text-faint)' }}>
-                {t('active_data_collection.loading_node_types')}
-              </p>
-            ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table
-                  style={{
-                    width: '100%',
-                    borderCollapse: 'collapse',
-                    fontSize: '0.85rem',
-                    color: 'var(--co-text)',
-                  }}
-                >
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--co-border)' }}>
-                      <th
-                        style={{
-                          textAlign: 'left',
-                          padding: '0.4rem 0.5rem',
-                          color: 'var(--co-text-muted)',
-                        }}
-                      >
-                        {t('active_data_collection.col_node_type')}
-                      </th>
-                      <th
-                        style={{
-                          textAlign: 'center',
-                          padding: '0.4rem 0.5rem',
-                          color: 'var(--co-text-muted)',
-                        }}
-                      >
-                        {t('active_data_collection.col_can_create')}
-                      </th>
-                      <th
-                        style={{
-                          textAlign: 'center',
-                          padding: '0.4rem 0.5rem',
-                          color: 'var(--co-text-muted)',
-                        }}
-                      >
-                        {t('active_data_collection.col_can_update')}
-                      </th>
-                      <th
-                        style={{
-                          textAlign: 'center',
-                          padding: '0.4rem 0.5rem',
-                          color: 'var(--co-text-muted)',
-                        }}
-                      >
-                        {t('active_data_collection.col_can_delete')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {nodeTypes.map((type) => {
-                      const perms = nodeTypePermissions[type] || {
-                        create: true,
-                        update: true,
-                        delete: false,
-                      };
-                      return (
-                        <tr
-                          key={type}
-                          style={{ borderBottom: '1px solid var(--co-border-subtle)' }}
-                        >
-                          <td style={{ padding: '0.35rem 0.5rem' }}>{type}</td>
-                          {['create', 'update', 'delete'].map((op) => (
-                            <td key={op} style={{ textAlign: 'center', padding: '0.35rem 0.5rem' }}>
-                              <input
-                                type="checkbox"
-                                checked={!!perms[op]}
-                                onChange={(e) => handlePermissionChange(type, op, e.target.checked)}
-                                style={{
-                                  accentColor: 'var(--co-accent)',
-                                  width: '1rem',
-                                  height: '1rem',
-                                  cursor: 'pointer',
-                                }}
-                              />
-                            </td>
-                          ))}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* ── Section 4: Assistant Tools ───────────────────────── */}
-          <div className="form-section">
-            <h3>{t('active_data_collection.section_tools')}</h3>
-            <p
-              style={{
-                margin: '0 0 0.75rem 0',
-                color: 'var(--co-text-faint)',
-                fontSize: '0.85rem',
-              }}
-            >
-              {t('active_data_collection.tools_help')}
-            </p>
-
-            <label
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
-            >
-              <input
-                type="checkbox"
-                checked={restrictTools}
-                onChange={(e) => setRestrictTools(e.target.checked)}
-                style={{
-                  accentColor: 'var(--co-accent)',
-                  width: '1rem',
-                  height: '1rem',
-                  cursor: 'pointer',
-                }}
-              />
-              <span style={{ color: 'var(--co-text)', fontSize: '0.9rem' }}>
-                {t('active_data_collection.restrict_tools_label')}
-              </span>
-            </label>
-
-            {restrictTools && (
-              <div
-                style={{
-                  marginTop: '0.75rem',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-                  gap: '0.3rem 1rem',
-                }}
-              >
-                {ASSISTANT_TOOLS.map((tool) => (
-                  <label
-                    key={tool.name}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.5rem',
-                      fontSize: '0.85rem',
-                      color: 'var(--co-text)',
-                      cursor: 'pointer',
+              {addableTypes.length > 0 && (
+                <label className="akc-chip-add">
+                  <PlusLg size={12} aria-hidden="true" />
+                  <span>{t('active_data_collection.gather_add')}</span>
+                  <select
+                    aria-label={t('active_data_collection.gather_add_label')}
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) handlePermissionChange(e.target.value, 'create', true);
                     }}
                   >
-                    <input
-                      type="checkbox"
-                      checked={!!allowedTools[tool.name]}
-                      onChange={(e) => handleToolToggle(tool.name, e.target.checked)}
-                      style={{
-                        accentColor: 'var(--co-accent)',
-                        width: '1rem',
-                        height: '1rem',
-                        cursor: 'pointer',
-                      }}
-                    />
-                    <span>
-                      {t(`active_data_collection.tools.${tool.name}`, undefined, tool.label)}
-                    </span>
-                  </label>
-                ))}
-              </div>
+                    <option value="" disabled>
+                      {t('active_data_collection.gather_add_label')}
+                    </option>
+                    {addableTypes.map((type) => (
+                      <option key={type} value={type}>
+                        {getTypeLabel(schema, type, language)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            {nodeTypes.length === 0 && (
+              <p className="akc-hint">{t('active_data_collection.loading_node_types')}</p>
             )}
+          </fieldset>
+
+          <div className="form-group">
+            <label htmlFor="akc-prompt">{t('active_data_collection.instructions_label')}</label>
+            <textarea
+              id="akc-prompt"
+              ref={promptRef}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder={t('active_data_collection.prompt_placeholder')}
+              rows={9}
+            />
+            <div
+              className="akc-shortcuts"
+              role="group"
+              aria-label={t('active_data_collection.shortcuts_label')}
+            >
+              {SHORTCUTS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="akc-shortcut"
+                  onClick={() => insertShortcut(key)}
+                >
+                  <PlusLg size={11} aria-hidden="true" />
+                  {t(`active_data_collection.shortcut_${key}`)}
+                </button>
+              ))}
+            </div>
+            <small>{t('active_data_collection.instructions_help')}</small>
           </div>
 
-          {/* ── Section 5: Shareable URLs ─────────────────────────── */}
-          <div className="form-section" style={{ borderBottom: 'none' }}>
-            <h3>{t('active_data_collection.section_urls')}</h3>
+          <details className="akc-fold">
+            <summary>
+              <span>{t('active_data_collection.start_page_section')}</span>
+              <span className="akc-fold-hint">{shortName ? `/collect/${shortName}` : ''}</span>
+            </summary>
+            <div className="akc-fold-body">
+              <div className="form-group">
+                <label htmlFor="akc-intro">{t('active_data_collection.intro_text_label')}</label>
+                <textarea
+                  id="akc-intro"
+                  value={introductionText}
+                  onChange={(e) => setIntroductionText(e.target.value)}
+                  placeholder={introSuggestion}
+                  rows={4}
+                />
+                {!introductionText.includes(introSuggestion) && (
+                  <button
+                    type="button"
+                    className="akc-shortcut"
+                    onClick={() =>
+                      setIntroductionText(appendSentence(introductionText, introSuggestion))
+                    }
+                  >
+                    <PlusLg size={11} aria-hidden="true" />
+                    {t('active_data_collection.intro_use_suggestion')}
+                  </button>
+                )}
+                <small>{t('active_data_collection.intro_text_help')}</small>
+              </div>
 
-            {/* Kiosk URL */}
-            <div style={{ marginBottom: '1rem' }}>
-              <p
-                style={{
-                  margin: '0 0 0.4rem 0',
-                  color: 'var(--co-text-muted)',
-                  fontSize: '0.85rem',
-                }}
-              >
-                <strong style={{ color: 'var(--co-text)' }}>
-                  {t('active_data_collection.kiosk_url_label')}
-                </strong>{' '}
-                {t('active_data_collection.kiosk_url_help')}
-              </p>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  background: 'var(--co-surface-app)',
-                  border: `1px solid ${shortName ? 'var(--co-border)' : 'var(--co-border-subtle)'}`,
-                  borderRadius: '6px',
-                  padding: '0.5rem 0.75rem',
-                  opacity: shortName ? 1 : 0.5,
-                }}
-              >
-                <span
-                  style={{
-                    flex: 1,
-                    fontFamily: 'monospace',
-                    fontSize: '0.82rem',
-                    color: shortName ? 'var(--co-text-soft)' : 'var(--co-text-disabled)',
-                    wordBreak: 'break-all',
-                  }}
-                >
-                  {kioskUrl || `${window.location.origin}/collect/…`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => kioskUrl && copyToClipboard(kioskUrl, setCopiedKiosk)}
-                  disabled={!shortName}
-                  style={{
-                    background: copiedKiosk ? 'var(--co-success)' : 'var(--co-surface-control)',
-                    color: 'var(--co-text-strong)',
-                    border: 'none',
-                    borderRadius: '4px',
-                    padding: '0.3rem 0.6rem',
-                    cursor: shortName ? 'pointer' : 'not-allowed',
-                    fontSize: '0.8rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.3rem',
-                    transition: 'background 0.2s',
-                    whiteSpace: 'nowrap',
-                  }}
-                  title={t('active_data_collection.copy_kiosk_title')}
-                >
-                  <ClipboardFill size={12} />
-                  {copiedKiosk
-                    ? t('active_data_collection.copied')
-                    : t('active_data_collection.copy')}
-                </button>
+              <div className="form-group">
+                <label htmlFor="akc-short-name">
+                  {t('active_data_collection.short_name_label')}{' '}
+                  <span className="akc-label-note">
+                    {t('active_data_collection.short_name_note')}
+                  </span>
+                </label>
+                <input
+                  id="akc-short-name"
+                  type="text"
+                  value={shortName}
+                  onChange={(e) =>
+                    setShortName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))
+                  }
+                  placeholder={t('active_data_collection.short_name_placeholder')}
+                  required
+                  aria-invalid={shortNameInvalid}
+                  className={shortNameInvalid ? 'akc-invalid' : undefined}
+                />
+                {shortNameInvalid ? (
+                  <small className="akc-error">
+                    {t('active_data_collection.short_name_invalid')}
+                  </small>
+                ) : (
+                  <small>{t('active_data_collection.short_name_help')}</small>
+                )}
+              </div>
+
+              <LinkRow
+                t={t}
+                label={t('active_data_collection.kiosk_url_label')}
+                help={t('active_data_collection.kiosk_url_help')}
+                url={kioskUrl}
+                placeholder={`${window.location.origin}/collect/…`}
+                copyTitle={t('active_data_collection.copy_kiosk_title')}
+                copied={copiedKiosk}
+                onCopy={() => kioskUrl && copyToClipboard(kioskUrl, setCopiedKiosk)}
+              />
+              <LinkRow
+                t={t}
+                label={t('active_data_collection.full_url_label')}
+                help={t('active_data_collection.full_url_help')}
+                url={fullAppUrl}
+                placeholder={`${window.location.origin}/web/?akc=…`}
+                copyTitle={t('active_data_collection.copy_full_title')}
+                copied={copiedFull}
+                onCopy={() => fullAppUrl && copyToClipboard(fullAppUrl, setCopiedFull)}
+              />
+            </div>
+          </details>
+
+          <details className="akc-fold">
+            <summary>
+              <span>{t('active_data_collection.more_settings')}</span>
+              <span className="akc-fold-hint">
+                {changesExisting
+                  ? t('active_data_collection.change_existing_on')
+                  : t('active_data_collection.change_existing_off')}
+              </span>
+            </summary>
+            <div className="akc-fold-body">
+              <div className="form-group">
+                <label htmlFor="akc-description">
+                  {t('active_data_collection.description_label')}
+                </label>
+                <textarea
+                  id="akc-description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder={t('active_data_collection.description_placeholder')}
+                  rows={2}
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="akc-aliases">{t('active_data_collection.aliases_label')}</label>
+                <input
+                  id="akc-aliases"
+                  type="text"
+                  value={aliases}
+                  onChange={(e) => setAliases(e.target.value)}
+                  placeholder={t('active_data_collection.aliases_placeholder')}
+                />
+              </div>
+
+              <div className="form-section">
+                <h3>{t('active_data_collection.section_permissions')}</h3>
+                <p className="akc-hint">{t('active_data_collection.permissions_help')}</p>
+                {permissionTypes.length === 0 ? (
+                  <p className="akc-hint">{t('active_data_collection.loading_node_types')}</p>
+                ) : (
+                  <div className="akc-table-wrap">
+                    <table className="akc-permissions">
+                      <thead>
+                        <tr>
+                          <th>{t('active_data_collection.col_node_type')}</th>
+                          <th>{t('active_data_collection.col_can_add')}</th>
+                          <th>{t('active_data_collection.col_can_update')}</th>
+                          <th>{t('active_data_collection.col_can_delete')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {permissionTypes.map((type) => {
+                          const perms = nodeTypePermissions[type] || NO_PERMS;
+                          const label = getTypeLabel(schema, type, language);
+                          return (
+                            <tr key={type}>
+                              <td>{label}</td>
+                              {['create', 'update', 'delete'].map((op) => (
+                                <td key={op}>
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`${label}: ${t(
+                                      op === 'create'
+                                        ? 'active_data_collection.col_can_add'
+                                        : `active_data_collection.col_can_${op}`
+                                    )}`}
+                                    checked={!!perms[op]}
+                                    onChange={(e) =>
+                                      handlePermissionChange(type, op, e.target.checked)
+                                    }
+                                  />
+                                </td>
+                              ))}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="form-group">
+                <label className="akc-check">
+                  <input
+                    type="checkbox"
+                    checked={linkResults}
+                    onChange={(e) => setLinkResults(e.target.checked)}
+                  />
+                  <span>{t('active_data_collection.link_results_label')}</span>
+                </label>
+                <small>{t('active_data_collection.link_results_help')}</small>
+              </div>
+
+              <div className="form-section">
+                <h3>{t('active_data_collection.section_tools')}</h3>
+                <p className="akc-hint">{t('active_data_collection.tools_help')}</p>
+                <label className="akc-check">
+                  <input
+                    type="checkbox"
+                    checked={restrictTools}
+                    onChange={(e) => setRestrictTools(e.target.checked)}
+                  />
+                  <span>{t('active_data_collection.restrict_tools_label')}</span>
+                </label>
+                {restrictTools && (
+                  <div className="akc-tools">
+                    {ASSISTANT_TOOLS.map((tool) => (
+                      <label key={tool.name} className="akc-check">
+                        <input
+                          type="checkbox"
+                          checked={!!allowedTools[tool.name]}
+                          onChange={(e) => handleToolToggle(tool.name, e.target.checked)}
+                        />
+                        <span>
+                          {t(`active_data_collection.tools.${tool.name}`, undefined, tool.label)}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
+          </details>
 
-            {/* Full App URL */}
-            <div>
-              <p
-                style={{
-                  margin: '0 0 0.4rem 0',
-                  color: 'var(--co-text-muted)',
-                  fontSize: '0.85rem',
-                }}
-              >
-                <strong style={{ color: 'var(--co-text)' }}>
-                  {t('active_data_collection.full_url_label')}
-                </strong>{' '}
-                {t('active_data_collection.full_url_help')}
-              </p>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  background: 'var(--co-surface-app)',
-                  border: `1px solid ${shortName ? 'var(--co-border)' : 'var(--co-border-subtle)'}`,
-                  borderRadius: '6px',
-                  padding: '0.5rem 0.75rem',
-                  opacity: shortName ? 1 : 0.5,
-                }}
-              >
-                <span
-                  style={{
-                    flex: 1,
-                    fontFamily: 'monospace',
-                    fontSize: '0.82rem',
-                    color: shortName ? 'var(--co-text-soft)' : 'var(--co-text-disabled)',
-                    wordBreak: 'break-all',
-                  }}
-                >
-                  {fullAppUrl || `${window.location.origin}/web/?akc=…`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => fullAppUrl && copyToClipboard(fullAppUrl, setCopiedFull)}
-                  disabled={!shortName}
-                  style={{
-                    background: copiedFull ? 'var(--co-success)' : 'var(--co-surface-control)',
-                    color: 'var(--co-text-strong)',
-                    border: 'none',
-                    borderRadius: '4px',
-                    padding: '0.3rem 0.6rem',
-                    cursor: shortName ? 'pointer' : 'not-allowed',
-                    fontSize: '0.8rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.3rem',
-                    transition: 'background 0.2s',
-                    whiteSpace: 'nowrap',
-                  }}
-                  title={t('active_data_collection.copy_full_title')}
-                >
-                  <ClipboardFill size={12} />
-                  {copiedFull
-                    ? t('active_data_collection.copied')
-                    : t('active_data_collection.copy')}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="dialog-actions">
+          <div className="dialog-actions akc-actions">
+            <button type="submit" className="btn-primary">
+              {isNew
+                ? t('active_data_collection.create_and_copy')
+                : t('active_data_collection.save_changes')}
+            </button>
             <button type="button" className="btn-secondary" onClick={onClose}>
               {t('common.cancel')}
             </button>
-            <button type="submit" className="btn-primary">
-              {initialData
-                ? t('active_data_collection.save_changes')
-                : t('active_data_collection.create_collection')}
-            </button>
           </div>
         </form>
+
+        <CollectionGuide
+          schema={schema}
+          name={name}
+          introductionText={introductionText}
+          senderName={senderName}
+        />
       </div>
     </div>
   );
