@@ -23,10 +23,12 @@ standard streams.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import re
 import time
+import uuid
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping
@@ -62,6 +64,8 @@ ERR_ISOLATION_BELOW_MINIMUM = "isolation_below_minimum"
 # Contract maximums (§8).
 MAX_TOOL_CALLS = 200
 MAX_MESSAGE_BYTES = 1024 * 1024
+# Write arguments a dry run reports; a call past this is listed without them.
+MAX_PROPOSED_BYTES = 256 * 1024
 
 # These system actors are confined to the graph that authorized the trigger.
 _GRAPH_BOUND_ACTORS = frozenset(
@@ -267,6 +271,22 @@ class BrokerContext:
     isolation_level: str = "degraded"
     # backend.functions.runner.RunCancellation, when the run can be cancelled.
     cancellation: Any = None
+    # A list makes this a dry run (§11.2): write calls are added to it and
+    # answered without being made.
+    proposed_writes: List[Dict[str, Any]] | None = None
+    # Confine an actor that is not itself a trigger to the graph of its scope.
+    graph_bound: bool = False
+
+    @property
+    def dry_run(self) -> bool:
+        return self.proposed_writes is not None
+
+    @property
+    def confined(self) -> bool:
+        return (
+            self.graph_bound
+            or self.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS
+        )
 
 
 @dataclass
@@ -321,6 +341,7 @@ class FunctionBroker:
         self._context = context
         self._calls_made = 0
         self.tool_calls: List[ToolCallRecord] = []
+        self._proposed_bytes = 0
         # Requests beyond the budget are counted, not recorded, so a function
         # cannot grow host memory or the run record by repeating refused calls.
         self.calls_over_budget = 0
@@ -401,7 +422,7 @@ class FunctionBroker:
             access.restrict_function_graph(
                 ctx.authorization_inputs.get("graph_id") or ""
             )
-            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS
+            if ctx.confined
             else nullcontext()
         )
         with (
@@ -464,6 +485,10 @@ class FunctionBroker:
                     ERR_ISOLATION_BELOW_MINIMUM,
                     "The run's isolation is below the tool minimum.",
                 )
+            if ctx.dry_run:
+                raise BrokerError(
+                    ERR_TOOL_FAILED, "Host tools are not called in a dry run."
+                )
             scope = HostToolScope(
                 ctx.run_id,
                 ctx.function_id,
@@ -520,7 +545,7 @@ class FunctionBroker:
         if spec.method == "add_nodes":
             call_args.setdefault("edges", [])
             call_args["allow_federated_endpoints"] = False
-            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS:
+            if ctx.confined:
                 graph_id = ctx.authorization_inputs.get("graph_id") or ""
                 call_args["nodes"] = [
                     {
@@ -544,9 +569,7 @@ class FunctionBroker:
                     ERR_ACCESS_DENIED,
                     _sanitize(decision.reason or "Graph access denied."),
                 )
-            if ctx.authorization_inputs.get(
-                "actor_type"
-            ) in _GRAPH_BOUND_ACTORS and not decision.graph_access.matches(
+            if ctx.confined and not decision.graph_access.matches(
                 graph_id=ctx.authorization_inputs.get("graph_id") or ""
             ):
                 raise BrokerError(ERR_ACCESS_DENIED, "Graph access denied.")
@@ -554,7 +577,9 @@ class FunctionBroker:
                 # Run files need no grant, but the actor's access is still
                 # checked so revoking it stops reads mid-run (§7.2).
                 return self._call_run_file_tool(spec, call_args)
-            if name == "graph.attach_run_file":
+            if ctx.dry_run and spec.action == GRAPH_ACTION_MUTATE:
+                result = self._simulate(name, spec, arguments)
+            elif name == "graph.attach_run_file":
                 from backend.runtime.extensions import (
                     bind_execution_context,
                     runtime_context,
@@ -592,6 +617,44 @@ class FunctionBroker:
         # Round-trip so the function receives plain JSON (dates become strings);
         # handle_request then measures the whole response envelope.
         return json.loads(json.dumps(result, default=str))
+
+    def _simulate(self, name, spec: ToolSpec, arguments) -> Dict[str, Any]:
+        """Answer a write as the service would, without changing anything."""
+        proposal = {"tool": name, "arguments": copy.deepcopy(dict(arguments))}
+        size = wire_size(proposal)
+        kept = self._proposed_bytes + size <= MAX_PROPOSED_BYTES
+        if kept:
+            self._proposed_bytes += size
+        self._context.proposed_writes.append(
+            proposal if kept else {"tool": name, "arguments": None}
+        )
+        if spec.method == "add_nodes":
+            nodes, edges = (
+                [
+                    {**item, "id": item.get("id") or str(uuid.uuid4())}
+                    for item in proposal["arguments"].get(key) or []
+                ]
+                for key in ("nodes", "edges")
+            )
+            return {
+                "success": True,
+                "added_node_ids": [node["id"] for node in nodes],
+                "added_edge_ids": [edge["id"] for edge in edges],
+                "nodes": nodes,
+                "edges": edges,
+            }
+        current = self._service.get_node_details(arguments["node_id"])
+        if current.get("success") is False:
+            return current
+        if spec.method != "update_node":
+            return {"success": True}
+        node, updates = dict(current["node"]), proposal["arguments"]["updates"]
+        if not isinstance(updates, Mapping):
+            return {"success": False, "error": "updates must be an object"}
+        metadata = {**(node.get("metadata") or {}), **(updates.get("metadata") or {})}
+        node.update(updates)
+        node["metadata"] = {k: v for k, v in metadata.items() if v is not None}
+        return {"success": True, "node": node, "nodes": [node]}
 
     def _call_run_file_tool(
         self, spec: ToolSpec, call_args: Dict[str, Any]

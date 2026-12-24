@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -152,6 +152,9 @@ class Admission:
     package: dict = None
     probe: object = None
     cancellation: object = None
+    dry_run: bool = False
+    # Filled by a dry run: the write calls answered without being made.
+    proposed_writes: list = field(default_factory=list)
 
 
 def _valid_input(manifest, input):
@@ -397,6 +400,8 @@ class FunctionInvocationService:
         # Runs this process has claimed and not finished: run id to
         # (function id, RunCancellation).
         self._active = {}
+        # backend.functions.scheduler.FunctionScheduler, when one runs.
+        self.scheduler = None
 
     def _disabled(self, function_id):
         return self.controls is not None and self.controls.disabled(function_id)
@@ -632,7 +637,7 @@ class FunctionInvocationService:
         )
         return self.store.get(job.id)
 
-    def _refusal(self, function_id, binding, trigger, input):
+    def _refusal(self, function_id, binding, trigger, input, dry_run=False):
         """A rejection code, or None, with the manifest and package it loaded."""
         manifest = package = None
         try:
@@ -653,6 +658,7 @@ class FunctionInvocationService:
                     if "graph:write" in manifest["grants"]
                     and (
                         trigger != "webhook"
+                        or dry_run
                         or self.webhook_policy.get(function_id, binding["graph_id"])[1]
                     )
                     else []
@@ -672,6 +678,7 @@ class FunctionInvocationService:
                         return "access_denied", manifest, package
             if (
                 self.controls is not None
+                and not dry_run
                 and (function_id, trigger) in self.controls.open_circuits()
             ):
                 return "circuit_open", manifest, package
@@ -708,6 +715,25 @@ class FunctionInvocationService:
             return admitted
         return self.execute(admitted, input, entity=entity)
 
+    def dry_run(self, function_id, input, *, trigger, actor_binding, entity=None):
+        """Run the function without making its writes; the run record and the
+        write calls it would have made.
+
+        The calls are returned and not recorded, because reading a run record
+        does not require access to the graph they concern.
+        """
+        admitted = self.admit(
+            function_id,
+            input,
+            trigger=trigger,
+            actor_binding=actor_binding,
+            dry_run=True,
+        )
+        if not isinstance(admitted, Admission):
+            return admitted, []
+        job = self.execute(admitted, input, entity=entity)
+        return job, admitted.proposed_writes
+
     def admit(
         self,
         function_id,
@@ -720,11 +746,13 @@ class FunctionInvocationService:
         chain_depth=0,
         reservation=None,
         correlation_ids=None,
+        dry_run=False,
     ):
         """Claim the run record, or return the replayed or rejected record.
 
         An ``Admission`` must end in ``execute``. ``reservation`` is the
-        caller's own ``reserve`` hold, which does not make it busy.
+        caller's own ``reserve`` hold, which does not make it busy. A
+        ``dry_run`` runs the function but makes none of its writes.
         """
         if not isinstance(function_id, str) or not _ID.fullmatch(function_id):
             raise ValueError("Invalid function id")
@@ -750,7 +778,7 @@ class FunctionInvocationService:
         # invalid session target as graph-bound so admission records its refusal.
         write_target = (
             "graph"
-            if old_session_target or trigger in {"schedule", "graph_change"}
+            if old_session_target or dry_run or trigger in {"schedule", "graph_change"}
             else declared_target
         )
         if write_target == "graph" and session_id is not None:
@@ -790,6 +818,7 @@ class FunctionInvocationService:
                 "function_binding_digest": _binding_digest(write_target, session_id),
                 "trigger": trigger,
                 "chain_depth": chain_depth,
+                **({"dry_run": True} if dry_run else {}),
                 **(
                     {"correlation_ids": correlation_ids}
                     if correlation_ids is not None
@@ -828,10 +857,11 @@ class FunctionInvocationService:
                 }
                 return job  # Unrecorded: a retry replays the holder's record.
             code, manifest, package = self._refusal(
-                function_id, binding, trigger, input
+                function_id, binding, trigger, input, dry_run
             )
             if (
                 manifest is not None
+                and not dry_run
                 and manifest.get("write_target", "graph") != write_target
                 and not (trigger in {"schedule", "graph_change"} and code is not None)
             ):
@@ -882,6 +912,7 @@ class FunctionInvocationService:
             package,
             probe,
             cancellation,
+            dry_run,
         )
 
     def reject(self, admission, code):
@@ -946,6 +977,7 @@ class FunctionInvocationService:
                     and grant in self.enabled[function_id]
                     and (
                         trigger != "webhook"
+                        or admission.dry_run
                         or (
                             self.webhook_policy.get(function_id, binding["graph_id"])[0]
                             and (
@@ -967,6 +999,10 @@ class FunctionInvocationService:
                 chain_depth=job.payload["chain_depth"],
                 isolation_level=probe.level,
                 cancellation=admission.cancellation,
+                proposed_writes=(
+                    admission.proposed_writes if admission.dry_run else None
+                ),
+                graph_bound=admission.dry_run and trigger != "manual",
             )
             envelope = {
                 "schema_version": "1.0",
@@ -1038,7 +1074,8 @@ class FunctionInvocationService:
         if result["status"] == "cancelled":
             self.store.cancel(job.id, result=result)
             return self.store.get(job.id)
-        self._record_outcome(function_id, trigger, result["status"] == "succeeded")
+        if not admission.dry_run:
+            self._record_outcome(function_id, trigger, result["status"] == "succeeded")
         if result["status"] == "succeeded":
             return self.store.complete(job.id, result=result)
         # fail has no result argument; keep the structured failure after the

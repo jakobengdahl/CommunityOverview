@@ -777,7 +777,7 @@ def test_shared_trigger_forwards_context_and_refuses_excess_depth(host, monkeypa
     monkeypatch.setattr(
         service,
         "_refusal",
-        lambda function_id, binding, trigger, input: refusal(
+        lambda function_id, binding, trigger, input, dry_run: refusal(
             function_id, binding, "manual", input
         ),
     )
