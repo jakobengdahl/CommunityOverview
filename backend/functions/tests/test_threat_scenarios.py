@@ -170,9 +170,12 @@ def test_redaction_changes_only_the_secret_in_an_output(nesting):
     [
         ('Authorization: Digest a="b", c="d"\nx', "Authorization: #\nx"),
         ("{'Authorization': '0123abcd'}", "{'Authorization': #"),
-        ("Authorization: Bearer abcdefgh", "Authorization: #"),
-        ("Authorization: x1 -----BEGIN PRIVATE KEY-----\nMII", "Authorization: ##"),
+        ("Authorization: Bearer abcdefgh\nmore", "Authorization: #\nmore"),
+        ("Authorization: 1 -----BEGIN CERTIFICATE----- a", "Authorization: #"),
+        ("Authorization: x1 -----BEGIN RSA PRIVATE KEY-----\nMII", "Authorization: ##"),
         ("ssh://" + "a" * 16 + "@example.org", "ssh://#@example.org"),
+        ("ssh://" + "a" * 600 + "@example.org", "ssh://#@example.org"),
+        ("ssh://" + "a" * 300 + ":b@example.org", "ssh://#@example.org"),
         ("redis://:hunter22@example.org", "redis://#@example.org"),
         ("https://a@b.se:hunter22@example.org", "https://#@example.org"),
         ("https://" + "a" * 20 + ":@example.org", "https://#@example.org"),
@@ -263,7 +266,7 @@ def test_credentials_are_found_by_name_and_as_passwords():
             "OTHER_CONNECTION": "password=plain-only,x",
             "BARE_CONNECTION": r"password=bare\ value,x user=app",
             "LOGIN_URL": "postgresql://app@srv:p@ssword3@db/app",
-            "MAIL": '{"url":"smtp://u:password4@h","from":"a@b.se"}',
+            "MAIL": '{"url":"smtp://u:pass%40word4@h","a":"a@b.se","c":"c@d.se"}',
             "SERVICE_TOKEN_CURRENT": "token-value\n",
             "DB_PASS": "pass-only-value",
             "API_KEYS": "abcdefgh",
@@ -274,7 +277,13 @@ def test_credentials_are_found_by_name_and_as_passwords():
         }
     )
     assert {"p%40ss#word1", "p@ss#word1", "p@ssword2", "field' pass"} <= set(found)
-    assert {r"field\' pass", "bare value,x", "p@ssword3", "password4"} <= set(found)
+    assert {
+        r"field\' pass",
+        "bare value,x",
+        "p@ssword3",
+        "pass@word4",
+        "pass%40word4",
+    } <= set(found)
     assert {"plain-only,x", "plain-only", "token-value"} <= set(found)
     assert {"pass-only-value", "abcdefgh"} <= set(found)
     assert not {"abc", "16000", "/home/application", "international"} & set(found)
