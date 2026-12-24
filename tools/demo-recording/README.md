@@ -16,7 +16,7 @@ For a scenario `<id>`, under `tools/demo-recording/out/<id>/` (git-ignored):
 
 | File                         | What                                                                                     |
 | ---------------------------- | ---------------------------------------------------------------------------------------- |
-| `<id>.webm`                  | The recording (VP9), 1600x900, the story stage size                                      |
+| `<id>.webm`                  | The recording (VP9), 1600x900, the story stage size; 1920x1080 with `--scale 1.2`        |
 | `<id>.mp4`                   | H.264 video, with narration when supplied, only when an ffmpeg with libx264 is available |
 | `<id>.poster.png`            | Poster frame, captured at the end of the scenario's `poster` step (else the last step)   |
 | `<id>.en.vtt`, `<id>.sv.vtt` | WebVTT captions, generated from the scenario's captions                                  |
@@ -34,9 +34,34 @@ node tools/demo-recording/record.mjs --captions-only    # captions only; no brow
 node tools/demo-recording/record.mjs --out /tmp/demos   # elsewhere than out/
 ```
 
-Each scenario gets a fresh backend on a temporary copy of
-`seed/demo-graph.json` (or `config/demo/graph.json` for `demoProfile` scenarios), so no recording sees real data or what an earlier
-take created. The backend inherits only process basics (`PATH`, `HOME`,
+Options for a run:
+
+| Option                 | Does                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `--scale N`            | Renders at N device pixels per CSS pixel, 1-4 (default 1); `1.2` records a true 1920x1080 |
+| `--crf N`              | The MP4's libx264 quality, 0-51 (default 20); lower is sharper and larger                 |
+| `--tolerance-ms MS`    | How far a step may overrun its slot before the take is refused (default 250)              |
+| `--seed GRAPH.json`    | Records every scenario of the run on a copy of this graph instead of its own              |
+| `--schema SCHEMA.json` | Runs the backend on a copy of this schema instead of the scenario's or the profile's      |
+
+`--scale` keeps the 1600x900 layout, so scenario points and slots are
+unchanged; only the frame gets more pixels. It must give even whole-pixel
+sizes (1.2 or 1.5, not 1.25). The poster frame is scaled the same way.
+Raising `--tolerance-ms` lets a slower machine finish a take, at the cost of
+captions that may lag the video by up to that much; prefer raising the slow
+step's `durationMs`. Every option is checked before servers start, so a bad
+value costs no take.
+
+Each scenario gets a fresh backend on a temporary copy of its graph, so no
+recording sees what an earlier take created. The graph is, in order of
+precedence: the run's `--seed`, the scenario's `seed`, `config/demo/graph.json`
+for `demoProfile` scenarios, else `seed/demo-graph.json`. The schema likewise
+comes from `--schema`, the scenario's `schema`, or the profile (`demo` for
+`demoProfile` scenarios, else `default`); a given schema is copied into the
+take's temporary directory, so schema edits made during a take never reach
+the source file. A graph or schema kept outside the repo (one that may not be
+published) is passed with `--seed` / `--schema` rather than named in a
+scenario file; a missing file stops the run before anything is recorded. The backend inherits only process basics (`PATH`, `HOME`,
 locale, virtualenv) from the shell, does not load a `.env`, and has its
 storage, state databases, agents, integrations, functions, auth and LLM
 settings set explicitly, so neither the shell nor a repo-root `.env` can point
@@ -78,7 +103,9 @@ Each step in a narrated plan has a strictly increasing `sentenceIndex`,
 starting at 0. Its action begins at that sentence's start, and its slot ends at
 the next step's sentence start (or the audio end). Existing `durationMs` values
 remain the silent plan's target times; narration replaces them for that take.
-The recorder rejects a slot too short for the action. Captions follow the
+The recorder rejects a slot too short for the action. When one sentence
+shows several actions, make them one `sequence` step (below), which takes one
+`sentenceIndex` and one slot. Captions follow the
 aligned slots, and ffmpeg freezes the last frame or trims the video to the
 narration duration. The recording is silent; the supplied narration is its
 MP4 audio track. Narration generation is external to this tool.
@@ -109,10 +136,12 @@ ffmpeg -i tools/demo-recording/out/<id>/<id>.webm -c:v libx264 -crf 20 -pix_fmt 
 
 - Every step has a fixed slot, `durationMs`. A step starts on its planned time;
   when its action finishes early the recorder waits out the slot, and when it
-  runs more than 250 ms over, the recording is refused with the step named,
-  since the captions would no longer match. Raise that step's `durationMs`.
+  runs more than 250 ms over (`--tolerance-ms`), the recording is refused with
+  the step named, since the captions would no longer match. Raise that step's
+  `durationMs`.
 - The timeline starts on the first video frame (a title card), so video time
-  and caption time share a zero.
+  and caption time share a zero. That frame is observed with a small
+  screencast of the recorder's own, within a frame of the video's start.
 - Cursor moves (`moveMs`, default 700) and typing (`typeDelayMs` per key,
   default 70) are scheduled against the clock rather than counted in events,
   so a slow machine gives a choppier cursor but not a longer move.
@@ -148,21 +177,26 @@ One JSON file per demo in `scenarios/`, named `<id>.json`.
 Top level: `id` (kebab-case, matching the file name), `title` in `en` and
 `sv`, optional `viewport` (only 1600x900 is accepted), optional `poster` (a
 step id), optional `moveMs` / `typeDelayMs`, optional `chatReplies` (below), optional `demoProfile` (use the fictional `config/demo` graph and schema),
-and `steps`. The first step must be `open`.
+optional `seed` and `schema` (repo-relative `.json` paths for the take's graph
+and schema; not together with `demoProfile`), and `steps`. The first step must
+be `open`.
 
 Every step has an `id`, an `action` and a `durationMs`, and may have a
 `caption` and a `waitFor` target that must be visible before the step's slot
 ends.
 
-| Action  | Fields           | Does                                                        |
-| ------- | ---------------- | ----------------------------------------------------------- |
-| `open`  | `path`           | Loads an app path and waits for the network to go idle      |
-| `click` | `target`         | Moves the cursor to the target's centre and clicks          |
-| `type`  | `target`, `text` | Clicks the target, then types `text` key by key             |
-| `press` | `key`            | Presses a key, such as `Enter`                              |
-| `drag`  | `from`, `to`     | Presses at `from`, moves to `to`, releases                  |
-| `move`  | `target`         | Moves the cursor, e.g. off the canvas before a poster frame |
-| `pause` |                  | Nothing; holds the frame for the slot                       |
+| Action     | Fields           | Does                                                                    |
+| ---------- | ---------------- | ----------------------------------------------------------------------- |
+| `open`     | `path`           | Loads an app path, waits for the network to go idle, runs any `prepare` |
+| `click`    | `target`         | Moves the cursor to the target's centre and clicks                      |
+| `dblclick` | `target`         | Moves the cursor to the target's centre and double-clicks               |
+| `type`     | `target`, `text` | Clicks the target, then types `text` key by key                         |
+| `press`    | `key`            | Presses a key, such as `Enter`                                          |
+| `drag`     | `from`, `to`     | Presses at `from`, moves to `to`, releases                              |
+| `move`     | `target`         | Moves the cursor, e.g. off the canvas before a poster frame             |
+| `wait`     | `ms`             | Waits `ms` milliseconds, e.g. between the actions of a `sequence`       |
+| `sequence` | `steps`          | Runs several actions one after another within this step's one slot      |
+| `pause`    |                  | Nothing; holds the frame for the slot                                   |
 
 A target is exactly one of:
 
@@ -170,6 +204,54 @@ A target is exactly one of:
 - `{ "node": "<name>" }`: the canvas node whose text contains the name, with
   an optional `"handle": "source"` or `"target"` for its connection handles;
 - `{ "point": { "x": 800, "y": 450 } }`: a viewport point (not valid for `waitFor`).
+
+### Sequences
+
+A `sequence` step's `steps` are actions without slots of their own: each has
+an `action`, that action's fields and an optional `waitFor`, but no `id`,
+`durationMs`, `caption` or `sentenceIndex`, which belong to the sequence.
+They may be `click`, `dblclick`, `move`, `type`, `press`, `drag` and `wait`.
+The slot must cover their planned cursor, typing and wait time together.
+
+```json
+{
+  "id": "describe",
+  "action": "sequence",
+  "steps": [
+    { "action": "click", "target": { "selector": ".node-optional-fields > summary" } },
+    { "action": "type", "target": { "selector": "#create-description" }, "text": "…" }
+  ],
+  "durationMs": 5200
+}
+```
+
+### Preparing the view behind the title card
+
+An `open` step may carry `prepare`: actions run right after the page loads,
+directly and without cursor animation, while the scenario's title card stays
+over the app (and the cursor overlay is hidden). The video goes from the
+title card straight to the prepared view, for example with panels folded
+away or a card already open, without showing the clicks that led there.
+Entries are written like sequence entries and may be `click`, `dblclick`,
+`press` and `wait`. A `click` or `dblclick` on an element may add `"optional": true` to be
+skipped when its target has not appeared within 1.5 s, for something that only
+sometimes shows. Preparation runs inside the `open` step's slot, which must
+cover its waits, including 1.5 s for each optional entry.
+
+```json
+{
+  "id": "open",
+  "action": "open",
+  "path": "/",
+  "prepare": [
+    { "action": "click", "target": { "selector": ".floating-toolbar-fold" } },
+    { "action": "click", "target": { "selector": ".chat-collapse-button" } },
+    { "action": "wait", "ms": 300 }
+  ],
+  "durationMs": 6000,
+  "caption": { "en": "…", "sv": "…" }
+}
+```
 
 ### Captions
 
@@ -219,7 +301,7 @@ demo graph:
    node tools/demo-recording/record.mjs --serve
    ```
 
-   It prints the web app URL and the MCP endpoint
+   `--seed` and `--schema` work here too. It prints the web app URL and the MCP endpoint
    (`http://127.0.0.1:8790/mcp`, with auth off), and discards the demo graph
    on Ctrl-C. The in-app assistant has only a placeholder key here, so leave
    it out of these takes.

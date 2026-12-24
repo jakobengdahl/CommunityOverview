@@ -7,11 +7,12 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildCues, buildWebVtt, formatTimestamp } from './captions.mjs';
 import { scenarioOutputs, writeTake } from './outputs.mjs';
-import { LANGUAGES, loadScenario, validateScenario } from './scenario.mjs';
-import { APP_URL, demoBackendEnv } from './servers.mjs';
+import { captureSize, LANGUAGES, loadScenario, validateScenario } from './scenario.mjs';
+import { APP_URL, demoBackendEnv, takeData } from './servers.mjs';
 import { guardRequests } from './runner.mjs';
 
 const TOOL_DIR = fileURLToPath(new URL('..', import.meta.url));
+const REPO_ROOT = resolve(TOOL_DIR, '..', '..');
 const SCENARIO_DIR = join(TOOL_DIR, 'scenarios');
 const scenarioFiles = readdirSync(SCENARIO_DIR).filter((file) => file.endsWith('.json'));
 
@@ -74,6 +75,81 @@ test('the validator rejects each way a scenario can break the recorder', () => {
     breakIt(scenario);
     assert.notDeepEqual(validateScenario(scenario), [], name);
   }
+});
+
+function compoundScenario() {
+  const scenario = validScenario();
+  scenario.steps[0].prepare = [
+    { action: 'click', target: { selector: '.notice button' }, optional: true },
+    { action: 'dblclick', target: { node: 'A' }, waitFor: { selector: '.node-card' } },
+    { action: 'press', key: 'Escape' },
+    { action: 'wait', ms: 500 },
+  ];
+  scenario.steps.splice(2, 0, {
+    id: 'sentence',
+    action: 'sequence',
+    steps: [
+      { action: 'dblclick', target: { node: 'A' } },
+      { action: 'wait', ms: 400 },
+      { action: 'type', target: { selector: '#name' }, text: 'ab' },
+    ],
+    durationMs: 2500,
+  });
+  return scenario;
+}
+
+test('sequences and preparation validate as their parts, and their slots cover all of it', () => {
+  assert.deepEqual(validateScenario(compoundScenario()), []);
+  const breakages = {
+    // dblclick 700 + wait 400 + type 700 + 2 * 70, plus 300 headroom.
+    'sequence slot shorter than its entries': (s) => (s.steps[2].durationMs = 2200),
+    // optional 1500 + wait 500 + headroom over a 2000 ms open slot.
+    'open slot shorter than its preparation waits': (s) => (s.steps[0].durationMs = 2000),
+    'sequence nested in a sequence': (s) =>
+      s.steps[2].steps.push({ action: 'sequence', steps: [{ action: 'wait', ms: 1 }] }),
+    'open inside a sequence': (s) => s.steps[2].steps.push({ action: 'open', path: '/' }),
+    'caption on a sequence entry': (s) => (s.steps[2].steps[0].caption = caption('x')),
+    'empty sequence': (s) => (s.steps[2].steps = []),
+    'wait of no time': (s) => (s.steps[2].steps[1].ms = 0),
+    'drag in preparation': (s) =>
+      s.steps[0].prepare.push({ action: 'drag', from: { node: 'A' }, to: { node: 'B' } }),
+    'preparation on a click': (s) => (s.steps[1].prepare = [{ action: 'wait', ms: 1 }]),
+    'optional outside preparation': (s) => (s.steps[2].steps[0].optional = true),
+    'optional on a point': (s) => (s.steps[0].prepare[0].target = { point: { x: 1, y: 1 } }),
+    'seed outside the repo': (s) => (s.seed = '../private/graph.json'),
+    'absolute schema path': (s) => (s.schema = '/etc/schema.json'),
+    'seed beside demoProfile': (s) => Object.assign(s, { demoProfile: true, seed: 'a.json' }),
+  };
+  for (const [name, breakIt] of Object.entries(breakages)) {
+    const scenario = compoundScenario();
+    breakIt(scenario);
+    assert.notDeepEqual(validateScenario(scenario), [], name);
+  }
+});
+
+test('a capture scale renders the stage at whole even pixel sizes only', () => {
+  assert.deepEqual(captureSize(1), { width: 1600, height: 900 });
+  assert.deepEqual(captureSize(1.2), { width: 1920, height: 1080 });
+  for (const scale of [0.5, 1.25, 5, Number.NaN])
+    assert.throws(() => captureSize(scale), String(scale));
+});
+
+test("a take runs on the run's files, else the scenario's, else the profile default", () => {
+  const seed = join(TOOL_DIR, 'seed', 'demo-graph.json');
+  const schema = join(REPO_ROOT, 'config', 'demo', 'schema_config.json');
+  assert.deepEqual(takeData(REPO_ROOT, {}), { seedFile: seed, schemaFile: '', profile: 'default' });
+  assert.deepEqual(takeData(REPO_ROOT, { demoProfile: true }), {
+    seedFile: join(REPO_ROOT, 'config', 'demo', 'graph.json'),
+    schemaFile: '',
+    profile: 'demo',
+  });
+  const own = { seed: 'config/demo/graph.json', schema: 'config/demo/schema_config.json' };
+  assert.equal(takeData(REPO_ROOT, own).schemaFile, schema);
+  assert.equal(takeData(REPO_ROOT, own, { seed }).seedFile, seed);
+  assert.throws(() => takeData(REPO_ROOT, { schema: 'config/missing.json' }));
+  // Passed in by the recorder, while the shell's own setting is still ignored.
+  const env = demoBackendEnv('/work', { SCHEMA_FILE: '/private/schema' }, 'default', schema);
+  assert.equal(env.SCHEMA_FILE, schema);
 });
 
 test('a caption runs from its step until the next captioned step or the end', () => {
