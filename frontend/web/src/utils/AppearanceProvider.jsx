@@ -3,9 +3,11 @@ import { useAppearance } from './appearance';
 
 const AppearanceContext = createContext(['dark', () => {}]);
 
-export function AppearanceProvider({ children }) {
+export function AppearanceProvider({ children, forced }) {
   return (
-    <AppearanceContext.Provider value={useAppearance()}>{children}</AppearanceContext.Provider>
+    <AppearanceContext.Provider value={useAppearance(forced)}>
+      {children}
+    </AppearanceContext.Provider>
   );
 }
 

@@ -6,6 +6,7 @@ import * as api from '../src/services/api';
 
 vi.mock('../src/services/api', () => ({
   getCollectConfig: vi.fn(),
+  getPresentation: vi.fn(),
   sendChatMessage: vi.fn(),
 }));
 
@@ -164,5 +165,21 @@ describe('CollectKioskView conversation replay', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Start/i }));
     await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(4));
     expect(api.sendChatMessage.mock.calls[3][2].conversationId).not.toBe(key);
+  });
+
+  it('the start page shows the sender and has no command box until Start', async () => {
+    api.getCollectConfig.mockResolvedValue({ name: 'Storm experiences', introduction_text: 'Hi' });
+    api.getPresentation.mockResolvedValue({ branding: { name: 'Harbour City' } });
+    api.sendChatMessage.mockResolvedValue({ content: 'Welcome', toolResult: null });
+
+    render(<CollectKioskView shortName="storm" />);
+
+    expect(await screen.findByText('Harbour City')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Storm experiences' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Start/i }));
+    expect(await screen.findByRole('textbox')).toBeInTheDocument();
   });
 });

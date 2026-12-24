@@ -12,18 +12,24 @@ function readAppearance() {
   }
 }
 
-export function useAppearance() {
+/**
+ * The stored appearance and a setter. `forced` (a page that has its own
+ * look, such as the light collection start page) is applied instead of the
+ * stored choice without replacing it.
+ */
+export function useAppearance(forced) {
   const [appearance, setAppearance] = useState(readAppearance);
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: light)');
+    const shown = choices.includes(forced) ? forced : appearance;
     const apply = () => {
       document.documentElement.dataset.appearance =
-        appearance === 'device' ? (media?.matches ? 'light' : 'dark') : appearance;
+        shown === 'device' ? (media?.matches ? 'light' : 'dark') : shown;
     };
     apply();
     media?.addEventListener?.('change', apply);
     return () => media?.removeEventListener?.('change', apply);
-  }, [appearance]);
+  }, [appearance, forced]);
   const chooseAppearance = (value) => {
     if (!choices.includes(value)) return;
     try {

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { FunnelFill, SendFill, ArrowRightCircleFill } from 'react-bootstrap-icons';
+import { FunnelFill, SendFill } from 'react-bootstrap-icons';
 import * as api from '../services/api';
 import CollectionForm from './CollectionForm';
 import MarkdownMessage from './MarkdownMessage';
@@ -75,6 +75,8 @@ function CollectKioskView({ shortName }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [introShown, setIntroShown] = useState(false);
+  // The installation's name, shown as the sender on the start page; optional.
+  const [senderName, setSenderName] = useState('');
 
   // Chat state (local, not in Zustand — this is a standalone view)
   const [messages, setMessages] = useState([]);
@@ -106,6 +108,22 @@ function CollectKioskView({ shortName }) {
     }
     fetchConfig();
   }, [shortName]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve()
+      .then(() => api.getPresentation())
+      .then((presentation) => {
+        const name = presentation?.branding?.name;
+        if (active && typeof name === 'string') setSenderName(name);
+      })
+      .catch(() => {
+        // The start page works without the sender's name.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Auto-trigger AI opening message when the intro overlay is dismissed.
   // kickstartFiredRef prevents the effect from running twice under React StrictMode.
@@ -274,7 +292,7 @@ function CollectKioskView({ shortName }) {
       <div className="kiosk-root">
         <div className="kiosk-loading">
           <div className="kiosk-spinner" />
-          <p>Loading collection…</p>
+          <p>{t('collect_kiosk.loading')}</p>
         </div>
       </div>
     );
@@ -301,38 +319,52 @@ function CollectKioskView({ shortName }) {
     );
   }
 
-  // ── Intro overlay ──────────────────────────────────────────────
+  // ── Start page ─────────────────────────────────────────────────
+  // Light, with the sender's name; the conversation starts on Start, so the
+  // page itself has no command box.
   if (!introShown) {
     return (
       <div className="kiosk-root">
-        <div className="kiosk-intro-overlay">
-          <div className="kiosk-intro-card">
-            <div className="kiosk-intro-icon">
-              <FunnelFill size={28} style={{ color: 'var(--co-warning)' }} />
+        <main className="kiosk-start">
+          {senderName && (
+            <p className="kiosk-start-sender">
+              <span className="kiosk-start-sender-dot" aria-hidden="true" />
+              {senderName}
+            </p>
+          )}
+          <div className="kiosk-start-content">
+            <h1 className="kiosk-start-title">{config.name || 'Knowledge Collection'}</h1>
+            <div className="kiosk-start-text">
+              {config.introduction_text ? (
+                config.introduction_text.split('\n').map((line, i) => <p key={i}>{line}</p>)
+              ) : (
+                <p>{t('collect_kiosk.default_intro')}</p>
+              )}
             </div>
-            <h1 className="kiosk-intro-title">{config.name || 'Knowledge Collection'}</h1>
-
-            {config.introduction_text ? (
-              <div className="kiosk-intro-text">
-                {config.introduction_text.split('\n').map((line, i) => (
-                  <p key={i} style={{ margin: '0 0 0.6rem 0' }}>
-                    {line}
-                  </p>
-                ))}
-              </div>
-            ) : (
-              <p className="kiosk-intro-text" style={{ color: 'var(--co-text-faint)' }}>
-                You are about to start a guided data collection session. An AI assistant will help
-                you enter the relevant information.
-              </p>
-            )}
-
             <button className="kiosk-start-button" onClick={() => setIntroShown(true)}>
-              Start
-              <ArrowRightCircleFill size={18} style={{ marginLeft: '0.5rem' }} />
+              {t('collect_kiosk.start')}
             </button>
           </div>
-        </div>
+          <svg
+            className="kiosk-start-lines"
+            viewBox="0 0 1200 320"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path
+              className="kiosk-line-a"
+              d="M0 190 C 260 170, 360 20, 520 30 S 820 170, 1200 110"
+            />
+            <path
+              className="kiosk-line-b"
+              d="M0 110 C 220 90, 340 230, 560 240 S 900 60, 1200 90"
+            />
+            <path
+              className="kiosk-line-c"
+              d="M0 300 C 240 300, 420 120, 640 120 S 1000 220, 1200 270"
+            />
+          </svg>
+        </main>
       </div>
     );
   }

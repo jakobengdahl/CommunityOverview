@@ -38,3 +38,11 @@ it('follows device changes only when selected and removes its listener', () => {
   hook.unmount();
   expect(media.removeEventListener).toHaveBeenCalledWith('change', listener);
 });
+
+it('a forced appearance is shown without replacing the stored choice', () => {
+  localStorage.setItem('communityoverview.appearance', 'dark');
+  const hook = renderHook(() => useAppearance('light'));
+  expect(document.documentElement.dataset.appearance).toBe('light');
+  expect(hook.result.current[0]).toBe('dark');
+  expect(localStorage.getItem('communityoverview.appearance')).toBe('dark');
+});
