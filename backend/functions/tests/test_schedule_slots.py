@@ -13,7 +13,7 @@ from backend.agents.execution import (
     RetryPolicy,
     SqliteExecutionStore,
 )
-from backend.functions.schedule_slots import ScheduleSlots
+from backend.functions.schedule_slots import HELD_YIELD_SECONDS, ScheduleSlots
 
 
 TIMEPOINT = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -358,6 +358,42 @@ def test_released_graph_changes_wait_for_budget_and_yield_to_new_work(tmp_path):
         assert [claim(363), claim(364)] == [slot, old]
         states = dict(slots._store._conn.execute("SELECT id, state FROM schedule_jobs"))
         assert states[dropped] == ExecutionState.CANCELLED.value
+    finally:
+        slots.close()
+
+
+def test_released_backlog_stops_yielding_after_held_yield_seconds(tmp_path):
+    """New deliveries at the rate limit cannot starve a released backlog."""
+    now = datetime.now(timezone.utc) + timedelta(seconds=5)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=2)
+
+    def add(name):
+        payload = {"event_id": name, "origin": {}}
+        event = SimpleNamespace(to_webhook_payload=lambda: payload)
+        return slots.enqueue_event("a", event, {"type": "T"}, graph_id="g").id
+
+    def claim(seconds, held=()):
+        job = slots.claim_next(
+            "worker", now=now + timedelta(seconds=seconds), lease_seconds=60, held=held
+        )
+        return job and job.id
+
+    try:
+        old = [add("old-0"), add("old-1")]
+        assert claim(0, {("a", "graph_change")}) is None
+        minute = 1
+        while 60 * minute + 5 < HELD_YIELD_SECONDS:
+            new = [add(f"new-{minute}-0"), add(f"new-{minute}-1")]
+            assert [claim(60 * minute), claim(60 * minute)] == new
+            minute += 1
+        new = add("new-last")
+        assert [claim(60 * minute) for _ in range(3)] == [*old, None]
+        assert (
+            slots.claim_next(
+                "worker", now=now + timedelta(minutes=minute + 1), lease_seconds=60
+            ).id
+            == new
+        )
     finally:
         slots.close()
 
