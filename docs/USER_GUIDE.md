@@ -1116,7 +1116,49 @@ You can also ask questions about the uploaded document without extracting entiti
 > *"What is the main goal of this document?"*
 > *"List the organisations mentioned."*
 
-### 4.7 Structured inputs in collection sessions
+### 4.7 Creating a collection
+
+A collection gathers knowledge — nodes and the connections between them — from
+what people tell in their own words. It is not a form: one story can give several
+nodes, or only a connection between two that were there already. What people tell
+goes straight into the graph; there is no review step.
+
+![Creating a collection](images/collection-create.png)
+*Settings on the left, the guide on the right.*
+
+The create view has the settings on the left:
+
+- **Name** — the collection's link is made from it.
+- **What should it gather?** — the node types the assistant may add. A new
+  collection starts with none chosen and needs at least one before it can be
+  created.
+- **Instructions to the assistant** — free text, prefilled for a new collection
+  with a starting text to change. **Tag what is gathered**, **Connect to a node**
+  and **Ask more about** each add a sentence for you to complete; they only write
+  text. Tags named in the instructions (for example "Tag everything new with
+  storm-2026") are put on the new nodes by the assistant, which makes everything
+  from one collection easy to find.
+- **Start page and link** (folded) — the introduction text, which can take a
+  suggested sentence telling visitors that what they tell goes straight into the
+  graph; the short name; and both links with copy buttons.
+- **More settings** (folded) — description, aliases, which types the assistant
+  may add, change or delete (changing and deleting are off for a new
+  collection), linking the response to what was gathered, and which tools the
+  assistant may use.
+
+The guide on the right explains the idea, shows how to turn questions you
+already have into things to gather, and previews the start page as you type. On
+a narrow screen it comes first and can be folded. Opening an existing collection
+for editing shows exactly what is saved.
+
+The start page that the collection link opens is light, shows the installation's
+name as the sender, the collection's name and introduction, and a **Start**
+button; the conversation begins when the visitor presses it.
+
+![The collection start page](images/collection-start.png)
+*The start page a visitor sees before the conversation starts.*
+
+### 4.8 Structured inputs in collection sessions
 
 In an Active Knowledge Collection — the focused data-gathering assistant reached
 through a collection link — the assistant can present interactive input controls
