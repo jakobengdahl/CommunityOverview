@@ -5,7 +5,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from fastapi import APIRouter, FastAPI
@@ -21,7 +21,7 @@ from backend.agents.execution import (
 from backend.agents.run_history import function_run_to_dict
 from backend.functions import invocation
 from backend.functions.runner import FunctionRunResult, RunnerProbe
-from backend.functions.routes import register_function_routes
+from backend.functions.routes import register_function_routes, register_token_routes
 from backend.runtime.authorization import (
     GraphAccessNarrowing,
     GraphAuthorizationDecision,
@@ -269,6 +269,7 @@ def test_cli_calls_manual_route(host, monkeypatch):
     app = FastAPI()
     router = APIRouter()
     register_function_routes(router, host[0])
+    register_token_routes(router, host[0], MagicMock())
     app.include_router(router, prefix="/api")
     add_auth_middleware(
         app, AppConfig(auth_enabled=True, auth_username="admin", auth_password="secret")
@@ -282,6 +283,17 @@ def test_cli_calls_manual_route(host, monkeypatch):
     assert response.status_code == 200
     assert response.json()["status"] == "succeeded"
     host[1].assert_called_once()
+    # An admin check binds the signed-in actor, not its display fields.
+    with TestClient(app) as http:
+        response = http.post(
+            "/api/functions/example/webhook-token",
+            auth=("admin", "secret"),
+            json={"graph_id": "g", "label": "ci"},
+            headers={"X-Requested-With": "function-cli"},
+        )
+    assert response.status_code == 404
+    context = host[0].graph_service.authorization_hook.evaluate.call_args.args[0]
+    assert context.actor["actor_id"] == "admin"
 
 
 def test_crashed_run_is_never_claimed_or_executed_again(host):

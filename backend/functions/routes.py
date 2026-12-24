@@ -22,7 +22,20 @@ def request_binding(request):
         AUTHENTICATED_PRINCIPAL_SCOPE_KEY,
     )
 
-    binding = dict(request.scope.get(AUTHENTICATED_ACTOR_SCOPE_KEY) or {})
+    actor = request.scope.get(AUTHENTICATED_ACTOR_SCOPE_KEY) or {}
+    # Only authorization inputs: the scope also carries display fields.
+    binding = {
+        key: actor[key]
+        for key in (
+            "actor_id",
+            "actor_type",
+            "auth_source",
+            "workspace_id",
+            "workspace_kind",
+            "graph_id",
+        )
+        if key in actor
+    }
     binding["authenticated_principal"] = request.scope.get(
         AUTHENTICATED_PRINCIPAL_SCOPE_KEY
     )
