@@ -278,7 +278,10 @@ claim another actor's run.
   `actor_erasure.py --schedule-ledger-db`, drops the captured content of every
   delivery holding the actor id as a value and marks it erased; `dispatch` skips
   such a delivery and replay and dry run refuse it. The ledger connection uses
-  `secure_delete`, so purged and erased content is overwritten in the file.
+  `secure_delete`, so purged and erased content is overwritten in the file; a
+  ledger from before that is rewritten once (`VACUUM`) on open, or by the next
+  erasure if the file was busy, so no free space predates it. A replay queued
+  before replays carried `captured_at` expires from its own creation.
 - **Credentials in run records.** `Redactor` in
   [redaction.py](../../../backend/functions/redaction.py) removes the credentials
   in the host's environment from a run's log, output and error before the record

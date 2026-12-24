@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import sqlite3
 import threading
@@ -26,6 +27,8 @@ from backend.agents.execution import (
 from backend.agents.execution.store import JobNotFoundError
 from backend.agents.execution.models import ABANDONED_REASON
 from backend.core.actor_attribution import preflight_sqlite, validate_erasure
+
+logger = logging.getLogger(__name__)
 
 
 def _valid_retry_policy(policy: RetryPolicy) -> bool:
@@ -150,11 +153,36 @@ class _LedgerStore:
                 self._conn.execute(
                     "ALTER TABLE graph_batch_members ADD COLUMN refusal_reason TEXT"
                 )
+            # A row once the file has been rewritten with secure_delete on.
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS schedule_scrubbed (at REAL NOT NULL)"
+            )
             self._conn.commit()
         except Exception:
             self._conn.rollback()
             self._conn.close()
             raise
+        try:
+            self.scrub()
+        except sqlite3.OperationalError:
+            # Busy elsewhere: the next open, or an erasure, scrubs instead.
+            logger.warning("Schedule ledger free space not yet scrubbed")
+
+    def scrub(self):
+        """Rewrite the file once, so no free space predates secure_delete.
+
+        secure_delete only zeroes space freed after it is on; a ledger from
+        before it may still hold purged or rewritten payloads in free pages.
+        """
+        with self._lock:
+            if self._conn.execute("SELECT 1 FROM schedule_scrubbed").fetchone():
+                return
+            self._conn.execute("VACUUM")
+            self._conn.execute(
+                "INSERT INTO schedule_scrubbed VALUES (?)",
+                (datetime.now(timezone.utc).timestamp(),),
+            )
+            self._conn.commit()
 
     def close(self):
         with self._lock:
@@ -256,6 +284,7 @@ class ScheduleSlots:
             except Exception:
                 conn.rollback()
                 raise
+            self._store.scrub()
         return count
 
     def purge_graph_deliveries(self, now: datetime):
@@ -278,6 +307,12 @@ class ScheduleSlots:
             ExecutionState.CANCELLED.value,
         ]
         cutoff = ts - self.graph_retention_seconds
+        # A replay queued before replays carried captured_at counts from its
+        # own creation, which follows the capture it repeats.
+        captured = (
+            "COALESCE(json_extract(payload, '$.captured_at'), CASE WHEN "
+            "json_extract(payload, '$.replay_of') IS NOT NULL THEN created_at END)"
+        )
         with self._store._lock:
             conn = self._store._conn
             conn.execute("BEGIN IMMEDIATE")
@@ -287,8 +322,8 @@ class ScheduleSlots:
                     for row in conn.execute(
                         "SELECT id FROM schedule_jobs WHERE idempotency_key GLOB 'function-graph:*' "
                         "AND ((state IN (?, ?, ?) "
-                        "AND COALESCE(json_extract(payload, '$.captured_at'), finished_at) <= ?) "
-                        "OR (state = ? AND json_extract(payload, '$.captured_at') <= ?))",
+                        f"AND COALESCE({captured}, finished_at) <= ?) "
+                        f"OR (state = ? AND {captured} <= ?))",
                         (*terminal, cutoff, ExecutionState.PENDING.value, cutoff),
                     )
                 ]
@@ -299,7 +334,7 @@ class ScheduleSlots:
                 running = conn.execute(
                     "SELECT id, payload FROM schedule_jobs "
                     "WHERE idempotency_key GLOB 'function-graph:*' AND state = ? "
-                    "AND json_extract(payload, '$.captured_at') <= ? "
+                    f"AND {captured} <= ? "
                     "AND json_extract(payload, '$.erased') IS NOT 1",
                     (ExecutionState.RUNNING.value, cutoff),
                 ).fetchall()
@@ -1041,26 +1076,28 @@ class ScheduleSlots:
         policy = self._read_retry_policy(service, job)
         if policy is not None:
             with self._store._lock:
-                current = self._store._get_by_id(job.id)
-                if (
-                    current is None
-                    or current.state != ExecutionState.RUNNING
-                    or current.attempts != job.attempts
-                ):
-                    return None
-                current.payload["retry_policy"] = policy.to_dict()
-                updated = self._store._conn.execute(
-                    "UPDATE schedule_jobs SET payload = ? WHERE id = ? AND state = ? AND attempts = ?",
-                    (
-                        json.dumps(current.payload),
-                        job.id,
-                        ExecutionState.RUNNING.value,
-                        job.attempts,
-                    ),
-                )
-                self._store._conn.commit()
-                if not updated.rowcount:
-                    return None
+                conn = self._store._conn
+                # The payload is rewritten whole, so no other process (an
+                # erasure) may change it between this read and that write.
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    current = self._store._get_by_id(job.id)
+                    if (
+                        current is None
+                        or current.state != ExecutionState.RUNNING
+                        or current.attempts != job.attempts
+                    ):
+                        conn.commit()
+                        return None
+                    current.payload["retry_policy"] = policy.to_dict()
+                    conn.execute(
+                        "UPDATE schedule_jobs SET payload = ? WHERE id = ?",
+                        (json.dumps(current.payload), job.id),
+                    )
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
         return policy
 
     def _refresh_pending_retries(self, service, now):

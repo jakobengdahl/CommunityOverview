@@ -1030,3 +1030,73 @@ def test_erasure_drops_ledger_content_that_names_the_actor(tmp_path, capsys):
         )
     finally:
         slots.close()
+
+
+def test_replays_queued_without_a_capture_time_expire_from_their_creation(tmp_path):
+    slots = ScheduleSlots(tmp_path / "graph.db", graph_retention_seconds=60)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    try:
+        delivery = _dead_graph_delivery(slots, {"id": "n"}, now)
+        finished, _ = slots.replay_graph_delivery("example", "g", delivery.id, now)
+        slots.claim_next("w", now=now + timedelta(seconds=59), lease_seconds=10)
+        slots.fail(finished.id, attempt=1, now=now + timedelta(seconds=59))
+        pending, _ = slots.replay_graph_delivery("example", "g", finished.id, now)
+        slots._store._conn.execute(
+            "UPDATE schedule_jobs SET payload = json_remove(payload, '$.captured_at')"
+        )
+        slots._store._conn.commit()
+        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 3
+        assert slots._store._get_by_id(pending.id) is None
+    finally:
+        slots.close()
+
+
+def test_free_space_from_before_secure_delete_is_scrubbed_once(tmp_path):
+    path = tmp_path / "graph.db"
+    ScheduleSlots(path).close()
+    legacy = sqlite3.connect(path)
+    legacy.execute("PRAGMA secure_delete=OFF")
+    legacy.execute("DROP TABLE IF EXISTS schedule_scrubbed")
+    legacy.execute("CREATE TABLE leftover (content TEXT)")
+    legacy.execute("INSERT INTO leftover VALUES (?)", ("captured-secret" * 400,))
+    legacy.commit()
+    legacy.execute("DROP TABLE leftover")
+    legacy.commit()
+    legacy.close()
+    assert b"captured-secret" in path.read_bytes()
+    ScheduleSlots(path).close()
+    assert b"captured-secret" not in path.read_bytes()
+
+
+def test_retry_policy_write_cannot_undo_a_concurrent_erasure(tmp_path, monkeypatch):
+    path = tmp_path / "graph.db"
+    slots = ScheduleSlots(path)
+    other = ScheduleSlots(path)
+    other._store._conn.execute("PRAGMA busy_timeout=0")
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    event = SimpleNamespace(to_webhook_payload=lambda: {"event_id": "e", "origin": {}})
+    slots.enqueue_event("example", event, {"id": "person"}, graph_id="g")
+    job = slots.claim_next("w", now=now, lease_seconds=10)
+    policy = RetryPolicy(max_attempts=2, base_seconds=60)
+    monkeypatch.setattr(slots, "_read_retry_policy", lambda *args: policy)
+    read = slots._store._get_by_id
+    blocked = []
+
+    def read_then_erase(job_id):
+        current = read(job_id)
+        try:
+            other.erase_actor("person", "erased")
+        except sqlite3.OperationalError:
+            blocked.append(job_id)
+        return current
+
+    monkeypatch.setattr(slots._store, "_get_by_id", read_then_erase)
+    try:
+        assert slots._retry_declared(None, job) == policy
+        if blocked:
+            other.erase_actor("person", "erased")
+        payload = read(job.id).payload
+        assert (payload["erased"], payload["entity"]) == (True, None)
+    finally:
+        slots.close()
+        other.close()
