@@ -1069,7 +1069,7 @@ NAME = "member-1@example.org"
 
 def staged_entries(session_id):
     """Entries of `session_id` staged by the erased actor, with and without a
-    display name, and one staged by another actor."""
+    display name, and some staged by other actors."""
     return [
         entry(
             "node",
@@ -1085,6 +1085,22 @@ def staged_entries(session_id):
             session_id=session_id,
             staged_by="member-2",
             staged_by_name="member-2@example.org",
+        ),
+        # Exact match only: neither a case variant nor an id the erased one
+        # prefixes is the erased actor.
+        entry(
+            "edge",
+            "d",
+            session_id=session_id,
+            staged_by="Member-1",
+            staged_by_name="Member-1",
+        ),
+        entry(
+            "node",
+            "e",
+            session_id=session_id,
+            staged_by="member-10",
+            staged_by_name="member-10",
         ),
     ]
 
