@@ -175,6 +175,9 @@ def test_redaction_changes_only_the_secret_in_an_output(nesting):
         ("ssh://" + "a" * 16 + "@example.org", "ssh://#@example.org"),
         ("redis://:hunter22@example.org", "redis://#@example.org"),
         ("https://a@b.se:hunter22@example.org", "https://#@example.org"),
+        ("https://" + "a" * 20 + ":@example.org", "https://#@example.org"),
+        ("https://a:p@ss" + "w" * 600 + "@example.org", "https://#@example.org"),
+        ("{'authorization': 'Bearer abcdefgh'} ", "{'authorization': #"),
         ("sent Bearer abc.def-123456", "sent Bearer #"),
         ("Basic dXNlcjpwYXNzd29yZA==", "Basic #"),
         ("https://user:hunter22@example.org/x", "https://#@example.org/x"),
@@ -245,8 +248,10 @@ def test_a_secret_cut_off_with_the_text_is_still_removed(host, monkeypatch):
     assert redactor.text("on the hunt") == "on the hunt"
     assert redactor.text("hunt", cut=True) == REDACTED
     assert redactor.text("binary\ufffd\ufffd", cut=True) == "binary\ufffd\ufffd"
+    assert Redactor(["abcd%efgh"]).text("x abcd%2", cut=True) == "x " + REDACTED
     overlapping = Redactor(["abcd1234abcd"])
-    assert overlapping.text("x abcd1234abcd", cut=True) == "x " + REDACTED
+    for text in ("x abcd1234abcd", "x abcd1234abcd1234abcd"):
+        assert overlapping.text(text, cut=True) == "x " + REDACTED
 
 
 def test_credentials_are_found_by_name_and_as_passwords():
@@ -255,7 +260,10 @@ def test_credentials_are_found_by_name_and_as_passwords():
             "DATABASE_URL": "postgresql://app:p%40ss#word1@db/app",
             "QUERY_URL": "postgresql://db/app?password=p%40ssword2&user=app",
             "CONNECTION": r"host=db password='field\' pass' user=app",
-            "OTHER_CONNECTION": "password=plain&field;user=app",
+            "OTHER_CONNECTION": "password=plain-only,x",
+            "BARE_CONNECTION": r"password=bare\ value,x user=app",
+            "LOGIN_URL": "postgresql://app@srv:p@ssword3@db/app",
+            "MAIL": '{"url":"smtp://u:password4@h","from":"a@b.se"}',
             "SERVICE_TOKEN_CURRENT": "token-value\n",
             "DB_PASS": "pass-only-value",
             "API_KEYS": "abcdefgh",
@@ -266,7 +274,8 @@ def test_credentials_are_found_by_name_and_as_passwords():
         }
     )
     assert {"p%40ss#word1", "p@ss#word1", "p@ssword2", "field' pass"} <= set(found)
-    assert {"plain&field;user=app", "token-value"} <= set(found)
+    assert {r"field\' pass", "bare value,x", "p@ssword3", "password4"} <= set(found)
+    assert {"plain-only,x", "plain-only", "token-value"} <= set(found)
     assert {"pass-only-value", "abcdefgh"} <= set(found)
     assert not {"abc", "16000", "/home/application", "international"} & set(found)
     nested = Redactor(host_secrets({"A_KEY": "password1", "B_KEY": "password1-more"}))

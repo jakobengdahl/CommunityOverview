@@ -24,9 +24,10 @@ _SECRET_NAME = re.compile(
     re.IGNORECASE,
 )
 # The password of a URL, and of a libpq or similar connection string.
-_URL_PASSWORD = re.compile(r"://[^:/@\s]*:([^\s/]*)@")
+_URL_PASSWORD = re.compile(r"://[^:/\s]*:([^\s/]*)@")
 _FIELD_PASSWORD = re.compile(
-    r"password\s*=\s*(?:'([^'\\]*(?:\\.[^'\\]*)*)'|(\S+))", re.IGNORECASE
+    r"password\s*=\s*(?:'([^'\\]*(?:\\.[^'\\]*)*)'|((?:\\.|[^\s\\])+))",
+    re.IGNORECASE,
 )
 
 # A token starts after a character it cannot hold, so that each stretch of text is
@@ -42,13 +43,14 @@ _SHAPES = re.compile(
     r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?)"
     # A digit or padding tells a value from ordinary words, or nothing after it.
     r"|(?P<header>(?i:authorization)[\"']?[ \t]{0,3}[:=][ \t]{0,3})"
-    r"(?=[^\r\n0-9=]{0,512}[0-9=]|(?i:bearer|basic) \S{8,}(?:[\r\n]|\Z))"
-    r"(?:(?!-----BEGIN)[^\r\n])+"
+    r"(?=[^\r\n0-9=]{0,512}[0-9=]"
+    r"|[\"']?(?i:bearer|basic) \S{8,}[ \t]*(?:[\r\n]|\Z))"
+    r"(?:(?!-----BEGIN [A-Z ]{0,40}PRIVATE KEY)[^\r\n])+"
     rf"|(?P<scheme>{_START}(?i:bearer|basic)\s{{1,3}})"
     r"(?=[A-Za-z._~+/-]*[0-9=])[A-Za-z0-9._~+/=-]{8,}"
     # A password, or a user name too long to be one.
     r"|(?P<url>[A-Za-z0-9+.]://)"
-    r"(?:[^\s/\"'?#:]{0,256}:[^\s/@\"'?#]{1,512}|[^\s/@\"'?#:]{16,512})@"
+    r"(?:[^\s/\"'?#:]*:[^\s/\"'?#]*|[^\s/@\"'?#:]{16,})@"
 )
 _JSON_SCALAR = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"|-?[0-9][0-9.eE+-]*')
 
@@ -60,11 +62,19 @@ def host_secrets(environ=None):
         if _SECRET_NAME.search(name):
             found.add(value.strip())
         for password in _URL_PASSWORD.findall(value):
-            found |= {password, unquote(password)}
-        for quoted, plain in _FIELD_PASSWORD.findall(value):
-            # A plain one may hold a separator, or end at it.
-            first = re.split("[&;,]", plain)[0]
-            found |= {re.sub(r"\\(.)", r"\1", quoted), plain, first, unquote(first)}
+            # Another "@" may be part of it, or come later in the value.
+            first = password.split("@")[0]
+            found |= {password, unquote(password), first, unquote(first)}
+        for fields in _FIELD_PASSWORD.findall(value):
+            password = "".join(fields)
+            # A separator may be part of it, or end it.
+            first = re.split("[&;,]", password)[0]
+            found |= {
+                password,
+                re.sub(r"\\(.)", r"\1", password),
+                first,
+                unquote(first),
+            }
     found = {value for value in found if len(value) >= MIN_SECRET_CHARS}
     return sorted(found, key=len, reverse=True)
 
