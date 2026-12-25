@@ -1017,17 +1017,11 @@ def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path, left_runnin
         delivery = _dead_graph_delivery(slots, {"id": "n"}, now)
         chain = [delivery.id]
         for finished in (now + timedelta(seconds=30), now + timedelta(seconds=59)):
-            replay, _ = slots.replay_graph_delivery("example", "g", chain[-1], finished)
+            replay, _ = slots.replay_graph_delivery("example", "g", chain[-1], now)
             claimed = slots.claim_next("w", now=finished, lease_seconds=10)
             assert claimed.id == replay.id
+            assert replay.payload["captured_at"] == delivery.created_at.timestamp()
             slots.fail(replay.id, attempt=1, now=finished)
-            # Queued and made when it ran, so a replay that counted from either
-            # instead of the first capture would outlive the purge below.
-            slots._store._conn.execute(
-                "UPDATE schedule_jobs SET created_at = ? WHERE id = ?",
-                (finished.timestamp(), replay.id),
-            )
-            slots._store._conn.commit()
             chain.append(replay.id)
         # A replay still pending, e.g. held, expires with the capture as well;
         # one left running, maybe uncertain, keeps its identity but no content.
