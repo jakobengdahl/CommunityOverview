@@ -1021,6 +1021,13 @@ def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path, left_runnin
             claimed = slots.claim_next("w", now=finished, lease_seconds=10)
             assert claimed.id == replay.id
             slots.fail(replay.id, attempt=1, now=finished)
+            # Made when it ran, so a replay of it that counted from this row
+            # instead of the first capture would outlive the purge below.
+            slots._store._conn.execute(
+                "UPDATE schedule_jobs SET created_at = ? WHERE id = ?",
+                (finished.timestamp(), replay.id),
+            )
+            slots._store._conn.commit()
             chain.append(replay.id)
         # A replay still pending, e.g. held, expires with the capture as well;
         # one left running, maybe uncertain, keeps its identity but no content.
