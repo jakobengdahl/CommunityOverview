@@ -1020,6 +1020,7 @@ def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path, left_runnin
             replay, _ = slots.replay_graph_delivery("example", "g", chain[-1], now)
             claimed = slots.claim_next("w", now=finished, lease_seconds=10)
             assert claimed.id == replay.id
+            assert replay.payload["captured_at"] == delivery.created_at.timestamp()
             slots.fail(replay.id, attempt=1, now=finished)
             chain.append(replay.id)
         # A replay still pending, e.g. held, expires with the capture as well;
