@@ -260,15 +260,26 @@ test('the demo backend sees no app setting from the shell and loads no .env', ()
   }
 });
 
-test('the demo seed is a self-consistent graph that stubbed chat replies draw from', () => {
-  const seed = JSON.parse(readFileSync(join(TOOL_DIR, 'seed', 'demo-graph.json'), 'utf8'));
-  const ids = new Set(seed.nodes.map((node) => node.id));
-  assert.equal(ids.size, seed.nodes.length);
-  for (const edge of seed.edges) {
-    assert.ok(ids.has(edge.source) && ids.has(edge.target), edge.id);
-  }
+test('the demo seeds are self-consistent graphs that stubbed chat replies draw from', () => {
+  const seedIds = (path) => {
+    const seed = JSON.parse(readFileSync(path, 'utf8'));
+    const ids = new Set(seed.nodes.map((node) => node.id));
+    assert.equal(ids.size, seed.nodes.length, path);
+    for (const edge of seed.edges) {
+      assert.ok(ids.has(edge.source) && ids.has(edge.target), edge.id);
+    }
+    return ids;
+  };
+  seedIds(join(TOOL_DIR, 'seed', 'demo-graph.json'));
   for (const file of scenarioFiles) {
     const scenario = loadScenario(join(SCENARIO_DIR, file));
+    const ids = seedIds(
+      scenario.seed
+        ? join(TOOL_DIR, '..', '..', scenario.seed)
+        : scenario.demoProfile
+          ? join(TOOL_DIR, '..', '..', 'config', 'demo', 'graph.json')
+          : join(TOOL_DIR, 'seed', 'demo-graph.json')
+    );
     for (const reply of scenario.chatReplies ?? []) {
       for (const node of reply.toolResult?.nodes ?? []) assert.ok(ids.has(node.id), node.id);
     }
