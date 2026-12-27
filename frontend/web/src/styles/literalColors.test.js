@@ -269,6 +269,7 @@ describe('waiting outline and graph pictures', () => {
     expect(contrast(v('text'), v('pending-surface'))).toBeGreaterThanOrEqual(4.5);
     expect(contrast(v('text'), v('pending-surface'), lightTokens)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(v('pending'), v('pending-surface'), lightTokens)).toBeGreaterThanOrEqual(3);
+    expect(contrast(v('pending'), v('pending-surface'))).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps graph pictures dark and their categories at 3:1 in both appearances', () => {
