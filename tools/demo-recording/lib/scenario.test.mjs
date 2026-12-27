@@ -49,6 +49,7 @@ test('every shipped scenario is valid', () => {
   for (const file of scenarioFiles) {
     const scenario = loadScenario(join(SCENARIO_DIR, file));
     assert.equal(`${scenario.id}.json`, file);
+    for (const { slide } of scenario.steps) assert.ok(!slide || existsSync(join(REPO_ROOT, slide)));
   }
 });
 
@@ -67,6 +68,12 @@ test('the validator rejects each way a scenario can break the recorder', () => {
     'handle on a selector target': (s) => (s.steps[1].target.handle = 'source'),
     'point outside the viewport': (s) => (s.steps[3].target.point.x = 1600),
     'waitFor on a point': (s) => (s.steps[3].waitFor = { point: { x: 1, y: 1 } }),
+    'slide that is not an svg': (s) => (s.steps[1].slide = 'tools/demo-recording/a.png'),
+    'slide on a later open step': (s) =>
+      Object.assign(s.steps[3], { action: 'open', path: '/', slide: 'a.svg' }),
+    'slide outside the repo': (s) => (s.steps[1].slide = '../a.svg'),
+    'end card missing a line': (s) =>
+      (s.endCard = { name: caption('Name'), invitation: caption('See more') }),
     'no captions at all': (s) => s.steps.forEach((step) => delete step.caption),
     'chat reply without content': (s) => (s.chatReplies = [{ toolUsed: 'search_graph' }]),
   };
@@ -114,6 +121,7 @@ test('sequences and preparation validate as their parts, and their slots cover a
     'sequence nested in a sequence': (s) =>
       s.steps[2].steps.push({ action: 'sequence', steps: [{ action: 'wait', ms: 1 }] }),
     'open inside a sequence': (s) => s.steps[2].steps.push({ action: 'open', path: '/' }),
+    'slide on a sequence entry': (s) => (s.steps[2].steps[0].slide = 'a.svg'),
     'caption on a sequence entry': (s) => (s.steps[2].steps[0].caption = caption('x')),
     'empty sequence': (s) => (s.steps[2].steps = []),
     'wait of no time': (s) => (s.steps[2].steps[1].ms = 0),
