@@ -256,6 +256,12 @@
           "target": {
             "selector": ".chat-panel-floating .chat-send-button"
           }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".floating-toolbar-fold"
+          }
         }
       ],
       "slide": "tools/demo-recording/slides/limited-money.svg",
@@ -284,12 +290,6 @@
           "action": "click",
           "target": {
             "selector": ".chat-collapse-button"
-          }
-        },
-        {
-          "action": "click",
-          "target": {
-            "selector": ".floating-toolbar-fold"
           }
         }
       ],
