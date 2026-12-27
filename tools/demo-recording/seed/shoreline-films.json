@@ -607,6 +607,136 @@
       "metadata": {},
       "created_at": "2026-12-01T09:00:00",
       "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "actor-southcliff-land-trust",
+      "type": "Actor",
+      "name": "Southcliff Land Trust",
+      "description": "A fictional conservation foundation that owns and manages the dune grassland and beaches below the Southcliff headland.",
+      "summary": "Dune grassland at Southcliff",
+      "tags": ["member"],
+      "subtypes": ["Conservation foundation"],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "actor-dune-friends-volunteers",
+      "type": "Actor",
+      "name": "Dune Friends Volunteer Group",
+      "description": "A fictional volunteer group that runs beach clean-ups, plant surveys and guided walks for several members.",
+      "summary": "Volunteers for several members",
+      "tags": ["member"],
+      "subtypes": ["Volunteer group"],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "theme-question-keep-volunteers",
+      "type": "Theme",
+      "name": "How do we keep volunteers after their first season?",
+      "description": "Many volunteers do not return for a second season. Members are looking for ways to keep them that do not depend on paid staff.",
+      "summary": "Keeping volunteers",
+      "tags": ["open question"],
+      "subtypes": ["Open question"],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "actor-amir-southcliff",
+      "type": "Actor",
+      "name": "Amir, volunteer lead at Southcliff",
+      "description": "A fictional person who leads the volunteers at Southcliff Land Trust and shares with the network how they got more of them to stay.",
+      "summary": "Leads the volunteers at Southcliff",
+      "tags": ["person"],
+      "subtypes": ["Person"],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-southcliff-volunteer-feedback",
+      "type": "Initiative",
+      "name": "Volunteer feedback at Southcliff",
+      "description": "Southcliff Land Trust tells every volunteer what their work led to, in three steps that other members can copy.",
+      "summary": "Every volunteer hears what their work led to",
+      "tags": ["volunteers"],
+      "subtypes": ["Project"],
+      "metadata": {
+        "status": "active"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "resource-lesson-volunteers-hear-results",
+      "type": "Resource",
+      "name": "More volunteers stayed when they heard what their work led to",
+      "description": "Amir's tip from Southcliff: collect the results while the season is running, tell every volunteer what their own work led to, and invite them back in the same message. More of them came back for a second season.",
+      "summary": "Tell volunteers what their work led to",
+      "tags": ["lesson", "worked"],
+      "subtypes": ["Lesson learned"],
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-task-collect-volunteer-results",
+      "type": "Initiative",
+      "name": "Collect results from each volunteer day",
+      "description": "Step 1: after each volunteer day, write down what was done and what it showed.",
+      "summary": "Step 1 of 3",
+      "tags": ["task"],
+      "subtypes": ["Task"],
+      "metadata": {
+        "status": "done"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-task-tell-volunteers-results",
+      "type": "Initiative",
+      "name": "Tell every volunteer what their work led to",
+      "description": "Step 2: at the end of the season, send each volunteer a short personal message about the results they helped to produce.",
+      "summary": "Step 2 of 3",
+      "tags": ["task"],
+      "subtypes": ["Task"],
+      "metadata": {
+        "status": "done"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-task-invite-volunteers-back",
+      "type": "Initiative",
+      "name": "Invite volunteers back for next season",
+      "description": "Step 3: in the same message, invite the volunteer back and suggest a date and a task.",
+      "summary": "Step 3 of 3",
+      "tags": ["task"],
+      "subtypes": ["Task"],
+      "metadata": {
+        "status": "done"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "initiative-task-find-dune-survey-volunteers",
+      "type": "Initiative",
+      "name": "Find volunteers for the spring dune survey",
+      "description": "The dune survey in spring needs more volunteers to count plants and measure the dunes.",
+      "summary": "More volunteers needed",
+      "tags": ["task"],
+      "subtypes": ["Task"],
+      "metadata": {
+        "status": "planned"
+      },
+      "created_at": "2026-12-01T09:00:00",
+      "updated_at": "2026-12-01T09:00:00"
     }
   ],
   "edges": [
@@ -1156,6 +1286,168 @@
       "target": "actor-eastport-environment-unit",
       "type": "BELONGS_TO",
       "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-amir-southcliff-belongs-to-actor-southcliff-land-trust",
+      "source": "actor-amir-southcliff",
+      "target": "actor-southcliff-land-trust",
+      "type": "BELONGS_TO",
+      "label": "Works at",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-southcliff-volunteer-feedback-belongs-to-actor-southcliff-land-trust",
+      "source": "initiative-southcliff-volunteer-feedback",
+      "target": "actor-southcliff-land-trust",
+      "type": "BELONGS_TO",
+      "label": "Project of",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-southcliff-volunteer-feedback-produces-resource-lesson-volunteers-hear-results",
+      "source": "initiative-southcliff-volunteer-feedback",
+      "target": "resource-lesson-volunteers-hear-results",
+      "type": "PRODUCES",
+      "label": "Lesson from",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-resource-lesson-volunteers-hear-results-relates-to-actor-amir-southcliff",
+      "source": "resource-lesson-volunteers-hear-results",
+      "target": "actor-amir-southcliff",
+      "type": "RELATES_TO",
+      "label": "Shared by",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-resource-lesson-volunteers-hear-results-relates-to-theme-question-keep-volunteers",
+      "source": "resource-lesson-volunteers-hear-results",
+      "target": "theme-question-keep-volunteers",
+      "type": "RELATES_TO",
+      "label": "Concerns",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-resource-lesson-volunteers-hear-results-relates-to-theme-volunteer-programmes",
+      "source": "resource-lesson-volunteers-hear-results",
+      "target": "theme-volunteer-programmes",
+      "type": "RELATES_TO",
+      "label": "About",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-task-collect-volunteer-results-part-of-initiative-southcliff-volunteer-feedback",
+      "source": "initiative-task-collect-volunteer-results",
+      "target": "initiative-southcliff-volunteer-feedback",
+      "type": "PART_OF",
+      "label": "Step of",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-task-tell-volunteers-results-part-of-initiative-southcliff-volunteer-feedback",
+      "source": "initiative-task-tell-volunteers-results",
+      "target": "initiative-southcliff-volunteer-feedback",
+      "type": "PART_OF",
+      "label": "Step of",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-task-invite-volunteers-back-part-of-initiative-southcliff-volunteer-feedback",
+      "source": "initiative-task-invite-volunteers-back",
+      "target": "initiative-southcliff-volunteer-feedback",
+      "type": "PART_OF",
+      "label": "Step of",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-task-collect-volunteer-results-belongs-to-actor-amir-southcliff",
+      "source": "initiative-task-collect-volunteer-results",
+      "target": "actor-amir-southcliff",
+      "type": "BELONGS_TO",
+      "label": "Owned by",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-task-tell-volunteers-results-belongs-to-actor-amir-southcliff",
+      "source": "initiative-task-tell-volunteers-results",
+      "target": "actor-amir-southcliff",
+      "type": "BELONGS_TO",
+      "label": "Owned by",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-task-invite-volunteers-back-belongs-to-actor-amir-southcliff",
+      "source": "initiative-task-invite-volunteers-back",
+      "target": "actor-amir-southcliff",
+      "type": "BELONGS_TO",
+      "label": "Owned by",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-task-find-dune-survey-volunteers-belongs-to-actor-dune-friends-volunteers",
+      "source": "initiative-task-find-dune-survey-volunteers",
+      "target": "actor-dune-friends-volunteers",
+      "type": "BELONGS_TO",
+      "label": "Owned by",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-initiative-task-find-dune-survey-volunteers-relates-to-theme-question-keep-volunteers",
+      "source": "initiative-task-find-dune-survey-volunteers",
+      "target": "theme-question-keep-volunteers",
+      "type": "RELATES_TO",
+      "label": "Concerns",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-southcliff-land-trust-part-of-actor-shoreline-stewardship-network",
+      "source": "actor-southcliff-land-trust",
+      "target": "actor-shoreline-stewardship-network",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-actor-dune-friends-volunteers-part-of-actor-shoreline-stewardship-network",
+      "source": "actor-dune-friends-volunteers",
+      "target": "actor-shoreline-stewardship-network",
+      "type": "PART_OF",
+      "label": "",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-theme-question-keep-volunteers-relates-to-actor-dune-friends-volunteers",
+      "source": "theme-question-keep-volunteers",
+      "target": "actor-dune-friends-volunteers",
+      "type": "RELATES_TO",
+      "label": "Concerns",
+      "metadata": {},
+      "created_at": "2026-12-01T09:00:00"
+    },
+    {
+      "id": "edge-theme-question-keep-volunteers-relates-to-risk-volunteer-drop-off",
+      "source": "theme-question-keep-volunteers",
+      "target": "risk-volunteer-drop-off",
+      "type": "RELATES_TO",
+      "label": "Concerns",
       "metadata": {},
       "created_at": "2026-12-01T09:00:00"
     }

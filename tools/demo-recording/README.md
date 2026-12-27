@@ -299,7 +299,9 @@ one per language. Each film scenario has one step per narration sentence,
 with that sentence as the step's caption, so the captions are the narration.
 They record on `seed/shoreline-films.json`: the fictional nature trust
 register of `config/demo` plus the network, lesson and investment the film
-scripts name, in one graph. The overview each film opens on is put on the
+scripts name, and another member's shared experience of keeping volunteers
+with its steps as tasks (`Initiative` nodes with the subtype `Task`), in one
+graph. The overview each film opens on is put on the
 canvas through the stubbed assistant behind the title card.
 
 ```bash
