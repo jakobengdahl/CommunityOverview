@@ -290,6 +290,35 @@ chat panel mounts.
    slots: keep each step's spare time at a few hundred ms or more, so a take
    on a slower machine still fits.
 
+## Product explainer films
+
+`films/films.mjs` turns the `film-*` scenarios into finished explainer films,
+one per language. Each film scenario has one step per narration sentence,
+with that sentence as the step's caption, so the captions are the narration.
+They record on `seed/shoreline-films.json`: the fictional nature trust
+register of `config/demo` plus the network, lesson and investment the film
+scripts name, in one graph. The overview each film opens on is put on the
+canvas through the stubbed assistant behind the title card.
+
+```bash
+node tools/demo-recording/films/films.mjs sheet all                  # timing sheets from estimated narration
+node tools/demo-recording/films/films.mjs render intro sv            # silent film timed to the estimate
+node tools/demo-recording/films/films.mjs text intro sv              # the exact text to narrate
+node tools/demo-recording/films/films.mjs render intro sv --audio narration.mp3
+ELEVENLABS_API_KEY=... node tools/demo-recording/films/films.mjs voice intro sv   # generate, then render
+```
+
+The narration text separates sentences with ElevenLabs break tags. With
+`--audio`, the tool finds the sentence boundaries in the longest pauses and,
+wherever a sentence is shorter than what its step needs on screen, adds
+silence after it, so the recording follows the voice without rushing an
+action. Per film and language it writes, under `--dest` (default
+`out/films/`): the mp4 with the narration, a copy with captions burned in,
+the WebVTT track, the narration as muxed, a timing sheet (`.timing.md` and
+`.timing.json`) and four still frames. Voices are George (English) and Malin
+(Swedish) on `eleven_multilingual_v2`; the key comes only from the
+environment.
+
 ## Recording the MCP / Claude side manually
 
 A demo of Claude (or another MCP client) working on the graph involves an

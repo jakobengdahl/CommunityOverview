@@ -1,0 +1,479 @@
+{
+  "id": "film-03-ask-assistant",
+  "title": {
+    "en": "Ask the assistant in plain language",
+    "sv": "Fråga assistenten med vanliga ord"
+  },
+  "seed": "tools/demo-recording/seed/shoreline-films.json",
+  "schema": "config/demo/schema_config.json",
+  "poster": "s02",
+  "chatReplies": [
+    {
+      "content": "Here is an overview of the shoreline network.",
+      "toolUsed": "search_graph",
+      "toolResult": {
+        "action": "add_to_visualization",
+        "nodes": [
+          {
+            "id": "actor-northbay-nature-trust",
+            "type": "Actor",
+            "name": "Northbay Nature Trust",
+            "description": "A fictional nature trust managing shoreline habitats and maintaining this register."
+          },
+          {
+            "id": "resource-northbay-sound-eelgrass-meadow",
+            "type": "Resource",
+            "name": "Northbay Sound eelgrass meadow",
+            "description": "A shallow-water meadow providing habitat for marine life."
+          },
+          {
+            "id": "resource-field-boat",
+            "type": "Resource",
+            "name": "Field boat Tern",
+            "description": "The trust uses this small boat for meadow surveys and seed collection."
+          },
+          {
+            "id": "initiative-eelgrass-replanting",
+            "type": "Initiative",
+            "name": "Eelgrass replanting in Northbay Sound",
+            "description": "The trust plants local seed in suitable areas of the sound."
+          },
+          {
+            "id": "risk-murky-water",
+            "type": "Risk",
+            "name": "Murky water stops eelgrass growing",
+            "description": "Reduced light may prevent eelgrass seedlings from establishing."
+          },
+          {
+            "id": "risk-single-boat",
+            "type": "Risk",
+            "name": "Only one field boat",
+            "description": "A boat failure could interrupt water-based survey and planting work."
+          },
+          {
+            "id": "risk-rugosa-spread",
+            "type": "Risk",
+            "name": "Rugosa rose spreads in from neighbouring land",
+            "description": "Plants on adjacent land may recolonise cleared dunes."
+          },
+          {
+            "id": "initiative-rugosa-removal",
+            "type": "Initiative",
+            "name": "Rugosa rose removal",
+            "description": "Repeated removal limits invasive rugosa rose on the dunes."
+          },
+          {
+            "id": "goal-healthy-eelgrass-2030",
+            "type": "Goal",
+            "name": "Healthy eelgrass across Northbay Sound by 2030",
+            "description": "Restore a healthy and monitored eelgrass meadow across the sound."
+          },
+          {
+            "id": "capability-eelgrass-seed-collection",
+            "type": "Capability",
+            "name": "Eelgrass seed collection",
+            "description": "Staff collect and store local eelgrass seed for replanting."
+          },
+          {
+            "id": "data-water-quality-readings",
+            "type": "Data",
+            "name": "Water-quality readings",
+            "description": "Measurements of water clarity and other conditions in the sound."
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-resource-northbay-sound-eelgrass-meadow-belongs-to-actor-northbay-nature-trust",
+            "source": "resource-northbay-sound-eelgrass-meadow",
+            "target": "actor-northbay-nature-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-resource-field-boat-belongs-to-actor-northbay-nature-trust",
+            "source": "resource-field-boat",
+            "target": "actor-northbay-nature-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-eelgrass-replanting-belongs-to-actor-northbay-nature-trust",
+            "source": "initiative-eelgrass-replanting",
+            "target": "actor-northbay-nature-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-rugosa-removal-belongs-to-actor-northbay-nature-trust",
+            "source": "initiative-rugosa-removal",
+            "target": "actor-northbay-nature-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-eelgrass-replanting-aims-for-goal-healthy-eelgrass-2030",
+            "source": "initiative-eelgrass-replanting",
+            "target": "goal-healthy-eelgrass-2030",
+            "type": "AIMS_FOR"
+          },
+          {
+            "id": "edge-initiative-eelgrass-replanting-uses-data-water-quality-readings",
+            "source": "initiative-eelgrass-replanting",
+            "target": "data-water-quality-readings",
+            "type": "USES"
+          },
+          {
+            "id": "edge-initiative-eelgrass-replanting-uses-capability-eelgrass-seed-collection",
+            "source": "initiative-eelgrass-replanting",
+            "target": "capability-eelgrass-seed-collection",
+            "type": "USES"
+          },
+          {
+            "id": "edge-initiative-eelgrass-replanting-uses-resource-field-boat",
+            "source": "initiative-eelgrass-replanting",
+            "target": "resource-field-boat",
+            "type": "USES"
+          },
+          {
+            "id": "edge-risk-murky-water-threatens-goal-healthy-eelgrass-2030",
+            "source": "risk-murky-water",
+            "target": "goal-healthy-eelgrass-2030",
+            "type": "THREATENS"
+          },
+          {
+            "id": "edge-risk-single-boat-threatens-capability-eelgrass-seed-collection",
+            "source": "risk-single-boat",
+            "target": "capability-eelgrass-seed-collection",
+            "type": "THREATENS"
+          },
+          {
+            "id": "edge-initiative-rugosa-removal-mitigates-risk-rugosa-spread",
+            "source": "initiative-rugosa-removal",
+            "target": "risk-rugosa-spread",
+            "type": "MITIGATES"
+          },
+          {
+            "id": "edge-risk-murky-water-relates-to-resource-northbay-sound-eelgrass-meadow",
+            "source": "risk-murky-water",
+            "target": "resource-northbay-sound-eelgrass-meadow",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-risk-single-boat-relates-to-resource-field-boat",
+            "source": "risk-single-boat",
+            "target": "resource-field-boat",
+            "type": "RELATES_TO"
+          }
+        ]
+      }
+    },
+    {
+      "content": "**Brushwood dune fencing** mitigates *Winter storms erode the foredune*. The fences trap blown sand so the dune can rebuild. I have put the risk, the measure and the dune reserve on the canvas.",
+      "toolUsed": "search_graph",
+      "toolResult": {
+        "action": "add_to_visualization",
+        "nodes": [
+          {
+            "id": "risk-dune-erosion",
+            "type": "Risk",
+            "name": "Winter storms erode the foredune",
+            "description": "Seasonal waves and wind may remove sand faster than it accumulates."
+          },
+          {
+            "id": "initiative-dune-fencing",
+            "type": "Initiative",
+            "name": "Brushwood dune fencing",
+            "description": "Brushwood fences trap sand and support foredune recovery."
+          },
+          {
+            "id": "resource-northbay-dunes-reserve",
+            "type": "Resource",
+            "name": "Northbay Dunes reserve",
+            "description": "A dune reserve with shifting sand and ground-nesting birds."
+          },
+          {
+            "id": "event-winter-storm-2026",
+            "type": "Event",
+            "name": "Winter storm, January 2026",
+            "description": "A winter storm shifted sand along the foredune."
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-risk-dune-erosion-threatens-initiative-dune-fencing",
+            "source": "risk-dune-erosion",
+            "target": "initiative-dune-fencing",
+            "type": "THREATENS"
+          },
+          {
+            "id": "edge-initiative-dune-fencing-mitigates-risk-dune-erosion",
+            "source": "initiative-dune-fencing",
+            "target": "risk-dune-erosion",
+            "type": "MITIGATES"
+          },
+          {
+            "id": "edge-risk-dune-erosion-relates-to-resource-northbay-dunes-reserve",
+            "source": "risk-dune-erosion",
+            "target": "resource-northbay-dunes-reserve",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-event-winter-storm-2026-relates-to-risk-dune-erosion",
+            "source": "event-winter-storm-2026",
+            "target": "risk-dune-erosion",
+            "type": "RELATES_TO"
+          }
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "s00",
+      "action": "open",
+      "path": "/",
+      "prepare": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-floating button:has-text(\"Summarize this graph\")"
+          }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-floating .chat-send-button"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 2500
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-new-conversation-button"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-collapse-button"
+          }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".floating-toolbar-fold"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 800
+        }
+      ],
+      "waitFor": {
+        "selector": ".react-flow__node"
+      },
+      "durationMs": 9000,
+      "sentenceIndex": 0,
+      "caption": {
+        "en": "When knowledge is spread across a team, finding an answer can take time.",
+        "sv": "När kunskapen är spridd mellan många personer kan det ta tid att hitta svar."
+      }
+    },
+    {
+      "id": "s01",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-minimized"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 500
+        },
+        {
+          "action": "type",
+          "target": {
+            "selector": ".chat-panel-floating .chat-input"
+          },
+          "text": "What mitigates Winter storms erode the foredune? Show the risk and measure on the canvas."
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-floating .chat-send-button"
+          },
+          "waitFor": {
+            "node": "Brushwood dune fencing"
+          }
+        }
+      ],
+      "durationMs": 10600,
+      "sentenceIndex": 1,
+      "caption": {
+        "en": "In the Shoreline Stewardship Demo, ask the Community Weaver assistant what can reduce erosion of the dune.",
+        "sv": "I Shoreline Stewardship Demo frågar vi assistenten i Community Weaver vad som kan minska erosionen av sanddynen."
+      }
+    },
+    {
+      "id": "s02",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "move",
+          "target": {
+            "node": "Winter storms erode"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 800
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Brushwood dune fencing"
+          }
+        }
+      ],
+      "durationMs": 7100,
+      "sentenceIndex": 2,
+      "caption": {
+        "en": "The assistant can bring the risk and a measure into view, giving you a starting point for your work.",
+        "sv": "Assistenten kan visa både risken och en åtgärd, så att du får en utgångspunkt för ditt arbete."
+      }
+    },
+    {
+      "id": "s03",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-collapse-button"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "dblclick",
+          "target": {
+            "node": "Winter storms erode"
+          },
+          "waitFor": {
+            "selector": ".node-detail-dialog"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "dblclick",
+          "target": {
+            "node": "Brushwood dune fencing"
+          },
+          "waitFor": {
+            "selector": ".node-detail-dialog"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        }
+      ],
+      "durationMs": 7000,
+      "sentenceIndex": 3,
+      "caption": {
+        "en": "Open the information behind the answer and check it before deciding what to do.",
+        "sv": "Öppna underlaget bakom svaret och granska det innan ni bestämmer hur ni ska gå vidare."
+      }
+    },
+    {
+      "id": "s04",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 400
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Winter storms erode"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Brushwood dune fencing"
+          }
+        }
+      ],
+      "durationMs": 6300,
+      "sentenceIndex": 4,
+      "caption": {
+        "en": "A question in everyday language can help the team find its way to what it already knows.",
+        "sv": "En vanlig fråga kan hjälpa gruppen att hitta fram till kunskap som redan finns."
+      }
+    },
+    {
+      "id": "s05",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "dblclick",
+          "target": {
+            "node": "Winter storms erode"
+          },
+          "waitFor": {
+            "selector": ".node-detail-dialog"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        }
+      ],
+      "durationMs": 3800,
+      "sentenceIndex": 5,
+      "caption": {
+        "en": "The team can then explore the details together.",
+        "sv": "Sedan kan gruppen titta närmare på detaljerna tillsammans."
+      }
+    }
+  ]
+}
