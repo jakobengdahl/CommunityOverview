@@ -44,6 +44,8 @@ const BREAK_MARGIN = 1.2; // and this much longer than any pause inside a senten
 const OPEN_MARGIN_MS = 4000; // page load behind the title card
 const STEP_MARGIN_MS = 600;
 const TAIL_S = 1.2; // hold after the last sentence
+const END_CARD_S = 4.5; // how long the film's end card shows
+const END_FADE_S = 0.5;
 
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.FFPROBE || 'ffprobe';
@@ -349,6 +351,73 @@ function stills(mp4, dir, film, lang, timing) {
   });
 }
 
+/** Fades the film into its end card, silent and in the film's own language. */
+function addEndCard(source, out, card, lang, work) {
+  const [width, height] = run(FFPROBE, [
+    '-v',
+    'error',
+    '-select_streams',
+    'v:0',
+    '-show_entries',
+    'stream=width,height',
+    '-of',
+    'csv=p=0',
+    source,
+  ])
+    .stdout.trim()
+    .split(',')
+    .map(Number);
+  const lines = [
+    ['name', 0.38, 0.085],
+    ['invitation', 0.52, 0.05],
+    ['note', 0.88, 0.026],
+  ].map(([key, y, size]) => {
+    // From a file, so no character of the text can be read as filter syntax.
+    writeFileSync(join(work, `end-${key}.txt`), card[key][lang]);
+    return (
+      `drawtext=font='DejaVu Sans':textfile=end-${key}.txt:expansion=none:fontcolor=0xf4f1ea:` +
+      `fontsize=${Math.round(height * size)}:x=(w-text_w)/2:y=${Math.round(height * y)}`
+    );
+  });
+  const start = probeDuration(source) - END_FADE_S;
+  run(
+    FFMPEG,
+    [
+      '-y',
+      '-loglevel',
+      'error',
+      '-i',
+      resolve(source),
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=0x10302b:s=${width}x${height}:r=25:d=${END_CARD_S}`,
+      '-filter_complex',
+      `[0:v]fps=25,format=yuv420p,settb=AVTB[film];[1:v]${lines.join(',')},format=yuv420p,settb=AVTB[card];` +
+        `[film][card]xfade=transition=fade:duration=${END_FADE_S}:offset=${start.toFixed(3)}[v];` +
+        `[0:a]apad=pad_dur=${END_CARD_S - END_FADE_S}[a]`,
+      '-map',
+      '[v]',
+      '-map',
+      '[a]',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'slow',
+      '-crf',
+      '20',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '160k',
+      '-movflags',
+      '+faststart',
+      resolve(out),
+    ],
+    { cwd: work }
+  );
+}
+
 function render(film, lang, opts) {
   const scenario = scenarioFor(film);
   const sentences = sentencesOf(scenario, lang);
@@ -396,7 +465,9 @@ function render(film, lang, opts) {
   const take = join(takes, scenario.id);
   const mp4 = join(dir, `${film}.${lang}.mp4`);
   const vtt = join(dir, `${film}.${lang}.vtt`);
-  copyFileSync(join(take, `${scenario.id}.mp4`), mp4);
+  const recorded = join(take, `${scenario.id}.mp4`);
+  if (scenario.endCard) addEndCard(recorded, mp4, scenario.endCard, lang, work);
+  else copyFileSync(recorded, mp4);
   copyFileSync(join(take, `${scenario.id}.${lang}.vtt`), vtt);
   if (opts.audio) copyFileSync(audio, join(dir, `${film}.${lang}.narration.mp3`)); // as padded and muxed
   const style =

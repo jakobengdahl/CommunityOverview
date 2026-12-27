@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
+<style>
+@keyframes bob{50%{transform:translateY(-10px)}}
+@keyframes pop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes wave{to{transform:translateX(-160px)}}
+.bob{animation:bob 4s ease-in-out infinite}
+.p1,.p2,.p3,.p4,.p5,.p6{animation:pop .5s .3s ease-out both}
+.p2{animation-delay:.8s}.p3{animation-delay:1.3s}.p4{animation-delay:1.8s}.p5{animation-delay:2.3s}.p6{animation-delay:2.8s}
+.spin{animation:spin 4s linear infinite}
+.wave{animation:wave 5s linear infinite}
+</style>
+<rect width="1600" height="900" fill="#f4f1ea"/>
+<circle cx="1290" cy="210" r="70" fill="#f2c14e"/><g transform="translate(0 560)"><path class="wave" d="M-160 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0V400H-160Z" fill="#8fbfd0"/></g>
+<g transform="translate(0 620)"><path class="wave" d="M-160 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0q40 -26 80 0t80 0V400H-160Z" fill="#5f9fb8"/></g><path d="M0 900V610q260 -70 520 20t420 270z" fill="#ead9ae"/><path d="M130 612q-14 -40 -30 -58M130 612q0 -46 4 -72M130 612q14 -38 32 -52" fill="none" stroke="#5d8f3f" stroke-width="7" stroke-linecap="round"/><path d="M760 790q-14 -40 -30 -58M760 790q0 -46 4 -72M760 790q14 -38 32 -52" fill="none" stroke="#5d8f3f" stroke-width="7" stroke-linecap="round"/><path d="M230 640q-14 -40 -30 -58M230 640q0 -46 4 -72M230 640q14 -38 32 -52" fill="none" stroke="#5d8f3f" stroke-width="7" stroke-linecap="round"/><g transform="translate(470 600) scale(2.6)"><path d="M-43 -50a43 40 0 0 1 86 0q0 34 8 52q-51 18 -102 0q8 -18 8 -52z" fill="#10302b"/></g>
+<g transform="translate(470 600) scale(2.6)" opacity="1"><circle cy="-46" r="34" fill="#f0cfae"/><path d="M-34 -52a34 34 0 0 1 68 0q-10 -16 -34 -16t-34 16z" fill="#10302b"/><path d="M-62 66q0 -72 62 -72t62 72z" fill="#b8584f"/><g transform="translate(66 44) rotate(6)"><rect x="-32" y="-44" width="64" height="86" rx="7" fill="#fff" stroke="#10302b" stroke-width="4"/><rect x="-14" y="-52" width="28" height="14" rx="4" fill="#10302b"/><path d="M-18 -18H18M-18 0H18M-18 18H6" stroke="#10302b" stroke-width="4" stroke-linecap="round"/></g></g><text x="470" y="330" text-anchor="middle" font-family="system-ui, sans-serif" font-size="58" font-weight="600" fill="#10302b">Lisa</text>
+</svg>

@@ -230,6 +230,13 @@ The slot must cover their planned cursor, typing and wait time together.
 
 ### Preparing the view behind the title card
 
+Any step may carry `slide`, a repo-relative `.svg` shown full screen over the
+app, for what a sentence says that the app cannot show. It fades in when the
+step starts and stays until a step without that slide; steps under it still
+run, unseen, so they can set up the view that follows. On the first step it
+replaces the title card. The films' slides, in `slides/`, carry no words
+other than a name, so both languages share them.
+
 An `open` step may carry `prepare`: actions run right after the page loads,
 directly and without cursor animation, while the scenario's title card stays
 over the app (and the cursor overlay is hidden). The video goes from the
@@ -312,6 +319,10 @@ node tools/demo-recording/films/films.mjs render intro sv --audio narration.mp3 
 ELEVENLABS_API_KEY=... node tools/demo-recording/films/films.mjs voice intro sv   # generate, then render
 ```
 
+A film scenario may carry `endCard` with `name`, `invitation` and `note` in
+both languages; the finished film fades into it after the last sentence. It
+has no narration, so it can change without a new voice take.
+
 The narration text separates sentences with ElevenLabs break tags. With
 `--audio`, sentence boundaries come from `--timings` (a JSON array of
 sentence starts in seconds, such as word timestamps give) or else from the
@@ -368,6 +379,7 @@ demo graph:
 | `lib/scenario.mjs`      | Scenario validation and the planned timeline                                                           |
 | `lib/captions.mjs`      | WebVTT generation                                                                                      |
 | `lib/voiceover.mjs`     | Sentence timing, audio duration and ffmpeg arguments                                                   |
+| `slides/`               | Illustrations for scenario steps                                                                       |
 | `examples/`             | Narration text for the sample plan                                                                     |
 | `lib/outputs.mjs`       | Output paths, and writing a take's files all or nothing                                                |
 | `lib/runner.mjs`        | Plays a scenario in Chromium and records it                                                            |

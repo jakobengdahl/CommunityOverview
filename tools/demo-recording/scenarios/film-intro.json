@@ -1,12 +1,12 @@
 {
   "id": "film-intro",
   "title": {
-    "en": "Community Weaver: one shared picture of the coast",
-    "sv": "Community Weaver: en gemensam bild av kusten"
+    "en": "Community Weaver: learn from each other",
+    "sv": "Community Weaver: lär av varandra"
   },
   "seed": "tools/demo-recording/seed/shoreline-films.json",
   "schema": "config/demo/schema_config.json",
-  "poster": "s07",
+  "poster": "s10",
   "chatReplies": [
     {
       "content": "Here is an overview of the shoreline network.",
@@ -39,133 +39,73 @@
             "description": "A neighbouring landowner that administers local permits."
           },
           {
-            "id": "initiative-eelgrass-replanting",
-            "type": "Initiative",
-            "name": "Eelgrass replanting in Northbay Sound",
-            "description": "The trust plants local seed in suitable areas of the sound."
-          },
-          {
-            "id": "resource-lesson-murky-water",
-            "type": "Resource",
-            "name": "Eelgrass replanting failed where the water stayed murky",
-            "description": "Seedlings planted in 2025 died in the inner sound, where silt from the river kept the water murky through the summer. Plots in clearer water took root. Next time, check water clarity before choosing planting sites."
-          },
-          {
-            "id": "risk-murky-water",
-            "type": "Risk",
-            "name": "Murky water stops eelgrass growing",
-            "description": "Reduced light may prevent eelgrass seedlings from establishing."
-          },
-          {
-            "id": "initiative-water-clarity-partnership",
-            "type": "Initiative",
-            "name": "Water clarity partnership with upstream farms",
-            "description": "A proposed investment: buffer strips and catch ponds on upstream farms to keep silt out of Northbay Sound, so eelgrass can grow again."
-          },
-          {
-            "id": "initiative-stewardship-investment-portfolio",
-            "type": "Initiative",
-            "name": "Stewardship Investment Portfolio",
-            "description": "Proposed investments in the shoreline, with the risks they reduce and the lessons behind them."
-          },
-          {
-            "id": "resource-northbay-sound-eelgrass-meadow",
-            "type": "Resource",
-            "name": "Northbay Sound eelgrass meadow",
-            "description": "A shallow-water meadow providing habitat for marine life."
-          },
-          {
-            "id": "initiative-dune-fencing",
-            "type": "Initiative",
-            "name": "Brushwood dune fencing",
-            "description": "Brushwood fences trap sand and support foredune recovery."
-          },
-          {
-            "id": "risk-dune-erosion",
-            "type": "Risk",
-            "name": "Winter storms erode the foredune",
-            "description": "Seasonal waves and wind may remove sand faster than it accumulates."
-          },
-          {
-            "id": "goal-healthy-eelgrass-2030",
-            "type": "Goal",
-            "name": "Healthy eelgrass across Northbay Sound by 2030",
-            "description": "Restore a healthy and monitored eelgrass meadow across the sound."
-          },
-          {
-            "id": "data-water-quality-readings",
-            "type": "Data",
-            "name": "Water-quality readings",
-            "description": "Measurements of water clarity and other conditions in the sound."
-          },
-          {
-            "id": "actor-upstream-farmers-group",
+            "id": "actor-southcliff-land-trust",
             "type": "Actor",
-            "name": "Upstream farmers' group",
-            "description": "Farms along the Northbay river that work with the trust on cleaner run-off."
+            "name": "Southcliff Land Trust",
+            "description": "A fictional conservation foundation that owns and manages the dune grassland and beaches below the Southcliff headland."
+          },
+          {
+            "id": "actor-dune-friends-volunteers",
+            "type": "Actor",
+            "name": "Dune Friends Volunteer Group",
+            "description": "A fictional volunteer group that runs beach clean-ups, plant surveys and guided walks for several members."
+          },
+          {
+            "id": "actor-amir-southcliff",
+            "type": "Actor",
+            "name": "Amir, volunteer lead at Southcliff",
+            "description": "A fictional person who leads the volunteers at Southcliff Land Trust and shares with the network how they got more of them to stay."
+          },
+          {
+            "id": "initiative-southcliff-volunteer-feedback",
+            "type": "Initiative",
+            "name": "Volunteer feedback at Southcliff",
+            "description": "Southcliff Land Trust tells every volunteer what their work led to, in three steps that other members can copy."
+          },
+          {
+            "id": "resource-lesson-volunteers-hear-results",
+            "type": "Resource",
+            "name": "More volunteers stayed when they heard what their work led to",
+            "description": "Amir's tip from Southcliff: collect the results while the season is running, tell every volunteer what their own work led to, and invite them back in the same message. More of them came back for a second season."
+          },
+          {
+            "id": "initiative-task-collect-volunteer-results",
+            "type": "Initiative",
+            "name": "Collect results from each volunteer day",
+            "description": "Step 1: after each volunteer day, write down what was done and what it showed."
+          },
+          {
+            "id": "initiative-task-tell-volunteers-results",
+            "type": "Initiative",
+            "name": "Tell every volunteer what their work led to",
+            "description": "Step 2: at the end of the season, send each volunteer a short personal message about the results they helped to produce."
+          },
+          {
+            "id": "initiative-task-invite-volunteers-back",
+            "type": "Initiative",
+            "name": "Invite volunteers back for next season",
+            "description": "Step 3: in the same message, invite the volunteer back and suggest a date and a task."
+          },
+          {
+            "id": "initiative-task-find-dune-survey-volunteers",
+            "type": "Initiative",
+            "name": "Find volunteers for the spring dune survey",
+            "description": "The dune survey in spring needs more volunteers to count plants and measure the dunes."
+          },
+          {
+            "id": "theme-question-keep-volunteers",
+            "type": "Theme",
+            "name": "How do we keep volunteers after their first season?",
+            "description": "Many volunteers do not return for a second season. Members are looking for ways to keep them that do not depend on paid staff."
+          },
+          {
+            "id": "risk-volunteer-drop-off",
+            "type": "Risk",
+            "name": "Volunteers drop off after one season",
+            "description": "The programme may lose survey capacity without continued participation."
           }
         ],
         "edges": [
-          {
-            "id": "edge-resource-northbay-sound-eelgrass-meadow-belongs-to-actor-northbay-nature-trust",
-            "source": "resource-northbay-sound-eelgrass-meadow",
-            "target": "actor-northbay-nature-trust",
-            "type": "BELONGS_TO"
-          },
-          {
-            "id": "edge-initiative-eelgrass-replanting-belongs-to-actor-northbay-nature-trust",
-            "source": "initiative-eelgrass-replanting",
-            "target": "actor-northbay-nature-trust",
-            "type": "BELONGS_TO"
-          },
-          {
-            "id": "edge-initiative-dune-fencing-belongs-to-actor-northbay-nature-trust",
-            "source": "initiative-dune-fencing",
-            "target": "actor-northbay-nature-trust",
-            "type": "BELONGS_TO"
-          },
-          {
-            "id": "edge-actor-gullrock-research-station-produces-data-water-quality-readings",
-            "source": "actor-gullrock-research-station",
-            "target": "data-water-quality-readings",
-            "type": "PRODUCES"
-          },
-          {
-            "id": "edge-initiative-eelgrass-replanting-aims-for-goal-healthy-eelgrass-2030",
-            "source": "initiative-eelgrass-replanting",
-            "target": "goal-healthy-eelgrass-2030",
-            "type": "AIMS_FOR"
-          },
-          {
-            "id": "edge-initiative-eelgrass-replanting-uses-data-water-quality-readings",
-            "source": "initiative-eelgrass-replanting",
-            "target": "data-water-quality-readings",
-            "type": "USES"
-          },
-          {
-            "id": "edge-risk-dune-erosion-threatens-initiative-dune-fencing",
-            "source": "risk-dune-erosion",
-            "target": "initiative-dune-fencing",
-            "type": "THREATENS"
-          },
-          {
-            "id": "edge-risk-murky-water-threatens-goal-healthy-eelgrass-2030",
-            "source": "risk-murky-water",
-            "target": "goal-healthy-eelgrass-2030",
-            "type": "THREATENS"
-          },
-          {
-            "id": "edge-initiative-dune-fencing-mitigates-risk-dune-erosion",
-            "source": "initiative-dune-fencing",
-            "target": "risk-dune-erosion",
-            "type": "MITIGATES"
-          },
-          {
-            "id": "edge-risk-murky-water-relates-to-resource-northbay-sound-eelgrass-meadow",
-            "source": "risk-murky-water",
-            "target": "resource-northbay-sound-eelgrass-meadow",
-            "type": "RELATES_TO"
-          },
           {
             "id": "edge-actor-northbay-nature-trust-part-of-actor-shoreline-stewardship-network",
             "source": "actor-northbay-nature-trust",
@@ -185,52 +125,106 @@
             "type": "PART_OF"
           },
           {
-            "id": "edge-initiative-eelgrass-replanting-produces-resource-lesson-murky-water",
-            "source": "initiative-eelgrass-replanting",
-            "target": "resource-lesson-murky-water",
+            "id": "edge-actor-amir-southcliff-belongs-to-actor-southcliff-land-trust",
+            "source": "actor-amir-southcliff",
+            "target": "actor-southcliff-land-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-southcliff-volunteer-feedback-belongs-to-actor-southcliff-land-trust",
+            "source": "initiative-southcliff-volunteer-feedback",
+            "target": "actor-southcliff-land-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-southcliff-volunteer-feedback-produces-resource-lesson-volunteers-hear-results",
+            "source": "initiative-southcliff-volunteer-feedback",
+            "target": "resource-lesson-volunteers-hear-results",
             "type": "PRODUCES"
           },
           {
-            "id": "edge-actor-gullrock-research-station-produces-resource-lesson-murky-water",
-            "source": "actor-gullrock-research-station",
-            "target": "resource-lesson-murky-water",
-            "type": "PRODUCES"
-          },
-          {
-            "id": "edge-resource-lesson-murky-water-relates-to-risk-murky-water",
-            "source": "resource-lesson-murky-water",
-            "target": "risk-murky-water",
+            "id": "edge-resource-lesson-volunteers-hear-results-relates-to-actor-amir-southcliff",
+            "source": "resource-lesson-volunteers-hear-results",
+            "target": "actor-amir-southcliff",
             "type": "RELATES_TO"
           },
           {
-            "id": "edge-initiative-water-clarity-partnership-mitigates-risk-murky-water",
-            "source": "initiative-water-clarity-partnership",
-            "target": "risk-murky-water",
-            "type": "MITIGATES"
-          },
-          {
-            "id": "edge-initiative-water-clarity-partnership-relates-to-resource-lesson-murky-water",
-            "source": "initiative-water-clarity-partnership",
-            "target": "resource-lesson-murky-water",
+            "id": "edge-resource-lesson-volunteers-hear-results-relates-to-theme-question-keep-volunteers",
+            "source": "resource-lesson-volunteers-hear-results",
+            "target": "theme-question-keep-volunteers",
             "type": "RELATES_TO"
           },
           {
-            "id": "edge-initiative-water-clarity-partnership-part-of-initiative-stewardship-investment-portfolio",
-            "source": "initiative-water-clarity-partnership",
-            "target": "initiative-stewardship-investment-portfolio",
+            "id": "edge-initiative-task-collect-volunteer-results-part-of-initiative-southcliff-volunteer-feedback",
+            "source": "initiative-task-collect-volunteer-results",
+            "target": "initiative-southcliff-volunteer-feedback",
             "type": "PART_OF"
           },
           {
-            "id": "edge-initiative-water-clarity-partnership-relates-to-actor-upstream-farmers-group",
-            "source": "initiative-water-clarity-partnership",
-            "target": "actor-upstream-farmers-group",
+            "id": "edge-initiative-task-tell-volunteers-results-part-of-initiative-southcliff-volunteer-feedback",
+            "source": "initiative-task-tell-volunteers-results",
+            "target": "initiative-southcliff-volunteer-feedback",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-initiative-task-invite-volunteers-back-part-of-initiative-southcliff-volunteer-feedback",
+            "source": "initiative-task-invite-volunteers-back",
+            "target": "initiative-southcliff-volunteer-feedback",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-initiative-task-collect-volunteer-results-belongs-to-actor-amir-southcliff",
+            "source": "initiative-task-collect-volunteer-results",
+            "target": "actor-amir-southcliff",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-task-tell-volunteers-results-belongs-to-actor-amir-southcliff",
+            "source": "initiative-task-tell-volunteers-results",
+            "target": "actor-amir-southcliff",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-task-invite-volunteers-back-belongs-to-actor-amir-southcliff",
+            "source": "initiative-task-invite-volunteers-back",
+            "target": "actor-amir-southcliff",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-task-find-dune-survey-volunteers-belongs-to-actor-dune-friends-volunteers",
+            "source": "initiative-task-find-dune-survey-volunteers",
+            "target": "actor-dune-friends-volunteers",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-task-find-dune-survey-volunteers-relates-to-theme-question-keep-volunteers",
+            "source": "initiative-task-find-dune-survey-volunteers",
+            "target": "theme-question-keep-volunteers",
             "type": "RELATES_TO"
           },
           {
-            "id": "edge-initiative-stewardship-investment-portfolio-belongs-to-actor-eastport-environment-unit",
-            "source": "initiative-stewardship-investment-portfolio",
-            "target": "actor-eastport-environment-unit",
-            "type": "BELONGS_TO"
+            "id": "edge-actor-southcliff-land-trust-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-southcliff-land-trust",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-actor-dune-friends-volunteers-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-dune-friends-volunteers",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-theme-question-keep-volunteers-relates-to-actor-dune-friends-volunteers",
+            "source": "theme-question-keep-volunteers",
+            "target": "actor-dune-friends-volunteers",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-theme-question-keep-volunteers-relates-to-risk-volunteer-drop-off",
+            "source": "theme-question-keep-volunteers",
+            "target": "risk-volunteer-drop-off",
+            "type": "RELATES_TO"
           }
         ]
       }
@@ -241,7 +235,21 @@
       "id": "s00",
       "action": "open",
       "path": "/",
-      "prepare": [
+      "waitFor": {
+        "selector": ".react-flow"
+      },
+      "slide": "tools/demo-recording/slides/people-working-together.svg",
+      "durationMs": 5800,
+      "sentenceIndex": 0,
+      "caption": {
+        "en": "If you work with many other people, you know how easily knowledge gets scattered.",
+        "sv": "Du som samarbetar med många andra vet hur lätt kunskap blir utspridd."
+      }
+    },
+    {
+      "id": "s01",
+      "action": "sequence",
+      "steps": [
         {
           "action": "click",
           "target": {
@@ -253,11 +261,20 @@
           "target": {
             "selector": ".chat-panel-floating .chat-send-button"
           }
-        },
-        {
-          "action": "wait",
-          "ms": 2500
-        },
+        }
+      ],
+      "slide": "tools/demo-recording/slides/knowledge-scattered.svg",
+      "durationMs": 5300,
+      "sentenceIndex": 1,
+      "caption": {
+        "en": "It sits in emails, documents and people's heads.",
+        "sv": "Den finns i mejl, i dokument och i huvudet på olika personer."
+      }
+    },
+    {
+      "id": "s02",
+      "action": "sequence",
+      "steps": [
         {
           "action": "click",
           "target": {
@@ -273,49 +290,193 @@
           "target": {
             "selector": ".chat-collapse-button"
           }
+        }
+      ],
+      "slide": "tools/demo-recording/slides/same-questions.svg",
+      "durationMs": 6100,
+      "sentenceIndex": 2,
+      "caption": {
+        "en": "So the same questions keep coming back, and nobody is sure who does what.",
+        "sv": "Därför kommer samma frågor tillbaka, och det blir oklart vem som gör vad."
+      }
+    },
+    {
+      "id": "s03",
+      "action": "click",
+      "target": {
+        "selector": ".floating-toolbar-fold"
+      },
+      "slide": "tools/demo-recording/slides/same-problem-twice.svg",
+      "durationMs": 5200,
+      "sentenceIndex": 3,
+      "caption": {
+        "en": "Sometimes people spend weeks on a problem already solved elsewhere.",
+        "sv": "Ibland lägger någon veckor på ett problem som redan är löst."
+      }
+    },
+    {
+      "id": "s04",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "wait",
+          "ms": 600
         },
         {
           "action": "click",
           "target": {
-            "selector": ".floating-toolbar-fold"
+            "selector": ".react-flow__controls-fitview"
           }
         },
         {
           "action": "wait",
-          "ms": 800
+          "ms": 600
         }
       ],
-      "waitFor": {
-        "selector": ".react-flow__node"
-      },
-      "durationMs": 9000,
-      "sentenceIndex": 0,
+      "durationMs": 5400,
+      "sentenceIndex": 4,
       "caption": {
-        "en": "A nature trust rarely holds the whole story of a coastline.",
-        "sv": "Kunskapen om en kust finns sällan samlad på ett ställe."
+        "en": "Community Weaver gives you a shared picture of what you know and do.",
+        "sv": "Community Weaver ger er en gemensam bild av vad ni vet och gör."
       }
     },
     {
-      "id": "s01",
-      "action": "move",
-      "target": {
-        "node": "Shoreline Stewardship Network"
-      },
-      "durationMs": 5700,
-      "sentenceIndex": 1,
-      "caption": {
-        "en": "Knowledge lives in different organisations, old reports and people's memories.",
-        "sv": "Den finns hos olika organisationer, i gamla rapporter och hos människor som varit med länge."
-      }
-    },
-    {
-      "id": "s02",
+      "id": "s05",
       "action": "sequence",
       "steps": [
         {
           "action": "move",
           "target": {
-            "node": "Northbay Nature Trust"
+            "node": "Volunteer feedback at Southcliff"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Tell every volunteer"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "How do we keep volunteers"
+          }
+        }
+      ],
+      "durationMs": 6100,
+      "sentenceIndex": 5,
+      "caption": {
+        "en": "You can see how people, tasks, questions and experiences connect.",
+        "sv": "Där ser ni hur människor, uppgifter, frågor och erfarenheter hänger ihop."
+      }
+    },
+    {
+      "id": "s06",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "type",
+          "target": {
+            "selector": ".floating-search-input"
+          },
+          "text": "volunteers"
+        },
+        {
+          "action": "wait",
+          "ms": 900
+        },
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-minimized"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 900
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-collapse-button"
+          }
+        }
+      ],
+      "durationMs": 6700,
+      "sentenceIndex": 6,
+      "caption": {
+        "en": "Search or ask the assistant, and find what others have shared.",
+        "sv": "Sök eller fråga assistenten, så hittar ni det andra redan har delat."
+      }
+    },
+    {
+      "id": "s07",
+      "action": "pause",
+      "slide": "tools/demo-recording/slides/lisa-by-the-coast.svg",
+      "durationMs": 5000,
+      "sentenceIndex": 7,
+      "caption": {
+        "en": "Take Lisa, who works in a network that cares for a coastline.",
+        "sv": "Ta Lisa, som jobbar i ett nätverk som tar hand om en kust."
+      }
+    },
+    {
+      "id": "s08",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "wait",
+          "ms": 500
+        },
+        {
+          "action": "dblclick",
+          "target": {
+            "node": "How do we keep volunteers"
+          },
+          "waitFor": {
+            "selector": ".node-detail-dialog"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 1500
+        }
+      ],
+      "durationMs": 8100,
+      "sentenceIndex": 8,
+      "caption": {
+        "en": "She always needs volunteers for important tasks, as many leave after one season.",
+        "sv": "Hon behöver ständigt nya volontärer till viktiga uppgifter, för många slutar efter första säsongen."
+      }
+    },
+    {
+      "id": "s09",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "type",
+          "target": {
+            "selector": ".floating-search-input"
+          },
+          "text": "volunteer lead",
+          "waitFor": {
+            "selector": ".floating-search-result.selected"
           }
         },
         {
@@ -323,34 +484,164 @@
           "ms": 1200
         },
         {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 500
+        },
+        {
           "action": "move",
           "target": {
-            "node": "Gullrock Marine"
+            "node": "Amir, volunteer lead"
           }
         }
       ],
-      "durationMs": 5700,
-      "sentenceIndex": 2,
+      "durationMs": 6400,
+      "sentenceIndex": 9,
       "caption": {
-        "en": "That makes it hard to see what others have tried, what worked and what failed.",
-        "sv": "Då är det svårt att se vad andra har provat, vad som fungerade och vad som inte gjorde det."
+        "en": "When she searches the service, she finds Amir, from another organisation in the network.",
+        "sv": "När hon söker i tjänsten hittar hon Amir, från en annan förening i nätverket."
       }
     },
     {
-      "id": "s03",
-      "action": "move",
-      "target": {
-        "node": "Eelgrass replanting in Northbay Sound"
-      },
-      "durationMs": 9000,
-      "sentenceIndex": 3,
+      "id": "s10",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "dblclick",
+          "target": {
+            "node": "More volunteers stayed"
+          },
+          "waitFor": {
+            "selector": ".node-detail-dialog"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        }
+      ],
+      "durationMs": 4500,
+      "sentenceIndex": 10,
       "caption": {
-        "en": "A useful lesson may never reach the people planning the next project, while partners struggle to see the reasons behind a decision.",
-        "sv": "En viktig erfarenhet kanske aldrig når dem som planerar nästa projekt, och samarbetspartner kan ha svårt att se vad ett beslut bygger på."
+        "en": "He has shared what worked for them.",
+        "sv": "Han har delat med sig av vad som fungerade hos dem."
       }
     },
     {
-      "id": "s04",
+      "id": "s11",
+      "action": "pause",
+      "durationMs": 6200,
+      "sentenceIndex": 11,
+      "caption": {
+        "en": "When volunteers heard what their work had led to, more of them stayed.",
+        "sv": "När volontärerna fick höra vad deras arbete hade lett till, stannade fler."
+      }
+    },
+    {
+      "id": "s12",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Collect results from"
+          }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".floating-toolbar-item[aria-label=\"Create Resource\"]"
+          },
+          "waitFor": {
+            "selector": ".create-node-dialog"
+          }
+        },
+        {
+          "action": "type",
+          "target": {
+            "selector": "#create-name"
+          },
+          "text": "Checklist: keep volunteers"
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".create-node-dialog button[type=\"submit\"]"
+          },
+          "waitFor": {
+            "node": "Checklist: keep volunteers"
+          }
+        }
+      ],
+      "durationMs": 7000,
+      "sentenceIndex": 12,
+      "caption": {
+        "en": "Lisa reads how they did it, step by step, and makes her own checklist.",
+        "sv": "Lisa läser hur de gjorde, steg för steg, och gör en egen checklista."
+      }
+    },
+    {
+      "id": "s13",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".floating-toolbar-item[aria-label=\"Create Event\"]"
+          },
+          "waitFor": {
+            "selector": ".create-node-dialog"
+          }
+        },
+        {
+          "action": "type",
+          "target": {
+            "selector": "#create-name"
+          },
+          "text": "Theme meeting with Amir"
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".create-node-dialog button[type=\"submit\"]"
+          },
+          "waitFor": {
+            "node": "Theme meeting with Amir"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        }
+      ],
+      "durationMs": 8000,
+      "sentenceIndex": 13,
+      "caption": {
+        "en": "Then she invites the network to a themed meeting, where Amir tells them more.",
+        "sv": "Sedan bjuder hon in nätverket till ett temamöte, där Amir berättar mer."
+      }
+    },
+    {
+      "id": "s14",
       "action": "sequence",
       "steps": [
         {
@@ -364,261 +655,26 @@
           "ms": 600
         }
       ],
-      "durationMs": 6700,
-      "sentenceIndex": 4,
+      "durationMs": 5000,
+      "sentenceIndex": 14,
       "caption": {
-        "en": "In the Shoreline Stewardship Demo, Community Weaver brings those pieces into a shared picture.",
-        "sv": "I Shoreline Stewardship Demo hjälper Community Weaver er att samla bitarna till en gemensam bild."
-      }
-    },
-    {
-      "id": "s05",
-      "action": "sequence",
-      "steps": [
-        {
-          "action": "dblclick",
-          "target": {
-            "node": "Eelgrass replanting in Northbay Sound"
-          },
-          "waitFor": {
-            "selector": ".node-detail-dialog"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 1200
-        },
-        {
-          "action": "press",
-          "key": "Escape"
-        },
-        {
-          "action": "wait",
-          "ms": 400
-        },
-        {
-          "action": "dblclick",
-          "target": {
-            "node": "Eelgrass replanting failed"
-          },
-          "waitFor": {
-            "selector": ".node-detail-dialog"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 1200
-        }
-      ],
-      "durationMs": 7200,
-      "sentenceIndex": 5,
-      "caption": {
-        "en": "Here, a replanting effort is linked to a lesson: eelgrass failed to grow where the water stayed murky.",
-        "sv": "Här hänger en återplantering ihop med en lärdom: ålgräset tog sig inte där vattnet fortsatte vara grumligt."
-      }
-    },
-    {
-      "id": "s06",
-      "action": "sequence",
-      "steps": [
-        {
-          "action": "press",
-          "key": "Escape"
-        },
-        {
-          "action": "wait",
-          "ms": 300
-        },
-        {
-          "action": "dblclick",
-          "target": {
-            "node": "Murky water stops eelgrass"
-          },
-          "waitFor": {
-            "selector": ".node-detail-dialog"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 1200
-        },
-        {
-          "action": "press",
-          "key": "Escape"
-        },
-        {
-          "action": "wait",
-          "ms": 300
-        },
-        {
-          "action": "dblclick",
-          "target": {
-            "node": "Water clarity partnership"
-          },
-          "waitFor": {
-            "selector": ".node-detail-dialog"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 1200
-        }
-      ],
-      "durationMs": 7000,
-      "sentenceIndex": 6,
-      "caption": {
-        "en": "Northbay can see that lesson alongside the risk to its meadow and a partnership for clearer water.",
-        "sv": "Northbay kan se lärdomen tillsammans med risken för sin ålgräsäng och ett samarbete för klarare vatten."
-      }
-    },
-    {
-      "id": "s07",
-      "action": "sequence",
-      "steps": [
-        {
-          "action": "press",
-          "key": "Escape"
-        },
-        {
-          "action": "type",
-          "target": {
-            "selector": ".floating-search-input"
-          },
-          "text": "eelgrass"
-        },
-        {
-          "action": "wait",
-          "ms": 1500
-        },
-        {
-          "action": "press",
-          "key": "Escape"
-        },
-        {
-          "action": "wait",
-          "ms": 300
-        },
-        {
-          "action": "click",
-          "target": {
-            "selector": ".chat-panel-minimized"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 1200
-        }
-      ],
-      "durationMs": 7000,
-      "sentenceIndex": 7,
-      "caption": {
-        "en": "People can search, ask a question and explore the information behind an answer.",
-        "sv": "Det går att söka, ställa frågor och titta närmare på underlaget bakom svaren."
-      }
-    },
-    {
-      "id": "s08",
-      "action": "sequence",
-      "steps": [
-        {
-          "action": "click",
-          "target": {
-            "selector": ".chat-collapse-button"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 400
-        },
-        {
-          "action": "click",
-          "target": {
-            "selector": ".floating-header-copy-link"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 800
-        }
-      ],
-      "durationMs": 6700,
-      "sentenceIndex": 8,
-      "caption": {
-        "en": "They can share a view with partners who have access, so everyone can discuss the same picture.",
-        "sv": "En vy kan delas med samarbetspartner som har tillgång, så att alla kan prata utifrån samma bild."
-      }
-    },
-    {
-      "id": "s09",
-      "action": "sequence",
-      "steps": [
-        {
-          "action": "press",
-          "key": "Escape"
-        },
-        {
-          "action": "wait",
-          "ms": 300
-        },
-        {
-          "action": "click",
-          "target": {
-            "selector": ".react-flow__controls-fitview"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 400
-        },
-        {
-          "action": "move",
-          "target": {
-            "node": "Eelgrass replanting failed"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 900
-        },
-        {
-          "action": "move",
-          "target": {
-            "node": "Murky water stops eelgrass"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 900
-        },
-        {
-          "action": "move",
-          "target": {
-            "node": "Water clarity partnership"
-          }
-        }
-      ],
-      "durationMs": 7800,
-      "sentenceIndex": 9,
-      "caption": {
-        "en": "The result is a clearer basis for decisions, stronger conversations and more chances to learn from one another.",
-        "sv": "Det ger bättre underlag för beslut, tydligare samtal och fler möjligheter att lära av varandra."
-      }
-    },
-    {
-      "id": "s10",
-      "action": "move",
-      "target": {
-        "point": {
-          "x": 1450,
-          "y": 120
-        }
-      },
-      "durationMs": 7200,
-      "sentenceIndex": 10,
-      "caption": {
-        "en": "It starts with the knowledge people already have and makes it easier to carry that knowledge forward.",
-        "sv": "Det börjar med den kunskap som redan finns och gör den lättare att ta med vidare."
+        "en": "That is how a good solution spreads from one organisation to many more.",
+        "sv": "Så sprids en bra lösning från en förening till många fler."
       }
     }
-  ]
+  ],
+  "endCard": {
+    "name": {
+      "en": "Community Weaver",
+      "sv": "Community Weaver"
+    },
+    "invitation": {
+      "en": "See how it could work for you",
+      "sv": "Se hur det kan fungera hos er"
+    },
+    "note": {
+      "en": "The people and organisations in the example are fictional.",
+      "sv": "Personerna och organisationerna i exemplet är påhittade."
+    }
+  }
 }

@@ -60,7 +60,7 @@ const ACTIONS = {
 const SEQUENCE_ACTIONS = ['click', 'dblclick', 'move', 'type', 'press', 'drag', 'wait'];
 const PREPARE_ACTIONS = ['click', 'dblclick', 'press', 'wait'];
 // Fields that belong to the enclosing step, never to a sequence or preparation entry.
-const SLOT_FIELDS = ['id', 'durationMs', 'caption', 'sentenceIndex'];
+const SLOT_FIELDS = ['id', 'durationMs', 'caption', 'sentenceIndex', 'slide'];
 const HANDLES = ['source', 'target'];
 const ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -87,11 +87,11 @@ function isAppPath(path) {
   }
 }
 
-/** A repo-relative JSON file path that stays inside the repo. */
-function isRepoJsonPath(path) {
+/** A repo-relative path to a file of one type that stays inside the repo. */
+function isRepoPath(path, extension) {
   return (
     isNonEmptyString(path) &&
-    path.endsWith('.json') &&
+    path.endsWith(extension) &&
     !path.startsWith('/') &&
     !/^[a-zA-Z]:/.test(path) &&
     !path.split(/[\\/]/).includes('..')
@@ -262,6 +262,12 @@ export function validateScenario(scenario) {
     errors.push('id must be kebab-case (a-z, 0-9, -)');
   }
   checkLocalized(scenario.title, 'title', errors);
+  if (scenario.endCard !== undefined) {
+    if (!isPlainObject(scenario.endCard)) errors.push('endCard must be an object');
+    else
+      for (const line of ['name', 'invitation', 'note'])
+        checkLocalized(scenario.endCard[line], `endCard.${line}`, errors);
+  }
   if (scenario.demoProfile !== undefined && typeof scenario.demoProfile !== 'boolean')
     errors.push('demoProfile must be a boolean');
   if (scenario.viewport !== undefined) {
@@ -271,7 +277,7 @@ export function validateScenario(scenario) {
     }
   }
   for (const key of ['seed', 'schema']) {
-    if (scenario[key] !== undefined && !isRepoJsonPath(scenario[key])) {
+    if (scenario[key] !== undefined && !isRepoPath(scenario[key], '.json')) {
       errors.push(`${key} must be a repo-relative path to a .json file`);
     }
   }
@@ -333,6 +339,9 @@ export function validateScenario(scenario) {
           `${where}.durationMs is ${step.durationMs}; this step needs at least ${needed}`
         );
       }
+    }
+    if (step.slide !== undefined && !isRepoPath(step.slide, '.svg')) {
+      errors.push(`${where}.slide must be a repo-relative path to an .svg file`);
     }
     if (step.caption !== undefined) {
       checkLocalized(step.caption, `${where}.caption`, errors);

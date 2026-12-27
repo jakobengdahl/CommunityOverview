@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { installCursorOverlay } from './cursor.mjs';
 import {
@@ -19,6 +21,7 @@ export const OVERRUN_TOLERANCE_MS = 250;
 // the page it loads and into no later one.
 const COVER_COOKIE = 'demo_recording_cover';
 const COVER_ID = 'demo-cover';
+const SLIDE_FADE_MS = 500;
 const FRAME_MS = 16;
 const FIXED_CLOCK = '2026-03-02T09:30:00Z';
 
@@ -37,9 +40,50 @@ const TITLE_STYLE =
   'display:grid;place-items:center;background:#10302b;color:#f4f1ea;' +
   'font:600 44px system-ui,sans-serif';
 
-function titleCard(title) {
+function titleCard(title, slide) {
   const escaped = title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  return `<body style="margin:0;height:100vh;${TITLE_STYLE}"><div>${escaped}</div></body>`;
+  const style = slide ? slideStyle(slide) : TITLE_STYLE;
+  return `<body style="margin:0;height:100vh;${style}"><div>${slide ? '' : escaped}</div></body>`;
+}
+
+/** An illustration as the full-screen background of a cover. */
+function slideStyle(url) {
+  return `background:#f4f1ea url(${url}) center/cover no-repeat;`;
+}
+
+function slideUrl(repoRoot, path) {
+  const svg = readFileSync(join(repoRoot, path));
+  return `data:image/svg+xml;base64,${svg.toString('base64')}`;
+}
+
+/**
+ * Shows an illustration over the app, or with no `url` fades out the one
+ * showing. A new one fades in over the last, which goes once it is covered.
+ */
+async function setSlide(page, url) {
+  await page.evaluate(
+    ({ id, style, fade }) => {
+      const old = document.querySelectorAll(`#${id}`);
+      const drop = () => old.forEach((el) => el.remove());
+      if (!style) {
+        old.forEach((el) =>
+          el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fade, fill: 'forwards' })
+        );
+        setTimeout(drop, fade);
+        return;
+      }
+      const slide = document.createElement('div');
+      slide.id = id;
+      slide.style.cssText = `position:fixed;inset:0;z-index:2147483647;pointer-events:none;${style}`;
+      const hideCursor = document.createElement('style');
+      hideCursor.textContent = '#demo-cursor { visibility: hidden; }';
+      slide.append(hideCursor);
+      document.documentElement.append(slide);
+      slide.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade });
+      setTimeout(drop, fade);
+    },
+    { id: COVER_ID, style: url && slideStyle(url), fade: SLIDE_FADE_MS }
+  );
 }
 
 /**
@@ -206,16 +250,18 @@ async function prepare(page, entry, timeout) {
 async function runStep(page, pointer, step, timeout) {
   switch (step.action) {
     case 'open':
-      if (step.prepare) {
+      if (step.prepare || step.slide) {
         await page.context().addCookies([{ name: COVER_COOKIE, value: '1', url: APP_URL }]);
       }
       // Settled, not just parsed: later steps' cursor moves stutter while the
       // app is still busy starting up, and their slots do not allow for that.
       await page.goto(new URL(step.path, APP_URL).href, { waitUntil: 'networkidle', timeout });
-      if (step.prepare) {
-        for (const entry of step.prepare) await prepare(page, entry, timeout);
+      if (step.prepare || step.slide) {
+        for (const entry of step.prepare ?? []) await prepare(page, entry, timeout);
         await page.context().clearCookies({ name: COVER_COOKIE });
-        await page.evaluate((id) => document.getElementById(id)?.remove(), COVER_ID);
+        // A slide stays up until a later step replaces or drops it.
+        if (!step.slide)
+          await page.evaluate((id) => document.getElementById(id)?.remove(), COVER_ID);
       }
       // A first event, so the overlay cursor is drawn before anything moves;
       // it also puts it back where the pointer was before any preparation.
@@ -315,12 +361,13 @@ export async function recordScenario({
       },
     });
     await context.addInitScript(installCursorOverlay);
-    if (scenario.steps.some((step) => step.prepare)) {
+    const slides = scenario.steps.map((step) => step.slide && slideUrl(repoRoot, step.slide));
+    if (scenario.steps.some((step) => step.prepare || step.slide)) {
       await context.addInitScript(installCover, {
-        title: scenario.title.en,
+        title: slides[0] ? '' : scenario.title.en,
         cookie: COVER_COOKIE,
         id: COVER_ID,
-        style: TITLE_STYLE,
+        style: slides[0] ? slideStyle(slides[0]) : TITLE_STYLE,
       });
     }
     // Timestamps the app shows (chat messages, history) read the same in
@@ -333,17 +380,18 @@ export async function recordScenario({
     // which is also the video's first frame; the title card makes sure one is.
     await page.screencast.start({ path: outputs.webm, size });
     const { painted } = await watchFirstFrame(context, page);
-    await page.setContent(titleCard(scenario.title.en));
+    await page.setContent(titleCard(scenario.title.en, slides[0]));
     const t0 = await painted;
     const pointer = new Pointer(page, {
       moveMs: scenario.moveMs ?? DEFAULT_MOVE_MS,
       typeDelayMs: scenario.typeDelayMs ?? DEFAULT_TYPE_DELAY_MS,
     });
 
-    for (const { step, endMs } of buildTimeline(scenario)) {
+    for (const [i, { step, endMs }] of buildTimeline(scenario).entries()) {
       log(`  ${step.id} (${step.action})`);
       const timeout = Math.max(1000, t0 + endMs - Date.now());
       try {
+        if (i > 0 && slides[i] !== slides[i - 1]) await setSlide(page, slides[i]);
         await runStep(page, pointer, step, timeout);
       } catch (error) {
         throw new Error(`step "${step.id}" failed: ${error.message.split('\n')[0]}`);
