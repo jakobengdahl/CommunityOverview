@@ -1,0 +1,380 @@
+{
+  "id": "film-04-share-picture",
+  "title": {
+    "en": "Share the picture with partners",
+    "sv": "Dela bilden med samarbetspartner"
+  },
+  "seed": "tools/demo-recording/seed/shoreline-films.json",
+  "schema": "config/demo/schema_config.json",
+  "poster": "s04",
+  "chatReplies": [
+    {
+      "content": "Here is an overview of the shoreline network.",
+      "toolUsed": "search_graph",
+      "toolResult": {
+        "action": "add_to_visualization",
+        "nodes": [
+          {
+            "id": "actor-shoreline-stewardship-network",
+            "type": "Actor",
+            "name": "Shoreline Stewardship Network",
+            "description": "A fictional network of trusts, researchers and municipalities that share what they learn about caring for the coast."
+          },
+          {
+            "id": "actor-northbay-nature-trust",
+            "type": "Actor",
+            "name": "Northbay Nature Trust",
+            "description": "A fictional nature trust managing shoreline habitats and maintaining this register."
+          },
+          {
+            "id": "actor-gullrock-research-station",
+            "type": "Actor",
+            "name": "Gullrock Marine Research Station",
+            "description": "A research station supplies water-quality readings for the trust."
+          },
+          {
+            "id": "actor-eastport-environment-unit",
+            "type": "Actor",
+            "name": "Eastport Municipal Environment Unit",
+            "description": "A neighbouring landowner that administers local permits."
+          },
+          {
+            "id": "actor-blue-shore-grant-fund",
+            "type": "Actor",
+            "name": "Blue Shore Grant Fund",
+            "description": "A fictional fund supporting habitat stewardship."
+          },
+          {
+            "id": "resource-northbay-sound-eelgrass-meadow",
+            "type": "Resource",
+            "name": "Northbay Sound eelgrass meadow",
+            "description": "A shallow-water meadow providing habitat for marine life."
+          },
+          {
+            "id": "goal-healthy-eelgrass-2030",
+            "type": "Goal",
+            "name": "Healthy eelgrass across Northbay Sound by 2030",
+            "description": "Restore a healthy and monitored eelgrass meadow across the sound."
+          },
+          {
+            "id": "data-water-quality-readings",
+            "type": "Data",
+            "name": "Water-quality readings",
+            "description": "Measurements of water clarity and other conditions in the sound."
+          },
+          {
+            "id": "initiative-dune-fencing",
+            "type": "Initiative",
+            "name": "Brushwood dune fencing",
+            "description": "Brushwood fences trap sand and support foredune recovery."
+          },
+          {
+            "id": "initiative-rugosa-removal",
+            "type": "Initiative",
+            "name": "Rugosa rose removal",
+            "description": "Repeated removal limits invasive rugosa rose on the dunes."
+          },
+          {
+            "id": "resource-northbay-dunes-reserve",
+            "type": "Resource",
+            "name": "Northbay Dunes reserve",
+            "description": "A dune reserve with shifting sand and ground-nesting birds."
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-resource-northbay-dunes-reserve-belongs-to-actor-northbay-nature-trust",
+            "source": "resource-northbay-dunes-reserve",
+            "target": "actor-northbay-nature-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-resource-northbay-sound-eelgrass-meadow-belongs-to-actor-northbay-nature-trust",
+            "source": "resource-northbay-sound-eelgrass-meadow",
+            "target": "actor-northbay-nature-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-dune-fencing-belongs-to-actor-northbay-nature-trust",
+            "source": "initiative-dune-fencing",
+            "target": "actor-northbay-nature-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-rugosa-removal-belongs-to-actor-northbay-nature-trust",
+            "source": "initiative-rugosa-removal",
+            "target": "actor-northbay-nature-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-actor-gullrock-research-station-produces-data-water-quality-readings",
+            "source": "actor-gullrock-research-station",
+            "target": "data-water-quality-readings",
+            "type": "PRODUCES"
+          },
+          {
+            "id": "edge-actor-blue-shore-grant-fund-relates-to-actor-northbay-nature-trust",
+            "source": "actor-blue-shore-grant-fund",
+            "target": "actor-northbay-nature-trust",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-actor-northbay-nature-trust-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-northbay-nature-trust",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-actor-gullrock-research-station-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-gullrock-research-station",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-actor-eastport-environment-unit-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-eastport-environment-unit",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          }
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "s00",
+      "action": "open",
+      "path": "/",
+      "prepare": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-floating button:has-text(\"Summarize this graph\")"
+          }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-floating .chat-send-button"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 2500
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-new-conversation-button"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-collapse-button"
+          }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".floating-toolbar-fold"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 800
+        }
+      ],
+      "waitFor": {
+        "selector": ".react-flow__node"
+      },
+      "durationMs": 9000,
+      "sentenceIndex": 0,
+      "caption": {
+        "en": "It can be hard to show funders and partners how a project, its risks and its lessons fit together.",
+        "sv": "Det kan vara svårt att visa finansiärer och samarbetspartner hur ett projekt, riskerna och lärdomarna hänger ihop."
+      }
+    },
+    {
+      "id": "s01",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "type",
+          "target": {
+            "selector": ".floating-search-input"
+          },
+          "text": "eelgrass replanting"
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        },
+        {
+          "action": "press",
+          "key": "Enter",
+          "waitFor": {
+            "node": "Eelgrass replanting in Northbay Sound"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 900
+        },
+        {
+          "action": "move",
+          "target": {
+            "point": {
+              "x": 800,
+              "y": 110
+            }
+          }
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Eelgrass replanting in Northbay Sound"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 400
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__node:has-text(\"Eelgrass replanting in Northbay Sound\") .graph-expand-button"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 1500
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 700
+        }
+      ],
+      "durationMs": 11700,
+      "sentenceIndex": 1,
+      "caption": {
+        "en": "In the Shoreline Stewardship Demo, Community Weaver helps you bring the relevant information into one view.",
+        "sv": "I Shoreline Stewardship Demo hjälper Community Weaver dig att samla relevant information i en vy."
+      }
+    },
+    {
+      "id": "s02",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "dblclick",
+          "target": {
+            "node": "Eelgrass replanting failed"
+          },
+          "waitFor": {
+            "selector": ".node-detail-dialog"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Eelgrass replanting in Northbay Sound"
+          }
+        }
+      ],
+      "durationMs": 5200,
+      "sentenceIndex": 2,
+      "caption": {
+        "en": "Here, the replanting effort sits beside the lesson about murky water.",
+        "sv": "Här syns återplanteringen tillsammans med lärdomen om det grumliga vattnet."
+      }
+    },
+    {
+      "id": "s03",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".floating-header-copy-link"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 800
+        }
+      ],
+      "durationMs": 4700,
+      "sentenceIndex": 3,
+      "caption": {
+        "en": "Use Share to copy a link for a partner who already has access.",
+        "sv": "Med Share kan du kopiera en länk till en samarbetspartner som redan har tillgång."
+      }
+    },
+    {
+      "id": "s04",
+      "action": "move",
+      "target": {
+        "selector": ".floating-header-share-panel"
+      },
+      "durationMs": 7200,
+      "sentenceIndex": 4,
+      "caption": {
+        "en": "You can explore the same picture together and have a more informed conversation about what comes next.",
+        "sv": "Sedan kan ni utforska samma bild och föra ett bättre samtal om nästa steg."
+      }
+    },
+    {
+      "id": "s05",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 400
+        }
+      ],
+      "durationMs": 4300,
+      "sentenceIndex": 5,
+      "caption": {
+        "en": "The shared view gives everyone a useful starting point.",
+        "sv": "Den gemensamma vyn ger alla en bra utgångspunkt."
+      }
+    }
+  ]
+}
