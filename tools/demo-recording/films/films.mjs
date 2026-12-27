@@ -9,18 +9,26 @@
 //   node tools/demo-recording/films/films.mjs sheet  <film|all> [<lang>]    timing sheets from estimated narration
 //   node tools/demo-recording/films/films.mjs text   <film> <lang>          the exact text to send to ElevenLabs
 //   node tools/demo-recording/films/films.mjs voice  <film> <lang>          generate narration (ELEVENLABS_API_KEY), then render
-//   node tools/demo-recording/films/films.mjs render <film> <lang> [--audio narration.mp3]
+//   node tools/demo-recording/films/films.mjs render <film> <lang> [--audio narration.mp3 [--timings starts.json]]
 //
 // Options: --dest DIR (default tools/demo-recording/out/films, git-ignored), --scale N (default 1.2,
 // 1920x1080). `render` without --audio makes a silent film timed to the
-// estimated narration; with --audio, sentence boundaries are found in the
-// narration's pauses, and wherever a sentence is shorter than what the screen
+// estimated narration; with --audio, sentence boundaries come from --timings
+// (a JSON array of sentence starts in seconds) or else from the narration's
+// pauses, and wherever a sentence is shorter than what the screen
 // needs to show, silence is added after it, so the picture never has to be
 // rushed. The padded narration is muxed into the mp4.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadScenario, plannedActionMs } from '../lib/scenario.mjs';
 
@@ -94,6 +102,33 @@ export function cutsFromSilences(silences, count, duration) {
     .slice(0, count - 1)
     .sort((a, b) => a.start - b.start);
   return [0, ...picked.map((s) => (s.start + s.end) / 2), duration];
+}
+
+/**
+ * Cut points from measured sentence starts (seconds into the narration), cut
+ * just before each sentence's first sound.
+ */
+export function cutsFromStarts(starts, count, duration) {
+  if (
+    !Array.isArray(starts) ||
+    starts.length !== count ||
+    starts.some(
+      (s, i) => !Number.isFinite(s) || s < 0 || s >= duration || (i && s <= starts[i - 1])
+    )
+  )
+    throw new Error(`need ${count} increasing sentence starts within the narration`);
+  return [0, ...starts.slice(1).map((s, i) => Math.max(s - 0.15, (starts[i] + s) / 2)), duration];
+}
+
+/** Sentence starts from ElevenLabs character alignment of `narrationText(sentences)`. */
+export function startsFromAlignment(sentences, alignment) {
+  const text = narrationText(sentences);
+  let from = 0;
+  return sentences.map((sentence) => {
+    const at = text.indexOf(sentence, from);
+    from = at + sentence.length;
+    return alignment.character_start_times_seconds[at];
+  });
 }
 
 /**
@@ -214,11 +249,13 @@ function writeSheet(dir, scenario, film, lang, sentences, timing, source) {
 }
 
 /** Splits the narration at its pauses and pads each sentence to its slot. */
-function padNarration(audio, sentences, needed, work) {
+function padNarration(audio, sentences, needed, work, starts) {
   const duration = probeDuration(audio);
-  const cuts = cutsFromSilences(silences(audio), sentences.length, duration);
+  const cuts = starts
+    ? cutsFromStarts(starts, sentences.length, duration)
+    : cutsFromSilences(silences(audio), sentences.length, duration);
   // Guessing would put padding inside speech and shift every later sentence.
-  if (!cuts || !plausibleCuts(cuts, sentences))
+  if (!cuts || (!starts && !plausibleCuts(cuts, sentences)))
     throw new Error(
       `cannot find ${sentences.length - 1} sentence breaks in ${audio}; ` +
         'generate it from `films.mjs text`, whose break tags leave a clear pause after each sentence'
@@ -311,7 +348,8 @@ function render(film, lang, opts) {
   const work = mkdtempSync(join(tmpdir(), `film-${film}-${lang}-`));
   let audio, timing, source;
   if (opts.audio) {
-    ({ audio, timing } = padNarration(opts.audio, sentences, needed, work));
+    const starts = opts.starts ?? (opts.timings && JSON.parse(readFileSync(opts.timings, 'utf8')));
+    ({ audio, timing } = padNarration(opts.audio, sentences, needed, work, starts));
     source = `narration ${opts.audio.split('/').pop()}`;
   } else {
     timing = plan(estimatedSeconds(sentences, lang), needed);
@@ -342,8 +380,7 @@ function render(film, lang, opts) {
       '--out',
       takes,
     ],
-    // The recorder needs no narration credential.
-    { cwd: REPO, stdio: 'inherit', env: { ...process.env, ELEVENLABS_API_KEY: undefined } }
+    { cwd: REPO, stdio: 'inherit' }
   );
   if (rec.status !== 0) throw new Error(`recording ${scenario.id} failed`);
   const take = join(takes, scenario.id);
@@ -389,22 +426,27 @@ function render(film, lang, opts) {
 async function voice(film, lang, opts) {
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) throw new Error('Set ELEVENLABS_API_KEY (never commit or print it)');
+  // No child process (recorder, ffmpeg) needs the key.
+  delete process.env.ELEVENLABS_API_KEY;
   const sentences = sentencesOf(scenarioFor(film), lang);
   const res = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${VOICES[lang]}?output_format=mp3_44100_128`,
+    `https://api.elevenlabs.io/v1/text-to-speech/${VOICES[lang]}/with-timestamps?output_format=mp3_44100_128`,
     {
       method: 'POST',
-      headers: { 'xi-api-key': key, 'content-type': 'application/json', accept: 'audio/mpeg' },
+      headers: { 'xi-api-key': key, 'content-type': 'application/json' },
       body: JSON.stringify({ text: narrationText(sentences), model_id: MODEL }),
     }
   );
   if (!res.ok)
     throw new Error(`ElevenLabs answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const { audio_base64: audio, alignment } = await res.json();
   const dir = join(opts.dest, film, lang);
   mkdirSync(dir, { recursive: true });
   const raw = join(dir, `${film}.${lang}.narration.raw.mp3`);
-  writeFileSync(raw, Buffer.from(await res.arrayBuffer()));
-  render(film, lang, { ...opts, audio: raw });
+  writeFileSync(raw, Buffer.from(audio, 'base64'));
+  const starts = startsFromAlignment(sentences, alignment);
+  writeFileSync(join(dir, `${film}.${lang}.sentence-starts.json`), JSON.stringify(starts) + '\n');
+  render(film, lang, { ...opts, audio: raw, starts });
 }
 
 function sheet(film, lang, opts) {
@@ -431,6 +473,7 @@ async function main(argv) {
     if (argv[i] === '--dest') opts.dest = argv[++i];
     else if (argv[i] === '--scale') opts.scale = Number(argv[++i]);
     else if (argv[i] === '--audio') opts.audio = argv[++i];
+    else if (argv[i] === '--timings') opts.timings = argv[++i];
     else rest.push(argv[i]);
   }
   const [cmd, film, lang] = rest;
@@ -443,11 +486,13 @@ async function main(argv) {
     langs.some((l) => !VOICES[l])
   ) {
     console.error(
-      `usage: films.mjs <sheet|text|voice|render> <${films().join('|')}|all> [en|sv] [--audio MP3] [--dest DIR] [--scale N]`
+      `usage: films.mjs <sheet|text|voice|render> <${films().join('|')}|all> [en|sv] [--audio MP3 [--timings JSON]] [--dest DIR] [--scale N]`
     );
     process.exit(2);
   }
+  opts.dest = resolve(opts.dest); // ffmpeg runs inside the destination for the captions
   if (opts.audio && !existsSync(opts.audio)) throw new Error(`${opts.audio} not found`);
+  if (opts.timings && !opts.audio) throw new Error('--timings needs --audio');
   for (const f of list)
     for (const l of langs) {
       if (cmd === 'sheet') sheet(f, l, opts);

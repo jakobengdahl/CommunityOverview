@@ -304,13 +304,16 @@ canvas through the stubbed assistant behind the title card.
 node tools/demo-recording/films/films.mjs sheet all                  # timing sheets from estimated narration
 node tools/demo-recording/films/films.mjs render intro sv            # silent film timed to the estimate
 node tools/demo-recording/films/films.mjs text intro sv              # the exact text to narrate
-node tools/demo-recording/films/films.mjs render intro sv --audio narration.mp3
+node tools/demo-recording/films/films.mjs render intro sv --audio narration.mp3 [--timings starts.json]
 ELEVENLABS_API_KEY=... node tools/demo-recording/films/films.mjs voice intro sv   # generate, then render
 ```
 
 The narration text separates sentences with ElevenLabs break tags. With
-`--audio`, the tool finds the sentence boundaries in the longest pauses and,
-wherever a sentence is shorter than what its step needs on screen, adds
+`--audio`, sentence boundaries come from `--timings` (a JSON array of
+sentence starts in seconds, such as word timestamps give) or else from the
+longest pauses, checked against each sentence's length; `voice` uses the
+character timestamps ElevenLabs returns with the audio. Wherever a sentence
+is shorter than what its step needs on screen, the tool adds
 silence after it, so the recording follows the voice without rushing an
 action. Per film and language it writes, under `--dest` (default
 `out/films/`): the mp4 with the narration, a copy with captions burned in,
