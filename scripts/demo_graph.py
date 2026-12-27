@@ -150,6 +150,8 @@ class DemoWorkspace:
             for path in self.versions_dir.glob(f"*/{MANIFEST}")
             if NAME_PATTERN.fullmatch(path.parent.name)
         ]
+        # A shared directory may hold other tools' manifests too.
+        found = [m for m in found if {"saved_at", "based_on", "nodes"} <= m.keys()]
         return sorted(found, key=lambda m: (m["saved_at"], m["name"]))
 
     def current(self) -> Optional[Dict]:
@@ -347,7 +349,7 @@ def _read_graph(path: Path) -> Dict:
 
 def _without_webhooks(graph: Dict) -> Dict:
     """Drop webhook subscriptions, so an exported graph cannot call its receivers."""
-    dropped = {n["id"] for n in graph["nodes"] if n["type"] == "EventSubscription"}
+    dropped = {n["id"] for n in graph["nodes"] if n.get("type") == "EventSubscription"}
     graph["nodes"] = [n for n in graph["nodes"] if n["id"] not in dropped]
     graph["edges"] = [
         e for e in graph["edges"] if not dropped & {e["source"], e["target"]}

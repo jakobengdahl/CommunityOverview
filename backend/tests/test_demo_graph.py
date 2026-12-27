@@ -147,3 +147,24 @@ def test_the_server_sees_no_storage_setting_from_the_shell(demo, monkeypatch):
     assert env["GRAPH_BACKEND"] == "file" and not env["GRAPH_POSTGRES_DSN"]
     for key in ("GRAPH_FILE", "SESSIONS_DIR", "ATTACHMENT_DIR", "SCHEMA_FILE"):
         assert env[key].startswith(str(demo.live))
+
+
+def test_the_server_does_not_load_a_dotenv_file(tmp_path):
+    (tmp_path / ".env").write_text("DEMO_PROBE=leaked")
+    probe = (
+        "import os; from dotenv import load_dotenv; "
+        f"load_dotenv({str(tmp_path / '.env')!r}); "
+        "raise SystemExit('DEMO_PROBE' in os.environ)"
+    )
+    program = demo_graph.SERVER.replace("uvicorn.main()", probe)
+    assert subprocess.run([sys.executable, "-c", program]).returncode == 0
+
+
+def test_list_ignores_other_manifests_in_a_shared_directory(tmp_path):
+    demo = DemoWorkspace(tmp_path / "demo", tmp_path / "repo")
+    (demo.versions_dir / "web").mkdir(parents=True)
+    (demo.versions_dir / "web" / "manifest.json").write_text('{"name": "app"}')
+    with demo.locked():
+        demo.reset()
+        demo.save("v1")
+    assert [m["name"] for m in demo.versions()] == ["v1"]
