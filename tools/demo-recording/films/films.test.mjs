@@ -6,6 +6,7 @@ import {
   films,
   neededSeconds,
   plan,
+  plausibleCuts,
   scenarioFor,
   sentencesOf,
 } from './films.mjs';
@@ -41,4 +42,10 @@ test('sentence cuts come from the longest inner pauses, never from leading or tr
   ];
   assert.deepEqual(cutsFromSilences(silences, 3, 12), [0, 3.5, 8.5, 12]);
   assert.equal(cutsFromSilences(silences, 5, 12), null);
+});
+
+test('cuts that give one sentence far too much or too little time are rejected', () => {
+  const sentences = ['Short one.', 'Another short one.', 'A third short one.'];
+  assert.equal(plausibleCuts([0, 2, 5.5, 9], sentences), true);
+  assert.equal(plausibleCuts([0, 6, 7, 9], sentences), false);
 });

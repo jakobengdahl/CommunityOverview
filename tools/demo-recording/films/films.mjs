@@ -85,7 +85,7 @@ export function narrationText(sentences) {
   return sentences.join(` ${BREAK} `);
 }
 
-/** Cut points between sentences: the middle of the longest pauses. */
+/** Cut points between sentences: the middle of the longest pauses, or null. */
 export function cutsFromSilences(silences, count, duration) {
   const inner = silences.filter((s) => s.start > 0.05 && s.end < duration - 0.05);
   if (inner.length < count - 1) return null;
@@ -94,6 +94,20 @@ export function cutsFromSilences(silences, count, duration) {
     .slice(0, count - 1)
     .sort((a, b) => a.start - b.start);
   return [0, ...picked.map((s) => (s.start + s.end) / 2), duration];
+}
+
+/**
+ * Whether cut-out sentences are spoken at a plausible pace: a pause inside a
+ * sentence that displaced a sentence break shows as one segment far too long
+ * or short for its text.
+ */
+export function plausibleCuts(cuts, sentences, tolerance = 2) {
+  const lengths = sentences.map((s) => [...s].length);
+  const rate = (cuts.at(-1) - cuts[0]) / lengths.reduce((a, b) => a + b, 0);
+  return lengths.every((l, i) => {
+    const ratio = (cuts[i + 1] - cuts[i]) / (l * rate);
+    return ratio < tolerance && ratio > 1 / tolerance;
+  });
 }
 
 function run(cmd, args, opts = {}) {
@@ -203,14 +217,13 @@ function writeSheet(dir, scenario, film, lang, sentences, timing, source) {
 function padNarration(audio, sentences, needed, work) {
   const duration = probeDuration(audio);
   const cuts = cutsFromSilences(silences(audio), sentences.length, duration);
-  let spoken;
-  if (cuts) spoken = cuts.slice(1).map((c, i) => c - cuts[i]);
-  else {
-    console.warn('not enough pauses in the narration; splitting it by character count');
-    const lengths = sentences.map((s) => [...s].length);
-    const total = lengths.reduce((a, b) => a + b, 0);
-    spoken = lengths.map((l) => (duration * l) / total);
-  }
+  // Guessing would put padding inside speech and shift every later sentence.
+  if (!cuts || !plausibleCuts(cuts, sentences))
+    throw new Error(
+      `cannot find ${sentences.length - 1} sentence breaks in ${audio}; ` +
+        'generate it from `films.mjs text`, whose break tags leave a clear pause after each sentence'
+    );
+  const spoken = cuts.slice(1).map((c, i) => c - cuts[i]);
   const bounds = spoken.map((_, i) => spoken.slice(0, i).reduce((a, b) => a + b, 0));
   const timing = plan(spoken, needed);
   const parts = spoken.map((len, i) => {
@@ -329,7 +342,8 @@ function render(film, lang, opts) {
       '--out',
       takes,
     ],
-    { cwd: REPO, stdio: 'inherit' }
+    // The recorder needs no narration credential.
+    { cwd: REPO, stdio: 'inherit', env: { ...process.env, ELEVENLABS_API_KEY: undefined } }
   );
   if (rec.status !== 0) throw new Error(`recording ${scenario.id} failed`);
   const take = join(takes, scenario.id);
@@ -340,28 +354,33 @@ function render(film, lang, opts) {
   if (opts.audio) copyFileSync(audio, join(dir, `${film}.${lang}.narration.mp3`)); // as padded and muxed
   const style =
     'FontName=DejaVu Sans,FontSize=15,PrimaryColour=&H00FFFFFF,BorderStyle=3,Outline=6,BackColour=&H99000000,OutlineColour=&H99000000,Shadow=0,MarginV=22';
-  run(FFMPEG, [
-    '-y',
-    '-loglevel',
-    'error',
-    '-i',
-    mp4,
-    '-vf',
-    `subtitles=${vtt}:force_style='${style}'`,
-    '-c:v',
-    'libx264',
-    '-preset',
-    'slow',
-    '-crf',
-    '20',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'copy',
-    '-movflags',
-    '+faststart',
-    join(dir, `${film}.${lang}.captioned.mp4`),
-  ]);
+  run(
+    FFMPEG,
+    [
+      '-y',
+      '-loglevel',
+      'error',
+      '-i',
+      mp4,
+      '-vf',
+      // Relative to cwd: a filter argument would misparse a path with : or '.
+      `subtitles=${film}.${lang}.vtt:force_style='${style}'`,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'slow',
+      '-crf',
+      '20',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'copy',
+      '-movflags',
+      '+faststart',
+      join(dir, `${film}.${lang}.captioned.mp4`),
+    ],
+    { cwd: dir }
+  );
   writeSheet(dir, scenario, film, lang, sentences, timing, source);
   stills(mp4, dir, film, lang, timing);
   console.log(`${film} ${lang}: ${fmt(probeDuration(mp4))} -> ${dir}`);

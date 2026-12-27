@@ -270,6 +270,7 @@ test('the demo seeds are self-consistent graphs that stubbed chat replies draw f
     }
     return ids;
   };
+  seedIds(join(TOOL_DIR, 'seed', 'demo-graph.json'));
   for (const file of scenarioFiles) {
     const scenario = loadScenario(join(SCENARIO_DIR, file));
     const ids = seedIds(
