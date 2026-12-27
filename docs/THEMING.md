@@ -21,12 +21,14 @@ colour.
 | Accent | `--co-accent`, `--co-accent-hover`, `--co-accent-contrast` | Primary buttons, focus rings, selection; text on an accent background |
 | Status | `--co-danger`, `--co-danger-hover`, `--co-danger-soft`, `--co-warning`, `--co-success`, `--co-success-hover`, and tints such as `--co-danger-a10` or `--co-warning-a30` | Destructive actions, warnings, success states; `-aNN` is the colour at NN % opacity |
 | Session layer | `--co-staged`, `--co-staged-surface`, `--co-staged-text` | The dashed outline, badge and notice of work kept in the session |
+| Waiting | `--co-pending`, `--co-pending-surface` | The dashed apricot outline and fill of something waiting for an answer: a proposal, an invitation, a second approval. An outline colour (3:1), never text; text on the fill is `--co-text` |
+| Graph pictures | `--co-picture-surface`, `--co-picture-line`, `--co-category-1` … `-10` | Small pictures of a graph, always on a dark surface in both appearances; the categories stand in for node types whose own colour is not known there (the customer app's graph cards) |
 | Overlays | `--co-tint-NN`, `--co-shade-NN` | White and black at NN % opacity: quiet highlights and shades |
 | Light scheme | `--co-light-surface-app`, `--co-light-text` | The page background and base text under a light system colour scheme |
 | Palette | `--co-<hue>-<lightness>`, such as `--co-amber-56` or `--co-red-71b-a12` | Status and data colours of single components with no semantic role yet, named by hue and HSL lightness in percent (`-aNN`: opacity; a `b` suffix tells two colours of the same name apart) |
-| Shape | `--co-radius-sm` … `--co-radius-xl`; `--co-radius-field`, `-panel`, `-dialog` | 4, 6, 8 and 12 px corners; fields (12 px), floating panels (20 px) and dialogs and sheets (24 px) |
-| Spacing | `--co-space-1` … `--co-space-6` | A 4 px-based scale, from 4 to 24 px |
-| Type | `--co-font-family`, `--co-font-size-sm`, `-md`, `-lg` | The UI typeface, 12, 14 and 16 px |
+| Shape | `--co-radius-sm` … `--co-radius-xl`; `--co-radius-field`, `-thumb`, `-panel`, `-dialog`, `-pill` | 4, 6, 8 and 12 px corners; fields (12 px), graph pictures (16 px), floating panels and cards (20 px), dialogs and sheets (24 px) and pill buttons (999 px) |
+| Spacing | `--co-space-1` … `--co-space-10` | 4, 8, 12, 16, 20, 24, 32, 40, 56 and 72 px |
+| Type | `--co-font-family`, `--co-font-size-sm`, `-md`, `-lg`, `-xl`, `-2xl`, `-3xl`, `-display`; `--co-line-height-tight`, `-body` | The UI typeface; 12, 14 and 16 px for labels, help and body text, 22 px for a section, 30 px for a panel or dialog, 40 px for a page heading and 52 px for display text; 1.1 for headings, 1.5 for body text |
 
 Every colour in the `frontend/web` stylesheets and inline styles comes from a
 token. Accent tints are written as
@@ -143,7 +145,8 @@ exactly as before.
 
 The status tints (`--co-danger-a10` and the like) mix their base token, so they
 follow a configured status colour. The overlays (`--co-tint-NN`,
-`--co-shade-NN`) and the palette tokens are not configurable.
+`--co-shade-NN`), the palette tokens, the waiting colours and the graph picture colours are not
+configurable yet.
 
 The three accent keys keep the meaning they had before the full set:
 

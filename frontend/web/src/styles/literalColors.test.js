@@ -256,6 +256,30 @@ describe('light theme contrast', () => {
   });
 });
 
+describe('waiting outline and graph pictures', () => {
+  // The dashed "waiting for an answer" outline is not text: it needs 3:1
+  // (WCAG 1.4.11) on every surface it is drawn on, in both appearances.
+  const OUTLINE_SURFACES = ['surface-app', 'surface-raised', 'surface-control', 'surface-button'];
+  it.each(OUTLINE_SURFACES)('pending outline on %s reaches 3:1 in both appearances', (surface) => {
+    expect(contrast(v('pending'), v(surface))).toBeGreaterThanOrEqual(3);
+    expect(contrast(v('pending'), v(surface), lightTokens)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('text on the pending surface reaches 4.5:1 in both appearances', () => {
+    expect(contrast(v('text'), v('pending-surface'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(v('text'), v('pending-surface'), lightTokens)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(v('pending'), v('pending-surface'), lightTokens)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps graph pictures dark and their categories at 3:1 in both appearances', () => {
+    expect(lightTokens.get('--co-picture-surface')).toBe(declared.get('--co-picture-surface'));
+    for (let i = 1; i <= 10; i += 1) {
+      expect(lightTokens.get(`--co-category-${i}`)).toBe(declared.get(`--co-category-${i}`));
+      expect(contrast(v(`category-${i}`), v('picture-surface'))).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
 describe('text contrast', () => {
   it.each(PAIRS)('%s on %s reaches 4.5:1', (text, surface) => {
     expect(contrast(v(text), v(surface))).toBeGreaterThanOrEqual(4.5);

@@ -65,6 +65,8 @@
   --co-staged: #805400;
   --co-staged-surface: #fff1ce;
   --co-staged-text: #593900;
+  --co-pending: #b8692a;
+  --co-pending-surface: #ffefe0;
 }
 
 /* Keep the editor's dark preview independent of the page palette. */
@@ -148,6 +150,28 @@
   --co-staged: #f0b429;
   --co-staged-surface: #4a3500;
   --co-staged-text: #ffe8b0;
+
+  /* Waiting for an answer: the dashed outline of a proposal, an invitation or
+     a second approval (design refresh rule 1). An outline colour, not text:
+     it reaches 3:1 on the surfaces; text on --co-pending-surface is --co-text. */
+  --co-pending: #ffc79e;
+  --co-pending-surface: #3a2c20;
+
+  /* Graph pictures: always on a dark surface, in both appearances, so the
+     category colours keep their contrast. The categories stand in for node
+     types where the type's own colour is not known (customer app cards). */
+  --co-picture-surface: #0b2422;
+  --co-picture-line: #35635c;
+  --co-category-1: #7db9ff;
+  --co-category-2: #5fd6a0;
+  --co-category-3: #ff9f6b;
+  --co-category-4: #f4d160;
+  --co-category-5: #e58b6f;
+  --co-category-6: #5ad0c4;
+  --co-category-7: #aaa0ff;
+  --co-category-8: #f190e0;
+  --co-category-9: #8adcf5;
+  --co-category-10: #ff5c5c;
 
   /* Overlays: white tints and black shades, named by opacity in percent */
   --co-tint-3: rgba(255, 255, 255, 0.03);
@@ -340,6 +364,8 @@
   --co-radius-field: 12px;
   --co-radius-panel: 20px;
   --co-radius-dialog: 24px;
+  --co-radius-thumb: 16px;
+  --co-radius-pill: 999px;
 
   /* Outline of a panel, dialog or menu: surfaces are flat, never raised by a shadow */
   --co-outline: var(--co-outline-width) solid var(--co-border);
@@ -351,6 +377,10 @@
   --co-space-4: 16px;
   --co-space-5: 20px;
   --co-space-6: 24px;
+  --co-space-7: 32px;
+  --co-space-8: 40px;
+  --co-space-9: 56px;
+  --co-space-10: 72px;
 
   /* Typography */
   --co-font-family:
@@ -358,4 +388,11 @@
   --co-font-size-sm: 12px;
   --co-font-size-md: 14px;
   --co-font-size-lg: 16px;
+  /* Headings: section, panel or dialog, page, display */
+  --co-font-size-xl: 22px;
+  --co-font-size-2xl: 30px;
+  --co-font-size-3xl: 40px;
+  --co-font-size-display: 52px;
+  --co-line-height-tight: 1.1;
+  --co-line-height-body: 1.5;
 }
