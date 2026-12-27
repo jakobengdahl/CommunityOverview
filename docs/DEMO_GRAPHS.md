@@ -43,11 +43,12 @@ deleting its directory.
   `data/active/` and any deployed instance are out of reach.
 - Unsaved changes are kept first, as a version named `autosave-<time>`.
 - The new state is complete before the old one is moved away, and an
-  interrupted reset is undone by the next command.
+  interrupted reset is undone by the next `start`, `save` or `reset`.
 
 The server listens on this machine only, without sign-in. Agents, functions,
 federation and integrations are off. The assistant uses the LLM settings from
-the shell or the repo's `.env` when there are any.
+the shell or the repo's `.env` when there are any. Webhook subscriptions are
+left out of a graph loaded with `--graph`; one added during a demo does send.
 
 ## Other starting points
 

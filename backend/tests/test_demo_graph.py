@@ -85,9 +85,20 @@ def test_a_directory_that_is_not_a_demo_workspace_is_refused_untouched(tmp_path)
     assert graph.read_text() == "real data"
 
 
-def test_versions_cannot_be_kept_where_a_reset_deletes(tmp_path):
+@pytest.mark.parametrize("versions", [".", "live/versions", "state"])
+def test_versions_cannot_be_kept_where_a_reset_deletes(tmp_path, versions):
     with pytest.raises(DemoError):
-        DemoWorkspace(tmp_path, tmp_path / "live" / "versions")
+        DemoWorkspace(tmp_path, tmp_path / versions)
+
+
+def test_a_loaded_graph_keeps_no_webhook_subscription(demo, tmp_path):
+    nodes = [{"id": "hook", "type": "EventSubscription"}, {"id": "a", "type": "Actor"}]
+    edges = [{"id": "e", "source": "a", "target": "hook"}]
+    export = tmp_path / "export.json"
+    export.write_text(json.dumps({"nodes": nodes, "edges": edges}))
+    demo.reset(graph=export)
+    manifest = demo.save("loaded")
+    assert _nodes(demo.live) == {"a"} and manifest["edges"] == 0
 
 
 def test_a_failed_reset_leaves_the_live_state(demo, tmp_path):

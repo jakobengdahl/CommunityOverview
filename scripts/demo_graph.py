@@ -39,6 +39,11 @@ MANIFEST = "manifest.json"
 AUTOSAVE_PREFIX = "autosave-"
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
+# uvicorn with .env loading off, on every python-dotenv version the app allows.
+SERVER = (
+    "import dotenv; dotenv.load_dotenv = lambda *a, **k: False; "
+    "import uvicorn; uvicorn.main()"
+)
 # What the server process needs from the shell; nothing that configures the app.
 INHERITED_ENV = (
     "PATH",
@@ -86,7 +91,10 @@ class DemoWorkspace:
         self.versions_dir = (
             Path(versions_dir).absolute() if versions_dir else self.root / "versions"
         )
-        # A reset replaces these directories, so versions cannot live in them.
+        # A reset replaces these directories, so versions cannot live in them,
+        # nor beside them, where a version could take one of their names.
+        if self.versions_dir.resolve() == self.root.resolve():
+            raise DemoError("the versions need a directory of their own")
         for replaced in ("live", "live.new", "live.old", "state"):
             if self.versions_dir.resolve().is_relative_to(
                 (self.root / replaced).resolve()
@@ -140,6 +148,7 @@ class DemoWorkspace:
         found = [
             json.loads(path.read_text(encoding="utf-8")) | {"name": path.parent.name}
             for path in self.versions_dir.glob(f"*/{MANIFEST}")
+            if NAME_PATTERN.fullmatch(path.parent.name)
         ]
         return sorted(found, key=lambda m: (m["saved_at"], m["name"]))
 
@@ -204,11 +213,11 @@ class DemoWorkspace:
             schema_file = Path(schema or SEED_SCHEMA)
             if not schema_file.is_file():
                 raise DemoError(f"{schema_file} does not exist")
-            _read_graph(graph_file)
+            document = _without_webhooks(_read_graph(graph_file))
             source = str(graph_file.absolute()) if graph else SEED
             for part in ("graph", "config", "sessions", "attachments"):
                 (fresh / part).mkdir(parents=True)
-            shutil.copyfile(graph_file, fresh / "graph" / "graph.json")
+            _write_json(fresh / "graph" / "graph.json", document)
             shutil.copyfile(schema_file, fresh / "config" / "schema_config.json")
             _write_json(
                 fresh / "config" / "federation_config.json",
@@ -237,8 +246,10 @@ class DemoWorkspace:
     def serve(self, port: int) -> int:
         """Run the app on the live state until it is stopped."""
         self.state.mkdir(exist_ok=True)
-        command = [sys.executable, "-m", "uvicorn", "backend.api_host.server:get_app"]
+        command = [sys.executable, "-c", SERVER, "backend.api_host.server:get_app"]
         command += ["--factory", "--host", "127.0.0.1", "--port", str(port)]
+        # Open browser tabs hold event streams that would otherwise never end.
+        command += ["--timeout-graceful-shutdown", "3"]
         server = subprocess.Popen(
             command,
             cwd=REPO_ROOT,
@@ -259,8 +270,7 @@ class DemoWorkspace:
 def server_env(live: Path, state: Path) -> Dict[str, str]:
     """The environment for a server that can only see the demo workspace.
 
-    Every setting that reaches storage, integrations or auth is set here:
-    python-dotenv never overrides a set variable, so a .env cannot either.
+    Nothing else reaches it: SERVER switches the app's own .env loading off.
     """
     from dotenv import dotenv_values
 
@@ -273,7 +283,6 @@ def server_env(live: Path, state: Path) -> Dict[str, str]:
     # An empty value is not "unset" to every reader of these.
     env = {key: value for key, value in env.items() if value}
     return env | {
-        "PYTHON_DOTENV_DISABLED": "1",
         "CONFIG_PROFILE": "demo",
         "GRAPH_BACKEND": "file",
         "SESSION_BACKEND": "file",
@@ -333,6 +342,16 @@ def _read_graph(path: Path) -> Dict:
         isinstance(graph.get(key), list) for key in ("nodes", "edges")
     ):
         raise DemoError(f"{path} has no nodes and edges lists")
+    return graph
+
+
+def _without_webhooks(graph: Dict) -> Dict:
+    """Drop webhook subscriptions, so an exported graph cannot call its receivers."""
+    dropped = {n["id"] for n in graph["nodes"] if n["type"] == "EventSubscription"}
+    graph["nodes"] = [n for n in graph["nodes"] if n["id"] not in dropped]
+    graph["edges"] = [
+        e for e in graph["edges"] if not dropped & {e["source"], e["target"]}
+    ]
     return graph
 
 
