@@ -61,7 +61,9 @@ comes from `--schema`, the scenario's `schema`, or the profile (`demo` for
 take's temporary directory, so schema edits made during a take never reach
 the source file. A graph or schema kept outside the repo (one that may not be
 published) is passed with `--seed` / `--schema` rather than named in a
-scenario file; a missing file stops the run before anything is recorded. The backend inherits only process basics (`PATH`, `HOME`,
+scenario file; a missing file stops the run before anything is recorded. A
+version saved with `scripts/demo_graph.py` can be recorded the same way; see
+[docs/DEMO_GRAPHS.md](../../docs/DEMO_GRAPHS.md#recording-a-version). The backend inherits only process basics (`PATH`, `HOME`,
 locale, virtualenv) from the shell, does not load a `.env`, and has its
 storage, state databases, agents, integrations, functions, auth and LLM
 settings set explicitly, so neither the shell nor a repo-root `.env` can point

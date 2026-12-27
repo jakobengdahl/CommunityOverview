@@ -76,6 +76,8 @@ data/active/graph.json
 data/active/graph.history.ndjson
 data/active/graph.journal.ndjson
 data/active/sessions/
+# Demo graph workspace and its saved versions (scripts/demo_graph.py).
+data/demo*/
 
 # Stale runtime graph data (must not be tracked; see STRUCTURE_REVIEW.md C1)
 /graph.json

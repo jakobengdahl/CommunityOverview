@@ -89,6 +89,10 @@ rm data/active/graph.json
 ./start-dev.sh --data data/examples/default.json
 ```
 
+For a graph you want to reset, save as named versions and recreate later,
+such as a demo, use `scripts/demo_graph.py` instead: it works in a directory of
+its own and never touches `data/active/`. See [DEMO_GRAPHS.md](./DEMO_GRAPHS.md).
+
 ## Adding Example Datasets
 
 To add a new example dataset:
