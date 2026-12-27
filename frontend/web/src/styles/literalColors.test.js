@@ -277,6 +277,10 @@ describe('waiting outline and graph pictures', () => {
       expect(lightTokens.get(`--co-category-${i}`)).toBe(declared.get(`--co-category-${i}`));
       expect(contrast(v(`category-${i}`), v('picture-surface'))).toBeGreaterThanOrEqual(3);
     }
+    for (const text of ['picture-text', 'picture-text-soft']) {
+      expect(lightTokens.get(`--co-${text}`)).toBe(declared.get(`--co-${text}`));
+      expect(contrast(v(text), v('picture-surface'))).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 

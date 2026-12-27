@@ -162,6 +162,8 @@
      types where the type's own colour is not known (customer app cards). */
   --co-picture-surface: #0b2422;
   --co-picture-line: #35635c;
+  --co-picture-text: #ecf7f1;
+  --co-picture-text-soft: #b3cfc5;
   --co-category-1: #7db9ff;
   --co-category-2: #5fd6a0;
   --co-category-3: #ff9f6b;
