@@ -1,12 +1,12 @@
 {
   "id": "film-01-find-learning",
   "title": {
-    "en": "Find what others have already learned",
-    "sv": "Hitta det andra redan har lärt sig"
+    "en": "Community Weaver: see what others have tried",
+    "sv": "Community Weaver: se vad andra har provat"
   },
   "seed": "tools/demo-recording/seed/shoreline-films.json",
   "schema": "config/demo/schema_config.json",
-  "poster": "s03",
+  "poster": "s04",
   "chatReplies": [
     {
       "content": "Here is an overview of the shoreline network.",
@@ -39,16 +39,52 @@
             "description": "A neighbouring landowner that administers local permits."
           },
           {
-            "id": "actor-blue-shore-grant-fund",
-            "type": "Actor",
-            "name": "Blue Shore Grant Fund",
-            "description": "A fictional fund supporting habitat stewardship."
+            "id": "initiative-eelgrass-replanting",
+            "type": "Initiative",
+            "name": "Eelgrass replanting in Northbay Sound",
+            "description": "The trust plants local seed in suitable areas of the sound."
+          },
+          {
+            "id": "resource-lesson-murky-water",
+            "type": "Resource",
+            "name": "Eelgrass replanting failed where the water stayed murky",
+            "description": "Seedlings planted in 2025 died in the inner sound, where silt from the river kept the water murky through the summer. Plots in clearer water took root. Next time, check water clarity before choosing planting sites."
+          },
+          {
+            "id": "risk-murky-water",
+            "type": "Risk",
+            "name": "Murky water stops eelgrass growing",
+            "description": "Reduced light may prevent eelgrass seedlings from establishing."
+          },
+          {
+            "id": "initiative-water-clarity-partnership",
+            "type": "Initiative",
+            "name": "Water clarity partnership with upstream farms",
+            "description": "A proposed investment: buffer strips and catch ponds on upstream farms to keep silt out of Northbay Sound, so eelgrass can grow again."
+          },
+          {
+            "id": "initiative-stewardship-investment-portfolio",
+            "type": "Initiative",
+            "name": "Stewardship Investment Portfolio",
+            "description": "Proposed investments in the shoreline, with the risks they reduce and the lessons behind them."
           },
           {
             "id": "resource-northbay-sound-eelgrass-meadow",
             "type": "Resource",
             "name": "Northbay Sound eelgrass meadow",
             "description": "A shallow-water meadow providing habitat for marine life."
+          },
+          {
+            "id": "initiative-dune-fencing",
+            "type": "Initiative",
+            "name": "Brushwood dune fencing",
+            "description": "Brushwood fences trap sand and support foredune recovery."
+          },
+          {
+            "id": "risk-dune-erosion",
+            "type": "Risk",
+            "name": "Winter storms erode the foredune",
+            "description": "Seasonal waves and wind may remove sand faster than it accumulates."
           },
           {
             "id": "goal-healthy-eelgrass-2030",
@@ -63,34 +99,22 @@
             "description": "Measurements of water clarity and other conditions in the sound."
           },
           {
-            "id": "initiative-dune-fencing",
-            "type": "Initiative",
-            "name": "Brushwood dune fencing",
-            "description": "Brushwood fences trap sand and support foredune recovery."
-          },
-          {
-            "id": "initiative-rugosa-removal",
-            "type": "Initiative",
-            "name": "Rugosa rose removal",
-            "description": "Repeated removal limits invasive rugosa rose on the dunes."
-          },
-          {
-            "id": "resource-northbay-dunes-reserve",
-            "type": "Resource",
-            "name": "Northbay Dunes reserve",
-            "description": "A dune reserve with shifting sand and ground-nesting birds."
+            "id": "actor-upstream-farmers-group",
+            "type": "Actor",
+            "name": "Upstream farmers' group",
+            "description": "Farms along the Northbay river that work with the trust on cleaner run-off."
           }
         ],
         "edges": [
           {
-            "id": "edge-resource-northbay-dunes-reserve-belongs-to-actor-northbay-nature-trust",
-            "source": "resource-northbay-dunes-reserve",
+            "id": "edge-resource-northbay-sound-eelgrass-meadow-belongs-to-actor-northbay-nature-trust",
+            "source": "resource-northbay-sound-eelgrass-meadow",
             "target": "actor-northbay-nature-trust",
             "type": "BELONGS_TO"
           },
           {
-            "id": "edge-resource-northbay-sound-eelgrass-meadow-belongs-to-actor-northbay-nature-trust",
-            "source": "resource-northbay-sound-eelgrass-meadow",
+            "id": "edge-initiative-eelgrass-replanting-belongs-to-actor-northbay-nature-trust",
+            "source": "initiative-eelgrass-replanting",
             "target": "actor-northbay-nature-trust",
             "type": "BELONGS_TO"
           },
@@ -101,21 +125,45 @@
             "type": "BELONGS_TO"
           },
           {
-            "id": "edge-initiative-rugosa-removal-belongs-to-actor-northbay-nature-trust",
-            "source": "initiative-rugosa-removal",
-            "target": "actor-northbay-nature-trust",
-            "type": "BELONGS_TO"
-          },
-          {
             "id": "edge-actor-gullrock-research-station-produces-data-water-quality-readings",
             "source": "actor-gullrock-research-station",
             "target": "data-water-quality-readings",
             "type": "PRODUCES"
           },
           {
-            "id": "edge-actor-blue-shore-grant-fund-relates-to-actor-northbay-nature-trust",
-            "source": "actor-blue-shore-grant-fund",
-            "target": "actor-northbay-nature-trust",
+            "id": "edge-initiative-eelgrass-replanting-aims-for-goal-healthy-eelgrass-2030",
+            "source": "initiative-eelgrass-replanting",
+            "target": "goal-healthy-eelgrass-2030",
+            "type": "AIMS_FOR"
+          },
+          {
+            "id": "edge-initiative-eelgrass-replanting-uses-data-water-quality-readings",
+            "source": "initiative-eelgrass-replanting",
+            "target": "data-water-quality-readings",
+            "type": "USES"
+          },
+          {
+            "id": "edge-risk-dune-erosion-threatens-initiative-dune-fencing",
+            "source": "risk-dune-erosion",
+            "target": "initiative-dune-fencing",
+            "type": "THREATENS"
+          },
+          {
+            "id": "edge-risk-murky-water-threatens-goal-healthy-eelgrass-2030",
+            "source": "risk-murky-water",
+            "target": "goal-healthy-eelgrass-2030",
+            "type": "THREATENS"
+          },
+          {
+            "id": "edge-initiative-dune-fencing-mitigates-risk-dune-erosion",
+            "source": "initiative-dune-fencing",
+            "target": "risk-dune-erosion",
+            "type": "MITIGATES"
+          },
+          {
+            "id": "edge-risk-murky-water-relates-to-resource-northbay-sound-eelgrass-meadow",
+            "source": "risk-murky-water",
+            "target": "resource-northbay-sound-eelgrass-meadow",
             "type": "RELATES_TO"
           },
           {
@@ -135,6 +183,54 @@
             "source": "actor-eastport-environment-unit",
             "target": "actor-shoreline-stewardship-network",
             "type": "PART_OF"
+          },
+          {
+            "id": "edge-initiative-eelgrass-replanting-produces-resource-lesson-murky-water",
+            "source": "initiative-eelgrass-replanting",
+            "target": "resource-lesson-murky-water",
+            "type": "PRODUCES"
+          },
+          {
+            "id": "edge-actor-gullrock-research-station-produces-resource-lesson-murky-water",
+            "source": "actor-gullrock-research-station",
+            "target": "resource-lesson-murky-water",
+            "type": "PRODUCES"
+          },
+          {
+            "id": "edge-resource-lesson-murky-water-relates-to-risk-murky-water",
+            "source": "resource-lesson-murky-water",
+            "target": "risk-murky-water",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-initiative-water-clarity-partnership-mitigates-risk-murky-water",
+            "source": "initiative-water-clarity-partnership",
+            "target": "risk-murky-water",
+            "type": "MITIGATES"
+          },
+          {
+            "id": "edge-initiative-water-clarity-partnership-relates-to-resource-lesson-murky-water",
+            "source": "initiative-water-clarity-partnership",
+            "target": "resource-lesson-murky-water",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-initiative-water-clarity-partnership-part-of-initiative-stewardship-investment-portfolio",
+            "source": "initiative-water-clarity-partnership",
+            "target": "initiative-stewardship-investment-portfolio",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-initiative-water-clarity-partnership-relates-to-actor-upstream-farmers-group",
+            "source": "initiative-water-clarity-partnership",
+            "target": "actor-upstream-farmers-group",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-initiative-stewardship-investment-portfolio-belongs-to-actor-eastport-environment-unit",
+            "source": "initiative-stewardship-investment-portfolio",
+            "target": "actor-eastport-environment-unit",
+            "type": "BELONGS_TO"
           }
         ]
       }
@@ -145,6 +241,9 @@
       "id": "s00",
       "action": "open",
       "path": "/",
+      "waitFor": {
+        "selector": ".react-flow"
+      },
       "prepare": [
         {
           "action": "click",
@@ -157,11 +256,20 @@
           "target": {
             "selector": ".chat-panel-floating .chat-send-button"
           }
-        },
-        {
-          "action": "wait",
-          "ms": 2500
-        },
+        }
+      ],
+      "slide": "tools/demo-recording/slides/same-problem-twice.svg",
+      "durationMs": 4400,
+      "sentenceIndex": 0,
+      "caption": {
+        "en": "Someone may already have tried what you are about to do.",
+        "sv": "Någon har kanske redan provat det ni tänker göra."
+      }
+    },
+    {
+      "id": "s01",
+      "action": "sequence",
+      "steps": [
         {
           "action": "click",
           "target": {
@@ -183,67 +291,14 @@
           "target": {
             "selector": ".floating-toolbar-fold"
           }
-        },
-        {
-          "action": "wait",
-          "ms": 800
         }
       ],
-      "waitFor": {
-        "selector": ".react-flow__node"
-      },
-      "durationMs": 9000,
-      "sentenceIndex": 0,
-      "caption": {
-        "en": "Before starting a project, a conservation team may not know what others have already tried.",
-        "sv": "Inför ett nytt projekt kan det vara svårt att veta vad andra naturvårdare redan har provat."
-      }
-    },
-    {
-      "id": "s01",
-      "action": "sequence",
-      "steps": [
-        {
-          "action": "type",
-          "target": {
-            "selector": ".floating-search-input"
-          },
-          "text": "eelgrass replanting"
-        },
-        {
-          "action": "wait",
-          "ms": 700
-        },
-        {
-          "action": "press",
-          "key": "Enter",
-          "waitFor": {
-            "node": "Eelgrass replanting in Northbay Sound"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 900
-        },
-        {
-          "action": "dblclick",
-          "target": {
-            "node": "Eelgrass replanting in Northbay Sound"
-          },
-          "waitFor": {
-            "selector": ".node-detail-dialog"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 1200
-        }
-      ],
-      "durationMs": 7500,
+      "slide": "tools/demo-recording/slides/knowledge-scattered.svg",
+      "durationMs": 6700,
       "sentenceIndex": 1,
       "caption": {
-        "en": "In the Shoreline Stewardship Demo, search for eelgrass in Community Weaver and open the replanting effort.",
-        "sv": "I Shoreline Stewardship Demo söker vi efter ålgräs i Community Weaver och öppnar återplanteringen."
+        "en": "But what they learned is in an old report, or with a person who has left.",
+        "sv": "Men erfarenheten ligger i en gammal rapport, eller hos en person som har slutat."
       }
     },
     {
@@ -251,42 +306,69 @@
       "action": "sequence",
       "steps": [
         {
-          "action": "press",
-          "key": "Escape"
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        },
+        {
+          "action": "move",
+          "target": {
+            "selector": ".floating-search-input"
+          }
+        }
+      ],
+      "durationMs": 5300,
+      "sentenceIndex": 2,
+      "caption": {
+        "en": "In Community Weaver, you can search what others have shared.",
+        "sv": "I Community Weaver kan ni söka bland det som andra har delat."
+      }
+    },
+    {
+      "id": "s03",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "type",
+          "target": {
+            "selector": ".floating-search-input"
+          },
+          "text": "eelgrass replanting",
+          "waitFor": {
+            "selector": ".floating-search-result.selected"
+          }
         },
         {
           "action": "wait",
-          "ms": 300
+          "ms": 700
         },
         {
-          "action": "move",
-          "target": {
-            "point": {
-              "x": 800,
-              "y": 110
-            }
-          }
-        },
-        {
-          "action": "move",
-          "target": {
-            "node": "Eelgrass replanting in Northbay Sound"
-          }
+          "action": "press",
+          "key": "Enter"
         },
         {
           "action": "wait",
           "ms": 400
         },
         {
-          "action": "click",
+          "action": "move",
           "target": {
-            "selector": ".react-flow__node:has-text(\"Eelgrass replanting in Northbay Sound\") .graph-expand-button"
+            "node": "Eelgrass replanting in Northbay Sound"
           }
-        },
-        {
-          "action": "wait",
-          "ms": 1500
-        },
+        }
+      ],
+      "durationMs": 6000,
+      "sentenceIndex": 3,
+      "caption": {
+        "en": "Omar is about to plant seagrass in a bay, and he searches before he begins.",
+        "sv": "Omar ska plantera sjögräs i en vik, och söker på det innan han börjar."
+      }
+    },
+    {
+      "id": "s04",
+      "action": "sequence",
+      "steps": [
         {
           "action": "click",
           "target": {
@@ -295,7 +377,7 @@
         },
         {
           "action": "wait",
-          "ms": 700
+          "ms": 500
         },
         {
           "action": "dblclick",
@@ -311,86 +393,36 @@
           "ms": 1200
         }
       ],
-      "durationMs": 10200,
-      "sentenceIndex": 2,
-      "caption": {
-        "en": "Follow it to the lesson that replanting failed where the water stayed murky.",
-        "sv": "Där hittar vi lärdomen att återplanteringen misslyckades där vattnet fortsatte vara grumligt."
-      }
-    },
-    {
-      "id": "s03",
-      "action": "move",
-      "target": {
-        "selector": ".node-detail-dialog"
-      },
-      "durationMs": 5500,
-      "sentenceIndex": 3,
-      "caption": {
-        "en": "Open the lesson to see its context and discuss it with the people involved.",
-        "sv": "Öppna lärdomen för att se sammanhanget och prata vidare med dem som var med."
-      }
-    },
-    {
-      "id": "s04",
-      "action": "sequence",
-      "steps": [
-        {
-          "action": "press",
-          "key": "Escape"
-        },
-        {
-          "action": "wait",
-          "ms": 300
-        },
-        {
-          "action": "move",
-          "target": {
-            "node": "Eelgrass replanting in Northbay Sound"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 800
-        },
-        {
-          "action": "move",
-          "target": {
-            "node": "Eelgrass replanting failed"
-          }
-        }
-      ],
-      "durationMs": 6300,
+      "durationMs": 6600,
       "sentenceIndex": 4,
       "caption": {
-        "en": "Now the next team has a place to start, instead of having to rediscover the same lesson.",
-        "sv": "Nästa grupp får en bättre utgångspunkt och slipper börja helt från början."
+        "en": "He sees that an earlier attempt failed, because the water was too murky.",
+        "sv": "Han ser att ett tidigare försök misslyckades, för att vattnet var för grumligt."
       }
     },
     {
       "id": "s05",
-      "action": "sequence",
-      "steps": [
-        {
-          "action": "dblclick",
-          "target": {
-            "node": "Eelgrass replanting failed"
-          },
-          "waitFor": {
-            "selector": ".node-detail-dialog"
-          }
-        },
-        {
-          "action": "wait",
-          "ms": 1200
-        }
-      ],
-      "durationMs": 4300,
+      "action": "pause",
+      "durationMs": 5500,
       "sentenceIndex": 5,
       "caption": {
-        "en": "That leaves more time to plan the work that comes next.",
-        "sv": "Då finns mer tid att planera nästa insats."
+        "en": "Now he can check the water first, and avoid the same mistake.",
+        "sv": "Nu kan han kontrollera vattnet först, och undvika samma misstag."
       }
     }
-  ]
+  ],
+  "endCard": {
+    "name": {
+      "en": "Community Weaver",
+      "sv": "Community Weaver"
+    },
+    "invitation": {
+      "en": "See how it could work for you",
+      "sv": "Se hur det kan fungera hos er"
+    },
+    "note": {
+      "en": "The people and organisations in the example are fictional.",
+      "sv": "Personerna och organisationerna i exemplet är påhittade."
+    }
+  }
 }
