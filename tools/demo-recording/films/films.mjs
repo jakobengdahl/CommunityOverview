@@ -39,6 +39,8 @@ export const MODEL = 'eleven_multilingual_v2';
 const CPS = { en: 16, sv: 13.4 }; // characters per second from the voice test
 const GAP_S = 0.7; // pause after each sentence in the estimate
 const BREAK = '<break time="0.8s" />'; // between sentences in the ElevenLabs text
+const MIN_BREAK_S = 0.5; // a sentence-break pause is at least this long
+const BREAK_MARGIN = 1.2; // and this much longer than any pause inside a sentence
 const OPEN_MARGIN_MS = 4000; // page load behind the title card
 const STEP_MARGIN_MS = 600;
 const TAIL_S = 1.2; // hold after the last sentence
@@ -95,12 +97,17 @@ export function narrationText(sentences) {
 
 /** Cut points between sentences: the middle of the longest pauses, or null. */
 export function cutsFromSilences(silences, count, duration) {
-  const inner = silences.filter((s) => s.start > 0.05 && s.end < duration - 0.05);
+  const length = (s) => s.end - s.start;
+  const inner = silences
+    .filter((s) => s.start > 0.05 && s.end < duration - 0.05)
+    .sort((a, b) => length(b) - length(a));
   if (inner.length < count - 1) return null;
-  const picked = inner
-    .sort((a, b) => b.end - b.start - (a.end - a.start))
-    .slice(0, count - 1)
-    .sort((a, b) => a.start - b.start);
+  // Only a clear gap between the break tags' pauses and every other pause
+  // tells them apart; anything closer needs measured starts (--timings).
+  const shortest = count > 1 ? length(inner[count - 2]) : Infinity;
+  const nextLongest = inner[count - 1] ? length(inner[count - 1]) : 0;
+  if (shortest < MIN_BREAK_S || shortest < BREAK_MARGIN * nextLongest) return null;
+  const picked = inner.slice(0, count - 1).sort((a, b) => a.start - b.start);
   return [0, ...picked.map((s) => (s.start + s.end) / 2), duration];
 }
 
@@ -424,10 +431,8 @@ function render(film, lang, opts) {
 }
 
 async function voice(film, lang, opts) {
-  const key = process.env.ELEVENLABS_API_KEY;
+  const key = opts.key;
   if (!key) throw new Error('Set ELEVENLABS_API_KEY (never commit or print it)');
-  // No child process (recorder, ffmpeg) needs the key.
-  delete process.env.ELEVENLABS_API_KEY;
   const sentences = sentencesOf(scenarioFor(film), lang);
   const res = await fetch(
     `https://api.elevenlabs.io/v1/text-to-speech/${VOICES[lang]}/with-timestamps?output_format=mp3_44100_128`,
@@ -467,7 +472,10 @@ function sheet(film, lang, opts) {
 }
 
 async function main(argv) {
-  const opts = { dest: join(TOOL_DIR, 'out', 'films'), scale: 1.2 };
+  // Read once; no child process (recorder, ffmpeg) needs the key.
+  const key = process.env.ELEVENLABS_API_KEY;
+  delete process.env.ELEVENLABS_API_KEY;
+  const opts = { dest: join(TOOL_DIR, 'out', 'films'), scale: 1.2, key };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--dest') opts.dest = argv[++i];

@@ -44,6 +44,8 @@ test('sentence cuts come from the longest inner pauses, never from leading or tr
     { start: 11, end: 12 },
   ];
   assert.deepEqual(cutsFromSilences(silences, 3, 12), [0, 3.5, 8.5, 12]);
+  // A pause inside a sentence nearly as long as the breaks makes them indistinguishable.
+  assert.equal(cutsFromSilences([...silences, { start: 6, end: 6.95 }], 3, 12), null);
   assert.equal(cutsFromSilences(silences, 5, 12), null);
 });
 
