@@ -342,6 +342,9 @@ export function validateScenario(scenario) {
     }
     if (step.slide !== undefined && !isRepoPath(step.slide, '.svg')) {
       errors.push(`${where}.slide must be a repo-relative path to an .svg file`);
+    } else if (step.slide !== undefined && step.action === 'open' && i > 0) {
+      // The cover that hides a page load is made once, for the first step.
+      errors.push(`${where}.slide on an open step is only for the first step`);
     }
     if (step.caption !== undefined) {
       checkLocalized(step.caption, `${where}.caption`, errors);

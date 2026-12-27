@@ -230,7 +230,7 @@ The slot must cover their planned cursor, typing and wait time together.
 
 ### Preparing the view behind the title card
 
-Any step may carry `slide`, a repo-relative `.svg` shown full screen over the
+Any step but a later `open` may carry `slide`, a repo-relative `.svg` shown full screen over the
 app, for what a sentence says that the app cannot show. It fades in when the
 step starts and stays until a step without that slide; steps under it still
 run, unseen, so they can set up the view that follows. On the first step it
@@ -308,8 +308,9 @@ They record on `seed/shoreline-films.json`: the fictional nature trust
 register of `config/demo` plus the network, lesson and investment the film
 scripts name, and another member's shared experience of keeping volunteers
 with its steps as tasks (`Initiative` nodes with the subtype `Task`), in one
-graph. The overview each film opens on is put on the
-canvas through the stubbed assistant behind the title card.
+graph. The overview each film starts from is put on the
+canvas through the stubbed assistant, out of sight behind the title card or a
+slide.
 
 ```bash
 node tools/demo-recording/films/films.mjs sheet all                  # timing sheets from estimated narration
