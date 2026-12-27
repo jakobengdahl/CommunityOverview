@@ -220,6 +220,9 @@ function describe(entry) {
   }
 }
 
+/** A Markdown table cell: backslashes first, then pipes, so neither breaks the row. */
+const cell = (text) => text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+
 function writeSheet(dir, scenario, film, lang, sentences, timing, source) {
   const rows = sentences.map((text, i) => ({
     sentence: i + 1,
@@ -248,7 +251,7 @@ function writeSheet(dir, scenario, film, lang, sentences, timing, source) {
     '|---|---|---|---|---|',
     ...rows.map(
       (r) =>
-        `| ${r.sentence} | ${fmt(r.start)} | ${fmt(r.end)} | ${r.narration} | ${r.screen.replace(/\|/g, '\\|')} |`
+        `| ${r.sentence} | ${fmt(r.start)} | ${fmt(r.end)} | ${cell(r.narration)} | ${cell(r.screen)} |`
     ),
     '',
   ].join('\n');
