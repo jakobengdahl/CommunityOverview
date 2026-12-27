@@ -28,6 +28,7 @@ is a historical archive.
 | [THEMING.md](THEMING.md) | The web UI's design tokens and per-deployment theme overrides |
 | [I18N.md](I18N.md) | UI translation fallbacks, adding a language, the English-only lock |
 | [DATA_MANAGEMENT.md](DATA_MANAGEMENT.md) | How graph data files are stored and loaded |
+| [DEMO_GRAPHS.md](DEMO_GRAPHS.md) | Resetting a demo graph, saving it as named versions and recreating them |
 | [PERSISTENCE_BACKENDS.md](PERSISTENCE_BACKENDS.md) | The storage seam: what a persistence backend implements, and how mutations reach it |
 | [EVENT_SUBSCRIPTIONS.md](EVENT_SUBSCRIPTIONS.md) | Webhook / graph-mutation event system |
 | [RUNTIME_EXTENSION_HOOKS.md](RUNTIME_EXTENSION_HOOKS.md) | Mutation policy, execution admission, runtime observation and external delivery contracts |
