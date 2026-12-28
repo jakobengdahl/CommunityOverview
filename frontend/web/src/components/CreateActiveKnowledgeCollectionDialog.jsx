@@ -4,6 +4,7 @@ import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import { useEscapeToClose } from '../hooks/useEscapeToClose';
 import { getTypeLabel } from '../commands/appCommands';
+import { getPathRoot } from '../services/api';
 import CollectionGuide from './CollectionGuide';
 import './CreateSubscriptionDialog.css'; // Shared dialog, form and button styles
 import './CreateActiveKnowledgeCollectionDialog.css';
@@ -212,8 +213,10 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
 
   const isShortNameValid = (value) => /^[a-z0-9]([a-z0-9-]{0,98}[a-z0-9])?$/.test(value);
 
-  const kioskUrl = shortName ? `${window.location.origin}/collect/${shortName}` : '';
-  const fullAppUrl = shortName ? `${window.location.origin}/web/?akc=${shortName}` : '';
+  // Under a path prefix (a graph served below /g/<id>/) the links keep it.
+  const appRoot = window.location.origin + getPathRoot();
+  const kioskUrl = shortName ? `${appRoot}/collect/${shortName}` : '';
+  const fullAppUrl = shortName ? `${appRoot}/web/?akc=${shortName}` : '';
 
   const copyToClipboard = useCallback(async (text, setCopied) => {
     try {
@@ -429,7 +432,9 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
           <details className="akc-fold">
             <summary>
               <span>{t('active_data_collection.start_page_section')}</span>
-              <span className="akc-fold-hint">{shortName ? `/collect/${shortName}` : ''}</span>
+              <span className="akc-fold-hint">
+                {shortName ? `${getPathRoot()}/collect/${shortName}` : ''}
+              </span>
             </summary>
             <div className="akc-fold-body">
               <div className="form-group">
@@ -489,7 +494,7 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                 label={t('active_data_collection.kiosk_url_label')}
                 help={t('active_data_collection.kiosk_url_help')}
                 url={kioskUrl}
-                placeholder={`${window.location.origin}/collect/…`}
+                placeholder={`${appRoot}/collect/…`}
                 copyTitle={t('active_data_collection.copy_kiosk_title')}
                 copied={copiedKiosk}
                 onCopy={() => kioskUrl && copyToClipboard(kioskUrl, setCopiedKiosk)}
@@ -499,7 +504,7 @@ export default function CreateActiveKnowledgeCollectionDialog({ onClose, onSave,
                 label={t('active_data_collection.full_url_label')}
                 help={t('active_data_collection.full_url_help')}
                 url={fullAppUrl}
-                placeholder={`${window.location.origin}/web/?akc=…`}
+                placeholder={`${appRoot}/web/?akc=…`}
                 copyTitle={t('active_data_collection.copy_full_title')}
                 copied={copiedFull}
                 onCopy={() => fullAppUrl && copyToClipboard(fullAppUrl, setCopiedFull)}

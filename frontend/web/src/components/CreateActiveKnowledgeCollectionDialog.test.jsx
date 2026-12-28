@@ -388,6 +388,20 @@ describe('CreateActiveKnowledgeCollectionDialog', () => {
     expect(screen.getByTitle(akc.copy_full_title)).toBeDefined();
   });
 
+  it('shares kiosk and full-app links below the path root', () => {
+    window.history.replaceState({}, '', '/g/abc/web/');
+    useSchema({ Actor: {} });
+    render(<CreateActiveKnowledgeCollectionDialog onClose={vi.fn()} onSave={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(new RegExp(akc.short_name_label)), {
+      target: { value: 'survey' },
+    });
+    window.history.replaceState({}, '', '/');
+
+    const root = `${window.location.origin}/g/abc`;
+    expect(screen.getByText(`${root}/collect/survey`)).toBeDefined();
+    expect(screen.getByText(`${root}/web/?akc=survey`)).toBeDefined();
+  });
+
   it('the guide shows only node types the schema has', () => {
     useSchema({ Actor: { color: '#3B82F6' } });
     render(<CreateActiveKnowledgeCollectionDialog onClose={vi.fn()} onSave={vi.fn()} />);

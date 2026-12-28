@@ -93,14 +93,30 @@ describe('SettingsDialog access gating', () => {
     expect(screen.queryByText('[menu.logout]')).toBeNull();
   });
 
-  it('links the sign-in page with a return to the current page', () => {
+  it.each([
+    ['at the root', '/web/?session=s1', '/auth/login'],
+    ['below a path prefix', '/g/abc/web/?session=s1', '/g/abc/auth/login'],
+  ])('links the sign-in page %s with a return to the current page', (_c, page, signIn) => {
     useGraphStore.setState({ llmAvailable: true });
-    window.history.replaceState(null, '', '/web/?session=s1');
+    window.history.replaceState(null, '', page);
     renderWith({ auth_active: true, sign_in_url: '/auth/login' });
     expect(screen.getByRole('link', { name: '[settings.sign_in]' })).toHaveAttribute(
       'href',
-      `/auth/login?next=${encodeURIComponent('/web/?session=s1')}`
+      `${signIn}?next=${encodeURIComponent(page)}`
     );
+  });
+
+  it('sends Log out to the auth route below the path prefix', () => {
+    const realLocation = window.location;
+    const fakeLocation = { pathname: '/g/abc/web/', search: '', href: '' };
+    Object.defineProperty(window, 'location', { configurable: true, value: fakeLocation });
+    try {
+      renderWith({ auth_active: true, sign_in_url: null });
+      fireEvent.click(screen.getByText('[menu.logout]'));
+      expect(fakeLocation.href).toBe('/g/abc/auth/logout');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+    }
   });
 });
 
