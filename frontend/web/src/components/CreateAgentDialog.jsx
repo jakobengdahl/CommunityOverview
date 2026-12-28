@@ -2,7 +2,7 @@ import { useState, useEffect, useId, useRef } from 'react';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import { useEscapeToClose } from '../hooks/useEscapeToClose';
-import { getAgentModes } from '../services/api';
+import { getAgentModes, getPathRoot } from '../services/api';
 import AgentStringency, { DEFAULT_STRINGENCY } from './AgentStringency';
 import AgentAvailability, { MODE_ERRORS } from './AgentAvailability';
 import './CreateSubscriptionDialog.css'; // Reuse the same styles
@@ -177,7 +177,7 @@ export default function CreateAgentDialog({
   useEffect(() => {
     async function fetchIntegrations() {
       try {
-        const response = await fetch('/agents/integrations');
+        const response = await fetch(`${getPathRoot()}/agents/integrations`);
         if (response.ok) {
           const data = await response.json();
           setAvailableIntegrations(data);
