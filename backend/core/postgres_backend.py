@@ -4098,6 +4098,26 @@ class PostgresGraphPersistenceBackend:
 
     # -- lifecycle -----------------------------------------------------------
 
+    def open_history_store(
+        self,
+        *,
+        max_events: Optional[int] = None,
+        max_age_days: Optional[float] = None,
+        compaction_interval: Optional[int] = None,
+    ) -> Optional[Any]:
+        """Mutation history in this schema's `graph_history` table, or None
+        when this role can neither find nor create it (see postgres_history)."""
+        from .postgres_history import PostgresGraphHistoryStore, ensure_history_table
+
+        if not ensure_history_table(self):
+            return None
+        return PostgresGraphHistoryStore(
+            self,
+            max_events=max_events,
+            max_age_days=max_age_days,
+            compaction_interval=compaction_interval,
+        )
+
     def close(self) -> None:
         """Release this instance's server connections.
 

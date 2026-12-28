@@ -663,7 +663,10 @@ What this means in practice:
 
 Every graph mutation is appended to a history sidecar next to the graph file
 (`graph.history.ndjson` for the default layout). It is an audit trail: append-only,
-newest records last, one self-contained JSON record per line.
+newest records last, one self-contained JSON record per line. With
+`GRAPH_BACKEND=postgres` the same records go to a `graph_history` table instead,
+and the retention settings below apply per scope there (see
+[PERSISTENCE_BACKENDS.md](PERSISTENCE_BACKENDS.md), *Vectors and history*).
 
 **Retention.** The sidecar is capped at `HISTORY_MAX_EVENTS` records (default
 100000). When the cap is exceeded, a compaction pass rewrites the file keeping the

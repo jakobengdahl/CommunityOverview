@@ -508,14 +508,16 @@ def test_callbacks_run_after_the_owners_commit_with_nothing_bound(world):
         assert seen[seen.index("nested") + 1] == ("after nested",)
         assert ("bound", False) in seen and ("written", True) in seen
         assert w.graph.binding().conn is None
-        # After the owner's COMMIT, besides the graph write's, only the read's
-        # own transaction ran: one setup, one advisory lock, one record read.
+        # After the owner's COMMIT, besides the graph write's (and its history
+        # record's), only the read's own transaction ran: one setup, one
+        # advisory lock, one record read.
         marker = seen[0][1]
         after = [
             statements
             for conn, segments in log.items()
             for statements in segments[marker.get(conn, 0) :]
-            if statements and not any("graph_nodes" in s for s in statements)
+            if statements
+            and not any("graph_nodes" in s or "graph_history" in s for s in statements)
         ]
         assert len(after) == 1
         assert sum("pg_advisory_xact_lock" in s for s in after[0]) == 1

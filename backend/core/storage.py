@@ -550,10 +550,8 @@ class GraphStorage:
         # the first lands snapshots and rewrites the identical matrix.
         self._snapshotted_vector_revision: Optional[int] = None
 
-        # Durable append-only mutation history sidecar. Only enabled for the
-        # file-backed standalone backend, which owns a concrete json_path next
-        # to which the history NDJSON lives. Non-file backends own their own
-        # persistence and history strategy, so we leave this None there.
+        # Durable append-only mutation history: a sidecar next to json_path for
+        # the file backend; a backend with `open_history_store` keeps its own.
         self._history_max_events = history_max_events
         self._history_max_age_days = history_max_age_days
         self._history_compaction_interval = history_compaction_interval
@@ -783,9 +781,19 @@ class GraphStorage:
         return getattr(self._persistence_backend, "holds_staged_sessions", None)
 
     def _init_history_store(self) -> Optional["GraphHistoryStore"]:
-        """Create the append-only history sidecar for file-backed standalone mode."""
+        """Create the append-only mutation history: the NDJSON sidecar for the
+        file backend, else whatever store the backend opens itself, if any."""
         if not isinstance(self._persistence_backend, FileGraphPersistenceBackend):
-            return None
+            open_history = getattr(
+                self._persistence_backend, "open_history_store", None
+            )
+            if open_history is None:
+                return None
+            return open_history(
+                max_events=self._history_max_events,
+                max_age_days=self._history_max_age_days,
+                compaction_interval=self._history_compaction_interval,
+            )
         from .history_store import GraphHistoryStore
 
         history_path = self.json_path.with_name(self.json_path.stem + ".history.ndjson")
