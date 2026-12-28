@@ -40,7 +40,7 @@ export default function AgentProposalsDialog({ agentId = null, onClose }) {
       const params = new URLSearchParams();
       if (agentId) params.set('agent_id', agentId);
       const qs = params.toString();
-      const res = await fetch(`/agents/proposals${qs ? `?${qs}` : ''}`);
+      const res = await fetch(`${api.getPathRoot()}/agents/proposals${qs ? `?${qs}` : ''}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setProposals(await res.json());
     } catch (e) {

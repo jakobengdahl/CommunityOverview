@@ -128,6 +128,7 @@ describe('CreateAgentDialog', () => {
     typeInto(d.mode_label, 'built_in');
     await screen.findByRole('option', { name: 'Helper' });
     expect(global.fetch).toHaveBeenCalledWith('/prefix/agents/modes', expect.anything());
+    expect(global.fetch).toHaveBeenCalledWith('/prefix/agents/integrations');
     const stepNumbers = [...document.querySelectorAll('.agent-step-number')].map(
       (el) => el.textContent
     );

@@ -27,13 +27,15 @@ describe('AgentProposalsDialog', () => {
     global.fetch = vi.fn();
   });
 
-  it('lists proposals scoped by agent and shows approve/reject for pending', async () => {
+  it('lists proposals below the path root, scoped by agent, with approve/reject for pending', async () => {
+    window.history.replaceState({}, '', '/g/abc/web/');
     global.fetch.mockResolvedValue({ ok: true, json: async () => [PENDING] });
 
     render(<AgentProposalsDialog agentId="a1" onClose={() => {}} />);
 
     await waitFor(() => expect(screen.getByText('Agent One')).toBeInTheDocument());
-    expect(global.fetch).toHaveBeenCalledWith('/agents/proposals?agent_id=a1');
+    window.history.replaceState({}, '', '/');
+    expect(global.fetch).toHaveBeenCalledWith('/g/abc/agents/proposals?agent_id=a1');
     expect(screen.getByText('agent_proposals.approve')).toBeInTheDocument();
     expect(screen.getByText('agent_proposals.reject')).toBeInTheDocument();
   });

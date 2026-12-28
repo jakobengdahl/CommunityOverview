@@ -35,13 +35,15 @@ describe('AgentRunsDialog', () => {
     global.fetch = vi.fn();
   });
 
-  it('fetches and renders runs, scoping by agentId', async () => {
+  it('fetches runs below the path root, scoping by agentId', async () => {
+    window.history.replaceState({}, '', '/g/abc/web/');
     global.fetch.mockResolvedValue({ ok: true, json: async () => RUNS });
 
     render(<AgentRunsDialog agentId="a1" onClose={() => {}} />);
 
     await waitFor(() => expect(screen.getByText('Agent One')).toBeInTheDocument());
-    expect(global.fetch).toHaveBeenCalledWith('/agents/runs?agent_id=a1');
+    expect(global.fetch).toHaveBeenCalledWith('/g/abc/agents/runs?agent_id=a1');
+    window.history.replaceState({}, '', '/');
   });
 
   it('expands a row to show run detail', async () => {
