@@ -1427,7 +1427,8 @@ graph-change delivery in which some value equals the actor identifier; such a
 delivery is skipped if still due and can no longer be dry-run or replayed.
 Supply the optional
 stores to its constructor. An absent store returns zero; PostgreSQL graph storage
-has no mutation-history sidecar, so omit that store. Graph nodes and edges are
+keeps mutation history in its `graph_history` table rather than a sidecar (the
+`postgres_mutation_history` store below). Graph nodes and edges are
 never written. Record IDs, timestamps, decision status and unrelated actors are
 preserved. This replaces attribution, including actor/delegation objects,
 `staged_by` and `staged_by_name` in event origins and activity records,
@@ -1437,7 +1438,8 @@ text or erase graph content.
 The CLI reaches the layers of the file graph backend (`<graph>.layers.json`
 next to `graph.json`) and the merge log beside them (`<graph>.merges.ndjson`).
 With `--postgres-schema` it also replaces, in that schema of the PostgreSQL graph
-store, the merging `actor` of the staged-merge records (`merge_records`) and the
+store, the merging `actor` of the staged-merge records (`merge_records`), the
+attribution in mutation history (`postgres_mutation_history`) and the
 `staged_by` and `staged_by_name` of pending staged entries (`layer_entries`), so
 open staged sessions there need not be merged or discarded first. It connects
 with `GRAPH_POSTGRES_DSN` and `GRAPH_POSTGRES_SCOPE` from the environment; a DSN

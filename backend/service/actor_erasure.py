@@ -33,6 +33,7 @@ class ActorErasureService:
         staged_layers: Optional[ActorErasureStore] = None,
         merge_records: Optional[ActorErasureStore] = None,
         layer_entries: Optional[ActorErasureStore] = None,
+        postgres_mutation_history: Optional[ActorErasureStore] = None,
         function_controls: Optional[ActorErasureStore] = None,
         delivery_ledger: Optional[ActorErasureStore] = None,
     ):
@@ -44,6 +45,7 @@ class ActorErasureService:
             "staged_layers": staged_layers,
             "merge_records": merge_records,
             "layer_entries": layer_entries,
+            "postgres_mutation_history": postgres_mutation_history,
             "function_controls": function_controls,
             "delivery_ledger": delivery_ledger,
         }
@@ -108,8 +110,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument(
         "--postgres-schema",
-        help="PostgreSQL graph store schema whose staged-merge records and "
-        "pending staged entries to include; connects with GRAPH_POSTGRES_DSN "
+        help="PostgreSQL graph store schema whose staged-merge records, "
+        "pending staged entries and mutation history to include; connects "
+        "with GRAPH_POSTGRES_DSN "
         "and GRAPH_POSTGRES_SCOPE",
     )
     args = parser.parse_args(argv)
@@ -198,10 +201,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                 PostgresLayerEntries,
                 PostgresMergeRecords,
             )
+            from backend.core.postgres_history import PostgresHistoryErasure
 
             for name, store_cls in (
                 ("merge_records", PostgresMergeRecords),
                 ("layer_entries", PostgresLayerEntries),
+                ("postgres_mutation_history", PostgresHistoryErasure),
             ):
                 store = store_cls(
                     dsn,
