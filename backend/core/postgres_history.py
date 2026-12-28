@@ -302,19 +302,24 @@ class PostgresHistoryErasure(_PostgresLayerErasure):
 
     def _update(self, actor_id: str, replacement_token: str, *, dry_run: bool) -> int:
         if dry_run and not actor_id:
-            # Preflight: the privileges the rewrite needs, matching nothing.
+            # Preflight: the rewrite's own statements, matching nothing, so a
+            # missing privilege on any column they name fails here.
             backend = self._backend
+            table = backend._table(HISTORY_TABLE)
             with backend._connection() as conn, conn.transaction():
                 backend._layer_transaction(conn)
                 conn.execute(
-                    sql.SQL("UPDATE {} SET record = record WHERE false").format(
-                        backend._table(HISTORY_TABLE)
-                    )
+                    sql.SQL(
+                        "SELECT seq, record FROM {} WHERE scope_key = %s AND false"
+                        " ORDER BY seq FOR UPDATE"
+                    ).format(table),
+                    (backend._scope or "",),
                 )
                 conn.execute(
-                    sql.SQL("SELECT 1 FROM {} WHERE false FOR UPDATE").format(
-                        backend._table(HISTORY_TABLE)
-                    )
+                    sql.SQL(
+                        "UPDATE {} SET record = %s WHERE seq = %s AND false"
+                    ).format(table),
+                    (psycopg.types.json.Jsonb({}), 0),
                 )
                 raise psycopg.Rollback()
             return 0

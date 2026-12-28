@@ -254,3 +254,31 @@ def test_a_role_that_may_not_create_the_table_boots_without_history(dml_role, sc
             ).fetchone()[0]
             is None
         )
+
+
+def test_erasure_preflight_refuses_a_role_that_cannot_rewrite_history(
+    make, dml_role, schema, monkeypatch, capsys
+):
+    """Exit 2 with every row unchanged, before any store is touched."""
+    backend = make()
+    assert ensure_history_table(backend)
+    PostgresGraphHistoryStore(backend).append_record(_record("m", actor=ACTOR))
+    role = psycopg.conninfo.conninfo_to_dict(dml_role)["user"]
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute(
+            psycopg.sql.SQL("GRANT SELECT ON {} TO {}").format(
+                psycopg.sql.Identifier(schema, HISTORY_TABLE),
+                psycopg.sql.Identifier(role),
+            )
+        )
+    monkeypatch.setenv("GRAPH_POSTGRES_DSN", dml_role)
+    monkeypatch.delenv("GRAPH_POSTGRES_SCOPE", raising=False)
+
+    code = erase_actor_cli(
+        ["--actor-id", ACTOR, "--replacement-token", TOKEN, "--postgres-schema", schema]
+    )
+
+    assert code == 2
+    assert capsys.readouterr().out == ""
+    record = PostgresGraphHistoryStore(backend).get_recent()[0]
+    assert record["attribution"]["actor"]["actor_id"] == ACTOR
