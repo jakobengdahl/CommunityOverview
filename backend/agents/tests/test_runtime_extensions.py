@@ -17,10 +17,15 @@ from backend.core.events.causation import (
     MAX_AGENT_CAUSATION_DEPTH,
 )
 from backend.llm.llm_providers import ClaudeProvider, OpenAIProvider
-from backend.runtime.authorization import use_request_authorization
+from backend.runtime.authorization import (
+    get_current_request_authorization_inputs,
+    use_request_authorization,
+)
 from backend.runtime.extensions import (
     AdmissionDecision,
     AdmissionRefused,
+    RuntimeContext,
+    RuntimeEvent,
     RuntimeExtensions,
     bind_runtime_extensions,
 )
@@ -210,6 +215,29 @@ def test_slow_observer_does_not_block_guard_and_queue_is_bounded():
         assert w._extensions.event_sink._queue.qsize() <= 128
     finally:
         release.set()
+
+
+def test_observer_sees_the_emitting_request_scope_per_event():
+    """Each event is observed in its own emitter's context, even after it ends."""
+    release, done, seen = threading.Event(), threading.Event(), []
+
+    class ScopeSink:
+        def emit(self, event):
+            if not release.wait(2):
+                seen.append("read before the request ended")
+            seen.append(get_current_request_authorization_inputs().get("graph_id"))
+            if len(seen) == 3:
+                done.set()
+
+    sink = RuntimeExtensions(event_sink=ScopeSink()).event_sink
+    event = RuntimeEvent("loop_guard.rejected", "r", RuntimeContext())
+    for graph_id in ("g1", "g2"):
+        with use_request_authorization(graph_id=graph_id):
+            sink.emit(event)
+    sink.emit(event)
+    release.set()
+    assert done.wait(2)
+    assert seen == ["g1", "g2", None]
 
 
 def test_observer_exceptions_are_isolated_and_guard_transitions_have_context(

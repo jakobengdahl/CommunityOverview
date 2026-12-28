@@ -8,7 +8,7 @@ import queue
 import threading
 import time
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from types import MappingProxyType
@@ -206,19 +206,31 @@ class _IsolatedSink:
         threading.Thread(target=self._drain, daemon=True, name="runtime-events").start()
 
     def emit(self, event):
+        # The observer runs in a copy of the emitter's whole context, so a
+        # sink that reads request scope (authorization inputs, graph and
+        # workspace) sees the request that produced the event. Trust boundary:
+        # the sink is operator-injected code, like the mutation policy that
+        # already runs in this context, and is trusted with every binding in
+        # it. Each event copies its own immediate emitter's context, so one
+        # request's bindings never reach another request's events. Bound
+        # values are shared by reference: neither side may mutate them.
         try:
-            self._queue.put_nowait(event)
+            self._queue.put_nowait((copy_context(), event))
         except queue.Full:
             pass
 
     def _drain(self):
         while True:
-            event = self._queue.get()
+            context, event = self._queue.get()
             try:
-                self._sink.emit(event)
-            except Exception:
+                context.run(self._sink.emit, event)
+            except BaseException:
+                # Even SystemExit from an observer must not end the consumer.
                 logger.warning("Runtime observer failed", exc_info=True)
             finally:
+                # Release the request context instead of holding it until the
+                # next event arrives.
+                context = event = None
                 self._queue.task_done()
 
 
