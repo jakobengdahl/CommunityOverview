@@ -133,7 +133,7 @@ personal-data breach.
 ## 6. One-page checklist
 
 ```
-[ ] Hour 0 recorded (advisory draft + Corp graph Task)
+[ ] Hour 0 recorded (advisory draft + planning-graph Task)
 [ ] Severity set (SEV-1..4)
 [ ] CRA question answered: actively exploited / severe incident?   -> 24 h / 72 h / 14 d or 1 month
 [ ] GDPR question answered: personal data in a deployment we operate? -> IMY 72 h, people if high risk
