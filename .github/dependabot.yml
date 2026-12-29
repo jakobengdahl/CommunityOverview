@@ -20,6 +20,11 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # A Python minor (3.11 -> 3.15) changes the interpreter the image runs,
+      # which CI does not test on, and every locked wheel; it gets its own
+      # reviewed change. Digest bumps within a line still come through.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor"]
     groups:
       base-images:
         patterns: ["*"]
