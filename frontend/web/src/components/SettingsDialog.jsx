@@ -14,7 +14,7 @@ import {
 import useGraphStore from '../store/graphStore';
 import useUserPreferencesStore from '../store/userPreferencesStore';
 import { useI18n } from '../i18n';
-import { getDisplayName, setDisplayName } from '../services/api';
+import { getDisplayName, getPathRoot, setDisplayName } from '../services/api';
 import { resolveColor } from './FloatingToolbar';
 import NodeTypeStatsDialog from './NodeTypeStatsDialog';
 import MetamodelExplorerDialog from './MetamodelExplorerDialog';
@@ -30,6 +30,12 @@ const MAX_INLINE_TYPES = 3;
  * the graph holds and how its node types connect, admin actions and logout.
  * Every choice applies and is saved at once. Opened from the session drawer.
  */
+// The backend reports its sign-in route root-relative; served below a path
+// prefix (/g/<id>/web/), the link must keep that prefix.
+function signInHref(url) {
+  return url.startsWith('/') && !url.startsWith('//') ? getPathRoot() + url : url;
+}
+
 function SettingsDialog({ stats, onExportGraph, onSuggestFixes, onClose }) {
   const [appearance, setAppearance] = useAppearanceContext();
   const { t, language, setLanguage, languageSwitchingEnabled } = useI18n();
@@ -208,7 +214,7 @@ function SettingsDialog({ stats, onExportGraph, onSuggestFixes, onClose }) {
               {!signedIn && signInUrl && (
                 <a
                   className="settings-dialog-type-details-btn settings-dialog-reset-btn settings-dialog-sign-in-link"
-                  href={`${signInUrl}?next=${encodeURIComponent(
+                  href={`${signInHref(signInUrl)}?next=${encodeURIComponent(
                     window.location.pathname + window.location.search
                   )}`}
                 >
@@ -350,7 +356,7 @@ function SettingsDialog({ stats, onExportGraph, onSuggestFixes, onClose }) {
               <button
                 className="settings-dialog-menu-item settings-dialog-menu-item-logout"
                 onClick={() => {
-                  window.location.href = '/auth/logout';
+                  window.location.href = `${getPathRoot()}/auth/logout`;
                 }}
               >
                 <BoxArrowRight size={14} />

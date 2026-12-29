@@ -221,6 +221,7 @@ def test_erasure_replaces_all_attribution_and_preserves_graph_bytes(
             "staged_layers": 0,
             "merge_records": 0,
             "layer_entries": 0,
+            "postgres_mutation_history": 0,
             "function_controls": 0,
             "delivery_ledger": 0,
         },
@@ -273,6 +274,7 @@ def test_erasure_handles_absent_stores_and_unloaded_sessions(tmp_path):
         "staged_layers": 0,
         "merge_records": 0,
         "layer_entries": 0,
+        "postgres_mutation_history": 0,
         "function_controls": 0,
         "delivery_ledger": 0,
     }
@@ -373,6 +375,7 @@ def test_cli_close_failure_after_erasure_reports_store_with_exit_1(
             "staged_layers": 0,
             "merge_records": 0,
             "layer_entries": 0,
+            "postgres_mutation_history": 0,
             "function_controls": 0,
             "delivery_ledger": 0,
         },
@@ -455,6 +458,7 @@ def test_cli_erases_durable_stores_and_outputs_only_counts(
         "staged_layers": 0,
         "merge_records": 0,
         "layer_entries": 0,
+        "postgres_mutation_history": 0,
         "function_controls": 0,
         "delivery_ledger": 0,
     }
@@ -674,6 +678,7 @@ def test_erasure_preserves_entity_and_execution_content(erasure_stores, tmp_path
             "staged_layers": 0,
             "merge_records": 0,
             "layer_entries": 0,
+            "postgres_mutation_history": 0,
             "function_controls": 0,
             "delivery_ledger": 0,
         }
@@ -1176,6 +1181,9 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
     fake_module.PostgresMergeRecords = _FakeMergeRecords
     fake_module.PostgresLayerEntries = _FakeMergeRecords
     monkeypatch.setitem(sys.modules, "backend.core.postgres_backend", fake_module)
+    fake_history = types.ModuleType("backend.core.postgres_history")
+    fake_history.PostgresHistoryErasure = _FakeMergeRecords
+    monkeypatch.setitem(sys.modules, "backend.core.postgres_history", fake_history)
     monkeypatch.setattr(_FakeMergeRecords, "made", [], raising=False)
     monkeypatch.setattr(
         _FakeMergeRecords,
@@ -1207,8 +1215,8 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
     if broken in (None, "session_file_dangling_symlink"):
         assert code == 0
         assert set(json.loads(captured.out)["counts"].values()) == {1}
-        # Merge records and pending layer entries, each erased once.
-        assert [made.erased for made in _FakeMergeRecords.made] == [[ACTOR]] * 2
+        # Merge records, pending layer entries and history, each erased once.
+        assert [made.erased for made in _FakeMergeRecords.made] == [[ACTOR]] * 3
     else:
         assert code == 2
         assert captured.out == ""
