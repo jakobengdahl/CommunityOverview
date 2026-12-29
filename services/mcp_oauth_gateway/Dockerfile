@@ -1,4 +1,4 @@
-FROM python:3.15-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # Prevent Python from buffering stdout/stderr (important for Cloud Run logs)
 ENV PYTHONUNBUFFERED=1
