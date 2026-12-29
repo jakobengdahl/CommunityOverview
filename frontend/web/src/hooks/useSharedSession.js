@@ -77,6 +77,8 @@ export function useSharedSession({
   // is done in it; told null when the server holds no such session (it then
   // exists only in this browser, so it is direct, §5.1). Optional.
   onSessionPayload,
+  // Told a loaded session's id and its saved frames. Optional.
+  adoptFrames,
 }) {
   // Load a session's canvas content from the server (resolved node refs +
   // layout + group annotations) onto the store.
@@ -104,11 +106,14 @@ export function useSharedSession({
       if (state.hidden_edge_ids?.length) setHiddenEdgeIds(state.hidden_edge_ids);
       if (state.dimmed_node_ids?.length) setDimmedNodeIds(state.dimmed_node_ids);
       if (state.dimmed_edge_ids?.length) setDimmedEdgeIds(state.dimmed_edge_ids);
-      if (typeof state.edge_intensity === 'number') setEdgeIntensity(state.edge_intensity);
+      // A session stored without an intensity keeps full strength, the look it
+      // was saved with; the cleared canvas's default is for new sessions.
+      setEdgeIntensity(typeof state.edge_intensity === 'number' ? state.edge_intensity : 1.0);
       const { groups, parentIds } = annotationsToGroups(state.annotations);
       if (groups.length) setPendingGroups({ groups, parentIds });
       const overlays = annotationsToOverlays(state.annotations);
       if (overlays.length) setPendingAnnotations(overlays);
+      if (payload?.id) adoptFrames?.(payload.id, state.frames);
     },
     [
       clearVisualization,
@@ -120,6 +125,7 @@ export function useSharedSession({
       setEdgeIntensity,
       setPendingGroups,
       setPendingAnnotations,
+      adoptFrames,
     ]
   );
 

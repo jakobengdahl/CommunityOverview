@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -40,7 +41,7 @@ from backend.core.storage import (
     _apply_metadata_patch,
     build_edge_update,
     build_node_update,
-    edge_applicability_error,
+    edge_applicability_refusal,
 )
 from backend.core.write_modes import STAGED_UNSUPPORTED, WRITE_MODE_STAGED
 from backend.runtime import session_context
@@ -49,6 +50,7 @@ from backend.config import agent_modes
 from backend.skills import lock as skill_lock
 
 from . import access
+from .relationship_rules import rule_warnings
 from .serializers import serialize_edge, serialize_node
 
 if TYPE_CHECKING:
@@ -191,6 +193,9 @@ class Layer:
             (e["kind"], e["entity_id"]): e for e in entries
         }
         self._changed: Dict[LayerKey, Optional[Dict[str, Any]]] = {}
+        # Each change as it passed the entry rules: what a later change to the
+        # same key that breaks them is taken back to.
+        self._checked: Dict[LayerKey, Optional[Dict[str, Any]]] = {}
         # Visibility, validation, the base and the answer must use the same
         # main entity even if a direct write lands while this op is running.
         self._main_nodes: Dict[str, Optional[Dict[str, Any]]] = {}
@@ -211,6 +216,27 @@ class Layer:
 
     def put(self, key: LayerKey, entry: Optional[Dict[str, Any]]) -> None:
         self._changed[key] = entry
+
+    def check_new_changes(self) -> None:
+        """Hold the changes made since the last call to the store's entry
+        rules; if one breaks them, take them all back and raise."""
+        new = [
+            key
+            for key, entry in self._changed.items()
+            if key not in self._checked or self._checked[key] is not entry
+        ]
+        try:
+            for key in new:
+                if self._changed[key] is not None:
+                    layer_store.check_entry(self._changed[key])
+        except layer_store.InvalidLayerRequest:
+            for key in new:
+                if key in self._checked:
+                    self._changed[key] = self._checked[key]
+                else:
+                    del self._changed[key]
+            raise
+        self._checked.update((key, self._changed[key]) for key in new)
 
     def current_entries(self) -> Dict[LayerKey, Dict[str, Any]]:
         self.read_all = True
@@ -342,6 +368,7 @@ class StagedWrite:
         expected_session_seq: Optional[int],
         max_entries: int,
         actor: str,
+        actor_name: str = "",
         on_staged: Optional[Callable[[], None]] = None,
     ):
         self._storage = storage
@@ -350,7 +377,21 @@ class StagedWrite:
         self._expected_session_seq = expected_session_seq
         self._max_entries = max_entries
         self._actor = actor
+        self._actor_name = actor_name
         self._on_staged = on_staged
+        self._batch: Optional[Layer] = None
+        self._batch_context: Optional[EventContext] = None
+
+    @contextmanager
+    def batch(self):
+        """Stage every op run inside as one: a single commit when the block
+        ends, so a refusal there refuses them all and none is left staged."""
+        self._batch = layer = self._load()
+        try:
+            yield
+        finally:
+            self._batch = None
+        self._commit(layer, event_context=self._batch_context)
 
     def knows_node(self) -> Callable[[str], bool]:
         """Whether an id names a node of the main graph or of this layer."""
@@ -362,6 +403,8 @@ class StagedWrite:
     # -- running one op ---------------------------------------------------------
 
     def _load(self) -> Layer:
+        if self._batch is not None:
+            return self._batch
         store = self._manager.write_modes.layer_store
         return Layer(self._storage, store.load_layer(self.session_id))
 
@@ -371,8 +414,13 @@ class StagedWrite:
         """Write the op's changes to the layer and fan them out (§15).
 
         Returns ``{"entries": [...], "removals": [...], "session_seq": n}``;
-        an op that changes nothing stages nothing and emits no op.
+        an op that changes nothing stages nothing and emits no op. Inside
+        ``batch`` the changes wait in its layer, so there is no sequence yet.
         """
+        if self._batch is not None:
+            layer.check_new_changes()
+            self._batch_context = event_context
+            return {"entries": [], "removals": [], "session_seq": None}
         upserts = layer.upserts()
         removals = layer.removals()
         if not upserts and not removals:
@@ -484,6 +532,7 @@ class StagedWrite:
             "base": base,
             "staged": staged,
             "staged_by": self._actor,
+            "staged_by_name": self._actor_name,
             "staged_at": _now_iso(),
             "session_seq": None,
         }
@@ -552,6 +601,7 @@ class StagedWrite:
                     **existing,
                     "staged": updated,
                     "staged_by": self._actor,
+                    "staged_by_name": self._actor_name,
                     "staged_at": _now_iso(),
                 },
             )
@@ -568,6 +618,7 @@ class StagedWrite:
                     **existing,
                     "staged": staged,
                     "staged_by": self._actor,
+                    "staged_by_name": self._actor_name,
                     "staged_at": _now_iso(),
                 },
             )
@@ -760,7 +811,7 @@ class StagedWrite:
                     "success": False,
                     "message": f"Edge with ID {edge.id} already exists",
                 }
-            error = edge_applicability_error(
+            error = edge_applicability_refusal(
                 edge.type_str,
                 _node(layer.node(edge.source)),
                 _node(layer.node(edge.target)),
@@ -786,6 +837,7 @@ class StagedWrite:
                 "nodes": [serialize_node(n) for n in added_nodes],
                 "edges": [serialize_edge(e) for e in added_edges],
                 "action": "add_to_visualization",
+                **rule_warnings(added_edges, lambda nid: _node(layer.node(nid))),
             },
             committed,
         )
@@ -846,6 +898,18 @@ class StagedWrite:
                 "node": node,
                 "nodes": [node],
                 "action": "update_in_visualization",
+                **(
+                    rule_warnings(
+                        [
+                            _edge(doc)
+                            for edge_id in layer.incident_edges(node_id)
+                            if (doc := self._visible_edge(layer, edge_id, graph_access))
+                        ],
+                        lambda nid: _node(layer.node(nid)),
+                    )
+                    if updated["subtypes"] != current["subtypes"]
+                    else {}
+                ),
             },
             committed,
         )
@@ -953,7 +1017,7 @@ class StagedWrite:
             layer, "edge", edge.id, graph_access
         ):
             return not_found
-        error = edge_applicability_error(
+        error = edge_applicability_refusal(
             edge.type_str,
             _node(layer.node(edge.source)),
             _node(layer.node(edge.target)),
@@ -971,6 +1035,7 @@ class StagedWrite:
                 "edge": staged,
                 "edges": [staged],
                 "action": "add_to_visualization",
+                **rule_warnings([edge], lambda nid: _node(layer.node(nid))),
             },
             committed,
         )
@@ -1014,7 +1079,7 @@ class StagedWrite:
         if current is None:
             return {"success": False, "error": f"Edge with ID {edge_id} not found"}
         updated = build_edge_update(current, updates)
-        error = edge_applicability_error(
+        error = edge_applicability_refusal(
             updated.type_str,
             _node(layer.node(current["source"])),
             _node(layer.node(current["target"])),
@@ -1026,7 +1091,16 @@ class StagedWrite:
         )
         committed = self._commit(layer, event_context=event_context)
         staged = serialize_edge(_edge(layer.edge(edge_id)))
-        return self._staged({"success": True, "edge": staged}, committed)
+        return self._staged(
+            {
+                "success": True,
+                "edge": staged,
+                **rule_warnings(
+                    [_edge(layer.edge(edge_id))], lambda nid: _node(layer.node(nid))
+                ),
+            },
+            committed,
+        )
 
     def delete_edge(
         self,
@@ -1212,6 +1286,7 @@ class SessionGate:
             expected_session_seq=expected_session_seq,
             max_entries=self._manager.write_modes.max_entries,
             actor=actor,
+            actor_name=access.build_mutation_actor_name(target=target),
             on_staged=lambda: self._embed_in_background(session_id),
         )
 

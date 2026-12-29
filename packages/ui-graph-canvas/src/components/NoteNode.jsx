@@ -219,7 +219,12 @@ function NoteNode({ id, data = {}, selected }) {
           minHeight={80}
           isVisible={selected && !locked}
           lineStyle={{ stroke: color, strokeWidth: 2 }}
-          handleStyle={{ width: 10, height: 10, background: color, border: '2px solid white' }}
+          handleStyle={{
+            width: 10,
+            height: 10,
+            background: color,
+            border: '2px solid var(--co-gray-100, white)',
+          }}
           onResizeStart={handleResizeStart}
           onResizeEnd={handleResizeEnd}
         />

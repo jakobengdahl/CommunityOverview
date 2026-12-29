@@ -1,0 +1,54 @@
+{
+  "description": "Example session-layer changes for the demo seed. Create a staged session and send add_nodes followed by update_node; changes remain staged until merged or discarded.",
+  "add_nodes": {
+    "nodes": [
+      {
+        "id": "actor-northbay-sailing-club",
+        "type": "Actor",
+        "name": "Northbay Sailing Club",
+        "description": "A fictional sailing club working with the trust on mooring practices.",
+        "summary": "Local sailing club",
+        "tags": [
+          "example"
+        ],
+        "subtypes": [
+          "Association"
+        ]
+      },
+      {
+        "id": "goal-shared-mooring-plan",
+        "type": "Goal",
+        "name": "Shared mooring plan that spares the eelgrass",
+        "description": "Agree mooring practices that protect the eelgrass meadow.",
+        "summary": "Protect eelgrass while mooring",
+        "tags": [
+          "draft"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-actor-northbay-sailing-club-relates-to-initiative-eelgrass-replanting",
+        "source": "actor-northbay-sailing-club",
+        "target": "initiative-eelgrass-replanting",
+        "type": "RELATES_TO",
+        "label": "Coordinates mooring practices"
+      },
+      {
+        "id": "edge-actor-northbay-sailing-club-aims-for-goal-shared-mooring-plan",
+        "source": "actor-northbay-sailing-club",
+        "target": "goal-shared-mooring-plan",
+        "type": "AIMS_FOR",
+        "label": ""
+      }
+    ]
+  },
+  "update_node": [
+    {
+      "node_id": "initiative-dune-fencing",
+      "updates": {
+        "description": "Brushwood fences trap sand and support foredune recovery; rangers inspect them after each winter."
+      }
+    }
+  ]
+}

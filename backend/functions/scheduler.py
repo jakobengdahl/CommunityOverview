@@ -18,6 +18,11 @@ def _trigger_fingerprint(trigger):
     ).hexdigest()
 
 
+def _disabled(service, function_id):
+    controls = getattr(service, "controls", None)
+    return controls is not None and controls.disabled(function_id)
+
+
 class FunctionScheduler:
     def __init__(
         self,
@@ -29,6 +34,7 @@ class FunctionScheduler:
         sensitive_fields=None,
     ):
         self.service = service
+        service.scheduler = self
         self.slots = slots
         self.graph_bindings = graph_bindings
         self.local_graph_id = local_graph_id
@@ -99,7 +105,7 @@ class FunctionScheduler:
                     )
                     and matches(t, event)
                 ]
-                if matching:
+                if matching and not _disabled(self.service, function_id):
                     fields = {
                         field
                         for t in matching
@@ -149,7 +155,9 @@ class FunctionScheduler:
         # Epoch-aligned slots make discovery deterministic across restarts. Only
         # the latest slot is generated, regardless of the length of downtime.
         for function_id, graph_id in self.graph_bindings.items():
-            if function_id not in self.service.enabled:
+            if function_id not in self.service.enabled or _disabled(
+                self.service, function_id
+            ):
                 continue
             try:
                 manifest, _ = load_manifest(self.service.root, function_id)
@@ -186,6 +194,10 @@ class FunctionScheduler:
                     else None
                 ),
             )
+
+    def captured_entity(self, delivery):
+        """What the delivery would hand the function now, or None."""
+        return self.slots.captured_entity(delivery, self._filter_graph_event)
 
     def _filter_graph_event(self, job):
         from types import SimpleNamespace

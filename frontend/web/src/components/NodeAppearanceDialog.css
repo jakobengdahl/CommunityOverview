@@ -57,3 +57,17 @@
     grid-template-columns: 1fr;
   }
 }
+
+.appearance-dialog {
+  overflow: auto;
+}
+.appearance-dialog > div {
+  display: flex;
+  flex-direction: column;
+}
+.appearance-body {
+  grid-template-columns: 1fr;
+}
+.appearance-footer {
+  flex-wrap: wrap;
+}

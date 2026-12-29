@@ -2,14 +2,21 @@
   width: 100%;
   height: 100%;
   position: relative;
-  background: #1a1a1a;
+  background: var(--co-surface-app, #0b2422);
   /* An edge label's box is the canvas colour, so it masks the line without
      reading as a grey chip; the text is muted next to node text. Staged
      labels keep the staged amber, darkened on light canvases to stay legible. */
-  --graph-edge-label-text: #999;
-  --graph-edge-label-bg: #1a1a1a;
-  --graph-edge-label-staged: #f0b429;
+  --graph-edge-label-text: var(--co-text-dim, #86aa9f);
+  --graph-edge-label-bg: var(--co-surface-app, #0b2422);
+  --graph-edge-label-staged: var(--co-staged, #f0b429);
+  --graph-edge-stroke: var(--co-border-strong, #5d8f85);
   overflow: hidden;
+}
+
+/* Edges without a colour of their own, and their arrowheads, draw in
+   currentColor (DEFAULT_EDGE_STYLE): flat lines in the theme's edge colour. */
+.graph-canvas-container .react-flow__edges {
+  color: var(--graph-edge-stroke);
 }
 
 /* Read-only (presentation): annotations and groups are part of the picture, not
@@ -41,9 +48,47 @@ body.graph-suppress-selection * {
   align-items: center;
 }
 
+/* The zoom controls are a panel like the host's: flat, outlined, on its 16 px margin. */
+.react-flow__controls {
+  margin: 16px;
+  overflow: hidden;
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  border-radius: var(--co-radius-lg, 8px);
+  background: var(--co-surface-floating, #123230);
+  box-shadow: none;
+}
+
+/* The minimap, when a user turns it on, is the same kind of panel. */
+.react-flow__minimap {
+  margin: 16px;
+  overflow: hidden;
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  border-radius: var(--co-radius-lg, 8px);
+  background: var(--co-surface-floating, #123230);
+}
+
+/* CSS fill wins over the mask colour MiniMap sets as an SVG attribute. */
+.react-flow__minimap-mask {
+  fill: var(--co-scrim, rgba(4, 16, 15, 0.7));
+}
+
+.react-flow__controls-button {
+  background: transparent;
+  border-bottom-color: var(--co-border-subtle, #24524d);
+  color: var(--co-text, #ecf7f1);
+}
+
+.react-flow__controls-button:hover {
+  background: var(--co-surface-button, #1b423e);
+}
+
+.react-flow__controls-button svg {
+  fill: currentColor;
+}
+
 .graph-save-button {
-  background: #646cff;
-  color: white;
+  background: var(--co-accent, #ff6d8b);
+  color: var(--co-accent-contrast, #2c0611);
   border: none;
   padding: 8px 16px;
   border-radius: 6px;
@@ -54,7 +99,7 @@ body.graph-suppress-selection * {
 }
 
 .graph-save-button:hover {
-  background: #535bf2;
+  background: var(--co-accent-hover, #ff8fa6);
 }
 
 .graph-lazy-load-panel {
@@ -65,8 +110,8 @@ body.graph-suppress-selection * {
 }
 
 .graph-lazy-load-info {
-  background: rgba(0, 0, 0, 0.7);
-  color: #ddd;
+  background: var(--co-scrim, rgba(4, 16, 15, 0.7));
+  color: var(--co-text, #ecf7f1);
   padding: 8px 12px;
   border-radius: 6px;
   font-size: 13px;
@@ -76,8 +121,8 @@ body.graph-suppress-selection * {
 }
 
 .graph-lazy-load-hidden-connections {
-  background: rgba(0, 0, 0, 0.7);
-  color: #f5d58a;
+  background: var(--co-scrim, rgba(4, 16, 15, 0.7));
+  color: var(--co-amber-75, #f5d58a);
   padding: 6px 12px;
   border-radius: 6px;
   font-size: 12px;
@@ -86,8 +131,8 @@ body.graph-suppress-selection * {
 }
 
 .graph-load-more-button {
-  background: #3b82f6;
-  color: white;
+  background: var(--co-accent, #ff6d8b);
+  color: var(--co-accent-contrast, #2c0611);
   border: none;
   padding: 4px 12px;
   border-radius: 4px;
@@ -97,25 +142,27 @@ body.graph-suppress-selection * {
 }
 
 .graph-load-more-button:hover {
-  background: #2563eb;
+  background: var(--co-accent-hover, #ff8fa6);
 }
 
 .graph-context-menu {
   position: fixed;
-  background: #2a2a2a;
-  border: 1px solid #444;
-  border-radius: 8px;
-  padding: 4px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  background: var(--co-surface-raised, #123230);
+  border: 1px solid var(--co-border, #35635c);
+  border-radius: var(--co-radius-xl, 12px);
+  padding: 6px;
   z-index: 10000;
   min-width: 140px;
 }
 
 .graph-context-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   background: transparent;
   border: none;
-  color: #ddd;
+  color: var(--co-text, #ecf7f1);
   padding: 8px 12px;
   text-align: left;
   cursor: pointer;
@@ -126,15 +173,52 @@ body.graph-suppress-selection * {
 }
 
 .graph-context-menu button:hover {
-  background: rgba(100, 108, 255, 0.2);
+  background: color-mix(in srgb, var(--co-accent, #ff6d8b) 20%, transparent);
+}
+
+/* One outline icon language across the menus; the row's text colour carries
+   through, so danger rows get a danger icon. */
+.context-menu-icon {
+  flex: none;
+  opacity: 0.85;
+}
+
+.context-menu-custom-icon {
+  flex: none;
+  width: 16px;
+  text-align: center;
+}
+
+/* The node menu's four common actions, as tiles above the quiet rows. */
+.context-menu-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(64px, 1fr));
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.graph-context-menu button.context-menu-tile {
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 8px 4px;
+  text-align: center;
+  font-size: 12px;
+  background: var(--co-surface-button, #1b423e);
+  border-radius: var(--co-radius-lg, 8px);
+}
+
+.graph-context-menu button.context-menu-tile:hover {
+  background: color-mix(in srgb, var(--co-accent, #ff6d8b) 20%, transparent);
 }
 
 .context-menu-header {
   padding: 8px 12px;
   font-weight: 600;
-  color: #646cff;
-  background: #1a1a1a;
-  border-bottom: 1px solid #444;
+  color: var(--co-accent, #ff6d8b);
+  background: var(--co-surface-app, #0b2422);
+  border-bottom: 1px solid var(--co-border, #35635c);
   margin-bottom: 4px;
   font-size: 13px;
   white-space: nowrap;
@@ -146,28 +230,28 @@ body.graph-suppress-selection * {
 
 .context-menu-separator {
   height: 1px;
-  background: #444;
+  background: var(--co-surface-button, #1b423e);
   margin: 4px 0;
 }
 
 .context-menu-danger {
-  color: #ef4444 !important;
+  color: var(--co-danger, #ff8a8a) !important;
 }
 
 .context-menu-danger:hover {
-  background: rgba(239, 68, 68, 0.2) !important;
+  background: color-mix(in srgb, var(--co-danger, #ff8a8a) 20%, transparent) !important;
 }
 
 /* Multi-node context menu */
 .multi-node-context-menu .context-menu-header {
-  color: #fbbf24;
-  background: #1a1a1a;
+  color: var(--co-amber-56, #fbbf24);
+  background: var(--co-surface-app, #0b2422);
 }
 
 /* Edge context menu */
 .edge-context-menu .context-menu-header {
-  color: #60a5fa;
-  background: #1a1a1a;
+  color: var(--co-sky-68, #60a5fa);
+  background: var(--co-surface-app, #0b2422);
 }
 
 /* Submenu (e.g. edge "Change type", multi-select "Organize"): a root-level
@@ -185,7 +269,11 @@ body.graph-suppress-selection * {
 }
 
 .context-submenu-trigger[aria-expanded='true'] {
-  background: rgba(100, 108, 255, 0.2);
+  background: color-mix(in srgb, var(--co-accent, #ff6d8b) 20%, transparent);
+}
+
+.context-submenu-trigger > span:first-of-type {
+  flex: 1;
 }
 
 .context-submenu-caret {
@@ -217,7 +305,7 @@ body.graph-suppress-selection * {
 }
 
 .edge-type-list button.edge-type-active {
-  color: #60a5fa;
+  color: var(--co-sky-68, #60a5fa);
   font-weight: 600;
 }
 
@@ -252,13 +340,13 @@ body.graph-suppress-selection * {
    hover always render at full opacity regardless of that, the same
    `!important` override this rule already used for stroke/stroke-width. */
 .react-flow__edge.selected .react-flow__edge-path {
-  stroke: #646cff !important;
+  stroke: var(--co-accent, #ff6d8b) !important;
   stroke-width: 3px !important;
   stroke-opacity: 1 !important;
 }
 
 .react-flow__edge:hover .react-flow__edge-path {
-  stroke: #818cf8 !important;
+  stroke: var(--co-blue-74b, #818cf8) !important;
   stroke-width: 2.5px !important;
   stroke-opacity: 1 !important;
 }
@@ -276,8 +364,7 @@ body.graph-suppress-selection * {
   fill-opacity: 0.85;
 }
 
-/* Edge labels rest muted (inline opacity, see SimpleFloatingEdge) and come
-   up to full opacity with the edge they belong to. */
+/* Selected and hovered edges bring their label backgrounds to full opacity. */
 .react-flow__edge.selected .react-flow__edge-text,
 .react-flow__edge.selected .react-flow__edge-textbg,
 .react-flow__edge:hover .react-flow__edge-text,
@@ -353,14 +440,13 @@ body.graph-suppress-selection * {
   bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
-  background: #2a2a2a;
-  border: 1px solid #444;
+  background: var(--co-surface-raised, #123230);
+  border: 1px solid var(--co-border, #35635c);
   border-radius: 8px;
   padding: 12px 20px;
   display: flex;
   align-items: center;
   gap: 12px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   z-index: 1000;
   animation: graphNotificationSlideIn 0.3s ease;
 }
@@ -377,33 +463,33 @@ body.graph-suppress-selection * {
 }
 
 .graph-notification-success {
-  border-color: #10b981;
+  border-color: var(--co-success, #3ddc97);
 }
 
 .graph-notification-success span:first-child {
-  color: #10b981;
+  color: var(--co-success, #3ddc97);
 }
 
 .graph-notification-info {
-  border-color: #3b82f6;
+  border-color: var(--co-blue-60, #3b82f6);
 }
 
 .graph-notification-info span:first-child {
-  color: #3b82f6;
+  color: var(--co-sky-68, #60a5fa);
 }
 
 .graph-notification-error {
-  border-color: #ef4444;
+  border-color: var(--co-danger, #ff8a8a);
 }
 
 .graph-notification-error span:first-child {
-  color: #ef4444;
+  color: var(--co-danger, #ff8a8a);
 }
 
 .graph-notification button {
   background: transparent;
   border: none;
-  color: #666;
+  color: var(--co-text-faint, #86aa9f);
   cursor: pointer;
   font-size: 18px;
   padding: 0;
@@ -411,59 +497,81 @@ body.graph-suppress-selection * {
 }
 
 .graph-notification button:hover {
-  color: #999;
+  color: var(--co-text-dim, #86aa9f);
 }
 
 /* Light mode support */
 @media (prefers-color-scheme: light) {
-  .graph-canvas-container {
-    background: #f5f5f5;
-    --graph-edge-label-text: #555;
-    --graph-edge-label-bg: #f5f5f5;
-    --graph-edge-label-staged: #805400;
+  :where(:root:not([data-appearance])) .graph-canvas-container {
+    background: var(--co-gray-96, #f5f5f5);
+    --graph-edge-label-text: var(--co-gray-33, #555);
+    --graph-edge-label-bg: var(--co-gray-96, #f5f5f5);
+    --graph-edge-label-staged: var(--co-orange-25, #805400);
+    --graph-edge-stroke: var(--co-text-on-color, #0b2422);
   }
-
-  .graph-lazy-load-info {
-    background: rgba(255, 255, 255, 0.9);
-    color: #333;
+  :root:not([data-appearance]) .graph-lazy-load-info {
+    background: var(--co-tint-90, rgba(255, 255, 255, 0.9));
+    color: var(--co-gray-20, #333);
   }
-
-  .graph-context-menu {
-    background: white;
-    border-color: #ddd;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  :root:not([data-appearance]) .graph-context-menu {
+    background: var(--co-light-surface-app, white);
+    border-color: var(--co-gray-87, #ddd);
   }
-
-  .graph-context-menu button {
-    color: #333;
+  :root:not([data-appearance]) .graph-context-menu button {
+    color: var(--co-gray-20, #333);
   }
-
-  .context-menu-header {
-    color: #646cff;
-    background: #f5f5f5;
+  :root:not([data-appearance]) .context-menu-header {
+    color: var(--co-accent, #ff6d8b);
+    background: var(--co-gray-96, #f5f5f5);
   }
-
-  .graph-notification {
-    background: white;
-    border-color: #ddd;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  :root:not([data-appearance]) .graph-notification {
+    background: var(--co-light-surface-app, white);
+    border-color: var(--co-gray-87, #ddd);
   }
+}
+:where(:root[data-appearance='light']) .graph-canvas-container {
+  background: var(--co-surface-app, #0b2422);
+  --graph-edge-label-text: var(--co-text, #ecf7f1);
+  --graph-edge-label-bg: var(--co-surface-app, #0b2422);
+  --graph-edge-label-staged: var(--co-warning, #f59e0b);
+  --graph-edge-stroke: var(--co-text-on-color, #0b2422);
+}
+:root[data-appearance='light'] .graph-lazy-load-info {
+  background: var(--co-tint-90, rgba(255, 255, 255, 0.9));
+  color: var(--co-text, #ecf7f1);
+}
+:root[data-appearance='light'] .graph-context-menu {
+  background: var(--co-surface-menu, #123230);
+  border-color: var(--co-border, #35635c);
+}
+:root[data-appearance='light'] .graph-context-menu button {
+  color: var(--co-text, #ecf7f1);
+}
+:root[data-appearance='light'] .context-menu-header {
+  color: var(--co-accent, #ff6d8b);
+  background: var(--co-surface-app, #0b2422);
+}
+:root[data-appearance='light'] .graph-notification {
+  background: var(--co-surface-menu, #123230);
+  border-color: var(--co-border, #35635c);
 }
 
 /* An editor preview stage pins one theme (graph-card-theme-*, CustomNode.css)
    whatever the page scheme, so its background must match that theme too. */
 .graph-canvas-container.graph-card-theme-dark {
-  background: #1a1a1a;
-  --graph-edge-label-text: #999;
-  --graph-edge-label-bg: #1a1a1a;
-  --graph-edge-label-staged: #f0b429;
+  background: var(--co-surface-app, #0b2422);
+  --graph-edge-label-text: var(--co-text-dim, #86aa9f);
+  --graph-edge-label-bg: var(--co-surface-app, #0b2422);
+  --graph-edge-label-staged: var(--co-staged, #f0b429);
+  --graph-edge-stroke: var(--co-border-strong, #5d8f85);
 }
 
 .graph-canvas-container.graph-card-theme-light {
-  background: #f5f5f5;
-  --graph-edge-label-text: #555;
-  --graph-edge-label-bg: #f5f5f5;
-  --graph-edge-label-staged: #805400;
+  background: var(--co-gray-96, #f5f5f5);
+  --graph-edge-label-text: var(--co-gray-33, #555);
+  --graph-edge-label-bg: var(--co-gray-96, #f5f5f5);
+  --graph-edge-label-staged: var(--co-orange-25, #805400);
+  --graph-edge-stroke: var(--co-text-on-color, #0b2422);
 }
 
 .federation-depth-control {
@@ -477,14 +585,14 @@ body.graph-suppress-selection * {
   gap: 8px;
   padding: 8px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(24, 24, 24, 0.82);
+  border: 1px solid var(--co-tint-18, rgba(255, 255, 255, 0.18));
+  background: var(--co-gray-9b-a82, rgba(24, 24, 24, 0.82));
   backdrop-filter: blur(2px);
 }
 
 .federation-depth-label {
   font-size: 11px;
-  color: #a8b0ff;
+  color: var(--co-blue-83b, #a8b0ff);
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -500,23 +608,23 @@ body.graph-suppress-selection * {
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  border: 1px solid #4b5563;
-  background: #1f2937;
-  color: #d1d5db;
+  border: 1px solid var(--co-slate-34, #4b5563);
+  background: var(--co-slate-17b, #1f2937);
+  color: var(--co-slate-84b, #d1d5db);
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
 }
 
 .federation-depth-level:hover {
-  border-color: #818cf8;
-  color: #f5f3ff;
+  border-color: var(--co-blue-74b, #818cf8);
+  color: var(--co-indigo-98, #f5f3ff);
 }
 
 .federation-depth-level.active {
-  border-color: #6366f1;
-  background: #4f46e5;
-  color: #ffffff;
+  border-color: var(--co-indigo-67b, #6366f1);
+  background: var(--co-indigo-59, #4f46e5);
+  color: var(--co-text-strong, #ecf7f1);
 }
 
 @media (max-width: 1200px) {
@@ -546,8 +654,8 @@ body.graph-suppress-selection * {
   gap: 6px;
   padding: 6px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(24, 24, 24, 0.88);
+  border: 1px solid var(--co-tint-18, rgba(255, 255, 255, 0.18));
+  background: var(--co-gray-9b-a88, rgba(24, 24, 24, 0.88));
   backdrop-filter: blur(2px);
 }
 
@@ -555,9 +663,9 @@ body.graph-suppress-selection * {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1px solid #4b5563;
-  background: #1f2937;
-  color: #e5e7eb;
+  border: 1px solid var(--co-slate-34, #4b5563);
+  background: var(--co-slate-17b, #1f2937);
+  color: var(--co-slate-91c, #e5e7eb);
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
@@ -572,15 +680,15 @@ body.graph-suppress-selection * {
 }
 
 .graph-compact-control-focus.active {
-  border-color: #6366f1;
-  background: #4f46e5;
-  color: #ffffff;
+  border-color: var(--co-indigo-67b, #6366f1);
+  background: var(--co-indigo-59, #4f46e5);
+  color: var(--co-text-strong, #ecf7f1);
 }
 
 .graph-compact-control.active {
-  border-color: #6366f1;
-  background: #4f46e5;
-  color: #ffffff;
+  border-color: var(--co-indigo-67b, #6366f1);
+  background: var(--co-indigo-59, #4f46e5);
+  color: var(--co-text-strong, #ecf7f1);
 }
 
 /* Phone widths: the minimap is suppressed here (see GraphCanvas.jsx), so the
@@ -647,10 +755,9 @@ body.graph-suppress-selection * {
   max-height: min(40%, 320px);
   padding: 4px 8px 8px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(17, 24, 39, 0.96);
-  color: #f3f4f6;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  border: var(--co-outline-width, 1.5px) solid var(--co-border, #35635c);
+  background: var(--co-surface-floating, #123230);
+  color: var(--co-text-strong, #ecf7f1);
 }
 
 .graph-marks-legend.is-collapsed {
@@ -701,7 +808,7 @@ body.graph-suppress-selection * {
 
 .graph-marks-legend-handle:focus-visible,
 .graph-marks-legend-toggle:focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid var(--co-sky-60, #38bdf8);
   outline-offset: 1px;
   border-radius: 4px;
 }
@@ -729,12 +836,12 @@ body.graph-suppress-selection * {
   height: 10px;
   border-radius: 50%;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid var(--co-tint-35, rgba(255, 255, 255, 0.35));
 }
 
 .graph-marks-legend-label {
   font-size: 12px;
-  color: #f3f4f6;
+  color: var(--co-text-strong, #ecf7f1);
   font-weight: 500;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -768,8 +875,8 @@ body.graph-suppress-selection * {
   gap: 8px;
   padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(24, 24, 24, 0.88);
+  border: 1px solid var(--co-tint-15, rgba(255, 255, 255, 0.15));
+  background: var(--co-gray-9b-a88, rgba(24, 24, 24, 0.88));
   backdrop-filter: blur(2px);
   pointer-events: none;
 }
@@ -779,13 +886,13 @@ body.graph-suppress-selection * {
   height: 9px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: #60a5fa;
+  background: var(--co-sky-68, #60a5fa);
   animation: graph-agent-arranging-pulse 1s ease-in-out infinite;
 }
 
 .graph-agent-arranging-label {
   font-size: 11px;
-  color: #d1d5db;
+  color: var(--co-slate-84b, #d1d5db);
   font-weight: 500;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -831,9 +938,9 @@ body.graph-suppress-selection * {
   z-index: 7;
   padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid #b45309;
-  background: rgba(120, 53, 15, 0.92);
-  color: #fde68a;
+  border: 1px solid var(--co-orange-37, #b45309);
+  background: var(--co-orange-26b-a92, rgba(120, 53, 15, 0.92));
+  color: var(--co-amber-77b, #fde68a);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -857,9 +964,9 @@ body.graph-suppress-selection * {
   gap: 10px;
   padding: 6px 10px 6px 14px;
   border-radius: 999px;
-  border: 1px solid #b45309;
-  background: rgba(120, 53, 15, 0.92);
-  color: #fde68a;
+  border: 1px solid var(--co-orange-37, #b45309);
+  background: var(--co-orange-26b-a92, rgba(120, 53, 15, 0.92));
+  color: var(--co-amber-77b, #fde68a);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -867,9 +974,9 @@ body.graph-suppress-selection * {
 }
 
 .graph-attach-mode-hint button {
-  border: 1px solid #fde68a;
+  border: 1px solid var(--co-amber-77b, #fde68a);
   background: transparent;
-  color: #fde68a;
+  color: var(--co-amber-77b, #fde68a);
   border-radius: 999px;
   padding: 2px 10px;
   font-size: 11px;
@@ -894,25 +1001,25 @@ body.graph-suppress-selection * {
 
 .context-menu-size-input {
   width: 56px;
-  background: #1f2937;
-  border: 1px solid #4b5563;
+  background: var(--co-slate-17b, #1f2937);
+  border: 1px solid var(--co-slate-34, #4b5563);
   border-radius: 4px;
-  color: #e5e7eb;
+  color: var(--co-slate-91c, #e5e7eb);
   padding: 4px 6px;
   font-size: 12px;
 }
 
 .context-menu-size-separator {
-  color: #9ca3af;
+  color: var(--co-slate-65b, #9ca3af);
   font-size: 12px;
 }
 
 .context-menu-apply-size {
   width: auto;
-  background: #374151;
-  border: 1px solid #4b5563;
+  background: var(--co-slate-27b, #374151);
+  border: 1px solid var(--co-slate-34, #4b5563);
   border-radius: 4px;
-  color: #e6edf3;
+  color: var(--co-slate-93, #e6edf3);
   padding: 4px 10px;
   font-size: 12px;
   cursor: pointer;
@@ -920,8 +1027,8 @@ body.graph-suppress-selection * {
 }
 
 .context-menu-apply-size:hover {
-  border-color: #666;
-  background: #4b5563;
+  border-color: var(--co-border-strong, #5d8f85);
+  background: var(--co-slate-34, #4b5563);
 }
 
 /* Non-drag "Attach to…"/Detach buttons (task-annotation-accessible-shared-
@@ -930,8 +1037,8 @@ body.graph-suppress-selection * {
   width: 100%;
   text-align: left;
   background: transparent;
-  border: 1px solid #444;
-  color: #e6edf3;
+  border: 1px solid var(--co-border, #35635c);
+  color: var(--co-slate-93, #e6edf3);
   padding: 6px 12px;
   border-radius: 4px;
   cursor: pointer;
@@ -941,33 +1048,47 @@ body.graph-suppress-selection * {
 }
 
 .context-menu-attach:hover {
-  border-color: #666;
-  background: #333;
+  border-color: var(--co-border-strong, #5d8f85);
+  background: var(--co-surface-control, #0e2a28);
 }
 
 @media (prefers-color-scheme: light) {
-  .graph-marks-legend {
-    background: rgba(255, 255, 255, 0.97);
-    border-color: rgba(0, 0, 0, 0.15);
-    color: #111827;
+  :root:not([data-appearance]) .graph-marks-legend {
+    background: var(--co-tint-97, rgba(255, 255, 255, 0.97));
+    border-color: var(--co-shade-15, rgba(0, 0, 0, 0.15));
+    color: var(--co-slate-11, #111827);
   }
-
-  .graph-marks-legend-label {
-    color: #1f2937;
+  :root:not([data-appearance]) .graph-marks-legend-label {
+    color: var(--co-slate-17b, #1f2937);
   }
-
-  .graph-marks-legend-dot {
-    border-color: rgba(0, 0, 0, 0.2);
+  :root:not([data-appearance]) .graph-marks-legend-dot {
+    border-color: var(--co-shade-20, rgba(0, 0, 0, 0.2));
   }
-
-  .graph-agent-arranging {
-    background: rgba(255, 255, 255, 0.92);
-    border-color: rgba(0, 0, 0, 0.12);
+  :root:not([data-appearance]) .graph-agent-arranging {
+    background: var(--co-tint-92, rgba(255, 255, 255, 0.92));
+    border-color: var(--co-shade-12, rgba(0, 0, 0, 0.12));
   }
-
-  .graph-agent-arranging-label {
-    color: #374151;
+  :root:not([data-appearance]) .graph-agent-arranging-label {
+    color: var(--co-slate-27b, #374151);
   }
+}
+:root[data-appearance='light'] .graph-marks-legend {
+  background: var(--co-tint-97, rgba(255, 255, 255, 0.97));
+  border-color: var(--co-shade-15, rgba(0, 0, 0, 0.15));
+  color: var(--co-slate-11, #111827);
+}
+:root[data-appearance='light'] .graph-marks-legend-label {
+  color: var(--co-slate-17b, #1f2937);
+}
+:root[data-appearance='light'] .graph-marks-legend-dot {
+  border-color: var(--co-shade-20, rgba(0, 0, 0, 0.2));
+}
+:root[data-appearance='light'] .graph-agent-arranging {
+  background: var(--co-tint-92, rgba(255, 255, 255, 0.92));
+  border-color: var(--co-shade-12, rgba(0, 0, 0, 0.12));
+}
+:root[data-appearance='light'] .graph-agent-arranging-label {
+  color: var(--co-slate-27b, #374151);
 }
 
 /* The contextual "Edit" surface's visible entry point
@@ -995,23 +1116,23 @@ body.graph-suppress-selection * {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 2px solid #fff;
+  border: 2px solid var(--co-gray-100, #fff);
   border-radius: 50%;
-  background: #2a2a2a;
-  color: #fff;
+  background: var(--co-surface-raised, #123230);
+  color: var(--co-text-strong, #ecf7f1);
   font-size: 11px;
   line-height: 1;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 3px var(--co-shade-40, rgba(0, 0, 0, 0.4));
   cursor: pointer;
   z-index: 7;
 }
 
 .annotation-edit-trigger:hover {
-  background: #3a3a3a;
+  background: var(--co-gray-23, #3a3a3a);
 }
 
 .annotation-edit-trigger:focus-visible {
-  outline: 2px solid #60a5fa;
+  outline: 2px solid var(--co-sky-68, #60a5fa);
   outline-offset: 1px;
 }
 
@@ -1025,13 +1146,18 @@ body.graph-suppress-selection * {
 }
 
 @media (prefers-color-scheme: light) {
-  .annotation-edit-trigger {
-    background: #1f2937;
+  :root:not([data-appearance]) .annotation-edit-trigger {
+    background: var(--co-slate-17b, #1f2937);
   }
-
-  .annotation-edit-trigger:hover {
-    background: #374151;
+  :root:not([data-appearance]) .annotation-edit-trigger:hover {
+    background: var(--co-slate-27b, #374151);
   }
+}
+:root[data-appearance='light'] .annotation-edit-trigger {
+  background: var(--co-slate-17b, #1f2937);
+}
+:root[data-appearance='light'] .annotation-edit-trigger:hover {
+  background: var(--co-slate-27b, #374151);
 }
 
 /* Resize handles must own the whole gesture on a touch/stylus device
@@ -1108,8 +1234,8 @@ body.graph-suppress-selection * {
   position: absolute;
   z-index: 6;
   pointer-events: none;
-  border: 1px dashed rgba(56, 189, 248, 0.95);
-  background: rgba(56, 189, 248, 0.12);
+  border: 1px dashed var(--co-sky-60-a95, rgba(56, 189, 248, 0.95));
+  background: var(--co-sky-60-a12, rgba(56, 189, 248, 0.12));
   border-radius: 2px;
 }
 
@@ -1124,9 +1250,9 @@ body.graph-suppress-selection * {
   gap: 8px;
   padding: 4px 6px 4px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(24, 24, 24, 0.88);
-  color: #e5e7eb;
+  border: 1px solid var(--co-tint-15, rgba(255, 255, 255, 0.15));
+  background: var(--co-gray-9b-a88, rgba(24, 24, 24, 0.88));
+  color: var(--co-slate-91c, #e5e7eb);
   font-size: 0.85rem;
 }
 
@@ -1134,7 +1260,7 @@ body.graph-suppress-selection * {
   border: none;
   border-radius: 999px;
   padding: 2px 10px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--co-tint-12, rgba(255, 255, 255, 0.12));
   color: inherit;
   font: inherit;
   cursor: pointer;
@@ -1146,13 +1272,68 @@ body.graph-suppress-selection * {
 }
 
 @media (prefers-color-scheme: light) {
-  .graph-offscreen-hint {
-    background: rgba(255, 255, 255, 0.92);
-    border-color: rgba(0, 0, 0, 0.12);
-    color: #374151;
+  :root:not([data-appearance]) .graph-offscreen-hint {
+    background: var(--co-tint-92, rgba(255, 255, 255, 0.92));
+    border-color: var(--co-shade-12, rgba(0, 0, 0, 0.12));
+    color: var(--co-slate-27b, #374151);
   }
+  :root:not([data-appearance]) .graph-offscreen-hint button {
+    background: var(--co-shade-6, rgba(0, 0, 0, 0.06));
+  }
+}
 
-  .graph-offscreen-hint button {
-    background: rgba(0, 0, 0, 0.06);
-  }
+.session-layer-edge-sheet {
+  stroke: var(--co-staged, #f0b429);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+:root[data-appearance='light'] .graph-offscreen-hint {
+  background: var(--co-tint-92, rgba(255, 255, 255, 0.92));
+  border-color: var(--co-shade-12, rgba(0, 0, 0, 0.12));
+  color: var(--co-slate-27b, #374151);
+}
+:root[data-appearance='light'] .graph-offscreen-hint button {
+  background: var(--co-shade-6, rgba(0, 0, 0, 0.06));
+}
+
+:root[data-appearance='light'] .federation-depth-control,
+:root[data-appearance='light'] .graph-compact-controls {
+  background: var(--co-surface-floating, #123230);
+  border-color: var(--co-border, #35635c);
+}
+
+:root[data-appearance='light'] .federation-depth-label,
+:root[data-appearance='light'] .context-menu-size-separator {
+  color: var(--co-text-soft, #b3cfc5);
+}
+
+:root[data-appearance='light'] .federation-depth-level,
+:root[data-appearance='light'] .graph-compact-control,
+:root[data-appearance='light'] .context-menu-size-input,
+:root[data-appearance='light'] .context-menu-apply-size,
+:root[data-appearance='light'] .annotation-edit-trigger {
+  background: var(--co-surface-control, #0e2a28);
+  border-color: var(--co-border, #35635c);
+  color: var(--co-text, #ecf7f1);
+}
+
+:root[data-appearance='light'] .federation-depth-level:hover,
+:root[data-appearance='light'] .graph-compact-control:hover,
+:root[data-appearance='light'] .context-menu-apply-size:hover,
+:root[data-appearance='light'] .annotation-edit-trigger:hover {
+  background: var(--co-surface-button-hover, #24524d);
+  color: var(--co-text, #ecf7f1);
+}
+
+:root[data-appearance='light'] .federation-depth-level.active,
+:root[data-appearance='light'] .graph-compact-control.active {
+  background: var(--co-accent, #ff6d8b);
+  color: var(--co-accent-contrast, #2c0611);
+}
+
+:root[data-appearance='light'] .graph-annotation-context-menu .context-menu-delete:hover,
+:root[data-appearance='light'] .graph-group-context-menu .context-menu-delete:hover,
+:root[data-appearance='light'] .graph-edit-button {
+  color: var(--co-status-contrast, #0b2422);
 }

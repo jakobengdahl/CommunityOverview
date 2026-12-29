@@ -99,6 +99,9 @@ function ActivityDrawer({ open, onClose, sessionId, currentClientId, roster, onU
   const [undoNotice, setUndoNotice] = useState(null); // {kind: 'success'|'error', textKey}
   const sessionRequestSeq = useRef(0);
   const nodes = useGraphStore((s) => s.nodes);
+  const setFocusNodeId = useGraphStore((s) => s.setFocusNodeId);
+  // Clicking a row marks the node it is about, when that node is on the canvas.
+  const markNode = useCallback((id) => setFocusNodeId(id, { select: true }), [setFocusNodeId]);
   const nodesById = useMemo(() => {
     const map = {};
     for (const n of nodes || []) map[n.id] = n;
@@ -310,6 +313,7 @@ function ActivityDrawer({ open, onClose, sessionId, currentClientId, roster, onU
                 undoing={undoing}
                 onUndo={handleUndo}
                 nodesById={nodesById}
+                onSelectNode={markNode}
               />
             )}
           </div>
@@ -317,7 +321,13 @@ function ActivityDrawer({ open, onClose, sessionId, currentClientId, roster, onU
           <div className="activity-drawer-body">
             {graphError && <div className="activity-drawer-error">{t('history.error')}</div>}
             {isGraphEmpty && <div className="activity-drawer-empty">{t('history.empty')}</div>}
-            {graphEntries.length > 0 && <HistoryList entries={graphEntries} />}
+            {graphEntries.length > 0 && (
+              <HistoryList
+                entries={graphEntries}
+                onSelectNode={markNode}
+                canSelectNode={(id) => !!nodesById[id]}
+              />
+            )}
             {graphLoading && graphEntries.length === 0 && (
               <div className="activity-drawer-loading">{t('history.loading')}</div>
             )}

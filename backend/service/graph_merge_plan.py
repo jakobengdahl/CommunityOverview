@@ -573,6 +573,7 @@ class _Planner:
         self.endpoints: Dict[str, _Endpoint] = {}
         self.resulting_states: Dict[str, Optional[Tuple[str, Tuple[str, ...]]]] = {}
         self.rule_names = _applicability_names()
+        self.rules_block = config_loader.relationship_rules_block()
         # (source, target, type) -> first live edge outside the retyped set
         self.first_unexcluded: Dict[Tuple[str, str, str], Optional[_Listed]] = {}
         # (decision, location, outcome it had before the duplicate check)
@@ -938,7 +939,7 @@ class _Planner:
             list(source.subtypes),
             list(target.subtypes),
         )
-        if not verdict.get("allowed"):
+        if self.rules_block and not verdict.get("allowed"):
             message = describe_invalid(
                 ValueError(
                     verdict.get("message")
@@ -1083,7 +1084,7 @@ class _Planner:
                     list(source_sub),
                     list(target_sub),
                 )
-                if not verdict.get("allowed"):
+                if self.rules_block and not verdict.get("allowed"):
                     self._conflict(
                         "edge",
                         live_edge.id,

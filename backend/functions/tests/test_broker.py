@@ -685,9 +685,12 @@ def test_every_node_in_a_batch_is_scope_checked(service):
     assert service.calls == []
 
 
-@pytest.mark.parametrize("actor_type", ["function_webhook", "function_schedule"])
+@pytest.mark.parametrize(
+    "actor_type,bound",
+    [("function_webhook", False), ("function_schedule", False), ("user", True)],
+)
 def test_trigger_broker_intersects_every_service_decision_with_bound_graph(
-    storage, actor_type
+    storage, actor_type, bound
 ):
     hook = RecordingHook(
         narrowing=GraphAccessNarrowing(
@@ -722,6 +725,7 @@ def test_trigger_broker_intersects_every_service_decision_with_bound_graph(
             "actor_type": actor_type,
             "graph_id": "g1",
         },
+        graph_bound=bound,
     )
     assert "result" in call(broker, "graph.get_node", {"node_id": "one"})
     for node_id in ("two", "local"):
@@ -1404,6 +1408,9 @@ def test_host_tool_grants_scope_and_revocation(service):
     assert scope.function_id == "recompute" and scope.actor_id == "user-42"
     assert arguments == {"value": 4}
     assert not hasattr(scope, "authorization_inputs")
+    dry = make_broker(service, grants=enabled, contract_version="8", proposed_writes=[])
+    dry._host_tools = registry
+    assert error_code(call(dry, "sample.inspect")) == "tool_failed"
     enabled.clear()
     assert error_code(call(broker, "sample.inspect")) == "grant_denied"
     assert len(received) == 1

@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import * as api from '../services/api';
 import ContinueSessionPanel, { useContinueSessionPanel } from './ContinueSessionPanel';
 import { resetStagedCountsCache } from '../hooks/useStagedCounts';
@@ -127,7 +127,8 @@ describe('ContinueSessionPanel', () => {
     render(<Harness />);
     const region = await panelShown();
     const buttons = within(region).getAllByRole('button');
-    expect(buttons[0]).toHaveFocus();
+    // Focus is set in an effect, which can run after the panel is found.
+    await waitFor(() => expect(buttons[0]).toHaveFocus());
     fireEvent.keyDown(buttons[0], { key: 'ArrowDown' });
     fireEvent.keyDown(buttons[1], { key: 'ArrowDown' });
     expect(within(region).getByRole('button', { name: 'Start new' })).toHaveFocus();

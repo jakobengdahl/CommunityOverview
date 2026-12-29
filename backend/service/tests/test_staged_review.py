@@ -1511,6 +1511,7 @@ def test_each_side_of_the_diff_is_sanitised_by_its_own_type(world):
     assert "url" not in (field["main"][0].get("image") or {})
 
 
+@pytest.mark.usefixtures("block_relationship_rules")
 def test_a_node_recreated_as_another_type_takes_its_edges_or_is_refused(world):
     """A re-create changing a node's type is an update in place: the old
     node's edge tombstones go with it, and a main edge that would no longer

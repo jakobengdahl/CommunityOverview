@@ -119,6 +119,11 @@ class ChatRequest(BaseModel):
         description="The session the browser canvas shows; the assistant's "
         "layout and annotation tools act in it",
     )
+    suggest_fixes: bool = Field(
+        False,
+        description="The message lists content warnings to suggest fixes for; "
+        "the turn can only read, or stage changes in a staged session",
+    )
     conversation_id: Optional[str] = Field(None, min_length=1, max_length=256)
     conversation_state: Optional[str] = Field(
         None,
@@ -194,6 +199,12 @@ class UploadResponse(BaseModel):
     word_count: Optional[int] = None
     error: Optional[str] = None
     chat_response: Optional[ChatResponse] = None
+
+
+class AgentStringencyRequest(BaseModel):
+    """Request for /agent-stringency endpoint."""
+
+    task_prompt: str = Field(..., min_length=1, max_length=20000)
 
 
 class ProposeNodesRequest(BaseModel):
@@ -280,6 +291,7 @@ def create_ui_router(
                     visible_node_ids=request.visible_node_ids,
                     selected_node_ids=request.selected_node_ids,
                     visualization_session_id=request.visualization_session_id,
+                    suggest_fixes=request.suggest_fixes,
                     conversation_state=request.conversation_state,
                     conversation_id=request.conversation_id,
                 )
@@ -442,6 +454,24 @@ def create_ui_router(
         except Exception as exc:
             _log_chat_exception("Error in /chat/simple endpoint", exc)
             raise HTTPException(status_code=500, detail="Internal server error")
+
+    @router.post("/agent-stringency")
+    async def suggest_agent_stringency(
+        request: AgentStringencyRequest,
+    ) -> Dict[str, str]:
+        """Suggest a stringency level and a prompt addition for an agent's task.
+
+        Reads and writes nothing in the graph; the user decides in the agent
+        dialog whether to use the suggestion.
+        """
+        try:
+            return await run_chat_off_event_loop(
+                chat_service.suggest_agent_stringency,
+                task_prompt=request.task_prompt,
+            )
+        except Exception as exc:
+            _log_chat_exception("Error in /agent-stringency endpoint", exc)
+            raise HTTPException(status_code=502, detail="No suggestion available")
 
     @router.post("/propose-nodes")
     async def propose_nodes_from_text(
@@ -612,7 +642,9 @@ def create_ui_router(
     # ==================== Capabilities Endpoint ====================
 
     @router.get("/capabilities")
-    async def get_ui_capabilities(http_request: Request) -> Dict[str, Any]:
+    async def get_ui_capabilities(
+        http_request: Request, session_id: Optional[str] = None
+    ) -> Dict[str, Any]:
         """
         Return UI feature availability based on runtime configuration.
 
@@ -638,7 +670,10 @@ def create_ui_router(
         )
         from backend.llm.llm_providers import get_llm_availability
         from backend.config import config_loader
-        from backend.runtime.authorization import GRAPH_ACTION_ADMIN
+        from backend.runtime.authorization import (
+            GRAPH_ACTION_ADMIN,
+            GRAPH_ACTION_MUTATE,
+        )
         from backend.service.access import evaluate_graph_access
 
         llm = get_llm_availability()
@@ -647,6 +682,7 @@ def create_ui_router(
         config = getattr(state, "config", None)
         graph_service = getattr(state, "graph_service", None)
         admin = False
+        can_write = False
         if graph_service is not None:
             with use_request_authorization(
                 headers=http_request.headers,
@@ -654,6 +690,12 @@ def create_ui_router(
                     AUTHENTICATED_PRINCIPAL_SCOPE_KEY
                 ),
             ):
+                can_write = evaluate_graph_access(
+                    graph_service.authorization_hook,
+                    action=GRAPH_ACTION_MUTATE,
+                    target="add_nodes",
+                    session_id=session_id,
+                ).allowed
                 admin = evaluate_graph_access(
                     graph_service.authorization_hook,
                     action=GRAPH_ACTION_ADMIN,
@@ -678,6 +720,7 @@ def create_ui_router(
         return {
             "auth_active": bool(auth_active),
             "admin": admin,
+            "can_write": can_write,
             "sign_in_url": "/auth/login" if form_login else None,
             "export_requires_admin": bool(
                 getattr(graph_service, "export_requires_admin", False)

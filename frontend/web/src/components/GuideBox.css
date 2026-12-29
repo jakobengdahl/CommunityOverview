@@ -1,0 +1,250 @@
+/* ============================================================
+   Guide box — shared by the first-run guide and presentation.guides
+   ============================================================ */
+
+/* Above the guide backdrop (2100) and every dialog (2000). */
+.guide-box {
+  position: fixed;
+  z-index: 2200;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px;
+  background: var(--co-surface-floating-strong);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
+  color: var(--co-text);
+  outline: none;
+  animation: guide-fade-in 0.2s ease;
+}
+
+.guide-box:focus-visible {
+  outline: 2px solid var(--co-accent);
+  outline-offset: 2px;
+}
+
+/* Arrow toward the target */
+
+.guide-box::before {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--co-surface-floating-strong);
+  border: 1px solid var(--co-border);
+  transform: rotate(45deg);
+  z-index: -1;
+}
+
+.guide-arrow-left::before {
+  left: -6px;
+  top: 24px;
+  border-right: none;
+  border-top: none;
+}
+
+.guide-arrow-right::before {
+  right: -6px;
+  top: 24px;
+  border-left: none;
+  border-bottom: none;
+}
+
+.guide-arrow-top::before {
+  top: -6px;
+  left: 28px;
+  border-right: none;
+  border-bottom: none;
+}
+
+.guide-arrow-bottom::before {
+  bottom: -6px;
+  left: 28px;
+  border-left: none;
+  border-top: none;
+}
+
+.guide-arrow-none::before {
+  display: none;
+}
+
+/* The node a step points at. Not clickable, so the node stays usable. */
+.guide-node-ring {
+  position: fixed;
+  z-index: 2150;
+  box-sizing: border-box;
+  border: 2px solid var(--co-accent);
+  border-radius: var(--co-radius-lg);
+  pointer-events: none;
+}
+
+/* The first-run guide shows unasked, so it stays under the floating chrome
+   (toolbar z-index 100) and every dialog rather than covering a control. */
+.guide-box.guide-layer-below {
+  z-index: 50;
+  /* A short delay keeps it from flashing while a session's nodes load. */
+  animation: guide-fade-in 0.2s ease-out 0.4s both;
+}
+
+.guide-node-ring.guide-layer-below {
+  z-index: 49;
+}
+
+/* ---- Content ---- */
+
+.guide-title {
+  margin: 0;
+  font-size: 1.2rem;
+  line-height: 1.3;
+  color: var(--co-text-strong);
+}
+
+.guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.guide-text {
+  margin: 0;
+  color: var(--co-text);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.guide-executing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--co-text-muted);
+  font-size: 13px;
+  padding: 4px 0;
+}
+
+.guide-spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--co-border);
+  border-top-color: var(--co-accent);
+  border-radius: 50%;
+  animation: guide-spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+.guide-error {
+  margin: 0;
+  color: var(--co-red-71);
+  font-size: 12px;
+}
+
+/* ---- Input ---- */
+
+.guide-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.guide-input-label {
+  font-size: 12px;
+  color: var(--co-text-muted);
+  font-weight: 500;
+}
+
+.guide-input {
+  min-height: 44px;
+  background: var(--co-surface-app);
+  border: 1px solid var(--co-border-subtle);
+  border-radius: var(--co-radius-field);
+  color: var(--co-text);
+  font-size: 14px;
+  padding: 8px 12px;
+  outline: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.guide-input:focus {
+  border-color: var(--co-accent);
+}
+
+.guide-input::placeholder {
+  color: var(--co-text-dim);
+}
+
+/* ---- Footer ---- */
+
+.guide-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide-btn {
+  min-height: 44px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.guide-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.guide-btn:focus-visible {
+  outline: 2px solid var(--co-accent);
+  outline-offset: 2px;
+}
+
+.guide-btn-next {
+  background: var(--co-accent);
+  color: var(--co-accent-contrast);
+}
+
+.guide-btn-next:hover:not(:disabled) {
+  background: var(--co-accent-hover);
+}
+
+.guide-btn-exit {
+  background: transparent;
+  color: var(--co-text-strong);
+}
+
+.guide-btn-exit:hover {
+  background: var(--co-tint-8);
+}
+
+.guide-step-counter {
+  margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--co-text-muted);
+  white-space: nowrap;
+}
+
+@keyframes guide-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes guide-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-box,
+  .guide-spinner {
+    animation: none;
+  }
+}

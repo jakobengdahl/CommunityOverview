@@ -1,3 +1,4 @@
+// covers: packages/ui-graph-canvas/src/components/GraphCanvas.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
@@ -67,13 +68,14 @@ describe('GraphCanvas staged states', () => {
     expect(node('b').data.stagedState).toBeNull();
     expect(node('b').data.stagedLabel).toBeNull();
     expect(edge('e1').data.stagedState).toBe('deleted');
+    expect(edge('e1').style.strokeDasharray).toBe('none');
     expect(edge('e1').label).toContain('Granskad: raderad');
     expect(edge('e1').className).toContain('staged-edge-deleted');
   });
 
   it('falls back to the English labels for a state the host did not translate', () => {
     const { node } = rendered({ stagedStates: { nodes: { a: 'updated' }, edges: {} } });
-    expect(node('a').data.stagedLabel).toBe('Staged: changed');
+    expect(node('a').data.stagedLabel).toBe('Session layer: changed');
   });
 
   it('marks nothing when no staged states are given', () => {

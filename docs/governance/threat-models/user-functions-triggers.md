@@ -78,6 +78,15 @@ claim another actor's run.
 - `POST /functions/{id}/webhook-token`, `.../webhook-token/rotate`,
   `DELETE .../webhook-token` and `PUT .../webhook-settings`: token management and
   the `enabled` and `allow_write` switches.
+- `GET` and `PUT /functions/{id}/controls`, `POST /functions/{id}/circuit/reset`
+  and `POST /functions/{id}/runs/{run_id}/cancel` in
+  [control_routes.py](../../../backend/functions/control_routes.py): the kill
+  switch, circuit reset, run cancellation and a free-text `reason`.
+- `GET /functions`, `POST /functions/{id}/dry-run`,
+  `GET /functions/{id}/deliveries` and
+  `POST /functions/{id}/deliveries/{delivery_id}/replay` in
+  [operation_routes.py](../../../backend/functions/operation_routes.py): the
+  dry run's trigger, input and event, and the id of a captured delivery.
 - `POST /functions/{id}/webhook` in
   [webhook.py](../../../backend/functions/webhook.py): the `Authorization`
   header, `Idempotency-Key`, and a JSON body or a multipart body with one `input`
@@ -92,7 +101,9 @@ claim another actor's run.
 - Environment configuration read in
   [server.py](../../../backend/api_host/server.py):
   `COMMUNITYOVERVIEW_FUNCTIONS_ROOT`, `..._ENABLED`, `..._ISOLATION_MINIMUM`,
-  `..._WEBHOOK_GRAPHS`, `..._SCHEDULE_GRAPHS`, and `FUNCTION_WEBHOOKS_ENABLED`.
+  `..._WEBHOOK_GRAPHS`, `..._SCHEDULE_GRAPHS`,
+  `..._CIRCUIT_FAILURES`, `..._CIRCUIT_COOLDOWN_SECONDS`, and
+  `FUNCTION_WEBHOOKS_ENABLED`.
 
 ## Threats (STRIDE-style)
 
@@ -129,7 +140,7 @@ claim another actor's run.
   whose declared grants are not all enabled, a trigger the manifest does not
   declare, an actor binding without `actor_id`, and failed input; it fails
   closed (`invalid_manifest`) on any exception. `load_manifest` accepts only
-  contract versions 1 to 7, the `python` runtime, valid triggers per version,
+  contract versions 1 to 8, the `python` runtime, valid triggers per version,
   known grants, limits at or below `_LIMITS`, and refuses `secrets` and
   `egress`. `_schema` refuses external `$ref` and `$id` values, so validation
   fetches nothing.
@@ -240,6 +251,44 @@ claim another actor's run.
   delivery whose trigger changed unless `projection_covers` holds.
   `enqueue_event` raises chain depth for function- and agent-origin events, and
   `admit` rejects depth above `chain_depth_limit` (3 by default).
+- **Operator controls.** `FunctionControls` in
+  [controls.py](../../../backend/functions/controls.py) keeps the kill switch,
+  the per-trigger circuit and an audit of control actions in a `0600` database
+  beside the token database. `set_disabled` runs under the admission lock and
+  cancels every active run, `_refusal` rejects later ones, and the live
+  `grant_enabled` callback denies calls from a run it could not reach.
+  `RunCancellation` in `runner.py` kills the supervisor, and `run_session`
+  dispatches no call read after the request. The control routes require an
+  `admin` decision on every graph the function is bound to, or on the local
+  graph with scope headers ignored; the actor who started a run may cancel that run.
+- **Dry run and replay.** `_dispatch` in `broker.py` answers a `mutate` tool from
+  `_simulate` in a dry run, after the grant, argument and access checks, and
+  refuses host tools. A dry run for an automatic trigger and every delivery route
+  require the same `admin` decision as the controls; the run uses the caller's
+  own access, and `graph_bound` confines it to the trigger's graph. The write
+  arguments go only to the caller, because run history has no per-record
+  authorization. The delivery list omits captured content, a captured event passes
+  `_filter_graph_event` before a dry run or a replay sees it, and a replay has one
+  fixed key per delivery, so a repeated request cannot repeat its side effects.
+  A replay carries the capture time of the first delivery in its chain as
+  `captured_at`, and `purge_graph_deliveries` expires it from there, dropping
+  only the content of one still running, which may be uncertain and so keeps its
+  identity, so replays cannot keep captured content past the retention window.
+- **Erasure of captured content.** `ScheduleSlots.erase_actor`, reached through
+  `actor_erasure.py --schedule-ledger-db`, drops the captured content of every
+  delivery holding the actor id as a value and marks it erased; `dispatch` skips
+  such a delivery and replay and dry run refuse it. The ledger connection uses
+  `secure_delete`, so purged and erased content is overwritten in the file; a
+  ledger from before that is rewritten once (`VACUUM`) on open, or by the next
+  erasure if the file was busy, so no free space predates it. A replay queued
+  before replays carried `captured_at` expires from its own creation.
+- **Credentials in run records.** `Redactor` in
+  [redaction.py](../../../backend/functions/redaction.py) removes the credentials
+  in the host's environment from a run's log, output and error before the record
+  is stored, and credential-shaped text from its log and error. For given host
+  credentials its patterns take time linear in the text, whatever the function
+  writes, so a crafted log cannot stall the host; `test_threat_scenarios.py` bounds a 256 KiB log against host
+  credentials made of backslashes and escaped quotes.
 - **Session-staged writes.** `admit` takes the session only from the request
   context, requires `named_mode` to be `staged` and a `mutate` decision with
   `GRAPH_OPERATION_STAGE`, and refuses a graph-targeted invocation that carries
@@ -253,7 +302,9 @@ claim another actor's run.
   [service.py](../../../backend/service/service.py), authorized as
   `GRAPH_OPERATION_MERGE`.
 - Behaviour is exercised by the tests in
-  [backend/functions/tests/](../../../backend/functions/tests/).
+  [backend/functions/tests/](../../../backend/functions/tests/);
+  `test_threat_scenarios.py` runs secret leakage, event storms, internal
+  addresses and host failures end to end.
 
 ## Residual risk
 
@@ -266,6 +317,9 @@ claim another actor's run.
 - Function code is trusted to the extent of its enabled grants and the invoking
   actor's access. A `graph:write` function may make any write the actor could,
   and writes made before a timeout or kill stay in the graph.
+- A dry run executes the function's code, so what the code can do outside the
+  tool calls at isolation level `degraded` is not simulated. A replay of a run
+  that failed after some of its writes makes those writes again.
 - Run records include the function's own captured log, its output and its
   error message and `function_code`, which `function_run_to_dict` in
   [run_history.py](../../../backend/agents/run_history.py) returns as stored.
@@ -273,6 +327,10 @@ claim another actor's run.
   [agent_routes.py](../../../backend/api_host/agent_routes.py) do not apply the
   authorization hook per record, so graph content or tool results a function
   puts in any of these are readable by whoever can read run history.
+- Redaction matches values and shapes. A secret that a function encodes or splits,
+  or that the host reads from a file or a secret store, passes in the output, and in
+  the log and error unless its shape is known. Nothing is removed from what a
+  function writes to the graph.
 - Error text that the authorization hook or a service result returns reaches
   the function after `_sanitize` trims and truncates it; it is not replaced by
   a fixed message, so whatever detail that text carries is visible to function
@@ -289,12 +347,25 @@ claim another actor's run.
   requests still cost a hash lookup, and the 404 versus 401 answer reveals
   which function ids have webhooks enabled. A token holder can keep a function
   busy for up to `READ_DEADLINE_SECONDS` with a slow multipart upload.
+- A holder of a webhook token can open the webhook circuit by sending input that
+  makes the function fail, which holds that webhook for the cooldown. The
+  circuit is per trigger kind, so schedules and graph changes are unaffected.
+- In the same way, an editor of the graph a function is bound to can make
+  changes that make the function fail, which opens its `graph_change` circuit
+  for the cooldown. Only that graph's deliveries to that function are affected,
+  and they are delayed, not lost: held deliveries stay in the ledger and run
+  once the circuit closes.
+- Cancellation reaches only runs of the process that receives the request, and
+  writes a run made before it was cancelled stay in the graph.
 - Webhook input and run files are attacker-controlled. Input schema validation
   is the only check before the function sees them; the function must treat
   them as untrusted.
 - Graph-change projection relies on schema `sensitive_fields`. A secret stored
   in a path not marked sensitive, or declared by a trigger, enters the envelope
-  and the ledger. Finished deliveries remain in the ledger for 30 days.
+  and the ledger. Finished deliveries remain in the ledger for 30 days, replays
+  30 days from the original capture. Erasure matches the actor id only as a
+  whole value: graph content naming the person in free text stays until it
+  expires.
 - Chain-depth tracking covers function- and agent-origin events only. Merged
   staged writes fire events with origin `session-merge`, so a chain restarts at
   depth zero after a merge; the merge step is the control.

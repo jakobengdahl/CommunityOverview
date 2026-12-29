@@ -2,7 +2,9 @@ import { test, expect } from '@playwright/test';
 import {
   addNodeViaSearch,
   canvasNode,
+  headerSearch,
   mockSignedInPreferences,
+  openSessionDrawer,
   seedNode,
   toggleCommandBoxOnly,
   uniqueToken,
@@ -23,14 +25,17 @@ async function openApp(page) {
 }
 
 test.describe('desktop shell', () => {
-  test('renders the canvas under the floating header with a session id', async ({ page }) => {
+  test('renders the canvas under the floating header, which shares a session id', async ({
+    page,
+  }) => {
     await openApp(page);
 
     await expect(page.locator('.floating-header-title')).toHaveText('graph');
+    await page.locator('.floating-header-copy-link').click();
     await expect(page.locator('.floating-header-session-id')).toHaveText(
       /^\d{4}-\d{4}(-\d{4}-\d{4})?$/
     );
-    await expect(page.locator('.floating-search-input')).toBeVisible();
+    await expect(headerSearch(page).locator('.floating-search-input')).toBeVisible();
     await expect(page.locator('.app.is-touch')).toHaveCount(0);
     await expect(page.locator('.mobile-shell-bottomnav')).toHaveCount(0);
   });
@@ -49,13 +54,15 @@ test.describe('desktop shell', () => {
     await expect(page.locator('.react-flow__node')).toHaveCount(1);
     await expect(canvasNode(page, node.name)).toHaveAttribute('data-id', node.id);
     // Picking a result resets the search so the next query starts clean.
-    await expect(page.locator('.floating-search-input')).toHaveValue('');
-    await expect(page.locator('.floating-search-dropdown')).toHaveCount(0);
+    await expect(headerSearch(page).locator('.floating-search-input')).toHaveValue('');
+    await expect(headerSearch(page).locator('.floating-search-dropdown')).toHaveCount(0);
   });
 
-  test('a query with no match offers only the hint and Enter adds nothing', async ({ page }) => {
+  test('a query with no match offers the hint and actions, and Enter adds nothing', async ({
+    page,
+  }) => {
     await openApp(page);
-    const input = page.locator('.floating-search-input');
+    const input = headerSearch(page).locator('.floating-search-input');
 
     const query = `nomatch${uniqueToken()}`;
     const searched = page.waitForResponse(
@@ -70,12 +77,20 @@ test.describe('desktop shell', () => {
 
     // Set together with the results, so the absence checks below run against
     // the rendered outcome for this query, not before it.
-    await expect(page.locator('.floating-search')).toHaveAttribute('data-results-query', query);
+    await expect(headerSearch(page)).toHaveAttribute('data-results-query', query);
     await expect(input).toHaveValue(query);
-    // No result rows, only the no-close-matches hint.
+    // No node rows: the no-close-matches hint, then only the action rows.
+    const dropdown = headerSearch(page).locator('.floating-search-dropdown');
     await expect(page.locator('.floating-search-hint')).toHaveCount(1);
-    await expect(page.locator('.floating-search-dropdown .floating-search-result')).toHaveCount(0);
+    await expect(dropdown.locator('.floating-search-result-name')).toHaveCount(0);
+    await expect(dropdown.locator('.floating-search-result')).not.toHaveCount(0);
+    // No match counts as weak, so no row is highlighted and Enter runs none:
+    // the type chooser stays closed and the hint stays up.
+    await expect(dropdown.locator('.floating-search-result.selected')).toHaveCount(0);
     await input.press('Enter');
+    await expect(page.locator('.floating-search-hint')).toHaveCount(1);
+    await expect(dropdown.locator('.floating-search-types')).toHaveCount(0);
+    await expect(page.locator('.create-node-dialog')).toHaveCount(0);
     await expect(page.locator('.react-flow__node')).toHaveCount(0);
   });
 
@@ -114,23 +129,24 @@ test.describe('desktop shell', () => {
     });
     await openApp(page);
 
-    await page.locator('.floating-header-hamburger').click();
+    await openSessionDrawer(page);
     await page.locator('.session-drawer-item', { hasText: 'Settings' }).click();
     const dialog = page.locator('.settings-dialog');
     await expect(dialog).toBeVisible();
 
-    const values = dialog.locator('.settings-dialog-stat-value');
-    await expect(values).toHaveCount(2);
-    await expect(dialog.locator('.settings-dialog-stat-label')).toHaveText(['Nodes', 'Edges']);
+    // One summary line carries both totals, nodes first.
+    const summary = dialog.locator('.settings-dialog-graph-summary');
+    await expect(summary).toHaveCount(1);
+    const shown = async () => ((await summary.textContent()) ?? '').match(/\d+/g) ?? [];
     const reported = () =>
       latestStats ? [String(latestStats.total_nodes), String(latestStats.total_edges)] : null;
     await expect
       .poll(async () => {
         const expected = reported();
-        return expected !== null && (await values.allTextContents()).join() === expected.join();
+        return expected !== null && (await shown()).join() === expected.join();
       })
       .toBe(true);
-    expect(Number(await values.first().textContent())).toBeGreaterThan(0);
+    expect(Number((await shown())[0])).toBeGreaterThan(0);
   });
 
   test('command box only hides search and toolbar, is remembered, and turns off at once', async ({
@@ -138,24 +154,30 @@ test.describe('desktop shell', () => {
   }) => {
     await mockSignedInPreferences(page);
     await openApp(page);
-    const search = page.locator('.floating-search-input');
+    const search = headerSearch(page).locator('.floating-search-input');
+    // Every search box, the one on the empty canvas included.
+    const anySearch = page.locator('.floating-search-input');
     const toolbar = page.locator('.floating-toolbar-item');
-    const openMenu = () => page.locator('.floating-header-hamburger').click();
+    const openMenu = () => openSessionDrawer(page);
     await expect(search).toBeVisible();
     await expect(toolbar.first()).toBeVisible();
 
     await toggleCommandBoxOnly(page, openMenu, true);
-    await expect(search).toHaveCount(0);
+    await expect(anySearch).toHaveCount(0);
     await expect(toolbar).toHaveCount(0);
     await expect(page.locator('.chat-input')).toBeVisible();
     await expect(page.locator('.command-box-hint')).toBeVisible();
 
     await page.reload();
     await expect(page.locator('.chat-input')).toBeVisible();
-    await expect(search).toHaveCount(0);
+    await expect(page.locator('.empty-canvas')).toBeVisible();
+    await expect(anySearch).toHaveCount(0);
 
     await toggleCommandBoxOnly(page, openMenu, false);
     await expect(search).toBeVisible();
+    // The open drawer takes the toolbar's place under the header.
+    await page.locator('.floating-header-title').click();
     await expect(toolbar.first()).toBeVisible();
+    await expect(page.locator('.empty-canvas .floating-search-input')).toBeVisible();
   });
 });

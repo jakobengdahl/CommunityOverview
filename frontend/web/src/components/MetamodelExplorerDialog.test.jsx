@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
-import MetamodelExplorerDialog from './MetamodelExplorerDialog';
+import MetamodelExplorerDialog, { layoutTypePositions } from './MetamodelExplorerDialog';
 import NodeAppearanceDialog, {
   appearanceOperation,
   currentAppearance,
@@ -20,6 +20,8 @@ vi.mock('../i18n', () => ({
 vi.mock('../store/graphStore', () => ({
   default: () => null,
 }));
+
+vi.mock('./ContentWarnings', () => ({ default: () => <div data-testid="content-warnings" /> }));
 
 // This jsdom doesn't implement the PointerEvent constructor, so
 // fireEvent.pointerDown/pointerMove deliver clientX/clientY/pointerId as
@@ -211,6 +213,15 @@ describe('MetamodelExplorerDialog', () => {
     // USES_SKILL is bound entirely to system types (Agent, Skill), which are
     // hidden by default — it must not reference types the table doesn't show.
     expect(within(relTable).queryByText('USES_SKILL')).not.toBeInTheDocument();
+  });
+
+  it('checks the content only when the Warnings tab is opened', () => {
+    render(<MetamodelExplorerDialog schema={SCHEMA} stats={STATS} onClose={() => {}} />);
+    expect(screen.queryByTestId('content-warnings')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /metamodel.view_warnings/ }));
+
+    expect(screen.getByTestId('content-warnings')).toBeInTheDocument();
   });
 
   it('reveals a relationship type in the table once its system-type endpoints are shown', () => {
@@ -409,6 +420,53 @@ describe('MetamodelExplorerDialog', () => {
 
     expect(capture).not.toHaveBeenCalled();
   });
+
+  it('keeps 30 node types apart in the map and lists all of them in the list view', () => {
+    const names = Array.from({ length: 30 }, (_, i) => `Type${i}`);
+    const points = layoutTypePositions(names);
+    let closest = Infinity;
+    points.forEach((a, i) =>
+      points.slice(i + 1).forEach((b) => {
+        closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y));
+      })
+    );
+    expect(closest).toBeGreaterThanOrEqual(60);
+
+    const schema = {
+      node_types: Object.fromEntries(names.map((n) => [n, { category: 'domain' }])),
+      relationship_types: {},
+    };
+    render(<MetamodelExplorerDialog schema={schema} stats={STATS} onClose={() => {}} />);
+    expect(screen.getAllByRole('button', { name: /^Type\d+$/ })).toHaveLength(30);
+    fireEvent.click(screen.getByRole('tab', { name: /metamodel.view_table/ }));
+    expect(within(screen.getAllByRole('table')[0]).getAllByRole('row')).toHaveLength(31);
+  });
+
+  it('says what a picked type can connect to and what can connect to it', () => {
+    render(<MetamodelExplorerDialog schema={SCHEMA} stats={STATS} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Initiative, 2$/ }));
+    const panel = screen.getByRole('complementary');
+    const [outgoing, incoming] = panel.querySelectorAll('.mme-detail-relation');
+    expect(outgoing.querySelector('dd')).toHaveTextContent('Legislation');
+    // Agent is a system type: it can still connect to Initiative.
+    expect(incoming.querySelector('dt')).toHaveTextContent('Agent');
+  });
+
+  it('lists a one-sided relationship toward any type on the side it leaves open', () => {
+    const schema = {
+      ...SCHEMA,
+      relationship_types: {
+        FUNDS: { description: 'Funds', source_types: ['Actor'], target_types: [] },
+        CITES: { description: 'Cites', source_types: [], target_types: ['Actor'] },
+      },
+    };
+    render(<MetamodelExplorerDialog schema={schema} stats={STATS} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Actor, 5$/ }));
+    const panel = screen.getByRole('complementary');
+    const [outgoing, incoming] = panel.querySelectorAll('.mme-detail-relation');
+    expect(outgoing.querySelector('dd')).toHaveTextContent('metamodel.any_type');
+    expect(incoming.querySelector('dt')).toHaveTextContent('metamodel.any_type');
+  });
 });
 
 describe('NodeAppearanceDialog', () => {
@@ -470,6 +528,25 @@ describe('NodeAppearanceDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'node_appearance.apply' }));
     expect(apply).toHaveBeenLastCalledWith('node', { builtin: true });
   });
+  it('resets an override to the configured shape and previews the reset', () => {
+    const preview = vi.fn();
+    const apply = vi.fn();
+    render(
+      <NodeAppearanceDialog
+        {...props}
+        schema={CONFIG_SCHEMA}
+        shapeOverrides={{ a: { builtin: true } }}
+        onPreview={preview}
+        onApply={apply}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('node_appearance.scale'), { target: { value: '2' } });
+    expect(preview).toHaveBeenLastCalledWith({ inline: expect.objectContaining({ scale: 2 }) });
+    fireEvent.click(screen.getByRole('button', { name: 'node_appearance.reset' }));
+    expect(preview).toHaveBeenLastCalledWith({ inline: EXAMPLE_SHAPE });
+    fireEvent.click(screen.getByRole('button', { name: 'node_appearance.apply' }));
+    expect(apply).toHaveBeenLastCalledWith('node', { ref: 'config:example' });
+  });
   it('shows retained overrides on every tab when applying to a type', () => {
     render(<NodeAppearanceDialog {...props} />);
     fireEvent.click(screen.getByRole('tab', { name: 'node_appearance.apply' }));
@@ -489,7 +566,7 @@ describe('NodeAppearanceDialog', () => {
       target: { value: 'triangle-up' },
     });
     expect(props.onApply).not.toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('complementary'), { key: 'Escape' });
     expect(props.onClose).toHaveBeenCalled();
     view.unmount();
     expect(document.activeElement).toBe(opener);
@@ -521,7 +598,9 @@ describe('NodeAppearanceDialog', () => {
             }
             const value = rule.style?.getPropertyValue('background');
             if (!value || !element.matches(rule.selectorText)) continue;
-            const weight = (rule.selectorText.match(/[.:][\w-]+/g) || []).length;
+            const weight = (
+              rule.selectorText.replace(/:where\([^)]*\)/g, '').match(/[.:][\w-]+/g) || []
+            ).length;
             if (weight >= specificity) {
               specificity = weight;
               background = value;
@@ -539,9 +618,11 @@ describe('NodeAppearanceDialog', () => {
         const stage = document.querySelector('.appearance-preview-stage');
         const canvas = document.createElement('div');
         canvas.className = 'graph-canvas-container';
+        document.body.append(canvas);
         const expected = backgroundFor(canvas, theme === 'light');
         expect(backgroundFor(stage, true)).toBe(expected);
         expect(backgroundFor(stage, false)).toBe(expected);
+        canvas.remove();
       } finally {
         style.remove();
       }
@@ -549,7 +630,8 @@ describe('NodeAppearanceDialog', () => {
   );
   it('validates scale and applies a type draft while preserving bindings', () => {
     const apply = vi.fn();
-    render(<NodeAppearanceDialog {...props} onApply={apply} />);
+    const preview = vi.fn();
+    render(<NodeAppearanceDialog {...props} onApply={apply} onPreview={preview} />);
     fireEvent.change(screen.getByLabelText('node_appearance.scale'), { target: { value: '11' } });
     expect(screen.getByRole('button', { name: 'node_appearance.apply' }).disabled).toBe(true);
     const statuses = screen.getAllByRole('status');
@@ -557,6 +639,9 @@ describe('NodeAppearanceDialog', () => {
     // A placement reset is announced even while the scale is invalid.
     fireEvent.change(screen.getByLabelText('node_appearance.base'), {
       target: { value: 'triangle-up' },
+    });
+    expect(preview).toHaveBeenLastCalledWith({
+      inline: { ...DEFAULT_SHAPE, base: 'triangle-up', placement: 'centre' },
     });
     expect(statuses.map((status) => status.textContent)).toContain(
       'node_appearance.placement_reset'
@@ -579,13 +664,11 @@ describe('NodeAppearanceDialog', () => {
       },
     });
   });
-  it('supports keyboard tabs and traps focus inside the modal', () => {
-    const canvas = document.createElement('div');
+  it('supports keyboard tabs while leaving the canvas interactive', () => {
+    const canvas = document.createElement('button');
     document.body.append(canvas);
-    const shortcut = vi.fn();
-    document.addEventListener('keydown', shortcut, true);
     const view = render(<NodeAppearanceDialog {...props} />);
-    expect(canvas.hasAttribute('inert')).toBe(true);
+    expect(canvas.hasAttribute('inert')).toBe(false);
     const first = screen.getByRole('tab', { name: 'node_appearance.shape' });
     first.focus();
     fireEvent.keyDown(first, { key: 'End' });
@@ -594,16 +677,9 @@ describe('NodeAppearanceDialog', () => {
     ).toBe('true');
     fireEvent.keyDown(document.activeElement, { key: 'Home' });
     expect(document.activeElement).toBe(first);
-    const last = screen.getByRole('button', { name: 'node_appearance.apply' });
-    last.focus();
-    fireEvent.keyDown(last, { key: 'Tab' });
-    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
-    expect(document.activeElement).not.toBe(last);
-    fireEvent.keyDown(last, { key: 'Delete' });
-    expect(shortcut).not.toHaveBeenCalled();
+    canvas.focus();
+    expect(document.activeElement).toBe(canvas);
     view.unmount();
-    expect(canvas.hasAttribute('inert')).toBe(false);
-    document.removeEventListener('keydown', shortcut, true);
     canvas.remove();
   });
   it('applies an explicitly selected configuration reference to the node', () => {
@@ -711,19 +787,28 @@ describe('NodeAppearanceDialog', () => {
       return { key, name, definition, revision: create.mock.calls.length, deleted: false };
     });
     const view = render(
-      <NodeAppearanceDialog {...props} savedShapes={{}} library={{ create }} onApply={apply} />
+      <NodeAppearanceDialog
+        {...props}
+        schema={CONFIG_SCHEMA}
+        shapeOverrides={{ a: { builtin: true } }}
+        savedShapes={{}}
+        library={{ create }}
+        onApply={apply}
+      />
     );
     fireEvent.click(screen.getByRole('tab', { name: 'node_appearance.apply' }));
     fireEvent.change(screen.getByLabelText('node_appearance.shape_name'), {
       target: { value: 'My card!' },
     });
     await click('node_appearance.save_named');
+    expect(screen.getByRole('button', { name: 'node_appearance.reset' }).disabled).toBe(true);
     // While the save runs the shape is locked, and an area edit made meanwhile survives it.
     const area = () => screen.getByLabelText('node_appearance.area_third');
     fireEvent.click(screen.getByRole('tab', { name: 'node_appearance.text' }));
     expect(screen.getByLabelText('node_appearance.placement').disabled).toBe(true);
     fireEvent.change(area(), { target: { value: '' } });
     await act(async () => release());
+    expect(screen.getByRole('button', { name: 'node_appearance.reset' }).disabled).toBe(false);
     expect(area().value).toBe('');
     fireEvent.change(area(), { target: { value: 'summary' } });
     fireEvent.click(screen.getByRole('tab', { name: 'node_appearance.apply' }));
@@ -735,6 +820,8 @@ describe('NodeAppearanceDialog', () => {
     view.rerender(
       <NodeAppearanceDialog
         {...props}
+        schema={CONFIG_SCHEMA}
+        shapeOverrides={{ a: { builtin: true } }}
         savedShapes={{}}
         library={{ create }}
         onApply={apply}
@@ -754,6 +841,8 @@ describe('NodeAppearanceDialog', () => {
     view.rerender(
       <NodeAppearanceDialog
         {...props}
+        schema={CONFIG_SCHEMA}
+        shapeOverrides={{ a: { builtin: true } }}
         savedShapes={{}}
         savedShapesRevision={2}
         library={{ create }}
@@ -763,6 +852,9 @@ describe('NodeAppearanceDialog', () => {
     expect(screen.queryByRole('button', { name: 'node_appearance.delete_saved' })).toBeNull();
     await click('node_appearance.review_latest');
     expect(document.querySelector('.graph-custom-node')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'node_appearance.reset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'node_appearance.apply' }));
+    expect(apply).toHaveBeenLastCalledWith('node', { ref: 'config:example' });
   });
   it('edits and deletes a saved shape only after a usage warning on the reviewed revision', async () => {
     const apply = vi.fn();

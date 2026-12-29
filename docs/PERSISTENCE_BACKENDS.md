@@ -24,7 +24,8 @@ the entity operations that describe it — a renamed node is one `upsert_node`,
 not a rewrite of every node. Which contract drives a backend is decided by
 that declaration, not by an `isinstance` check against the protocols. (The two
 things `GraphStorage` does decide by type are the vector and history sidecars,
-which exist for the file backend alone — see *Vectors and history*.)
+which exist for the file backend alone — see *Vectors and history*; a backend
+may keep history its own way through `open_history_store`.)
 
 **One graph per core process.** Whichever contract a backend implements, it
 is bound to exactly one graph, fixed at boot: a core process holds one
@@ -188,8 +189,32 @@ snapshot path and the entity path alike. Any other backend:
   payload (`None` when the node has none), in snapshots and upserts alike.
   Store it, and return it from `load_graph_data`, or semantic search starts
   empty after every restart;
-- has no mutation history; `get_recent_history` returns nothing. A backend
-  that wants an audit trail keeps its own.
+- keeps mutation history only if it offers `open_history_store(*,
+  max_events, max_age_days, compaction_interval)`, returning an object with
+  the sidecar's surface (`append_event`, `get_recent`, `get_entity_history`,
+  `compact`, `erase_actor`, `close`), or None to run without history.
+  Without it `get_recent_history` returns nothing.
+
+**History on PostgreSQL.** `PostgresGraphPersistenceBackend` offers it
+(`backend/core/postgres_history.py`): the same records, built by the same
+function as the sidecar's, in a `graph_history` table of the graph's schema,
+read newest first by insertion order. `GraphStorage` opens it at boot, which
+creates the table under the migration lock and behind the same catalog guard
+as the others, plus two indexes. A role that may not create the table (or finds
+one without its scope columns) boots without history, as before, and logs a
+WARNING; a missing index is a WARNING too, and history works without it.
+Each row carries the writing instance's scope, and reads, retention and
+erasure see exactly that scope's rows (no scope being one), as the layer
+tables do; with a scope configured the table gets the graph tables'
+row-level policy, best effort. The table is shared by every instance on the
+store, so each records only its own writes: an `external-change` event is a
+peer's write, which the peer recorded, and is not recorded again.
+`HISTORY_MAX_EVENTS` and `HISTORY_MAX_AGE_DAYS` apply per scope, trimmed every
+tenth of `HISTORY_MAX_EVENTS` appends (256 when that cap is off) by each
+instance. Each record is one short transaction after the write commits; like
+the sidecar's, a failed append is logged and never fails the write. The
+operator erasure tool (`backend/service/actor_erasure.py --postgres-schema`)
+rewrites attribution in this table as `postgres_mutation_history`.
 
 ## Writing a backend
 
@@ -869,11 +894,10 @@ database but not that directory share a graph and not their sessions — see
 [CAPACITY.md](CAPACITY.md) for what that condition costs in practice. Moving
 them is an offline migration, below.
 
-Mutation history stops. `GraphStorage` builds its history sidecar only for a
-file-backed store, so under `postgres` the `/api/history` endpoints return
-nothing and `HISTORY_MAX_EVENTS` and `HISTORY_MAX_AGE_DAYS` become inert. That
-is stated under *Vectors and history* above and is repeated here because this
-is the section an operator reads before flipping the switch.
+Mutation history moves to the `graph_history` table, starting empty: the
+file sidecar is not imported, and a role that may not create the table runs
+without history (see *Vectors and history* above). That is repeated here
+because this is the section an operator reads before flipping the switch.
 
 Node attachments need a directory. The attachment store
 ([ADR 0008](adr/0008-node-attachment-storage.md)) is a second seam beside this
@@ -1317,6 +1341,21 @@ CREATE TABLE <schema>.graph_merge_records (
   doc jsonb NOT NULL,
   scope_id text
 );
+
+-- Mutation history (see "Vectors and history"); without it the instance runs
+-- without history. The app role needs SELECT, INSERT, UPDATE, DELETE.
+CREATE TABLE <schema>.graph_history (
+  seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  occurred_at timestamptz NOT NULL,
+  entity_kind text NOT NULL,
+  entity_id text NOT NULL,
+  record jsonb NOT NULL,
+  scope_id text,
+  scope_key text GENERATED ALWAYS AS (COALESCE(scope_id, '')) STORED
+);
+CREATE INDEX graph_history_scope_seq_idx ON <schema>.graph_history (scope_key, seq);
+CREATE INDEX graph_history_entity_idx
+  ON <schema>.graph_history (scope_key, entity_id, entity_kind, seq);
 
 -- Only for an instance whose sessions and templates live in this schema
 -- (see "Sessions and templates in PostgreSQL" below). The app role needs

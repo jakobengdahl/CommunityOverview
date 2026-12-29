@@ -199,6 +199,13 @@ generations. Its Streamable HTTP transport serves clients including protocol
 2026-07-28 at `/mcp`; its legacy SSE transport is available at `/mcp/sse`.
 The mount routes requests to the appropriate transport on that same instance.
 
+A client selects a tool profile with `?tools=core` on either address
+(`backend/service/tool_profiles.py`); no parameter or `?tools=full` lists every
+tool, and any other value is answered 400 `unknown_tool_profile`. The profile only
+filters `tools/list` and adds a note to the instructions. It is not access control:
+an unlisted tool still runs, under its normal authorization, when called by name.
+A new tool is left out of the core profile unless it is added to `CORE_TOOLS`.
+
 ### Production Mode
 
 ```bash
@@ -436,6 +443,9 @@ The mobile and chat specs require the backend to report an LLM as available,
 because the chat panel does not mount otherwise. Against a reused backend with no API key
 configured they fail at startup rather than half-passing.
 
+Scripted demo videos (WebM/mp4, poster, en/sv WebVTT captions) are recorded
+with the same Playwright install by `tools/demo-recording/`; see its README.
+
 #### Mobile smoke tests
 
 `mobile-smoke.spec.js` runs under two extra projects, `mobile-iphone`
@@ -580,6 +590,14 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | POST | `/api/functions/{function_id}/webhook` | Run with the graph-bound function bearer token and JSON input, or multipart JSON input plus run-scoped files for version 3 or later functions (see User Function Contract §12) |
 | PUT | `/api/functions/{function_id}/webhook-settings` | Graph admin sets `enabled` and `allow_write` |
 | POST | `/api/functions/{function_id}/invoke` | Manually run an enabled operator function; accepts `input`, optional `correlation_id`, and `Idempotency-Key`; returns a run record; version 4 session-targeted functions require the staged-session header (see *Manual user functions*) |
+| GET | `/api/functions` | The installed or enabled functions the caller administers, each with its validation `state` (`invalid`, `not_enabled`, `disabled`, `ready`), `error`, `missing_grants`, `open_circuits` and, unless invalid, `accepts_empty_input` (see *User-function dry runs and replay*) |
+| POST | `/api/functions/{function_id}/dry-run` | Run without making any write: `trigger` (default `manual`), `input`, and for `graph_change` either `entity` or `delivery_id`. Returns the run record plus `proposed_writes` |
+| GET | `/api/functions/{function_id}/deliveries` | Function admin lists graph-change deliveries, newest first, without graph content; optional `state` and `limit` (default 100, at most 500) |
+| POST | `/api/functions/{function_id}/deliveries/{delivery_id}/replay` | Function admin queues a failed or skipped delivery again. `202` with the new delivery, the same one when repeated; `409` when the delivery has not failed or the function cannot run |
+| GET | `/api/functions/{function_id}/controls` | Function admin reads the kill switch, circuits and recent control actions (see *User-function operator controls*) |
+| PUT | `/api/functions/{function_id}/controls` | Function admin sets `disabled`, with an optional `reason`; disabling cancels running runs |
+| POST | `/api/functions/{function_id}/circuit/reset` | Function admin closes the function's open circuits; optional `reason` |
+| POST | `/api/functions/{function_id}/runs/{run_id}/cancel` | The run's invoker or a function admin cancels a running run; optional `reason`. `202` with the run record; `409` when it is not running in this process |
 | GET | `/api/nodes/{id}` | Get node details |
 | POST | `/api/nodes/{id}/related` | Get related nodes |
 | POST | `/api/nodes` | Add nodes and edges (`expect_absent` optional; see *Entity revisions*) |
@@ -599,6 +617,7 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | GET | `/api/edges/{id}/history` | Mutation history for a single edge |
 | GET | `/api/stats` | Get graph statistics |
 | GET | `/api/meta/type-conventions` | Conventions digest per node type (`node_type` optional; `404` for an unknown type): `node_types`, each `{node_type, schema, usage, authored, hints}` (`authored`, the profile's rules, only when the type has some; they win over the generated `hints`). Usage is computed over the nodes and edges the caller can see; cached per access scope, dropped on every graph write or reload and after 60 s. MCP tool `get_type_conventions` returns the same. See [PROFILES.md](../docs/PROFILES.md#node-type-conventions-digest) |
+| GET | `/api/meta/content-warnings` | Content that breaks the schema (`level: "fix"`) or looks unfinished (`"review"`), computed per call over what the caller can see: `warning_count` and `checks`, each `{code, level, count, items}` with at most `limit` items (default 50; `422` outside 1–200). MCP tool `list_content_warnings` returns the same shape; its `limit` defaults to 20 and is clamped to 1–200. See [PROFILES.md](../docs/PROFILES.md) for the checks and how to switch one off |
 | POST | `/api/similar` | Find similar nodes |
 | POST | `/api/similar/batch` | Batch similarity search |
 | GET, HEAD | `/.well-known/ard.json` | ARD discovery manifest at the origin root, outside `API_PREFIX`; exists only when `discovery.mode` in the profile's `discovery_config.json` is `listed` or `public`, and is then served without authentication. See [Authentication and the unauthenticated read surface](#authentication-and-the-unauthenticated-read-surface) and [PROFILES.md](../docs/PROFILES.md#ard-discovery-discovery_configjson) |
@@ -606,7 +625,9 @@ The default API prefix is `/api` (configurable via `API_PREFIX`).
 | GET | `/federation/v1/graph` | Published graph (`nodes`, `edges`) for federation consumers; exists only while `federation.enabled` and `federation.publish.enabled` are on; checks its own federation key, `401` on any refusal. See [FEDERATED_GRAPH_DESIGN.md](../docs/FEDERATED_GRAPH_DESIGN.md#1a-access-switch-read-only-rule-publishing-modes-outbound-auth) |
 | POST | `/api/federation/teleport` | Resolve the canonical route from a node to the graph that owns it. Returns a `status` of `ok`, `local`, `permission_denied`, `graph_unavailable` or `unknown_node`; a `route` only for `ok`. Graph visibility comes from the request's existing graph-access narrowing, so a caller who may not see the source graph is told nothing about it. See [FEDERATED_GRAPH_DESIGN.md](../docs/FEDERATED_GRAPH_DESIGN.md#teleport-navigation-contract) |
 | GET | `/api/schema` | Get schema config |
-| GET | `/api/presentation` | Get presentation config (its `capabilities` field is the `/api/capabilities` manifest) |
+| GET | `/api/presentation` | Get presentation config (its `capabilities` field is the `/api/capabilities` manifest; `theme` holds the configured colour tokens and `branding` the product name and logo and favicon URLs, see [THEMING.md](../docs/THEMING.md)) |
+| GET | `/branding/logo`, `/branding/favicon` | The logotype and favicon files `presentation.theme` names, served without authentication with `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`; `404` when unset or missing. `/favicon.svg` (and `.ico`, `.png`) serves the configured favicon when there is one |
+| GET | `/web/manifest.webmanifest` | The web app manifest under the configured product name, without authentication |
 | GET | `/api/capabilities` | Get service capabilities |
 | GET | `/api/export` | Export graph data. With `EXPORT_REQUIRES_ADMIN=true` this, `/api/export/archive` and `/export_graph` return `403` unless the hook grants the `admin` action |
 | GET | `/api/export/archive` | Export the graph as a ZIP archive: `graph.json` (same content as `/api/export`), `embeddings.bin` (the live vector store's embeddings in the sidecar's own binary format, omitted when there are no vectors), and `manifest.json` (schema version, embedding model/dimension, per-member SHA-256 checksums, node/edge counts). See [DATA_MANAGEMENT.md](../docs/DATA_MANAGEMENT.md#importing-a-vector-aware-archive) and [ADR 0007](../docs/adr/0007-vector-aware-export-archive.md) |
@@ -1070,6 +1091,7 @@ entity main no longer holds) or `none`; `revision` is main's, or `0` for
 `POST /api/similar` and `/api/similar/batch`, `GET /api/stats`,
 `GET /api/meta/subtypes`, `GET /api/meta/type-conventions`,
 `GET /api/meta/relationship-applicability/audit`,
+`GET /api/meta/content-warnings`,
 `GET /api/export` and `/export_graph`,
 the config-driven typed interfaces, their MCP tools (`show_graph_widget` and
 `describe_graph` with `graph://profile` included)
@@ -1300,7 +1322,9 @@ bearer token (`AUTH_BEARER_TOKEN`) is configured together with an activation fla
 (`AUTH_ENABLED` or `MCP_BASIC_AUTH`). See `backend/api_host/middleware.py`.
 
 When auth is **active**, the middleware guards all endpoints except the public
-health/readiness/info routes and the id-protected session SSE streams.
+health/readiness/info routes, the sign-in and logged-out pages with the
+favicons, branding files and web app manifest they load, and the id-protected
+session SSE streams.
 
 The ARD discovery manifest, `GET`/`HEAD /.well-known/ard.json`
 (`backend/api_host/discovery_routes.py`), is public too when
@@ -1344,19 +1368,29 @@ cached browser credentials; it also applies to raw-body routes.
 
 The request actor that the authorization hook, audit records and runtime context
 see is the authenticated identity: `ActorHeaderMiddleware` strips the inbound
-`x-communityoverview-actor-id`, `-actor-type` and `-auth-source` headers on every
-request, auth active or not, and the auth middleware then supplies the Basic
-username (or the configured user, for a session cookie) with auth source `basic`
-or `session`. A bearer token carries no user, so its requests bring no actor
-of their own. Any field still empty after this falls back to the operator's
+`x-communityoverview-actor-id`, `-actor-type`, `-auth-source` and `-actor-name`
+headers on every request, auth active or not, and the auth middleware then
+supplies the Basic username (or the configured user, for a session cookie) with
+auth source `basic` or `session`, and that username as the actor's display
+name. A bearer token carries no user, so its requests bring no actor of their
+own. Any field still empty after this falls back to the operator's
 `COMMUNITYOVERVIEW_ACTOR_ID`, `_ACTOR_TYPE` and `_AUTH_SOURCE` environment
 variables (`backend/runtime/request_context.py`): with those set, a bearer or
 unauthenticated request gets that configured default actor, never one a client
-chose; with them unset it has no actor (auth source `anonymous`).
+chose; with them unset it has no actor (auth source `anonymous`). The display
+name (`x-communityoverview-actor-name`, at most 128 printable characters) has no
+environment default; it is read only for an actor that came from the headers.
+Staged entries record it as `staged_by_name`, merged events as
+`origin.staged_by_name` and every mutation's attribution as
+`actor.display_name`, so change history and the staged review show who made a
+change by name; without one the UI shows the actor id.
 `TRUST_FRONT_LAYER_ACTOR=true` (default `false`) keeps the inbound headers
-instead, filling them from the authenticated identity only where absent. It is
+instead, filling them from the authenticated identity only where absent; an
+inbound `-actor-name` is dropped unless `-actor-id` is also set, so a name is
+never attached to an identity it did not come with. It is
 safe only behind a front layer that every request passes through and that
-strips the inbound actor headers and sets its own, such as a hosted ingress
+strips all four inbound actor headers (`-actor-id`, `-actor-type`,
+`-auth-source`, `-actor-name`) and sets its own, such as a hosted ingress
 middleware that wraps this app in-process (`app.add_middleware` after
 `create_app`), so no request reaches the app without it. Behind anything else, such
 as a reverse proxy that can be bypassed or that forwards client headers, any
@@ -1366,8 +1400,9 @@ Behind the MCP OAuth gateway with gateway verification configured
 (`MCP_GATEWAY_*` above, [ADR 0017](../docs/adr/0017-gateway-user-assertion.md)),
 `/mcp` and `/mcp/*` are decided first by the gateway's signed user assertion in
 `X-CommunityOverview-Gateway-Assertion`: a verified one authenticates the
-request as its `sub` with auth source `gateway`, and its `sub`, `email`, `idp`
-and `scope` are left in the request scope under
+request as its `sub` with auth source `gateway` and display name its `name`
+claim, else its `email`, else its `sub`; its `sub`, `email`, `idp`, `scope` and
+any `name` are left in the request scope under
 `communityoverview.gateway_identity`; one that fails is 401, never a fall-through
 to anonymous or to core credentials. Every other path keeps the handling it has
 without the gateway. The header is removed from every request by the outermost
@@ -1437,14 +1472,14 @@ generic mutation tools remain available for editing and legacy configurations.
 | `get_related_nodes` | Get nodes connected through visible nodes only |
 | `find_similar_nodes` | Find nodes with similar names; an exact case-insensitive name or alias match scores 1.0 (`match_reason` says which) and ranks first |
 | `add_nodes` | Add new nodes and edges. A node `id` that is neither a UUID nor an existing node's is a placeholder: the server assigns the id, edges in the same call (and a SavedView's `metadata.node_ids`) follow it, and `id_mapping` maps placeholder to id. The in-app assistant does the same; REST `POST /api/nodes` keeps supplied ids |
-| `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship; `agent_mode` `manual` (default, `task_prompt`), `built_in` (`built_in_id`) or `external` (`external.connector_id`, `external.secret_ref`) |
+| `create_agent` | Create an Agent (enabled by default) plus its internal EventSubscription and relationship; `agent_mode` `manual` (default, `task_prompt`), `built_in` (`built_in_id`) or `external` (`external.connector_id`, `external.secret_ref`); `stringency` `free`, `follow_conventions` (default) or `strict` |
 | `get_agent_modes` | Agent modes and their configured choices; with `agent_id`, that Agent's availability (MCP only) |
 | `create_event_subscription` | Create a subscription with validated filters and a public HTTP(S) delivery URL |
 | `create_skill` | Create a Skill with nonempty content and when-to-use instructions; `discoverable` (default `false`) lists it in a `public` ARD manifest |
 | `create_active_knowledge_collection` | Create a collection with a validated, unique kiosk short name |
 | `create_collection_response` | Persist answers and link the response to its collection by ID |
 | `update_node` | Update node properties |
-| `batch_update_nodes` | Update many nodes in one call (max 100); partial success — one node failing (not found, conflict, forbidden) does not stop the others; rejects the whole call on over-cap or duplicate ids; result is compact with per-node status but no full node bodies |
+| `batch_update_nodes` | Update many nodes in one call (max 100); partial success — one node failing (not found, conflict, forbidden) does not stop the others; rejects the whole call on over-cap or duplicate ids; in a staged session the applied nodes stage as one change, refused whole on a policy denial or a full session; result is compact with per-node status but no full node bodies |
 | `delete_nodes` | Delete nodes by ID |
 | `update_edge` | Update an edge's `label`, `type` or `metadata` in place; keeps its id and history, stages in a staged session, `expected_revision` optional |
 | `archive_nodes` / `unarchive_nodes` | Hide/restore nodes via the `archived` flag (see Archived lifecycle) |
@@ -2116,17 +2151,18 @@ own.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/ui/chat` | Process chat with conversation history. Optional `visualization_session_id` names the session the browser canvas shows (a session bound only by the `x-communityoverview-session-id` header counts too). Outside a collection (kiosk) chat the assistant then also gets the MCP layout and annotation tools (`add_nodes_to_session`, `remove_nodes_from_session`, `rename_visualization_session`, `get_visualization_layout`, `apply_visualization_layout`, `list_annotations` and the create/update/delete tools for annotations, group boxes and sticky notes) bound to that session, with their MCP authorization and refusals; a session bound by the `x-communityoverview-session-id` header must be the same one (`session_mismatch`). A first successful write stores a session the browser has not saved yet (a failed one leaves none behind), and a response after a successful write carries `toolResult.session_view_changed`. A pending write from a tainted turn is confirmed in the session that turn was attached to; a confirmed view session result omits layout `nodes` |
+| POST | `/ui/chat` | Process chat with conversation history. Optional `visualization_session_id` names the session the browser canvas shows (a session bound only by the `x-communityoverview-session-id` header counts too). Outside a collection (kiosk) chat the assistant then also gets the MCP layout and annotation tools (`add_nodes_to_session`, `remove_nodes_from_session`, `rename_visualization_session`, `get_visualization_layout`, `apply_visualization_layout`, `list_annotations` and the create/update/delete tools for annotations, group boxes and sticky notes) bound to that session, with their MCP authorization and refusals; a session bound by the `x-communityoverview-session-id` header must be the same one (`session_mismatch`). A first successful write stores a session the browser has not saved yet (a failed one leaves none behind), and a response after a successful write carries `toolResult.session_view_changed`. A pending write from a tainted turn is confirmed in the session that turn was attached to; a confirmed view session result omits layout `nodes`. `suggest_fixes: true` marks a message that lists content warnings to suggest fixes for: the turn gets only read tools, plus `add_nodes`, `update_node` and `delete_edges` when the request acts in a staged session (`backend/ui/content_fixes.py`) |
 | POST | `/ui/chat/stream` | POST SSE: LLM rounds, optional capped reasoning, tool start/finish, final chat response; 15-second keep-alive comments |
 | POST | `/ui/chat/confirm` | Execute one bound pending action with `{ "token": "…", "conversation_id": "…" }` under the confirming request's authorization; returns `{ "outcome": "ok" \| "failed", "message", "result" }` (`result` is the raw tool result; refusals also carry `error_code`). A pending action's `reason` is `attachment` (a write after file content, needs an authenticated principal) or `view_replace` (a chat `clear_visualization` or `search_graph` with `action="replace_visualization"` while the browser reports a non-empty view; confirmable without sign-in, as it writes nothing). MCP clients are not held |
 | POST | `/ui/chat/confirm/status` | `{ "held": true \| false }` for the same body as `/ui/chat/confirm`: whether that conversation's pending action can still be confirmed (not run, expired or dropped). The web app asks before offering Confirm on a card restored after a reload |
 | POST | `/ui/chat/simple` | Simple chat with single message |
+| POST | `/ui/agent-stringency` | Suggest a stringency level (`level`) and a `prompt_addition` for an agent's `task_prompt`. The model gets no tools and no graph content; `502` when it gives no usable answer |
 | POST | `/ui/propose-nodes` | Extract entities from text (returns proposals) |
 | POST | `/ui/upload` | Upload and analyze document |
 | POST | `/ui/upload/extract` | Extract text only (no LLM analysis) |
 | GET | `/ui/info` | Get service info (provider, tools) |
 | GET | `/ui/supported-formats` | Get supported document formats |
-| GET | `/ui/capabilities` | UI feature availability: `llm_available`, `llm_provider`, `model_profiles`, and `staged_sessions` (whether a session can be staged here, i.e. `GRAPH_STAGED_SESSIONS`) with `session_write_mode_default`. The web app offers the staged choice only when `staged_sessions` is true. Also `auth_active` (whether the web UI is behind an auth layer), `admin` (whether the hook grants this caller the `admin` action), `sign_in_url` (the built-in form login, or null) and `export_requires_admin` (`EXPORT_REQUIRES_ADMIN`): the web app shows Log out only with an auth layer, and Export graph to every reader when export needs read access only, otherwise inside Admin for callers granted `admin` |
+| GET | `/ui/capabilities` | UI feature availability: `llm_available`, `llm_provider`, `model_profiles`, and `staged_sessions` (whether a session can be staged here, i.e. `GRAPH_STAGED_SESSIONS`) with `session_write_mode_default`. The web app offers the staged choice only when `staged_sessions` is true. Also `can_write` (the caller’s hook decision for adding graph nodes; individual operations remain independently authorized), `auth_active` (whether the web UI is behind an auth layer), `admin` (whether the hook grants this caller the `admin` action), `sign_in_url` (the built-in form login, or null) and `export_requires_admin` (`EXPORT_REQUIRES_ADMIN`): the web app shows Log out only with an auth layer, and Export graph to every reader when export needs read access only, otherwise inside Admin for callers granted `admin` |
 
 Chat replies include ordered `pending_actions` cards when a tool result marks the
 turn as containing untrusted file content. Only the fixed read/view tool set runs
@@ -2193,7 +2229,7 @@ no model reasoning, tool arguments or tool results. Each request owns its queue;
 steps go only to the requesting connection, with the same authorization and
 session context as `/ui/chat`. Disconnecting does not cancel the running chat.
 
-`/ui/chat`, `/ui/chat/stream`, `/ui/chat/simple`, `/ui/propose-nodes` and
+`/ui/chat`, `/ui/chat/stream`, `/ui/chat/simple`, `/ui/agent-stringency`, `/ui/propose-nodes` and
 `/ui/upload` (when analyzing text) wait for the LLM on a worker thread, so the
 event loop keeps answering `/health` and other requests during analysis. Their tool
 calls and every other graph access hop back to the event loop thread, carrying
@@ -2418,6 +2454,52 @@ The default is `{}`: no functions are enabled. Packages follow
 Only Python and manual triggers are supported. External schema references and
 package symlinks are rejected. Set `COMMUNITYOVERVIEW_FUNCTIONS_ISOLATION_MINIMUM`
 to `full` when function authors are not fully trusted; the default is `degraded`.
+
+### User-function operator controls
+
+The kill switch, circuit breaker and cancellation of User Function Contract
+§11.1 are served by the `controls`, `circuit/reset` and `runs/{run_id}/cancel`
+routes. Each POST and PUT takes a JSON object (`{}` when no `reason` is given).
+Except for cancelling one's own run, the routes need an authorization hook that
+grants the `admin` action, which the default hook denies to everyone. Without
+one, use the host CLI. A change applies at once to a running application, but a
+run in progress loses its tools rather than being terminated:
+
+```bash
+python -m backend.functions.controls disable example \
+  --db /path/to/webhook_tokens.function_controls.db --reason "loops"
+```
+
+The other actions are `enable`, `reset` (the circuit) and `status`. The circuit
+breaker is on by default.
+`COMMUNITYOVERVIEW_FUNCTIONS_CIRCUIT_FAILURES` (default 5; 0 turns the circuit
+breaker off) sets how many consecutive failures open a circuit, and
+`COMMUNITYOVERVIEW_FUNCTIONS_CIRCUIT_COOLDOWN_SECONDS` (default 300) how long it
+stays open. A held webhook call gets `503`. Because a rejected record keeps its
+`Idempotency-Key`, a sender retrying after the cooldown needs a new key. State is
+kept in `webhook_tokens.function_controls.db` beside the webhook token database;
+include it in backups, or a disabled function is enabled again after a restore.
+
+### User-function dry runs and replay
+
+User Function Contract §11.2 defines the listing, dry run and replay. Apart from
+a manual dry run, which needs the graph access of a manual invocation, the routes need the
+`admin` action, as the operator controls do. To see what a function would do with
+a delivery that failed, and then deliver it again:
+
+```bash
+curl -n -X POST http://localhost:8000/api/functions/example/dry-run \
+  -H 'Content-Type: application/json' \
+  -d '{"trigger": "graph_change", "delivery_id": "job-..."}'
+curl -n -X POST http://localhost:8000/api/functions/example/deliveries/job-.../replay
+```
+
+The body of a dry run is limited to 64 KiB of `input` and `entity`. Deliveries
+exist only while the scheduler runs, that is when a function is bound to a graph
+in `COMMUNITYOVERVIEW_FUNCTIONS_SCHEDULE_GRAPHS`, and are kept for 30 days after
+they finish.
+
+### Function CLI and run history
 
 The CLI uses the same route and authentication boundary:
 

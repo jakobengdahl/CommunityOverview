@@ -22,10 +22,13 @@ The following existing code is the integration baseline:
 
 - [`CustomNode.jsx`](../../packages/ui-graph-canvas/src/components/CustomNode.jsx)
   renders type, label and summary with top target and bottom source handles.
-  Its CSS uses a 2px type-colour border, 8px corners, 150–250px width,
-  `0 2px 8px` shadow, uppercase 0.75rem type, 0.9rem semibold title,
-  and a two-line 0.75rem summary. Skill, staged, marked, pulse, dimmed,
-  selected and remote-selection states must survive the new renderer.
+  The built-in node is flat: a 48px block in the type colour holding the
+  type's glyph (`utils/nodeTypeGlyphs.js`, from the type's configured icon),
+  then a bold title and a one-line 0.75rem summary, the type name kept as
+  screen-reader text. Its CSS uses a 2px outline (type colour on dark, a dark
+  line on light), 14px corners, 216px width within 150–250px, and 58px
+  minimum height. Skill, staged, marked, pulse, dimmed, selected and
+  remote-selection states must survive the new renderer.
 - [`CustomNode.css`](../../packages/ui-graph-canvas/src/components/CustomNode.css)
   uses dark surfaces `#1a1a1a`, text `#ddd` / `#999`, and a light media-query
   variant with white surfaces and `#213547` / `#666` text. Shared `--graph-card-*` semantic tokens preserve these values and the

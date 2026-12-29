@@ -184,7 +184,7 @@ options: `references/mcp-and-assistants.md`.
   **Staged session** chip to merge or discard.
 - **Command box**: in the chat input, `@` mentions nodes/types/templates, `/` lists
   commands (`/find <name>`); **Ctrl+K**/**⌘K** focuses it.
-- **Presentation mode**: easel button or **Ctrl/Cmd+Shift+F**; read-only, **Esc** leaves.
+- **Presentation mode**: easel button or **Ctrl/Cmd+Shift+F**; read-only, the close button fades after three idle seconds, **Esc** leaves.
 - **Attachments**: node detail dialog → **Attach file** (node types with `allows_attachments`).
 
 ## Troubleshooting

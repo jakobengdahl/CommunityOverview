@@ -20,13 +20,13 @@ const ids = (items) => items.map((item) => `${item.kind}:${item.id}`);
 
 describe('parseCommandInput', () => {
   it.each([
-    ['  /new', { mode: 'command', query: 'new' }],
+    ['  /new', { mode: 'plain', query: '/new' }],
     ['/', { mode: 'command', query: '' }],
     ['a / b', { mode: 'plain', query: 'a / b' }],
     [' a ', { mode: 'idle', query: '' }],
     ['ab', { mode: 'plain', query: 'ab' }],
     // Only a find keyword followed by whitespace starts a node search.
-    [' /Hitta  goal 2030 ', { mode: 'find', query: 'goal 2030' }],
+    ['/Hitta  goal 2030 ', { mode: 'find', query: 'goal 2030' }],
     ['/find ', { mode: 'find', query: '' }],
     ['/find', { mode: 'command', query: 'find' }],
     ['/finder x', { mode: 'command', query: 'finder x' }],

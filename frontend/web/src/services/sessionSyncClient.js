@@ -99,6 +99,11 @@ const CLAIM_RENEW_MS = 15_000;
 const LEASE_TTL_MS = 30_000;
 const LEASE_RENEW_MS = 15_000;
 
+// The edge intensity a new session starts at (the server's
+// NEW_SESSION_EDGE_INTENSITY): connections stay quiet until their node is
+// selected or hovered. A session stored without one keeps full strength.
+export const NEW_SESSION_EDGE_INTENSITY = 0.4;
+
 const EMPTY_MIRROR = Object.freeze({
   node_refs: [],
   positions: {},
@@ -108,9 +113,11 @@ const EMPTY_MIRROR = Object.freeze({
   // stay on the canvas (unlike hidden_*) but render at reduced prominence;
   // edge_intensity is the session's global baseline opacity for every
   // non-dimmed edge. Diffed/applied the same way as the hidden_* sets below.
+  // A session the server does not hold yet is created at the new-session
+  // intensity, so a fresh canvas there has nothing to send.
   dimmed_node_ids: [],
   dimmed_edge_ids: [],
-  edge_intensity: 1.0,
+  edge_intensity: NEW_SESSION_EDGE_INTENSITY,
   annotations: [],
   // Frozen too: before setBaseline every client shares this one object.
   shape_overrides: Object.freeze({}),
@@ -129,7 +136,12 @@ function samePos(a, b) {
   );
 }
 
-/** Normalise a host state object into the comparable baseline mirror shape. */
+/**
+ * Normalise a host state object into the comparable baseline mirror shape.
+ * A missing field is the empty baseline's (EMPTY_MIRROR), the edge intensity
+ * included; a stored server document reaches here through
+ * serverStateToMirror, which reads a missing intensity as full strength.
+ */
 export function normalizeMirror(state) {
   const s = state || {};
   const positions = {};
@@ -146,7 +158,9 @@ export function normalizeMirror(state) {
     hidden_edge_ids: Array.from(new Set(s.hidden_edge_ids || [])),
     dimmed_node_ids: Array.from(new Set(s.dimmed_node_ids || [])),
     dimmed_edge_ids: Array.from(new Set(s.dimmed_edge_ids || [])),
-    edge_intensity: Number.isFinite(intensity) ? Math.max(0, Math.min(1, intensity)) : 1.0,
+    edge_intensity: Number.isFinite(intensity)
+      ? Math.max(0, Math.min(1, intensity))
+      : EMPTY_MIRROR.edge_intensity,
     annotations: Array.isArray(s.annotations) ? s.annotations : [],
     shape_overrides: { ...s.shape_overrides },
     type_shapes: { ...s.type_shapes },

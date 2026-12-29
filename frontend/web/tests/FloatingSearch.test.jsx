@@ -132,7 +132,7 @@ describe('FloatingSearch federation labels', () => {
 
   it('uses the measured header edge instead of overlapping top chrome', async () => {
     const header = document.createElement('div');
-    header.className = 'floating-header';
+    header.className = 'floating-header-bar';
     header.getBoundingClientRect = () => ({ right: 350, bottom: 58 });
     document.body.appendChild(header);
 
@@ -153,7 +153,7 @@ describe('FloatingSearch federation labels', () => {
     'collapses to an expandable icon in constrained desktop space, expanding %s',
     async (_, stagedRight) => {
       const header = document.createElement('div');
-      header.className = 'floating-header';
+      header.className = 'floating-header-bar';
       header.getBoundingClientRect = () => ({ right: 800, bottom: 58 });
       if (stagedRight) {
         const staged = document.createElement('button');
@@ -189,9 +189,9 @@ describe('FloatingSearch federation labels', () => {
     const app = document.createElement('div');
     app.className = 'app session-drawer-open';
     app.innerHTML =
-      '<div class="session-drawer open"></div><div class="floating-header"><button data-testid="write-mode-staged">Staged</button></div>';
+      '<div class="session-drawer open"></div><div class="floating-header-bar"><button data-testid="write-mode-staged">Staged</button></div>';
     app.querySelector('.session-drawer').getBoundingClientRect = () => ({ right: 280 });
-    app.querySelector('.floating-header').getBoundingClientRect = () => ({
+    app.querySelector('.floating-header-bar').getBoundingClientRect = () => ({
       right: 800,
       bottom: 58,
     });
@@ -219,7 +219,7 @@ describe('FloatingSearch federation labels', () => {
     });
 
     const header = document.createElement('div');
-    header.className = 'floating-header';
+    header.className = 'floating-header-bar';
     header.getBoundingClientRect = () => ({ right: 350, bottom: 58 });
     document.body.appendChild(header);
 

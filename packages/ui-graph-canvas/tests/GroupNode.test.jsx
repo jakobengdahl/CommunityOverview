@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import GroupNode, { GROUP_TEXT_COLORS } from '../src/components/GroupNode';
+import { DUPLICATE_OFFSET } from '../src/components/AnnotationDuplicateControl';
 import { AnnotationContext } from '../src/components/AnnotationContext';
 
 const hoisted = vi.hoisted(() => ({ setNodes: vi.fn(), nodes: [] }));
@@ -20,6 +21,7 @@ vi.mock('reactflow', () => ({
 
 const LABELS = {
   unlock: 'Unlock',
+  duplicate: 'Duplicate',
   saveAsTemplate: 'Save as template',
   groupLayer: 'Group order',
   groupLayerFront: 'Bring forward',
@@ -279,57 +281,22 @@ describe('GroupNode remote selection claim exclusivity', () => {
 // dropping before it could reach this component. A group locked over MCP
 // therefore showed its full Group Color / Hide Group / Delete Group menu with
 // no way to unlock it from the GUI at all. `group` now follows the baseline
-// exactly: Unlock and nothing else.
+// exactly: Unlock and Duplicate.
 describe('GroupNode locked context menu', () => {
   beforeEach(() => vi.clearAllMocks());
 
   const lockedData = { label: 'G', color: '#646cff', locked: true };
 
-  // The locked menu offers Unlock and nothing else. The unlocked menu has two
-  // other actions — recolour, an edit, and Delete Group, which destroys the
-  // box — and a lock refuses both, so there is nothing left for this branch to
-  // carry. This case pins that by the menu's text and its element count rather
-  // than by its buttons: see the three assertions at the end, and the note
-  // there on what they do not cover.
-  it('offers unlock and nothing else when the group is locked', () => {
+  // Counts the whole subtree, not just buttons: a `div` with an onClick is a
+  // working control that role-scoped assertions miss.
+  it('offers unlock and duplicate and nothing else when the group is locked', () => {
     renderGroup(lockedData);
     fireEvent.contextMenu(screen.getByText('G'));
-    expect(screen.getByRole('button', { name: /unlock/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /hide group/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /delete group/i })).toBeNull();
-    expect(document.querySelector('.context-menu-colors')).toBeNull();
-    expect(document.querySelectorAll('.color-button')).toHaveLength(0);
-    // The menu holds exactly one element, it is the unlock button, and the
-    // only text is that button's label. A `div` or `a` carrying onClick is a
-    // working control that every role- and button-scoped assertion above sees
-    // as absent, so the guard has to be structural rather than by role.
-    //
-    // The subtree count is deliberate and it is the assertion that does the
-    // work. Counting direct children instead — which is what shipped here
-    // twice — lets a control hide one wrapper down, or nest a text-free span
-    // inside the unlock button where `textContent` cannot see it. Both
-    // survivors were found against exactly that. Counting the whole subtree
-    // forbids every one of them at once, whatever tag it uses and whatever
-    // event it listens for.
-    //
-    // The price is that a legitimate icon `<span>` inside the unlock button
-    // fails this case. That is the intended trade, not an oversight: adding
-    // an element to a locked group's menu is exactly the change that should
-    // stop and make someone confirm the menu still offers nothing but
-    // Unlock. Update this assertion deliberately if that day comes.
-    //
-    // What this does NOT cover: a destructive handler added to the unlock
-    // button itself, which changes no shape. The unlock case below covers its
-    // click path — but only because that case counts calls; asserting on the
-    // last `setNodes` and on `toHaveBeenCalledWith` alone missed a
-    // `removeGroupKeepChildren()` added ahead of the unlock body, since the
-    // destructive call was neither the last one nor the one matched. A
-    // handler on a strictly non-click event of that one button is still
-    // uncovered.
     const menu = document.querySelector('.graph-group-context-menu');
-    expect(menu.textContent).toBe('🔓 Unlock');
-    expect(menu.querySelectorAll('*')).toHaveLength(1);
-    expect(menu.firstElementChild).toBe(screen.getByRole('button', { name: /unlock/i }));
+    expect([...menu.querySelectorAll('*')]).toEqual([
+      screen.getByRole('button', { name: /unlock/i }),
+      screen.getByRole('button', { name: /duplicate/i }),
+    ]);
   });
 
   // Delete Group is now the single path to removeGroupKeepChildren. It used to
@@ -375,7 +342,7 @@ describe('GroupNode locked context menu', () => {
   // its subtree count above. What slips through both is a differently-worded
   // non-button control (`<div role="button">Archive Group</div>`); that gap is
   // real and accepted, but it is a gap, not a policy of letting the menu grow.
-  it('offers colour, group order and delete on an unlocked group, and nothing that hides', () => {
+  it('offers colour, group order, duplicate and delete on an unlocked group, and nothing that hides', () => {
     renderGroup();
     fireEvent.contextMenu(screen.getByText('G'));
     expect(screen.getByRole('button', { name: /delete group/i })).toBeInTheDocument();
@@ -398,9 +365,10 @@ describe('GroupNode locked context menu', () => {
     expect(menu.textContent).not.toMatch(/hid(e|den|ing)/i);
     // Six fill swatches, the text-colour swatches (Auto plus
     // GROUP_TEXT_COLORS), two group-order buttons, the non-drag size
-    // control's Apply button (its number inputs are not <button>s) and
-    // Delete Group.
-    expect(menu.querySelectorAll('button')).toHaveLength(10 + GROUP_TEXT_COLORS.length + 1);
+    // control's Apply button (its number inputs are not <button>s),
+    // Duplicate and Delete Group.
+    expect(screen.getByRole('button', { name: /duplicate/i })).toBeInTheDocument();
+    expect(menu.querySelectorAll('button')).toHaveLength(11 + GROUP_TEXT_COLORS.length + 1);
   });
 
   it('unlocks the group and publishes the change', () => {
@@ -645,12 +613,53 @@ describe('GroupNode group-order layer control', () => {
   });
 
   it('the row is absent entirely on a locked group, closing the same hole a bare markup check would leave', () => {
-    // Mirrors the existing "offers unlock and nothing else" pin: locked
+    // Mirrors the existing "offers unlock and duplicate and nothing else" pin: locked
     // withholds recolour/delete AND the new group-order row, all in one
-    // Unlock-only branch.
+    // branch.
     renderGroup({ label: 'G', color: '#646cff', locked: true });
     fireEvent.contextMenu(screen.getByText('G'));
     expect(screen.queryByRole('button', { name: /bring forward/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /send backward/i })).toBeNull();
   });
+});
+
+describe('GroupNode duplicate', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([false, true])(
+    'copies the box only, unlocked, and leaves members in the original (locked: %s)',
+    (locked) => {
+      const data = { label: 'G', description: 'D', color: '#10B981', textColor: '#fff', z: 2 };
+      const source = {
+        id: 'group-1',
+        type: 'group',
+        position: { x: 10, y: 20 },
+        style: { width: 400, height: 250 },
+        data: { ...data, locked },
+        draggable: locked ? false : undefined,
+      };
+      const member = { id: 'n1', type: 'custom', parentId: 'group-1', position: { x: 5, y: 5 } };
+      const { notifyChange } = renderGroup(source.data, vi.fn(), vi.fn(), {
+        canvasNodes: [source, member],
+      });
+      fireEvent.contextMenu(screen.getByText('G'));
+      fireEvent.click(screen.getByRole('button', { name: /duplicate/i }));
+
+      const result = hoisted.setNodes.mock.calls.at(-1)[0]([source, member]);
+      expect(result).toHaveLength(3);
+      expect(result).toContain(source);
+      expect(result).toContain(member);
+      const copy = result.find((n) => n !== source && n !== member);
+      expect(copy.id).not.toBe('group-1');
+      expect(copy).toMatchObject({
+        type: 'group',
+        position: { x: 10 + DUPLICATE_OFFSET, y: 20 + DUPLICATE_OFFSET },
+        style: source.style,
+        data: { ...data, locked: false },
+      });
+      // `true` would override the canvas-wide `nodesDraggable` switch.
+      expect(copy.draggable).toBeUndefined();
+      expect(notifyChange).toHaveBeenCalledExactlyOnceWith('create');
+    }
+  );
 });

@@ -33,9 +33,15 @@ from backend.core.postgres_backend import (  # noqa: E402
     SCOPE_POLICY_SUFFIX,
     CrossScopeWriteRefused,
     PostgresGraphPersistenceBackend,
+    PostgresLayerEntries,
     PostgresMergeRecords,
 )
-from backend.core.storage_backends import EntityOperation, NodeTypeChanged  # noqa: E402
+from backend.core.storage_backends import (  # noqa: E402
+    EntityOperation,
+    FileGraphPersistenceBackend,
+    NodeTypeChanged,
+    StagedLayersFile,
+)
 from backend.core.tests.layer_store_contract import (  # noqa: E402
     A,
     B,
@@ -1005,7 +1011,8 @@ def test_actor_erasure_treats_a_schema_without_merge_records_as_absent(
             psycopg.sql.SQL("CREATE SCHEMA {}").format(psycopg.sql.Identifier(schema))
         )
     assert erase_actor_cli([*ERASE, "--postgres-schema", schema]) == 0
-    assert json.loads(capsys.readouterr().out)["counts"]["merge_records"] == 0
+    counts = json.loads(capsys.readouterr().out)["counts"]
+    assert counts["merge_records"] == counts["layer_entries"] == 0
     assert tables_in(schema) == set()
 
 
@@ -1055,3 +1062,115 @@ def test_actor_erasure_without_a_dsn_exits_2_touching_no_store(
     assert capsys.readouterr().out == ""
     assert json.loads(history.read_text()) == {"actor": "member-1"}
     assert backend.load_merge("m") == before
+
+
+NAME = "member-1@example.org"
+
+
+def staged_entries(session_id):
+    """Entries of `session_id` staged by the erased actor, with and without a
+    display name, and some staged by other actors."""
+    return [
+        entry(
+            "node",
+            "a",
+            session_id=session_id,
+            staged_by="member-1",
+            staged_by_name=NAME,
+        ),
+        entry("node", "b", session_id=session_id, staged_by="member-1"),
+        entry(
+            "edge",
+            "c",
+            session_id=session_id,
+            staged_by="member-2",
+            staged_by_name="member-2@example.org",
+        ),
+        # Exact match only: neither a case variant nor an id the erased one
+        # prefixes is the erased actor.
+        entry(
+            "edge",
+            "d",
+            session_id=session_id,
+            staged_by="Member-1",
+            staged_by_name="Member-1",
+        ),
+        entry(
+            "node",
+            "e",
+            session_id=session_id,
+            staged_by="member-10",
+            staged_by_name="member-10",
+        ),
+    ]
+
+
+def scrubbed(entries):
+    expected = []
+    for item in entries:
+        item = dict(item)
+        if item["staged_by"] == "member-1":
+            item["staged_by"] = "erased"
+            if "staged_by_name" in item:
+                item["staged_by_name"] = "erased"
+        expected.append(item)
+    return expected
+
+
+def by_key(entries):
+    return sorted(entries, key=lambda e: (e["kind"], e["entity_id"]))
+
+
+def test_actor_erasure_scrubs_pending_entries_of_the_configured_scope_only(
+    erasure_env, make, schema, capsys
+):
+    """Pending entries staged by the actor lose its id and name in the
+    configured scope; a dry run, other actors and other scopes keep theirs."""
+    held = {}
+    for scope, session in (("scope-a", A), ("scope-b", B)):
+        backend = make(scope=scope)
+        backend.record_staged(session)
+        backend.stage(session, staged_entries(session))
+        held[scope] = backend, session, backend.load_layer(session)
+    entries = PostgresLayerEntries(DSN, schema=schema, scope="scope-a")
+    try:
+        assert entries.erase_actor("member-1", "erased", dry_run=True) == 2
+    finally:
+        entries.close()
+    for backend, session, before in held.values():
+        assert backend.load_layer(session) == before
+    erasure_env.setenv("GRAPH_POSTGRES_SCOPE", "scope-a")
+    assert erase_actor_cli([*ERASE, "--postgres-schema", schema]) == 0
+    assert json.loads(capsys.readouterr().out)["counts"]["layer_entries"] == 2
+    backend, session, before = held["scope-a"]
+    after = backend.load_layer(session)
+    assert by_key(after) == by_key(scrubbed(before))
+    attribution = {v for e in after for v in (e["staged_by"], e.get("staged_by_name"))}
+    assert not attribution & {"member-1", NAME}
+    backend, session, before = held["scope-b"]
+    assert backend.load_layer(session) == before
+    assert erase_actor_cli([*ERASE, "--postgres-schema", schema]) == 0
+    assert json.loads(capsys.readouterr().out)["counts"]["layer_entries"] == 0
+
+
+def test_actor_erasure_of_pending_entries_matches_the_file_layer_store(make, tmp_path):
+    """The same entries erased in a file layer sidecar and in PostgreSQL give
+    the same count and the same entries."""
+    pg = make()
+    pg.record_staged(A)
+    pg.stage(A, staged_entries(A))
+    file = FileGraphPersistenceBackend(tmp_path / "graph.json", staged_sessions=True)
+    file.save_graph_data({"nodes": [], "edges": []})
+    file.record_staged(A)
+    file.stage(A, staged_entries(A))
+    entries = PostgresLayerEntries(DSN, schema=pg.schema)
+    try:
+        pg_count = entries.erase_actor("member-1", "erased")
+    finally:
+        entries.close()
+    file_count = StagedLayersFile(file.layers_path).erase_actor("member-1", "erased")
+    assert pg_count == file_count == 2
+    reloaded = FileGraphPersistenceBackend(
+        tmp_path / "graph.json", staged_sessions=True
+    )
+    assert by_key(pg.load_layer(A)) == by_key(reloaded.load_layer(A))

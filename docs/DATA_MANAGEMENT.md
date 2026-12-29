@@ -89,6 +89,10 @@ rm data/active/graph.json
 ./start-dev.sh --data data/examples/default.json
 ```
 
+For a graph you want to reset, save as named versions and recreate later,
+such as a demo, use `scripts/demo_graph.py` instead: it works in a directory of
+its own and never touches `data/active/`. See [DEMO_GRAPHS.md](./DEMO_GRAPHS.md).
+
 ## Adding Example Datasets
 
 To add a new example dataset:
@@ -313,7 +317,8 @@ POST /api/import/merge/preview
   A document edge repeating a live edge's source, target and type under
   another id is skipped as a duplicate. An overwrite that changes a node's
   subtypes re-checks its live edges, and one that would become inapplicable
-  is a conflict.
+  is a conflict. Relationship rules are judged only where the profile sets
+  `relationship_rules` to `block`; by default an edge that breaks one is merged.
 - **System types** (`Agent`, `EventSubscription`, `SavedView`, `Skill`, …) and
   every edge touching one are skipped unless `include_system_types` is `true`.
 - **Validation** is v1's: an unknown node or relationship type, a duplicate id
@@ -658,7 +663,10 @@ What this means in practice:
 
 Every graph mutation is appended to a history sidecar next to the graph file
 (`graph.history.ndjson` for the default layout). It is an audit trail: append-only,
-newest records last, one self-contained JSON record per line.
+newest records last, one self-contained JSON record per line. With
+`GRAPH_BACKEND=postgres` the same records go to a `graph_history` table instead,
+and the retention settings below apply per scope there (see
+[PERSISTENCE_BACKENDS.md](PERSISTENCE_BACKENDS.md), *Vectors and history*).
 
 **Retention.** The sidecar is capped at `HISTORY_MAX_EVENTS` records (default
 100000). When the cap is exceeded, a compaction pass rewrites the file keeping the

@@ -15,6 +15,7 @@ import { useCommandBoxShortcut } from './components/ChatComposer';
 import CollectKioskView from './components/CollectKioskView';
 import GuideOverlay from './components/GuideOverlay';
 import FirstRunGuide, { useFirstRunGuide } from './components/FirstRunGuide';
+import EmptyCanvas from './components/EmptyCanvas';
 import ContinueSessionPanel, { useContinueSessionPanel } from './components/ContinueSessionPanel';
 import ActivityDrawer from './components/ActivityDrawer';
 import AppDialogs from './components/AppDialogs';
@@ -45,10 +46,16 @@ import StagedReviewDialog from './components/StagedReviewDialog';
 import StagedPendingNotice from './components/StagedPendingNotice';
 import { useToolResultCommands } from './hooks/useToolResultCommands';
 import { useViewportSummon } from './hooks/useViewportSummon';
+import { useSessionFrames } from './hooks/useSessionFrames';
+import { usePresentationFrames } from './hooks/usePresentationFrames';
+import { isFrameOp } from './utils/sessionFrames';
 import SummonNotice from './components/SummonNotice';
 import { useViewportMode } from './hooks/useViewportMode';
 import { useFullscreenCanvas } from './hooks/useFullscreenCanvas';
 import FullscreenExitButton from './components/FullscreenExitButton';
+import PresentationFrameControls from './components/PresentationFrameControls';
+import FramesPanel from './components/FramesPanel';
+import FrameDrawOverlay from './components/FrameDrawOverlay';
 import { decideClearAction } from './utils/clearBoard';
 import { nodeShareUrl, sessionShareUrl } from './utils/sessionShareUrl';
 import { openUrlFocusNode } from './utils/urlFocusNode';
@@ -82,11 +89,11 @@ import { createAnnotationChangeScheduler } from './utils/annotationChangeSchedul
 import { prepareTemplateCapture } from './utils/templateCapture';
 import { createSelfEchoDedup } from './utils/selfEchoDedup';
 import { applyIngestedImageOptimistically } from './utils/imageIngestApply';
-import { hasCanvasContent, shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
+import { shouldPersistSnapshot } from './utils/sessionSnapshotGuard';
 import { refusalText } from './utils/stagedReview';
 import { marksLegendInsetsFor, readSafeAreaInsets } from './utils/marksLegendInsets';
 import { setCardPlacerRef, settleAssistantCards } from './utils/cardPlacement';
-import { applyTheme } from './utils/theme';
+import { applyBranding, applyTheme, exportFileStem } from './utils/theme';
 import { CommandRegistryContext, createCommandRegistry } from './commands/commandRegistry';
 import { buildAppCommands, getTypeLabel } from './commands/appCommands';
 import './App.css';
@@ -190,6 +197,7 @@ function App() {
     stats,
     setStats,
     llmAvailable,
+    canWrite,
     setLlmAvailable,
     setAccessCapabilities,
     setModelProfilesCapability,
@@ -246,6 +254,7 @@ function App() {
   const dialogOpenRef = useRef(false);
   const lastEscapeRef = useRef(0);
   const [appearanceDialog, setAppearanceDialog] = useState(null);
+  const [appearancePreview, setAppearancePreview] = useState(null);
   const [appearanceError, setAppearanceError] = useState(null);
   const appearancePendingRef = useRef(null);
   const appRef = useRef(null);
@@ -277,6 +286,7 @@ function App() {
   const [showAgentProposalsDialog, setShowAgentProposalsDialog] = useState(false);
   const [agentProposalsAgentId, setAgentProposalsAgentId] = useState(null);
   const [createNodeType, setCreateNodeType] = useState(null);
+  const [createNodeName, setCreateNodeName] = useState('');
   // Flow position of the toolbar drop that opened the current create dialog;
   // null when it was opened any other way. Cleared only once a create
   // succeeds: a failed one leaves the dialog open, and its retry still lands there.
@@ -341,9 +351,11 @@ function App() {
   const setSessionId = useCallback((id) => {
     if (id !== sessionIdRef.current) {
       setTemplateDialog(null);
+      useGraphStore.getState().setCanWrite(null);
       sessionGenerationRef.current += 1;
       appearancePendingRef.current = null;
       setAppearanceDialog(null);
+      setAppearancePreview(null);
       setAppearanceError(null);
       remoteOpsChainRef.current = Promise.resolve();
     }
@@ -367,7 +379,8 @@ function App() {
   // Independent viewport signals (WAVE 0 mobile-shell enabler) — isMobile is a
   // width breakpoint, isCoarsePointer is an input-type signal; neither implies
   // the other (e.g. a touch-enabled laptop is coarse but not mobile-width).
-  const { isMobile, isCoarsePointer } = useViewportMode();
+  const { isMobile, isCoarsePointer, width } = useViewportMode();
+  const [desktopAnnotationContainer, setDesktopAnnotationContainer] = useState(null);
   // The mobile annotate sheet's content DOM node (MobileShell renders it,
   // GraphCanvas portals AnnotationToolbox into it) — see MobileShell.jsx's
   // component doc comment and GraphCanvas's annotationToolboxPortalContainer
@@ -1455,6 +1468,13 @@ function App() {
     }
   }, [federationDepth, maxFederationDepth, setFederationDepth]);
 
+  // The frames panel takes Escape itself (ends drawing, then closes), so it
+  // holds off the double-Escape clear like a dialog.
+  const [framesPanelOpen, setFramesPanelOpen] = useState(false);
+  // Desktop-only and out of the way while presenting; hidden, it must neither
+  // take Escape nor leave the draw overlay over the canvas.
+  const framesPanelShown = framesPanelOpen && !isMobile && !fullscreenCanvasActive;
+
   // Track whether any dialog is currently open (used by the double-Escape handler).
   // useLayoutEffect runs synchronously after commit so the ref is up to date before
   // the next paint — closing the window where a rapid double-Escape right after a
@@ -1486,6 +1506,7 @@ function App() {
       stagedReviewOpen ||
       switchToStagedConfirm ||
       clearConfirm ||
+      framesPanelShown ||
       (akcShortName && akcConfig && !akcIntroShown)
     );
   }, [
@@ -1512,17 +1533,16 @@ function App() {
     stagedReviewOpen,
     switchToStagedConfirm,
     clearConfirm,
+    framesPanelShown,
     akcShortName,
     akcConfig,
     akcIntroShown,
   ]);
 
-  // Decide how a clear-board request is handled, based on how protected the
-  // board is (task: confirm before clearing a named or locked visualization):
+  // Decide how a clear-board request is handled (see decideClearAction):
   //   • locked   → keyboard esc-esc does nothing; the button asks for an
   //                emphatic confirmation warning everything will be removed.
-  //   • named    → confirm before clearing (both esc-esc and the button).
-  //   • unnamed  → clear immediately, no confirmation.
+  //   • unlocked → always confirm before clearing (esc-esc and the button).
   // A user clear empties the session too, as one explicit replace; its nodes
   // leave on the replace's broadcast.
   const clearBoard = useCallback(() => {
@@ -1532,21 +1552,15 @@ function App() {
 
   const requestClear = useCallback(
     (source) => {
-      const action = decideClearAction({
-        locked: canvasLocked,
-        named: !!currentSessionName,
-        source,
-      });
-      if (action === 'clear') {
-        clearBoard();
-      } else if (action === 'confirm') {
+      const action = decideClearAction({ locked: canvasLocked, source });
+      if (action === 'confirm') {
         setClearConfirm({ locked: false });
       } else if (action === 'confirm-locked') {
         setClearConfirm({ locked: true });
       }
       // 'noop' — locked board, esc-esc does nothing.
     },
-    [canvasLocked, currentSessionName, clearBoard]
+    [canvasLocked]
   );
 
   // The capture-phase keydown listener is registered once and reads the latest
@@ -1563,6 +1577,11 @@ function App() {
       if (e.key !== 'Escape') return;
       if (e.repeat) return;
       if (dialogOpenRef.current) return;
+      // An open header surface owns Escape even when focus is elsewhere.
+      if (document.querySelector('[data-header-surface-open]')) {
+        lastEscapeRef.current = 0;
+        return;
+      }
       // The command box's list or draft takes that Escape (data-owns-escape).
       if (e.target instanceof Element && e.target.closest('[data-owns-escape]')) {
         lastEscapeRef.current = 0;
@@ -1688,6 +1707,22 @@ function App() {
     };
   }, [drawerOpen]);
 
+  // Authorization can vary by session. Ignore responses from sessions left behind.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getUiCapabilities(sessionId)
+      .then((capabilities) => {
+        if (!cancelled && sessionIdRef.current === sessionId) setAccessCapabilities(capabilities);
+      })
+      .catch(() => {
+        if (!cancelled && sessionIdRef.current === sessionId) setAccessCapabilities();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, setAccessCapabilities]);
+
   // Load schema, presentation, stats and UI capabilities on startup (runs once)
   useEffect(() => {
     const loadConfig = async () => {
@@ -1708,9 +1743,9 @@ function App() {
         }
         setConfig(schemaData, presentationData, t, language);
         applyTheme(presentationData?.theme);
+        applyBranding(presentationData?.branding);
         setStats(statsData);
         setLlmAvailable(capabilitiesData.llm_available ?? false);
-        setAccessCapabilities(capabilitiesData);
         setModelProfilesCapability(capabilitiesData.model_profiles);
         setStagedAvailable(capabilitiesData.staged_sessions === true);
         api.setStagingAvailable(capabilitiesData.staged_sessions === true);
@@ -1726,16 +1761,7 @@ function App() {
       }
     };
     loadConfig();
-  }, [
-    setConfig,
-    setStats,
-    setLlmAvailable,
-    setAccessCapabilities,
-    setModelProfilesCapability,
-    t,
-    setLanguage,
-    language,
-  ]);
+  }, [setConfig, setStats, setLlmAvailable, setModelProfilesCapability, t, setLanguage, language]);
 
   useEffect(() => {
     if (!akcShortName) return;
@@ -1753,9 +1779,10 @@ function App() {
     const guide = presentation.guides.find((g) => g.id === urlGuideId);
     if (guide) {
       urlGuideStartedRef.current = true;
-      startGuide(guide);
+      // Loaded together with the presentation, so already known here.
+      startGuide(guide, { assistantAvailable: llmAvailable });
     }
-  }, [presentation, startGuide]);
+  }, [presentation, startGuide, llmAvailable]);
 
   const notificationTimeoutRef = useRef(null);
   useEffect(() => () => clearTimeout(notificationTimeoutRef.current), []);
@@ -1775,6 +1802,7 @@ function App() {
     returnFromSummon,
     dismissSummonNotice,
     summonEveryone,
+    requestViewport,
   } = useViewportSummon({
     sessionId,
     latestViewport,
@@ -1782,6 +1810,38 @@ function App() {
     showNotification,
     t,
   });
+
+  // Session frames: drawn and ordered in the frames panel, saved with the
+  // session, stepped through in presentation mode.
+  const sendFrameOps = useCallback(
+    (ops) => {
+      const current = syncRef.current;
+      const client = current?.sessionId === sessionId ? current : ensureSyncConnected(sessionId);
+      client?.sendOps(ops);
+    },
+    [syncRef, ensureSyncConnected, sessionId]
+  );
+  const { frames, adoptFrames, applyRemoteFrameOp, addFrame, renameFrame, moveFrame, deleteFrame } =
+    useSessionFrames({ sessionId, send: sendFrameOps });
+  const framePresentation = usePresentationFrames({
+    active: fullscreenCanvasActive,
+    frames,
+    sessionId,
+    requestViewport,
+    showNotification,
+    t,
+  });
+  // While drawing: the camera the overlay draws against. The user cannot move
+  // the canvas under it, but Show and summons can, so it follows every move.
+  const [frameDrawing, setFrameDrawing] = useState(null);
+  const toggleFrameDrawing = useCallback(
+    (on) => setFrameDrawing(on ? { viewport: latestViewport.current } : null),
+    []
+  );
+  const closeFramesPanel = useCallback(() => {
+    setFrameDrawing(null);
+    setFramesPanelOpen(false);
+  }, []);
 
   // ?node=<id> opens that card: a shared card link (with ?session=, or alone
   // in a fresh session) or an arrival from a teleport, where ?from_graph names
@@ -1844,6 +1904,9 @@ function App() {
   // Callback: Selection changed in GraphCanvas
   const handleSelectionChange = useCallback(
     (selectedNodes) => {
+      setAppearanceDialog((current) =>
+        current && !selectedNodes.some((node) => node.id === current.node.id) ? null : current
+      );
       templateSelectionRef.current = selectedNodes;
       // Store full node data for the selected nodes
       const selectedWithData = selectedNodes
@@ -1889,6 +1952,7 @@ function App() {
   const handleNodeDoubleClick = useCallback(
     async (nodeId, nodeData) => {
       // Show node details
+      setAppearanceDialog(null);
       setDetailNode({ id: nodeId, data: nodeData });
     },
     [setDetailNode]
@@ -1912,6 +1976,7 @@ function App() {
   // Callback: open the node detail dialog directly on its change-history tab
   const handleViewNodeHistory = useCallback(
     (nodeId, nodeData) => {
+      setAppearanceDialog(null);
       setDetailNode({ id: nodeId, data: nodeData || {}, view: 'history' });
     },
     [setDetailNode]
@@ -2176,12 +2241,6 @@ function App() {
     (viewData) => {
       const state = useGraphStore.getState();
       const targetId = sessionId;
-      setCanvasHasAnnotations(
-        hasCanvasContent({
-          annotationCount: viewData?.annotations?.length ?? 0,
-          groupCount: viewData?.groups?.length ?? 0,
-        })
-      );
       // Suppress only while the session has never materialised server-side: an
       // empty, never-edited session must not register (D13).
       //
@@ -2360,6 +2419,8 @@ function App() {
     }),
     [syncRef]
   );
+  // The drawer preview needs only positions, so it never waits on a baseline.
+  const getPreviewNodes = useCallback(() => captureNodesRef.current?.() || [], []);
 
   const [captureFlushQueue] = useState(createCaptureFlushQueue);
   const flushBeforeCapture = useCallback(
@@ -2794,8 +2855,9 @@ function App() {
 
   // Callback: Create node from toolbar
   const handleCreateNodeForType = useCallback(
-    (nodeType) => {
+    (nodeType, initialName = '') => {
       dropPositionRef.current = null;
+      setCreateNodeName(initialName);
       if (schema?.node_types?.[nodeType]?.ui_form === 'skill') {
         setEditingSkillData(null);
         setSkillDialogType(nodeType);
@@ -2909,20 +2971,26 @@ function App() {
     [addNodesToVisualization, updateVisualization, showNotification, createAtDropPosition]
   );
 
-  const openAppearance = useCallback((id) => {
-    const state = useGraphStore.getState();
-    const node = state.nodes.find((item) => item.id === id);
-    if (!node) return;
-    const keys = [`node:${id}`, `type:${node.nodeType || node.type}`];
-    setAppearanceError(null);
-    // The dialog's original appearance is fixed at open, so its revisions are
-    // too: Apply refuses once the store moves past them (NODE_SHAPES.md §
-    // Editor flow), and only this dialog's own settled write advances them.
-    setAppearanceDialog({
-      node,
-      revisions: Object.fromEntries(keys.map((key) => [key, state.shapeRevisions[key] || 0])),
-    });
-  }, []);
+  const openAppearance = useCallback(
+    (id) => {
+      const state = useGraphStore.getState();
+      const node = state.nodes.find((item) => item.id === id);
+      if (!node) return;
+      const keys = [`node:${id}`, `type:${node.nodeType || node.type}`];
+      closeDetailNode();
+      setAppearancePreview(null);
+      setAppearanceError(null);
+      // The dialog's original appearance is fixed at open, so its revisions are
+      // too: Apply refuses once the store moves past them (NODE_SHAPES.md §
+      // Editor flow), and only this dialog's own settled write advances them.
+      setAppearanceDialog({
+        instance: crypto.randomUUID(),
+        node,
+        revisions: Object.fromEntries(keys.map((key) => [key, state.shapeRevisions[key] || 0])),
+      });
+    },
+    [closeDetailNode]
+  );
 
   // Library writes for the appearance editor: each commits on its own and the
   // session's library cache is refreshed to the committed revision.
@@ -2963,7 +3031,7 @@ function App() {
         setAppearanceError({ dialog: appearanceDialog, code: 'changed' });
         return;
       }
-      if (!client || client.sessionId !== sessionId) {
+      if (!client || client.sessionId !== sessionId || sessionIdRef.current !== sessionId) {
         setAppearanceError({ dialog: appearanceDialog, code: 'pending' });
         return;
       }
@@ -3029,6 +3097,7 @@ function App() {
     syncRef,
     resetSessionScopedState: resetSessionScopedUi,
     onSessionPayload: adoptSessionPayload,
+    adoptFrames,
   });
   // Expose the latest applyServerSession to resyncFromServer (defined earlier).
   applyServerSessionRef.current = applyServerSession;
@@ -3301,7 +3370,9 @@ function App() {
               }
               let deferredRelease = false;
               try {
-                if (!handleStagedSessionOp(op)) {
+                if (isFrameOp(op)) {
+                  applyRemoteFrameOp(op);
+                } else if (!handleStagedSessionOp(op)) {
                   deferredRelease = op.op === 'nodes_added' || op.op === 'nodes_replaced';
                   await applyRemoteOp(
                     meta.ownAppearance ? meta.currentAppearance : op,
@@ -3481,6 +3552,7 @@ function App() {
     resyncFromServer,
     requestSessionSnapshot,
     applyRemoteOp,
+    applyRemoteFrameOp,
     applyAnnotationUpsertToCanvas,
     clearVisualization,
     resetSessionScopedUi,
@@ -3902,12 +3974,34 @@ function App() {
         adoptWriteMode(created.id, 'staged');
         switchToSession(created.id, { eagerConnect: true });
         showNotification('info', t('staged.new_session_started'));
+        return created.id;
       } catch (error) {
         showNotification('error', refusalText(t, error, 'staged.create_failed'));
       }
     },
     [switchToSession, adoptWriteMode, showNotification, t]
   );
+
+  // Ask the assistant for fixes to content warnings. Where the backend can
+  // stage they are made in a staged session, a new one if this one is direct;
+  // the request then waits until the app is in it.
+  const [fixRequest, setFixRequest] = useState(null);
+  const handleSuggestFixes = useCallback(
+    async (request) => {
+      setSettingsOpen(false);
+      const target =
+        stagedAvailable && sessionWriteMode === 'direct'
+          ? await startNewSession('staged')
+          : sessionId;
+      if (target) setFixRequest({ sessionId: target, request });
+    },
+    [stagedAvailable, sessionWriteMode, startNewSession, sessionId]
+  );
+  useEffect(() => {
+    if (!fixRequest || fixRequest.sessionId !== sessionId) return;
+    setFixRequest(null);
+    useGraphStore.getState().requestAssistant({ ...fixRequest.request, suggestFixes: true });
+  }, [fixRequest, sessionId]);
 
   // Switch the active session from direct to staged (§5.2): irreversible, so
   // only after the user confirmed it. A session that so far exists only in
@@ -4074,7 +4168,7 @@ function App() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `graph-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `${exportFileStem(presentation?.branding)}-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -4085,7 +4179,7 @@ function App() {
       console.error('Error exporting graph:', error);
       showNotification('error', t('menu.export_error'));
     }
-  }, [showNotification, t]);
+  }, [presentation, showNotification, t]);
 
   // Handle drop from toolbar onto canvas: open the type's create dialog, and
   // remember the drop point so the created node is drawn there.
@@ -4098,9 +4192,11 @@ function App() {
       } else if (nodeType === 'ActiveKnowledgeCollection') {
         handleCreateAKC();
       } else if (schema?.node_types?.[nodeType]?.ui_form === 'skill') {
+        setCreateNodeName('');
         setEditingSkillData(null);
         setSkillDialogType(nodeType);
       } else {
+        setCreateNodeName('');
         setCreateNodeType(nodeType);
       }
       dropPositionRef.current = position || null;
@@ -4135,6 +4231,7 @@ function App() {
   // editingNode/detailNode so a session switch resets them all at once.
   const dialogs = {
     createNodeType,
+    createNodeName,
     setCreateNodeType,
     editingEdge,
     setEditingEdge,
@@ -4358,8 +4455,10 @@ function App() {
   const shellProps = {
     flushBeforeCapture,
     getCaptureState,
+    getPreviewNodes,
     onUndoActivity: handleUndoActivity,
     graphName: stats?.federation?.local_graph_name,
+    branding: presentation?.branding,
     writeModeProps:
       sessionId !== settlingStartId
         ? {
@@ -4431,6 +4530,7 @@ function App() {
           onExpand={handleExpand}
           onEdit={handleEdit}
           readOnly={fullscreenCanvasActive}
+          presentationBounds={framePresentation.frame?.area ?? null}
           onAppearance={openAppearance}
           onDelete={handleDelete}
           onHide={handleHide}
@@ -4472,6 +4572,7 @@ function App() {
           annotationsToRestore={pendingAnnotations}
           onAnnotationsRestored={() => setPendingAnnotations(null)}
           onAnnotationChange={handleAnnotationChange}
+          onCanvasAnnotationsChange={setCanvasHasAnnotations}
           onUndo={shortcutUndo}
           onRedo={shortcutRedo}
           remotePositions={remotePositions}
@@ -4519,7 +4620,13 @@ function App() {
           nodePreviewEnabled={nodePreviewEnabled}
           schema={schema}
           savedShapes={savedShapes}
-          shapeOverrides={shapeOverrides}
+          shapeOverrides={
+            appearanceDialog &&
+            appearancePreview?.dialog === appearanceDialog &&
+            appearancePreview.selection
+              ? { ...shapeOverrides, [appearanceDialog.node.id]: appearancePreview.selection }
+              : shapeOverrides
+          }
           typeShapes={typeShapes}
           onContextMenuAction={handleContextMenuAction}
           onSaveSelectionAsTemplate={openTemplateDialog}
@@ -4538,6 +4645,12 @@ function App() {
             selectRelated: t('context_menu.select_related'),
             viewHistory: t('context_menu.view_history'),
             copyNodeLink: t('context_menu.copy_node_link'),
+            related: t('context_menu.related'),
+            copyLink: t('context_menu.copy_link'),
+            history: t('context_menu.history'),
+            select: t('context_menu.select'),
+            dim: t('context_menu.dim'),
+            deleteFromGraph: t('context_menu.delete_from_graph'),
             organize: t('context_menu.organize'),
             autoTidy: t('context_menu.auto_tidy'),
             organizeCluster: t('context_menu.organize_cluster'),
@@ -4714,7 +4827,16 @@ function App() {
             selectHint: t('annotation_toolbox.select_hint'),
             eraserHint: t('annotation_toolbox.eraser_hint'),
           }}
-          annotationToolboxPortalContainer={isMobile ? mobileAnnotationContainer : null}
+          annotationToolboxPortalContainer={
+            isMobile
+              ? mobileAnnotationContainer
+              : width <= 1100 && !hideClassicSurfaces
+                ? desktopAnnotationContainer
+                : null
+          }
+          annotationToolboxDesktopPortal={!isMobile && width <= 1100 && !hideClassicSurfaces}
+          annotationToolboxPortalOnly={isMobile}
+          annotationToolboxBar
           annotationEditSheetPortalContainer={isMobile ? mobileAnnotationEditContainer : null}
           onRequestAnnotationEditSheet={isMobile ? (detailSheetController?.open ?? null) : null}
           onCloseAnnotationEditSheet={isMobile ? (detailSheetController?.close ?? null) : null}
@@ -4722,9 +4844,21 @@ function App() {
           sessionKey={sessionId}
           onViewportChange={(vp) => {
             latestViewport.current = vp;
+            setFrameDrawing((drawing) => (drawing ? { viewport: vp } : drawing));
           }}
           viewportRequest={viewportRequest}
         />
+        {framesPanelShown && frameDrawing && (
+          <FrameDrawOverlay
+            frames={frames}
+            viewport={frameDrawing.viewport}
+            label={t('frames.draw_hint')}
+            onDraw={(area) => {
+              addFrame(area, t('frames.default_name', { number: frames.length + 1 }));
+              setFrameDrawing(null);
+            }}
+          />
+        )}
         {fullscreenCanvasActive && presentationTitle && (
           <h1 className="presentation-title">{presentationTitle}</h1>
         )}
@@ -4741,11 +4875,14 @@ function App() {
         />
       ) : (
         <DesktopShell
+          annotationContainerRef={setDesktopAnnotationContainer}
+          showMarkupTab={width <= 1100 && !fullscreenCanvasActive}
           {...shellProps}
           roster={roster}
           currentClientId={api.getClientId()}
           onClear={() => requestClear('button')}
           onSummonEveryone={summonEveryone}
+          onOpenFrames={() => setFramesPanelOpen((open) => !open)}
           drawerOpen={drawerOpen}
           onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
           onCloseDrawer={() => setDrawerOpen(false)}
@@ -4756,7 +4893,23 @@ function App() {
         />
       )}
       {fullscreenCanvasActive && (
-        <FullscreenExitButton onExit={exitFullscreenCanvas} label={t('presentation.exit')} />
+        <FullscreenExitButton onExit={exitFullscreenCanvas} label={t('presentation.exit')}>
+          {framePresentation.count > 0 && (
+            <PresentationFrameControls presentation={framePresentation} />
+          )}
+        </FullscreenExitButton>
+      )}
+      {framesPanelShown && (
+        <FramesPanel
+          frames={frames}
+          drawing={Boolean(frameDrawing)}
+          onToggleDrawing={toggleFrameDrawing}
+          onRename={renameFrame}
+          onMove={moveFrame}
+          onDelete={deleteFrame}
+          onShow={(frame) => requestViewport({ bounds: frame.area })}
+          onClose={closeFramesPanel}
+        />
       )}
       <ActivityDrawer
         open={activityOpen}
@@ -4779,17 +4932,14 @@ function App() {
       )}
       {clearConfirm && (
         <ConfirmDialog
-          title={
-            clearConfirm.locked ? t('clear_confirm.locked_title') : t('clear_confirm.named_title')
-          }
+          title={clearConfirm.locked ? t('clear_confirm.locked_title') : t('clear_confirm.title')}
           message={
-            clearConfirm.locked
-              ? t('clear_confirm.locked_message')
-              : t('clear_confirm.named_message')
+            clearConfirm.locked ? t('clear_confirm.locked_message') : t('clear_confirm.message')
           }
           confirmText={t('clear_confirm.confirm')}
-          cancelText={t('common.cancel')}
+          cancelText={t('clear_confirm.keep')}
           confirmStyle="danger"
+          icon={clearConfirm.locked ? 'lock' : 'clear'}
           onConfirm={() => {
             clearBoard();
             setClearConfirm(null);
@@ -4873,7 +5023,6 @@ function App() {
       )}
       {newSessionDialogOpen && (
         <NewSessionDialog
-          defaultMode={defaultWriteMode}
           onChoose={startNewSession}
           onCancel={() => setNewSessionDialogOpen(false)}
         />
@@ -4924,6 +5073,7 @@ function App() {
 
       {appearanceDialog && (
         <NodeAppearanceDialog
+          key={appearanceDialog.instance}
           node={appearanceDialog.node}
           schema={schema}
           color={getNodeColor(appearanceDialog.node.nodeType || appearanceDialog.node.type)}
@@ -4938,6 +5088,16 @@ function App() {
             const pending = appearancePendingRef.current;
             if (pending?.dialog === appearanceDialog) pending.edited = true;
           }}
+          onPreview={(selection) =>
+            setAppearancePreview((current) => {
+              if (
+                current?.dialog === appearanceDialog &&
+                JSON.stringify(current.selection) === JSON.stringify(selection)
+              )
+                return current;
+              return { dialog: appearanceDialog, selection };
+            })
+          }
           onApply={applyAppearance}
           onClose={() => setAppearanceDialog(null)}
         />
@@ -4964,6 +5124,8 @@ function App() {
         onConfirmDelete={handleConfirmDelete}
         onConfirmSaveView={handleConfirmSaveView}
         onExportGraph={handleExportGraph}
+        llmAvailable={llmAvailable}
+        onSuggestFixes={llmAvailable ? handleSuggestFixes : undefined}
         onConnectSession={handleConnectSession}
         onRenameSession={handleRenameSession}
         onConfirmDeleteSession={handleConfirmDeleteSession}
@@ -4973,6 +5135,27 @@ function App() {
         onSaveAKC={handleSaveAKC}
       />
 
+      {canWrite !== null &&
+        llmAvailable !== null &&
+        !fullscreenCanvasActive &&
+        !drawerOpen &&
+        !interactiveGuideActive &&
+        !continuePanel.visible &&
+        !firstRunGuide.visible && (
+          <EmptyCanvas
+            canvasEmpty={nodes.length === 0 && !canvasHasAnnotations}
+            canWrite={canWrite}
+            llmAvailable={llmAvailable}
+            commandBoxOnly={hideClassicSurfaces}
+            onCreateNode={handleCreateNodeForType}
+            onTeleport={handleTeleportToSourceGraph}
+            onSessions={() => setDrawerOpen(true)}
+            onSelectSession={handleSelectSession}
+            onInsertTemplate={(template) =>
+              commandRegistry.get('template:insert').execute({}, template)
+            }
+          />
+        )}
       <GuideOverlay />
       {continuePanel.visible && !firstRunGuide.visible && (
         <ContinueSessionPanel
@@ -4984,6 +5167,7 @@ function App() {
       {firstRunGuide.visible && (
         <FirstRunGuide
           onDismiss={firstRunGuide.dismiss}
+          onEngage={firstRunGuide.engage}
           assistantAvailable={llmAvailable}
           focusOnOpen={firstRunGuide.reopened}
         />

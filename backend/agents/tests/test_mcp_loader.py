@@ -1241,6 +1241,17 @@ def _redirect(location, status_code=302):
     return httpx.Response(status_code, headers={"location": location})
 
 
+def _realistic_redirect(location, status_code=302):
+    """A redirect with the headers a real server sends, Content-Length included."""
+    response = httpx.Response(
+        status_code,
+        headers={"location": location, "content-type": "text/html"},
+        content=f'<a href="{location}">Moved</a>'.encode(),
+    )
+    assert "content-length" in response.headers
+    return response
+
+
 def _recording_body(payload, reads, label):
     """A response body that appends `label` to `reads` when it is iterated.
 
@@ -1350,13 +1361,16 @@ class TestReadCapped:
         assertion: the fetch tool's test checks the truncation marker and the
         chunk counter, and neither notices that the page itself was discarded.
         """
-        stream = self._Stream([b"y" * 40] * 10)
+        chunks = [b"a" * 40, b"b" * 40, b"c" * 40, b"d" * 40]
+        stream = self._Stream(chunks)
 
         raw, over_cap = mcp_loader._read_capped(stream, 100)
 
         assert over_cap is True
         assert len(raw) == 100
-        assert raw == b"y" * 100
+        # Distinct chunks, so keeping the END of the body cannot pass.
+        assert raw.startswith(chunks[0])
+        assert raw == b"".join(chunks)[:100]
 
     def test_a_within_cap_body_is_joined_across_every_chunk(self):
         """Pins the join directly, on the reader rather than through a caller.
@@ -1398,6 +1412,22 @@ class TestReadCapped:
         stream = self._Stream([])
 
         assert mcp_loader._read_capped(stream, 100) == (b"", False)
+
+    def test_a_read_that_fails_midway_leaves_nothing_for_the_next_call(self):
+        """No state survives an exception from the stream into a later read."""
+
+        class _FailingStream:
+            def iter_bytes(self):
+                yield b"first-body"
+                raise httpx.ReadError("connection reset")
+
+        with pytest.raises(httpx.ReadError):
+            mcp_loader._read_capped(_FailingStream(), 100)
+
+        assert mcp_loader._read_capped(self._Stream([b"second"]), 100) == (
+            b"second",
+            False,
+        )
 
 
 class TestBodyCapConstants:
@@ -1768,7 +1798,7 @@ class TestConnectHttpInfoQuery:
         seen = _install_transport(
             monkeypatch,
             lambda request, index: (
-                _redirect("http://second.example.com/info", status_code)
+                _realistic_redirect("http://second.example.com/info", status_code)
                 if index == 0
                 else httpx.Response(200, json={"endpoints": ["/mcp"]})
             ),
@@ -1876,6 +1906,21 @@ class TestConnectHttpInfoQuery:
         tools = loader._connect_http(integration)
 
         assert tools == loader._get_graph_mcp_tools(integration)
+
+    def test_info_endpoint_body_with_a_utf8_bom_is_still_parsed(
+        self, monkeypatch, public_dns
+    ):
+        """json.loads on the raw bytes accepts a BOM; decoding first would not."""
+        payload = b"\xef\xbb\xbf" + json.dumps({"endpoints": ["/mcp"]}).encode()
+        _install_transport(
+            monkeypatch, lambda request, index: httpx.Response(200, content=payload)
+        )
+        integration = self._integration()
+        loader = MCPLoader([integration])
+
+        assert loader._connect_http(integration) == loader._get_graph_mcp_tools(
+            integration
+        )
 
     @pytest.mark.parametrize("start", START_CONTEXTS)
     @pytest.mark.parametrize("internal", INTERNAL_TARGETS)
@@ -2286,7 +2331,7 @@ class TestFetchToolSSRFGuard:
 
         def handler(request, index):
             if index == 0:
-                return _redirect("http://example.com/final")
+                return _realistic_redirect("http://example.com/final")
             return httpx.Response(200, text="<html>final page</html>")
 
         seen = _install_transport(monkeypatch, handler)
@@ -2377,15 +2422,16 @@ class TestFetchToolSSRFGuard:
 
         assert result["content"] == "x" * 10_000 + "... (truncated)"
 
+    @pytest.mark.parametrize("body", ["x" * 10, "é" * 10], ids=["ascii", "multibyte"])
     def test_a_body_of_exactly_max_length_is_not_truncated(
-        self, monkeypatch, public_dns
+        self, monkeypatch, public_dns, body
     ):
-        """The cap is "longer than", not "at least" -- pins the boundary."""
+        """The cap is "longer than", not "at least", and counts characters."""
         _install_transport(
-            monkeypatch, lambda request, index: httpx.Response(200, text="x" * 10)
+            monkeypatch, lambda request, index: httpx.Response(200, text=body)
         )
 
-        assert self._fetch(max_length=10)["content"] == "x" * 10
+        assert self._fetch(max_length=10)["content"] == body
 
     def test_extra_tool_arguments_do_not_relax_the_initial_guard(
         self, monkeypatch, public_dns
@@ -2649,6 +2695,18 @@ class TestFetchToolSSRFGuard:
         assert sum(pulled) <= mcp_loader.MAX_FETCH_BODY_BYTES + len(chunk)
         assert sum(pulled) < chunks * len(chunk), "the whole body was read"
 
+    def test_an_over_cap_body_of_exactly_max_length_is_still_marked_truncated(
+        self, monkeypatch, public_dns
+    ):
+        """Hitting the ingest cap is a truncation even when max_length is met."""
+        cap = 100
+        monkeypatch.setattr(mcp_loader, "MAX_FETCH_BODY_BYTES", cap)
+        _install_transport(
+            monkeypatch, lambda request, index: httpx.Response(200, text="x" * cap * 2)
+        )
+
+        assert self._fetch(max_length=cap)["content"] == "x" * cap + "... (truncated)"
+
     def test_a_page_between_the_two_caps_is_returned_whole(
         self, monkeypatch, public_dns
     ):
@@ -2714,6 +2772,20 @@ class TestFetchToolSSRFGuard:
         )
 
         assert self._fetch(max_length=10_000)["content"] == text
+
+    def test_an_unknown_charset_is_decoded_the_way_response_text_would(
+        self, monkeypatch, public_dns
+    ):
+        """An unrecognised charset falls back to the default codec, not an error."""
+        headers = {"content-type": "text/html; charset=bogus-9"}
+        body = "café".encode()
+        expected = httpx.Response(200, content=body, headers=headers).text
+        _install_transport(
+            monkeypatch,
+            lambda request, index: httpx.Response(200, content=body, headers=headers),
+        )
+
+        assert self._fetch(max_length=10_000)["content"] == expected == "café"
 
     def test_an_undecodable_byte_is_replaced_the_way_response_text_would(
         self, monkeypatch, public_dns
@@ -3048,6 +3120,40 @@ class TestRedirectCapIsShared:
             assert len(node.args) == 1
             assert isinstance(node.args[0], ast.Name), ast.dump(node)
             assert node.args[0].id == "MAX_REDIRECTS"
+
+    @pytest.mark.parametrize(
+        ("module", "walkers"),
+        [(mcp_loader, 2), (image_ingest, 1), (skills_loader, 1), (delivery, 1)],
+        ids=lambda value: (
+            value.__name__.rsplit(".", 1)[-1] if hasattr(value, "__name__") else None
+        ),
+    )
+    def test_every_walker_refuses_a_missing_location_unconditionally(
+        self, module, walkers
+    ):
+        """`if not location:` directly follows the Location read, with no
+        extra condition, so it cannot be scoped to some hops only."""
+        tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+
+        guards = []
+        for node in ast.walk(tree):
+            body = getattr(node, "body", None)
+            if not isinstance(body, list):
+                continue
+            for stmt, following in zip(body, body[1:]):
+                if isinstance(stmt, ast.Assign) and [
+                    ast.dump(t) for t in stmt.targets
+                ] == [ast.dump(ast.Name("location", ast.Store()))]:
+                    guards.append(following)
+
+        assert len(guards) == walkers
+        for guard in guards:
+            assert isinstance(guard, ast.If), ast.dump(guard)
+            assert ast.dump(guard.test) == ast.dump(
+                ast.UnaryOp(ast.Not(), ast.Name("location", ast.Load()))
+            )
+            assert not guard.orelse
+            assert isinstance(guard.body[-1], (ast.Raise, ast.Return))
 
 
 def test_graph_failure_formatted_log_locates_raising_frame(caplog):

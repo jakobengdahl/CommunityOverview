@@ -45,6 +45,7 @@ from backend.functions.broker import (
     _authorization_kwargs,
 )
 from backend.functions.protocol import (
+    CODE_CANCELLED,
     CODE_NO_RESULT,
     CODE_PROTOCOL_ERROR,
     CODE_TIMEOUT,
@@ -72,6 +73,7 @@ MAX_DISK_FILES = 10_000
 STATUS_SUCCEEDED = "succeeded"
 STATUS_FAILED = "failed"
 STATUS_TIMED_OUT = "timed_out"
+STATUS_CANCELLED = "cancelled"
 CODE_RUNNER_LOST = "runner_lost"
 CODE_DISK_EXCEEDED = "disk_exceeded"
 CODE_DISK_CHECK_FAILED = "disk_check_failed"
@@ -308,6 +310,16 @@ class RunHandle:
             result = RunExit(
                 "failed_to_start", wall_ms=wall_ms, detail=str(setup["setup_error"])
             )
+        elif not (final or started or lost_detail) and (
+            self._process.returncode == -signal.SIGTERM
+        ):
+            # Stopped while the supervisor itself was starting: it blocks
+            # SIGTERM before it starts the function, so nothing ran.
+            result = RunExit(
+                "not_started",
+                wall_ms=wall_ms,
+                detail="The supervisor was stopped before it started the function.",
+            )
         elif final is None or lost_detail:
             self._kill_leftovers(started)
             result = RunExit(
@@ -363,6 +375,30 @@ class RunHandle:
                 os.kill(pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 pass
+
+
+class RunCancellation:
+    """A request, from any thread, to stop one run and everything it started."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._handle: Optional[RunHandle] = None
+        self.requested = False
+
+    def request(self) -> bool:
+        """Stop the run; False when that was already asked for."""
+        with self._lock:
+            first, self.requested = not self.requested, True
+            if self._handle is not None:
+                self._handle.kill()
+            return first
+
+    def attach(self, handle: RunHandle) -> None:
+        """Bind the started run; a request made while it started stops it now."""
+        with self._lock:
+            self._handle = handle
+            if self.requested:
+                handle.kill()
 
 
 class HardenedSubprocessRunner:
@@ -691,10 +727,15 @@ def run_function(
             str(exc),
             retry_at=exc.retry_at,
         )
+    cancellation = broker.context.cancellation
+    if cancellation is not None and cancellation.requested:
+        return FunctionRunResult(STATUS_CANCELLED)
     deadline = time.monotonic() + spec.timeout_seconds
     handle = runner.start(spec)
     outcome: Optional[SessionOutcome] = None
     try:
+        if cancellation is not None:
+            cancellation.attach(handle)
         with bind_execution_context(context), bind_runtime_extensions(extensions):
             outcome = run_session(
                 broker,
@@ -709,6 +750,7 @@ def run_function(
             CODE_TIMEOUT,
             CODE_NO_RESULT,
             CODE_PROTOCOL_ERROR,
+            CODE_CANCELLED,
         )
         handle.close_input()
         if not (sent_result and handle.exited_within(EXIT_GRACE_SECONDS)):
@@ -727,7 +769,11 @@ def _result_for(
         log=process_exit.log,
         log_truncated=process_exit.log_truncated,
     )
-    if process_exit.outcome in ("runner_lost", "failed_to_start"):
+    cancellation = broker.context.cancellation
+    cancelled = cancellation is not None and cancellation.requested
+    if process_exit.outcome in ("runner_lost", "failed_to_start") or (
+        process_exit.outcome == "not_started" and not cancelled
+    ):
         # Nothing a run starts may outlive it; a run the runner lost control of
         # fails whatever the function reported.
         message = (
@@ -738,6 +784,14 @@ def _result_for(
         if process_exit.outcome == "failed_to_start":
             logger.warning("User function failed to start: %s", process_exit.detail)
         return FunctionRunResult(STATUS_FAILED, CODE_RUNNER_LOST, message, **common)
+    if cancelled and outcome.code in (
+        CODE_CANCELLED,
+        CODE_NO_RESULT,
+        CODE_PROTOCOL_ERROR,
+        CODE_TIMEOUT,
+    ):
+        # A result the function sent before it was stopped still stands.
+        return FunctionRunResult(STATUS_CANCELLED, **common)
     if process_exit.disk_limit_reached:
         return FunctionRunResult(
             STATUS_FAILED,

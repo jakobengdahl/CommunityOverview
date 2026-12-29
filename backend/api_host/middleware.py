@@ -6,6 +6,8 @@ import json
 import logging
 import re
 import secrets
+from functools import lru_cache
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -14,12 +16,15 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from backend.config.config_loader import get_branding
 from backend.federation.publish import FEDERATION_GRAPH_PATH
 from backend.runtime.extensions import RuntimeExtensions, bind_runtime_extensions
 from backend.runtime.request_context import (
     ACTOR_ID_HEADER,
+    ACTOR_NAME_HEADER,
     ACTOR_TYPE_HEADER,
     AUTH_SOURCE_HEADER,
+    clean_display_name,
 )
 
 from .config import AppConfig
@@ -51,7 +56,12 @@ logger = logging.getLogger(__name__)
 
 _ACTOR_HEADERS = tuple(
     name.encode("latin-1")
-    for name in (ACTOR_ID_HEADER, ACTOR_TYPE_HEADER, AUTH_SOURCE_HEADER)
+    for name in (
+        ACTOR_ID_HEADER,
+        ACTOR_TYPE_HEADER,
+        AUTH_SOURCE_HEADER,
+        ACTOR_NAME_HEADER,
+    )
 )
 # Scope key the auth middleware fills with the identity it authenticated.
 AUTHENTICATED_ACTOR_SCOPE_KEY = "communityoverview.authenticated_actor"
@@ -62,7 +72,8 @@ class ActorHeaderMiddleware:
     """Make the request actor headers carry the authenticated identity only.
 
     Inbound actor headers are kept only with ``trust_front_layer_actor``, set
-    when a front layer overwrites them on every request. Must sit inside the
+    when a front layer overwrites them on every request; even then an inbound
+    name is dropped unless the front layer also set the actor id. Must sit inside the
     auth middleware, which records the identity in the scope.
     """
 
@@ -77,9 +88,22 @@ class ActorHeaderMiddleware:
                 headers = [h for h in headers if h[0].lower() not in _ACTOR_HEADERS]
             present = {name.lower() for name, _ in headers}
             identity = scope.get(AUTHENTICATED_ACTOR_SCOPE_KEY) or {}
+            if _ACTOR_HEADERS[0] in present:
+                # A front layer's actor keeps its own name, or none: the
+                # authenticated identity's name is someone else's.
+                present.add(_ACTOR_HEADERS[3])
+            elif _ACTOR_HEADERS[3] in present:
+                # A name without a front-layer actor id came from the client.
+                headers = [h for h in headers if h[0].lower() != _ACTOR_HEADERS[3]]
+                present.discard(_ACTOR_HEADERS[3])
             for name, value in zip(
                 _ACTOR_HEADERS,
-                (identity.get("actor_id"), "user", identity.get("auth_source")),
+                (
+                    identity.get("actor_id"),
+                    "user",
+                    identity.get("auth_source"),
+                    clean_display_name(identity.get("display_name")),
+                ),
             ):
                 if identity.get("actor_id") and value and name not in present:
                     # request_context decodes header bytes as UTF-8.
@@ -93,102 +117,58 @@ class ActorHeaderMiddleware:
 # the login flow works identically in every browser. No 401 sends
 # WWW-Authenticate (see _unauthorized): that header would make the browser pop
 # the native Basic dialog instead of rendering this form, and that dialog cannot
-# drive the cookie login. __NEXT__ / __ERROR__ are substituted per request.
+# drive the cookie login. __NEXT__ / __ERROR__ / __TITLE__ / __BRAND__ and the
+# example-graph placeholders are substituted per request in a single pass.
 _SIGNIN_TEMPLATE = """<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sign in required</title>
+  <title>__TITLE__</title>
   <link rel="icon" href="/favicon.svg" />
   <style>
-    :root { color-scheme: dark; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      height: 100%;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-        Helvetica, Arial, sans-serif;
-      background: #121212;
-      color: #eaeaea;
+    :root { color-scheme: dark; --page: #0b2422; --panel: #123230;
+      --text: #ecf7f1; --muted: #b3cfc5; --border: #35635c;
+      --input: #0e2a28; --accent: #ff6d8b; --accent-text: #2c0611; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; font-family: Arial, sans-serif;
+      background: var(--page); color: var(--text); }
+    body { min-height: 100vh; display: flex; }
+    .example-graph { width: 50%; background: var(--page) __DARK_GRAPH__ center / cover no-repeat; }
+    .auth-card { width: 50%; min-height: 100vh; display: flex; flex-direction: column;
+      justify-content: center; padding: 48px clamp(32px, 8vw, 150px);
+      background: var(--panel); border-radius: 40px 0 0 40px; }
+    .auth-brand { display: flex; align-items: center; gap: 10px; margin: 0 0 20px;
+      font-size: 1.1rem; font-weight: 600; }
+    .auth-brand img { height: 32px; }
+    .auth-card h1 { margin: 0 0 12px; font-size: 2.8rem; }
+    .auth-card p { margin: 0 0 28px; color: var(--muted); line-height: 1.5; }
+    .auth-form { display: flex; flex-direction: column; gap: 20px; }
+    .auth-form label { display: flex; flex-direction: column; gap: 8px; font-weight: 600; }
+    .auth-form input { min-height: 44px; padding: 10px 12px; border: 1px solid var(--border);
+      border-radius: 12px; background: var(--input); color: var(--text); font: inherit; }
+    .auth-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .auth-form button { align-self: flex-start; min-height: 44px; padding: 10px 28px;
+      border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-text);
+      font: inherit; font-weight: 700; cursor: pointer; }
+    .auth-form button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+    .auth-card .auth-error { color: #ff8a8a; }
+    @media (prefers-color-scheme: light) {
+      :root { color-scheme: light; --page: #f3f8f5; --panel: #ffffff; --text: #123230;
+        --muted: #365b54; --border: #6b8c83; --input: #f3f8f5; }
+      .example-graph { background-image: __LIGHT_GRAPH__; }
+      .auth-card .auth-error { color: #a21d32; }
     }
-    body {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .auth-card {
-      background: rgba(26, 26, 26, 0.95);
-      border: 1px solid #333;
-      border-radius: 12px;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-      padding: 32px 40px;
-      max-width: 420px;
-      width: 100%;
-      box-sizing: border-box;
-      text-align: center;
-    }
-    .auth-card h1 {
-      margin: 0 0 12px 0;
-      font-size: 1.4rem;
-      font-weight: 600;
-      color: #fff;
-    }
-    .auth-card p {
-      margin: 0 0 20px 0;
-      color: #bbb;
-      font-size: 0.95rem;
-      line-height: 1.5;
-    }
-    .auth-form {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      text-align: left;
-    }
-    .auth-form label {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      font-size: 0.8rem;
-      color: #bbb;
-    }
-    .auth-form input {
-      padding: 10px 12px;
-      border: 1px solid #333;
-      border-radius: 8px;
-      background: #151515;
-      color: #eaeaea;
-      font-size: 0.95rem;
-    }
-    .auth-form input:focus {
-      outline: none;
-      border-color: #646cff;
-    }
-    .auth-form button {
-      margin-top: 4px;
-      padding: 10px 18px;
-      background: #646cff;
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      font-size: 0.9rem;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.15s;
-    }
-    .auth-form button:hover {
-      background: #535bf2;
-    }
-    .auth-error {
-      margin: 0 0 16px 0;
-      color: #ff8a8a;
-      font-size: 0.9rem;
+    @media (max-width: 700px) {
+      .example-graph { display: none; }
+      .auth-card { width: 100%; border-radius: 0; }
     }
   </style>
 </head>
 <body>
-  <div class="auth-card">
+  <div class="example-graph" aria-hidden="true"></div>
+  <main class="auth-card">
+    __BRAND__
     <h1>Sign in required</h1>
     <p>This instance is protected. Enter your credentials to sign in.</p>
     __ERROR__
@@ -202,18 +182,64 @@ _SIGNIN_TEMPLATE = """<!doctype html>
       </label>
       <button type="submit">Sign in</button>
     </form>
-  </div>
+  </main>
 </body>
 </html>
 """
 
 
+@lru_cache(maxsize=2)
+def _signin_graph(theme: str) -> str:
+    """Use the build's local illustration when available; the form stands alone."""
+    packaged = Path(__file__).parent / "signin_assets" / f"{theme}.svg"
+    local = (
+        Path(__file__).resolve().parents[2]
+        / "frontend/web/dist/signin"
+        / f"{theme}.svg"
+    )
+    for path in (packaged, local):
+        try:
+            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+            return f'url("data:image/svg+xml;base64,{encoded}")'
+        except OSError:
+            continue
+    return "none"
+
+
+def branding_markup(title: str) -> tuple:
+    """The page title and brand block for the installation's name and logo.
+
+    Without either configured, the title is ``title`` alone and the block empty.
+    """
+    branding = get_branding()
+    name = html.escape(branding.get("name", ""))
+    logo = (
+        f'<img src="{branding["logo_url"]}" alt="" />' if "logo_url" in branding else ""
+    )
+    block = f'<div class="auth-brand">{logo}<span>{name}</span></div>'
+    return (
+        f"{title} · {name}" if name else title,
+        block if name or logo else "",
+    )
+
+
 def render_signin_page(next_path: str = "/web/", error: str = "") -> str:
     """Render the sign-in page with a safe redirect target and optional error."""
     error_block = f'<p class="auth-error">{html.escape(error)}</p>' if error else ""
-    return _SIGNIN_TEMPLATE.replace(
-        "__NEXT__", html.escape(next_path, quote=True)
-    ).replace("__ERROR__", error_block)
+    title, brand = branding_markup("Sign in required")
+    replacements = {
+        "__NEXT__": html.escape(next_path, quote=True),
+        "__ERROR__": error_block,
+        "__TITLE__": title,
+        "__BRAND__": brand,
+        "__DARK_GRAPH__": _signin_graph("dark"),
+        "__LIGHT_GRAPH__": _signin_graph("light"),
+    }
+    return re.sub(
+        r"__NEXT__|__ERROR__|__TITLE__|__BRAND__|__DARK_GRAPH__|__LIGHT_GRAPH__",
+        lambda match: replacements[match.group()],
+        _SIGNIN_TEMPLATE,
+    )
 
 
 def _client_accepts_html(request: Request) -> bool:
@@ -392,6 +418,9 @@ def add_auth_middleware(
                 request.scope[AUTHENTICATED_ACTOR_SCOPE_KEY] = {
                     "actor_id": identity["sub"],
                     "auth_source": "gateway",
+                    "display_name": identity.get("name")
+                    or identity.get("email")
+                    or identity["sub"],
                 }
                 return await call_next(request)
             if config.mcp_gateway_required:
@@ -428,6 +457,11 @@ def add_auth_middleware(
             "/favicon.svg",
             "/favicon.png",
             "/graph-icon.svg",
+            # The configured name and icons, shown on the sign-in page and
+            # read by the browser without credentials.
+            "/branding/logo",
+            "/branding/favicon",
+            "/web/manifest.webmanifest",
         ]:
             return await call_next(request)
 
@@ -542,6 +576,7 @@ def add_auth_middleware(
             request.scope[AUTHENTICATED_ACTOR_SCOPE_KEY] = {
                 "actor_id": config.auth_username,
                 "auth_source": "session",
+                "display_name": config.auth_username,
             }
             return await call_next(request)
 
@@ -584,6 +619,7 @@ def add_auth_middleware(
                 request.scope[AUTHENTICATED_ACTOR_SCOPE_KEY] = {
                     "actor_id": username,
                     "auth_source": "basic",
+                    "display_name": username,
                 }
                 # Browsers may attach cached Basic credentials to cross-site
                 # forms. Require fetch metadata or a header forms cannot set.

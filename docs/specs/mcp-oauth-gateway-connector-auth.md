@@ -176,10 +176,10 @@ URI that matches exactly.
 for example `https://claude.ai/api/mcp/auth_callback` and
 `https://chatgpt.com/connector_platform_oauth_redirect` (the stable ChatGPT
 callback, which applies because the gateway supports RFC 9207, §1). A
-ChatGPT connector that still shows a per-connector
-`https://chatgpt.com/connector/oauth/{callback_id}` callback needs that exact
-URI added. A client's own redirect URIs must be a subset of this
-list. Loopback URIs (RFC 8252, matched against a listed loopback entry with
+ChatGPT connector with a per-connector callback can be allowed by its exact URI
+or by the opt-in `https://chatgpt.com/connector/oauth/{id}` entry. That pattern
+accepts only a 6–64 character ASCII alphanumeric, underscore or hyphen ID, with
+no encoding, query, fragment, extra path, userinfo or port. A client's own redirect URIs must be allowed by this list. Loopback URIs (RFC 8252, matched against a listed loopback entry with
 the port ignored) stay allowed only when `GATEWAY_ALLOW_LOOPBACK=true`, for Claude Code and local tooling. If the list is empty, the
 gateway refuses to start. The current fallback to "any redirect URI" is
 removed (rollout step R1). `/authorize` resolves `client_id` first and checks

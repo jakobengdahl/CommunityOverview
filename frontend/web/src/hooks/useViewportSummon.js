@@ -29,6 +29,8 @@ export function visibleModelBounds(viewport, width, height) {
  *   Return always goes back to where the viewer was before being moved.
  * - `returnFromSummon()` restores that camera; switching session drops the
  *   notice, since its camera belongs to the session left.
+ * - `requestViewport(request)` moves this viewer's camera for any other
+ *   reason (a frame shown or stepped to), on the same request channel.
  */
 export function useViewportSummon({ sessionId, latestViewport, canvasRef, showNotification, t }) {
   const [viewportRequest, setViewportRequest] = useState(null);
@@ -86,6 +88,9 @@ export function useViewportSummon({ sessionId, latestViewport, canvasRef, showNo
     dismissSummonNotice();
   }, [dismissSummonNotice]);
 
+  // A fresh object per call: the canvas moves on each new request.
+  const requestViewport = useCallback((request) => setViewportRequest({ ...request }), []);
+
   const summonEveryone = useCallback(async () => {
     const rect = canvasRef.current?.getBoundingClientRect?.();
     const bounds = visibleModelBounds(latestViewport.current, rect?.width, rect?.height);
@@ -109,5 +114,6 @@ export function useViewportSummon({ sessionId, latestViewport, canvasRef, showNo
     returnFromSummon,
     dismissSummonNotice,
     summonEveryone,
+    requestViewport,
   };
 }

@@ -1,3 +1,4 @@
+# covers: backend/core/storage.py, backend/core/storage_backends.py
 """The persistence seam's entity contract, driven through GraphStorage.
 
 Every backend here is a fake. What is under test is which shape GraphStorage
@@ -3560,6 +3561,7 @@ class TestPartialFailure:
             backend.edges["e"]["source"] == "a" and backend.edges["e"]["target"] == "b"
         )
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_an_edge_rejected_by_applicability_after_a_good_one_is_never_persisted(
         self,
     ):

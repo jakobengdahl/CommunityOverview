@@ -40,7 +40,15 @@ def test_schedule_ledger_avoids_execution_store_and_survives_restart(
     fire = datetime(2026, 1, 1, tzinfo=timezone.utc)
     first = create_app(config)
     job = first.state.function_scheduler.slots.enqueue("example", fire)
+    controls = first.state.function_invocation_service.controls
+    controls.set_disabled("example", True)
+    monkeypatch.setenv("COMMUNITYOVERVIEW_FUNCTIONS_CIRCUIT_FAILURES", "0")
     second = create_app(config)
+    service = second.state.function_invocation_service
+    assert service.controls.disabled("example")
+    assert service.controls.failure_threshold == 0
+    assert service.schedule_graph_bindings == {"example": "graph"}
+    assert "/api/functions/{function_id}/controls" in second.openapi()["paths"]
     assert second.state.function_scheduler.slots.enqueue("example", fire).id == job.id
 
 

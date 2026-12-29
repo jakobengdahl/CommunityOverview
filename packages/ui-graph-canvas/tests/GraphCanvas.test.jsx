@@ -3,9 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
 import { contrastRatio, nodeShapeAreaValues } from '../src/utils/nodeShapes';
-import { EDGE_LABEL_OPACITY } from '../src/utils/constants';
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
+import { resolveTokens } from '../../../scripts/check_literal_colors.mjs';
 
 vi.mock('../src/utils/nodeShapes', async (importOriginal) => {
   const actual = await importOriginal();
@@ -17,6 +17,7 @@ const hoisted = vi.hoisted(() => ({
   selectionOnChange: null,
   flowProps: null,
   fitView: vi.fn(),
+  fitBounds: vi.fn(),
   getViewport: vi.fn(() => ({ x: 0, y: 0, zoom: 1 })),
   setViewport: vi.fn(),
 }));
@@ -86,6 +87,7 @@ vi.mock('reactflow', () => {
     useEdgesState: (initialEdges) => [initialEdges || [], vi.fn(), vi.fn()],
     useReactFlow: () => ({
       fitView: hoisted.fitView,
+      fitBounds: hoisted.fitBounds,
       getViewport: hoisted.getViewport,
       setViewport: hoisted.setViewport,
       getNodes: () => [],
@@ -301,7 +303,7 @@ describe('GraphCanvas', () => {
   it('renders edges without visual metadata using the default look', () => {
     render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
     const edge = screen.getByTestId('edge-edge-1');
-    expect(edge).toHaveAttribute('data-stroke', '#666');
+    expect(edge).toHaveAttribute('data-stroke', 'currentColor');
     expect(edge).toHaveAttribute('data-stroke-width', '2');
     expect(edge).toHaveAttribute('data-animated', 'false');
     expect(edge).toHaveAttribute('data-marker-end', '');
@@ -335,6 +337,18 @@ describe('GraphCanvas', () => {
     const edge = screen.getByTestId('edge-edge-1');
     expect(edge).toHaveAttribute('data-stroke-opacity', '0.6');
     expect(edge).toHaveAttribute('data-edge-opacity-var', '0.6');
+  });
+
+  it('forgets the hovered node once it leaves the canvas, so a re-added node is not lit', () => {
+    const { rerender } = render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
+    const hoverStore = () => hoisted.flowProps.edgeTypes.floating({}).props.hoveredNodes;
+    act(() => hoisted.flowProps.onNodeMouseEnter(null, { id: 'node-2' }));
+    expect(hoverStore().get()).toBe('node-2');
+
+    rerender(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} hiddenNodeIds={['node-2']} />);
+    rerender(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
+
+    expect(hoverStore().get()).toBeNull();
   });
 
   // Endpoint-presence contract behind edge recovery on reload: when a load hands
@@ -449,9 +463,10 @@ describe('GraphCanvas', () => {
     expect(stagedEdge.dataset.labelFill).toBe('');
     expect(stagedEdge.classList.contains('staged-edge')).toBe(true);
 
-    const css = readFileSync(
-      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
-      'utf8'
+    // Tokens resolve to their fallbacks, as the package renders on its own.
+    const css = resolveTokens(
+      readFileSync(new NodeURL('../src/components/GraphCanvas.css', import.meta.url), 'utf8'),
+      new Map()
     );
     expect(css).toMatch(
       /\.staged-edge \.react-flow__edge-text \{\s*fill: var\(--graph-edge-label-staged\);/
@@ -468,13 +483,60 @@ describe('GraphCanvas', () => {
         .map((c) => c.toString(16).padStart(2, '0'))
         .join('')}`;
     // Dark default, the light media query and both pinned themes.
-    expect(themes).toHaveLength(4);
+    expect(themes).toHaveLength(5);
+    // The explicit app theme is used with the web token palette, while the
+    // other themes also work with the standalone package's fallbacks.
+    const tokenCss = readFileSync(
+      new NodeURL('../../../frontend/web/src/styles/tokens.css', import.meta.url),
+      'utf8'
+    );
+    const lightBlock = tokenCss.match(/:root\[data-appearance='light'\]\s*\{([^}]*)\}/)[1];
+    const palette = new Map(
+      [...lightBlock.matchAll(/(--co-[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value])
+    );
+    const original = readFileSync(
+      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
+      'utf8'
+    );
+    const explicit = original.match(
+      /:where\(:root\[data-appearance='light'\]\) \.graph-canvas-container \{([^}]*)\}/
+    )[1];
+    themes[2] = resolveTokens(explicit, palette);
+    // Status controls must not inherit a deployment's accent foreground.
+    const statusRule = original.match(
+      /:root\[data-appearance='light'\] \.graph-annotation-context-menu \.context-menu-delete:hover,\s*:root\[data-appearance='light'\] \.graph-group-context-menu \.context-menu-delete:hover,\s*:root\[data-appearance='light'\] \.graph-edit-button \{([^}]*)\}/
+    )[1];
+    const statusColors = [
+      [
+        'NoteNode.css',
+        /\.graph-annotation-context-menu \.context-menu-delete:hover \{([^}]*)\}/,
+        'background',
+      ],
+      [
+        'GroupNode.css',
+        /\.graph-group-context-menu \.context-menu-delete:hover \{([^}]*)\}/,
+        'background',
+      ],
+      ['CustomNode.css', /\.graph-edit-button \{([^}]*)\}/, 'background-color'],
+      ['CustomNode.css', /\.graph-edit-button:hover \{([^}]*)\}/, 'background-color'],
+    ];
+    for (const colors of [new Map(), new Map([...palette, ['--co-accent-contrast', '#000000']])]) {
+      const foreground = value(resolveTokens(statusRule, colors), 'color');
+      for (const [file, selector, property] of statusColors) {
+        const source = readFileSync(
+          new NodeURL(`../src/components/${file}`, import.meta.url),
+          'utf8'
+        );
+        const background = value(resolveTokens(source.match(selector)[1], colors), property);
+        expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
     for (const body of themes) {
       const canvas = value(body, 'background');
       expect(value(body, '--graph-edge-label-bg')).toBe(canvas);
       for (const prop of ['--graph-edge-label-text', '--graph-edge-label-staged']) {
-        const text = blend(value(body, prop), canvas, EDGE_LABEL_OPACITY);
-        expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(2.5);
+        const text = blend(value(body, prop), canvas, 1);
+        expect(contrastRatio(text, canvas)).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
@@ -749,7 +811,8 @@ describe('GraphCanvas', () => {
     const { rerender } = render(<GraphCanvas {...props} />);
     expect(screen.getByTestId('annotation-toolbox')).toBeInTheDocument();
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
-    const sameType = { name: /select all nodes of the same type/i };
+    // The node menu's Select submenu, always present while the menu is open.
+    const sameType = { name: /^select$/i };
     expect(screen.getByRole('button', sameType)).toBeInTheDocument();
     hoisted.fitView.mockClear();
 
@@ -758,6 +821,12 @@ describe('GraphCanvas', () => {
     expect(hoisted.fitView).toHaveBeenCalledTimes(1);
     act(() => window.dispatchEvent(new Event('resize')));
     expect(hoisted.fitView).toHaveBeenCalledTimes(2);
+    // A presented frame is what a resize reframes, not the whole view.
+    const frame = { x: 5, y: 5, width: 100, height: 50 };
+    rerender(<GraphCanvas {...props} readOnly presentationBounds={frame} />);
+    act(() => window.dispatchEvent(new Event('resize')));
+    expect(hoisted.fitView).toHaveBeenCalledTimes(2);
+    expect(hoisted.fitBounds).toHaveBeenLastCalledWith(frame, expect.anything());
 
     const flow = hoisted.flowProps;
     expect(flow.nodesDraggable).toBe(false);
@@ -795,6 +864,7 @@ describe('GraphCanvas', () => {
     render(<GraphCanvas nodes={sampleNodes} edges={sampleEdges} />);
 
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
+    fireEvent.click(screen.getByRole('button', { name: /^select$/i }));
     fireEvent.click(screen.getByRole('button', { name: /select all nodes of the same type/i }));
 
     // node-1 is an Actor, so it is selected while the Initiative node-2 is not.
@@ -832,6 +902,7 @@ describe('GraphCanvas', () => {
 
     // Right-clicking the one Actor should still select the other Actor (node-3).
     fireEvent.contextMenu(screen.getByTestId('node-node-1'));
+    fireEvent.click(screen.getByRole('button', { name: /^select$/i }));
     fireEvent.click(screen.getByRole('button', { name: /select all nodes of the same type/i }));
 
     expect(hoisted.onNodesChange).toHaveBeenCalledWith(

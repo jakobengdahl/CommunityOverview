@@ -442,6 +442,7 @@ def build_mutation_attribution(*, target: str) -> Optional[EventAttribution]:
         actor=EventActorAttribution(
             actor_id=context.actor.get("actor_id", ""),
             actor_type=context.actor.get("actor_type", ""),
+            display_name=context.actor.get("display_name", ""),
             is_authenticated=bool(context.actor.get("is_authenticated", False)),
             auth_source=context.actor.get("auth_source", "anonymous"),
             source=context.actor.get("source", "default"),
@@ -465,6 +466,17 @@ def build_mutation_actor_id(*, target: str) -> str:
         action=GRAPH_ACTION_MUTATE, target=target
     )
     return context.actor.get("actor_id") or "anonymous"
+
+
+def build_mutation_actor_name(*, target: str) -> str:
+    """The display name the auth layer gave the actor a staged entry records,
+    or "" when it gave none; never a value from the request body."""
+    from backend.runtime.authorization import GRAPH_ACTION_MUTATE
+
+    context = build_graph_authorization_context(
+        action=GRAPH_ACTION_MUTATE, target=target
+    )
+    return context.actor.get("display_name") or ""
 
 
 def build_event_context(

@@ -25,6 +25,10 @@ config/
     skills/                  # Critical path, slip impact, status update
     templates/               # Read-only views (profile templates)
     README.md                # Operator guide; WALKTHROUGH.md
+  demo/                      # Synthetic coastal-resilience demo graph
+    schema_config.json       # The default node types with demo colours
+    graph.json               # Fictional seed: every node type, a collection
+    session_layer.json       # Example changes to stage in a session layer
   scb/                       # Statistics Sweden (SCB) profile
     schema_config.json       # SCB-specific node types
   test/                      # Test profile

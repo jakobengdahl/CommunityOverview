@@ -279,8 +279,12 @@ def test_mcp_subtypes_and_audit_compose(world):
         world.service.delete_edges(["ar"], confirmed=True)
     subtypes = tools["get_subtypes"](visualization_session_id=sid)
     audit = tools["audit_relationship_applicability"](visualization_session_id=sid)
+    warnings = tools["list_content_warnings"](visualization_session_id=sid)
     assert subtypes["subtypes"].get("Initiative") == ["Pilot"]
     assert audit["violation_count"] == 0
+    listed = {c["code"]: c["items"] for c in warnings["checks"]}
+    assert listed["relationship_rule"] == []
+    assert "n" in {i["nodes"][0]["id"] for i in listed["no_connections"]}
 
 
 @pytest.mark.asyncio

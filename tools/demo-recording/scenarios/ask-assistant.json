@@ -1,0 +1,97 @@
+{
+  "id": "ask-assistant",
+  "title": {
+    "en": "Ask the graph assistant",
+    "sv": "Fråga grafassistenten"
+  },
+  "viewport": { "width": 1600, "height": 900 },
+  "poster": "answered",
+  "chatReplies": [
+    {
+      "content": "Two parts of the demo graph work on **Open Data**: the *Open Mobility Data Programme* and *Riverbend University*. I have added them to the canvas.",
+      "toolUsed": "search_graph",
+      "toolResult": {
+        "action": "add_to_visualization",
+        "nodes": [
+          {
+            "id": "initiative-open-mobility-data",
+            "type": "Initiative",
+            "name": "Open Mobility Data Programme",
+            "description": "Fictional demo initiative: publishes timetable and ridership data as open data."
+          },
+          {
+            "id": "actor-riverbend-university",
+            "type": "Actor",
+            "name": "Riverbend University",
+            "description": "Fictional demo actor: a regional university with an open data lab."
+          },
+          {
+            "id": "theme-open-data",
+            "type": "Theme",
+            "name": "Open Data",
+            "description": "Fictional demo theme."
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-initiative-open-mobility-data-relates_to-theme-open-data",
+            "source": "initiative-open-mobility-data",
+            "target": "theme-open-data",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-actor-riverbend-university-relates_to-theme-open-data",
+            "source": "actor-riverbend-university",
+            "target": "theme-open-data",
+            "type": "RELATES_TO"
+          }
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "action": "open",
+      "path": "/",
+      "waitFor": { "selector": ".chat-panel-floating .chat-input" },
+      "durationMs": 6000,
+      "caption": {
+        "en": "The graph assistant sits beside the canvas.",
+        "sv": "Grafassistenten finns bredvid ytan."
+      }
+    },
+    {
+      "id": "type-question",
+      "action": "type",
+      "target": { "selector": ".chat-panel-floating .chat-input" },
+      "text": "Which initiatives work on open data?",
+      "durationMs": 4000,
+      "caption": {
+        "en": "Ask a question in plain language.",
+        "sv": "Ställ en fråga med vanliga ord."
+      }
+    },
+    {
+      "id": "send",
+      "action": "click",
+      "target": { "selector": ".chat-panel-floating .chat-send-button" },
+      "waitFor": { "node": "Open Mobility Data Programme" },
+      "durationMs": 2500,
+      "caption": {
+        "en": "The assistant searches the graph and answers.",
+        "sv": "Assistenten söker i grafen och svarar."
+      }
+    },
+    {
+      "id": "answered",
+      "action": "move",
+      "target": { "point": { "x": 600, "y": 160 } },
+      "durationMs": 4500,
+      "caption": {
+        "en": "What it found is added to the canvas, ready to explore.",
+        "sv": "Det den hittade läggs till på ytan, redo att utforskas."
+      }
+    }
+  ]
+}

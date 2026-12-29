@@ -13,8 +13,8 @@
 
 .create-node-dialog {
   background: var(--co-surface-raised);
-  border: 1px solid var(--co-border);
-  border-radius: var(--co-radius-xl);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
   width: 90%;
   max-width: 480px;
   max-height: 90vh;

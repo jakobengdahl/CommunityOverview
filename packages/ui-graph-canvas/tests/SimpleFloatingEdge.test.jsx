@@ -5,19 +5,16 @@ import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import SimpleFloatingEdge from '../src/components/SimpleFloatingEdge';
 import { EDGE_LABEL_MIN_ZOOM, EDGE_LABEL_OPACITY } from '../src/utils/constants';
+import { createHoveredNodeStore } from '../src/utils/hoveredNode';
 
 const HORIZONTAL = { sx: 0, sy: 0, tx: 100, ty: 0, sourcePos: 'right', targetPos: 'left' };
-const hoisted = vi.hoisted(() => ({ zoom: 1, baseEdge: null, edgeParams: null }));
+const hoisted = vi.hoisted(() => ({ zoom: 1, baseEdge: null, edgeParams: null, selected: '' }));
 
 vi.mock('reactflow', async (importOriginal) => {
   const actual = await importOriginal();
-  const node = { id: 'n' };
   const store = () => ({
     transform: [0, 0, hoisted.zoom],
-    nodeInternals: new Map([
-      ['a', node],
-      ['b', node],
-    ]),
+    nodeInternals: new Map(['a', 'b'].map((id) => [id, { id, selected: hoisted.selected === id }])),
   });
   return {
     ...actual,
@@ -35,7 +32,11 @@ vi.mock('../src/utils/graphLayout', () => ({
 
 beforeEach(() => {
   hoisted.edgeParams = HORIZONTAL;
+  hoisted.selected = '';
 });
+
+const canvasCss = () =>
+  readFileSync(new NodeURL('../src/components/GraphCanvas.css', import.meta.url), 'utf8');
 
 function renderEdge(props) {
   render(<SimpleFloatingEdge id="e" source="a" target="b" label="funds" {...props} />);
@@ -43,6 +44,33 @@ function renderEdge(props) {
 }
 
 describe('SimpleFloatingEdge', () => {
+  const layerEdge = (props) => (
+    <SimpleFloatingEdge id="e" source="a" target="b" data={{ stagedState: 'created' }} {...props} />
+  );
+
+  it.each([
+    [HORIZONTAL, 'translate(0 4)'],
+    [{ sx: 0, sy: 0, tx: 0, ty: 100, sourcePos: 'bottom', targetPos: 'top' }, 'translate(-4 0)'],
+  ])('draws a separate second path only for a session layer edge (%j)', (params, transform) => {
+    hoisted.edgeParams = params;
+    hoisted.zoom = EDGE_LABEL_MIN_ZOOM - 0.1;
+    const { container, rerender } = render(layerEdge());
+    const sheet = () => container.querySelector('.session-layer-edge-sheet');
+    expect(sheet().getAttribute('transform')).toBe(transform);
+    expect(hoisted.baseEdge.style?.strokeDasharray).toBeUndefined();
+    rerender(<SimpleFloatingEdge id="e" source="a" target="b" />);
+    expect(sheet()).toBeNull();
+  });
+
+  it.each([0, 0.25, 1])('applies edge opacity %s to the layer path', (opacity) => {
+    const { container, rerender } = render(layerEdge({ style: { strokeOpacity: opacity } }));
+    const sheet = container.querySelector('.session-layer-edge-sheet');
+    expect(sheet.style.strokeOpacity).toBe(String(opacity));
+    hoisted.selected = 'a';
+    rerender(layerEdge({ style: { strokeOpacity: opacity } }));
+    expect(sheet.style.strokeOpacity).toBe('1');
+  });
+
   it('draws its label muted at the middle of the edge', () => {
     hoisted.zoom = 1;
     const edge = renderEdge({ style: { strokeOpacity: 1 } });
@@ -55,7 +83,38 @@ describe('SimpleFloatingEdge', () => {
   it('never draws the label brighter than a dimmed edge', () => {
     hoisted.zoom = 1;
     const edge = renderEdge({ style: { strokeOpacity: 0.25 } });
-    expect(edge.labelStyle.opacity).toBe(0.25);
+    expect([edge.labelStyle.opacity, edge.labelBgStyle.opacity]).toEqual([0.25, 0.25]);
+    const css = canvasCss();
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.appendChild(style);
+    try {
+      const container = document.createElement('div');
+      container.className = 'graph-canvas-container';
+      container.innerHTML =
+        '<div class="react-flow__edge"><span class="react-flow__edge-text"></span><span class="react-flow__edge-textbg"></span></div>';
+      const rules = [...style.sheet.cssRules].filter((rule) => rule.selectorText);
+      for (const label of container.querySelectorAll('span')) {
+        expect(
+          rules.filter(
+            (rule) => label.matches(rule.selectorText) && rule.style.getPropertyValue('opacity')
+          )
+        ).toEqual([]);
+      }
+    } finally {
+      style.remove();
+    }
+  });
+  it.each([
+    ['its source is selected', 'a', null, 1],
+    ['its target is hovered', '', 'b', 1],
+    ['another node is hovered', '', 'c', 0.4],
+  ])('draws at full strength only when %s', (_case, selected, hovered, opacity) => {
+    hoisted.selected = selected;
+    const hoveredNodes = createHoveredNodeStore();
+    hoveredNodes.set(hovered);
+    const edge = renderEdge({ style: { strokeOpacity: 0.4 }, hoveredNodes });
+    expect(edge.style.strokeOpacity).toBe(opacity);
   });
 
   it('drops the label when zoomed out past the threshold', () => {
@@ -91,10 +150,7 @@ describe('SimpleFloatingEdge', () => {
     ['react-flow__edge selected', '1'],
   ])('an unfit label in a "%s" has opacity %s', (edgeClass, opacity) => {
     const style = document.createElement('style');
-    style.textContent = readFileSync(
-      new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
-      'utf8'
-    );
+    style.textContent = canvasCss();
     document.head.appendChild(style);
     const edge = document.body.appendChild(document.createElement('div'));
     edge.className = edgeClass;
@@ -112,10 +168,7 @@ describe('SimpleFloatingEdge', () => {
     'a more-contrast preference lifts the muted %s to full opacity',
     (labelClass) => {
       const style = document.createElement('style');
-      style.textContent = readFileSync(
-        new NodeURL('../src/components/GraphCanvas.css', import.meta.url),
-        'utf8'
-      );
+      style.textContent = canvasCss();
       document.head.appendChild(style);
       const edge = document.createElement('div');
       edge.className = 'react-flow__edge';

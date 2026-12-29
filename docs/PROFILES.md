@@ -32,6 +32,10 @@ config/
     skills/                   # Critical path, slip impact, status update
     templates/                # Read-only views: critical path, dependencies
     README.md                 # Operator guide (plus WALKTHROUGH.md)
+  demo/                       # Fictional nature trust asset and risk register
+    schema_config.json        # The default node types with demo colours
+    graph.json                # Fictional seed: every node type, a collection
+    session_layer.json        # Example changes to stage in a session layer
   scb/                        # SCB (Statistics Sweden) profile
     schema_config.json        # Custom metadata model
     .env                      # Profile-specific secrets (git-ignored)
@@ -216,6 +220,61 @@ You can add custom right-click menu items per node type using `context_menu`. Ea
 }
 ```
 
+A relationship type may limit which node types it connects with `source_types`
+and `target_types` (node type or subtype names; an empty list or `*` allows
+any). `schema.relationship_rules` says what a write that breaks such a limit
+meets:
+
+| Value | Effect |
+|---|---|
+| `warn` (default) | The edge is saved. The write result carries `warnings`, each with `code: "relationship_rule"`, the edge, its endpoints and a `message` (at most 20), and `warning_count`, the total. |
+| `block` | The write is refused. |
+
+```json
+{
+  "schema": {
+    "relationship_rules": "block",
+    "relationship_types": {
+      "IMPLEMENTS": {
+        "source_types": ["Initiative"],
+        "target_types": ["Legislation"]
+      }
+    }
+  }
+}
+```
+
+The setting covers creating and updating edges, changing a node's subtypes,
+staged sessions and their merge, and graph import and merge import. Imports,
+staged merges and template insertion do not list warnings; in both modes
+`GET /api/meta/relationship-applicability/audit` and the MCP tool
+`audit_relationship_applicability` list every edge that breaks a rule. The web
+app's relationship type pickers offer only the types that fit. An unknown
+value is logged at startup and read as `warn`.
+
+**Content warnings.** The metamodel explorer's **Warnings** tab,
+`GET /api/meta/content-warnings` and the MCP tool `list_content_warnings` list
+what in the graph deviates. The list is computed when it is asked for, covers
+only what the caller may see, skips archived content and system nodes, and
+changes nothing.
+
+| Check | Level | Lists |
+|---|---|---|
+| `relationship_rule` | `fix` | Edges outside `source_types`/`target_types` |
+| `unknown_node_type` | `fix` | Nodes whose type is not in the schema |
+| `unknown_relationship_type` | `fix` | Edges whose type is not in the schema |
+| `duplicate_name` | `review` | Nodes of one type that share a name or alias, ignoring case and spacing |
+| `missing_description` | `review` | Nodes without a description |
+| `no_connections` | `review` | Nodes without an edge to a node the caller can see |
+
+All checks run by default. Switch one off with `schema.content_checks`; an
+unknown name or a value other than `true`/`false` is logged at startup and
+ignored:
+
+```json
+{ "schema": { "content_checks": { "missing_description": false } } }
+```
+
 ### 5. Configure presentation
 
 The presentation section controls the UI and AI behavior:
@@ -253,7 +312,7 @@ The presentation section controls the UI and AI behavior:
 | `first_run_guide` | Whether the web UI shows its short first-run guide over an empty canvas and offers **Getting started** in the session menu (default `true`). Set `false` for an installation that does its own onboarding |
 | `expand_neighbour_threshold` | How many new cards expanding a card adds without asking (default `15`). Past it the web UI asks whether to add all, the first that many, or those linked by chosen relationship types. A value that is not a positive integer falls back to the default with a warning |
 | `powered_by_link` | Whether the web UI's main menu (☰) ends with a small **Powered by CommunityOverview — open source** link to the public repository, with the app version (default `true`). Set `false` to hide it |
-| `theme` | Optional accent colour for the web UI: `accent`, `accent_hover`, `accent_contrast` (see [THEMING.md](THEMING.md)). An unknown key or a value that is not a plain CSS colour is skipped with a warning |
+| `theme` | Optional look of the installation: the web UI's colour tokens for dark and the light scheme (such as `accent`, `surface_app`, `text`, `light_surface_app`), and the product `name`, `logo` and `favicon` shown in the header, sign-in page, browser tab, web app manifest and exported file names (see [THEMING.md](THEMING.md)). An unknown key or an invalid value is skipped with a warning; a text colour below 4.5:1 on its surface warns at start-up |
 | `skills_config` | Skills loader settings (see below) |
 
 The optional top-level `ui.ai_assistant.default_collapsed` boolean controls the
@@ -550,7 +609,9 @@ stored node or edge the active schema admits would no longer be admitted
 schema-derived skill fails the skill sanitisation and limits
 (`schema_rejected`). Data the active schema already refuses does not block a
 change, and removing a relationship type that stored edges use is a conflict
-like removing a node type that stored nodes use. An accepted change is
+like removing a node type that stored nodes use. Tightened relationship rules
+conflict only under `relationship_rules: "block"`, and so does switching to
+`block` while stored edges break a rule. An accepted change is
 activated, then rebuilds the search index's type names and labels, recomputes
 the MCP instructions, which clients receive on their next `initialize` or
 `server/discover`, and, with MCP skills enabled, the `graph-semantics` skill;
@@ -808,6 +869,38 @@ agents and skills load, the seed matches the schema's field and relationship
 rules and carries no runtime state, the views are valid templates of seed nodes,
 the inventory digests match, and the worked scenario in `WALKTHROUGH.md` (the
 critical path to go-live and two slips) holds for the seed.
+
+## Example: demo Profile
+
+The `config/demo/` profile is the recurring example graph for screenshots,
+recordings and walkthroughs. Start it with `./start-dev.sh --profile demo`.
+Every organisation, place and person in it is invented.
+
+- **Types:** the default profile's ten domain types (Actor, Initiative,
+  Capability, Resource, Legislation, Theme, Goal, Event, Data, Risk) in the
+  demo profile's own colours, plus three relationship types: `USES`
+  (initiative or actor uses data, a resource or a capability), `THREATENS`
+  (risk threatens a goal, initiative or capability) and `MITIGATES`
+  (initiative or capability reduces a risk).
+- **Seed:** `graph.json` is a single-organisation asset and risk register for
+  a fictional nature trust. It covers shoreline sites, equipment, data,
+  stewardship measures, dependencies and risks. It uses every domain node
+  type and every relationship type except `USES_SKILL`, and holds one
+  `ActiveKnowledgeCollection` (Beach survey, short name `beach-survey`) with
+  one `CollectionResponse`. Like any profile seed it is copied only on a first
+  start with no active graph.
+- **Session layer:** a seed cannot carry a staged session, since session layers
+  are stored beside the graph rather than in it. `session_layer.json` holds the
+  example instead: two new nodes with their edges, in the `add_nodes` shape,
+  and one change to an existing node's description, in the `update_node`
+  shape. Create a session with `write_mode` `staged` and send these writes with
+  its session id (REST or MCP); they stay in the session's layer, and the main
+  graph is unchanged until they are merged. The file is not read at startup.
+
+`backend/tests/test_demo_profile.py` checks that the seed loads and validates
+against the profile's schema, covers every node type, carries no runtime state,
+and that the session-layer example stages on top of it without changing the
+graph.
 
 ## System Node Types
 

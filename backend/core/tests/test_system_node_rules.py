@@ -176,6 +176,7 @@ def test_only_the_server_writes_a_collection_response(world):
         ("Agent", {"enabled": "yes"}),
         ("Agent", {"tool_allowlist": "delete_nodes"}),
         ("Agent", {"autonomy_level": "autonomous"}),
+        ("Agent", {"stringency": "Strict"}),
         ("Agent", {"mcp_integration_ids": "GRAPH"}),
         ("Skill", {"allowed_tools": "delete_nodes"}),
         ("Skill", {"content": ["not", "text"]}),

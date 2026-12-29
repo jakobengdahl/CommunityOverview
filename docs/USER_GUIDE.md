@@ -16,7 +16,7 @@ shared knowledge graphs. This guide covers all user-facing features.
    - [Groups and annotations](#25-groups-and-annotations)
    - [Saved views](#26-saved-views)
    - [Saving templates](#saving-templates)
-   - [Agents](#27-agents)
+   - [Helper agents](#27-helper-agents)
    - [Recent nodes (navigation trail)](#28-recent-nodes-navigation-trail)
 3. [Search](#3-search)
 4. [AI Chat](#4-ai-chat)
@@ -29,7 +29,7 @@ shared knowledge graphs. This guide covers all user-facing features.
 5. [Session menu and settings](#5-session-menu-and-settings)
    - [Collaborating in a session](#51-collaborating-in-a-session)
    - [Recent activity (audit log)](#52-recent-activity-audit-log)
-   - [Staged sessions: review before it reaches the graph](#53-staged-sessions-review-before-it-reaches-the-graph)
+   - [Session layer](#53-session-layer)
 6. [Federation — searching across multiple graphs](#6-federation--searching-across-multiple-graphs)
 7. [Interactive guides](#7-interactive-guides)
 8. [Connecting external AI tools via MCP](#8-connecting-external-ai-tools-via-mcp)
@@ -44,6 +44,8 @@ shared knowledge graphs. This guide covers all user-facing features.
 
 ## 1. The main interface
 
+When self-hosted sign-in is enabled, the sign-in page shows an illustrative example graph if the illustration asset for the current theme is available and the viewport is wider than 700 px. The illustration does not show the installation’s graph.
+
 ![Main interface overview](images/ui-overview.png)
 *The main interface: left toolbar (node types and tools), graph canvas (centre), search bar (top), chat panel (right). Skill nodes and Agent nodes are visible in the graph alongside domain content.*
 
@@ -53,16 +55,42 @@ The application is divided into four main areas:
 |------|---------|
 | **Left toolbar** | Create new nodes by clicking a node type icon; system tools (save view, minimap, etc.) at the bottom |
 | **Graph canvas** | Visual graph — drag nodes, zoom, pan, right-click for the context menu |
-| **Top bar** | Search, session menu (☰), and session ID for connecting external AI clients |
+| **Top bar** | Session name, collaborators, Share, session actions, and search |
 | **Chat panel** | Conversational AI assistant (right side, collapsible via the → arrow) |
 
+The interface is dark, with flat panels outlined against the canvas, and keeps a
+16 px margin to the window edge. Text meets the WCAG 4.5:1 contrast level. An
+installation can set its own accent colour (see [THEMING.md](THEMING.md)).
+
+**Nodes and connections.** A node shows a block in its type's colour with the
+type's shape (a circle for actors, a shield for legislation, a triangle for risks
+and so on), then its name and one line of summary. The shape tells types apart
+without colour, and a screen reader reads the type with the name. The shape comes
+from the icon the profile sets for the type; with more types than shapes, two types
+share a shape and differ in colour. A shape configured for a node type, or one
+chosen under **Appearance**, replaces this look. Connections are drawn as quiet flat
+lines; selecting or pointing at a node draws its own connections at full strength.
+
+![Nodes and connections](images/nodes-and-connections.png)
+
+**Empty canvas.** Search the graph from the centre of an empty canvas, or open
+recent sessions. When your access permits creating nodes, you can also start
+from a template, picked from a list where each one shows a small drawing of its
+nodes, connections and annotations; an available assistant offers another way to begin. The
+centre disappears as soon as a node is placed on the canvas. Returning visitors
+can continue a recent session first.
+
 **Getting started guide.** The first time you open the app on an empty canvas, a
-short card explains what the graph is, how to start (search, or ask the assistant),
-that **+** on a card shows its neighbours, and that a session is your own view that
-saves automatically and can be shared by link. Choose **Got it** or **×** to close
-it; your browser remembers that. Reopen it any time from **Getting started** in the
-session menu (☰). An installation can turn the guide off (see
-[PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
+short guide shows you around one thing at a time, in the same box as configured
+guides (see [Interactive guides](#7-interactive-guides)): what the graph is, the
+assistant, search, a node (it points at the first node on the canvas once there
+is one), the toolbox and what a session is. Once you press **Next**, it stays
+while you add your first nodes; nodes that appear before that (yours, or a shared
+link or restored session loading) hide it. Without an assistant, the assistant
+step is left out. **Skip** or
+**Escape** closes it at any step; your browser remembers that. Reopen it any time
+from **Getting started** in the session list. An installation can turn the
+guide off (see [PROFILES.md](PROFILES.md), `presentation.first_run_guide`).
 
 **Continue where you left off.** When you open the app without a session link and
 this browser has used sessions before, it still starts a new, empty session, but a
@@ -75,7 +103,7 @@ and **Start new**, and **Enter** picks one. Nothing opens by itself. The card di
 you open a session or put something on the canvas, and it replaces the Getting
 started guide for returning visitors (the guide can still be opened from the menu).
 
-**Powered by CommunityOverview.** The bottom of the session menu (☰) links to the
+**Powered by CommunityOverview.** The bottom of the session list links to the
 open-source project the app is built on, with the app version, so you can run your
 own instance. The link opens in a new tab. An installation can hide it
 (`presentation.powered_by_link`).
@@ -86,16 +114,15 @@ own instance. The link opens in a new tab. An installation can hide it
 
 ### 2.1 Creating nodes
 
-Click a node type icon in the left toolbar (headed **Add to graph**) to open the
-creation dialog. Hovering or tabbing to an icon shows its name, such as
-**Create Actor**; in the mobile **Create** panel the name is shown next to the icon. The
-**Add annotation** toolbox at the bottom is different: it adds notes, shapes and
+Click a node type in the left toolbar (headed **Add to graph**) to open the
+creation dialog. The name appears beside its shape; hovering or focusing also shows
+the action, such as **Create Actor**. Annotation tools add notes, shapes and
 drawings to your view only, not nodes to the graph.
 
 ![Toolbar with node type icons](images/toolbar.png)
-*The left toolbar. Each icon represents a node type defined by the active profile. Domain types are listed first; system types (Agent, EventSubscription, Skill, etc.) appear below a divider.*
+*The left toolbar shows the configured node types and their shapes. Use the fold control to hide or show their names.*
 
-Fill in the node fields and click **Save**. The node appears in the canvas immediately.
+Enter a name and create the node. Expand **Optional fields** to add subtypes, descriptions, tags and other fields. The node appears in the canvas immediately. The same optional fields can be expanded when editing a node.
 
 **Subtypes** — most node types support an optional subtype tag (e.g. "Government agency"
 for an Actor, or "Research project" for an Initiative). The field autocompletes based on
@@ -120,11 +147,11 @@ You can also drag a node type icon from the toolbar and drop it anywhere on the 
 to create a node at that position.
 
 **Node appearance:** Right-click a node and choose **Node appearance** to preview
-its shape, scale, text fields and placement. From the keyboard, Tab to the node and
+its shape, scale, text fields and placement in the side panel. Changes preview on the canvas; reset restores the configured shape. From the keyboard, Tab to the node and
 press Shift+F10 or the Menu key to open the same menu. Apply the draft to the selected node
 or as the session default for its type; other nodes with their own overrides keep
 them. Cancel discards the draft. If another appearance change is still pending or
-the appearance changes while the editor is open, follow the notice in the dialog
+the appearance changes while the editor is open, follow the notice in the panel
 before applying again. The light and dark preview options do not change the page theme.
 
 **Saved shapes:** signed-in users can keep a look in the shared shape library. On the
@@ -154,7 +181,10 @@ fragment; hover or select the edge to read it.
 
 **Editing an edge:** Double-click an edge, or right-click it → **Edit**, to open the
 connection dialog. Changing the type or label there updates the same edge: it keeps its
-id and its **History** tab. In a staged session the change is staged like any other edit.
+id and its **History** tab. The type list shows the relationships allowed between the
+source and target, using the configured language labels where available. An existing type
+that is no longer available remains visible but cannot be selected again. In a staged
+session the change is staged like any other edit.
 Besides the relationship type and label, the **Appearance** section
 lets you control how the edge is drawn on the canvas:
 
@@ -170,12 +200,12 @@ Edges without any appearance settings keep the default look (thin grey line, no 
 
 ### 2.3 Editing and deleting
 
-**Edit:** Double-click a node to open its detail dialog, then click **Edit**. All
-fields are editable. The detail dialog also has a **History** tab showing the
+**Edit:** Double-click a node to open its detail panel alongside the graph, then click **Edit**. All
+fields are editable. The detail panel also has a **History** tab showing the
 read-only change log for that node (see [5.2](#52-recent-activity-audit-log)).
 
 **Attachments:** For node types the schema marks with `allows_attachments: true`
-(see [PROFILES.md](PROFILES.md)), the **Details** tab of the detail dialog has an
+(see [PROFILES.md](PROFILES.md)), the **Details** tab of the detail panel has an
 **Attachments** section. **Attach file** uploads one file; the hint next to the
 button shows the server's limits (size per file, and how many files and bytes one
 node may hold). A file over a limit is refused before it is sent, and a file the
@@ -201,32 +231,37 @@ the canvas background, or a multi-node selection. A one-finger drag pans the can
 instead of drawing a selection box; pinch to zoom; tap to select; double-tap a node to
 open its detail dialog, same as a double-click.
 
-Right-clicking a node opens the context menu:
+Right-clicking a node opens the context menu. The four common actions sit as tiles on
+top, quieter actions are rows below, **Select** and **Dim** each open a short submenu,
+and delete stands on its own at the bottom. The menu fits a 720 px high window without
+scrolling.
 
-- **Edit** — open the edit dialog
-- **Hide** — remove the node from the current view (does not delete it from the graph)
-- **Dim node / Restore node** — fade the node instead of hiding it: it stays visible, at
-  reduced prominence, so you keep its position as context. Restore brings it back to full
-  visibility.
-- **Dim incident edges / Restore incident edges** — fade every connection touching this
-  node (only offered when it has any), to de-emphasise its relationships without hiding
-  the node or the edges' other endpoints.
-- **Expand** — load all nodes directly connected to this node into the canvas
+- **Edit** (tile) — open the edit dialog
+- **Related** (tile) — load all nodes directly connected to this node into the canvas
+- **Hide** (tile) — remove the node from the current view (does not delete it from the graph)
+- **Copy link** (tile) — copy a link to the current session that also opens this node
+  (see [section 5](#5-session-menu-and-settings)); the node's detail dialog has the same button
+- **Node appearance** — change the node's shape, size and colour
+- **History** — open the node's detail dialog straight to its **History** tab,
+  showing the read-only change log for that node (see [5.2](#52-recent-activity-audit-log)).
+  When the deployment retains no history for the node, the tab shows a "no history" message.
+- **Save as template** — save the node as a reusable template
 - **Open in source graph** — only on a node that belongs to a remote graph: open that
   node in the graph that owns it, in a new tab, so the session you are in stays as it is.
   See section 6 for what happens when the graph is unavailable or you lack access.
-- **Select all nodes of the same type** — select every node of this node's type across the
-  whole visualization, including ones scrolled outside the current viewport
-- **Select related nodes** — select this node together with every node it is directly
-  connected to
-- **View change history** — open the node's detail dialog straight to its **History** tab,
-  showing the read-only change log for that node (see [5.2](#52-recent-activity-audit-log)).
-  When the deployment retains no history for the node, the tab shows a "no history" message.
-- **Copy link to this card** — copy a link to the current session that also opens this card
-  (see [section 5](#5-session-menu-and-settings)); the node's detail dialog has the same button
 - **Custom actions** — schema-defined items per node type, e.g. "Open in SSPCloud" that
   substitutes a field value into a URL and opens it in a new tab
-- **Delete** — remove the node permanently (shown in red, requires confirmation)
+- **Select** → **Select all nodes of the same type** (every node of this node's type across
+  the whole visualization, including ones outside the current viewport) or **Select related
+  nodes** (this node together with every node it is directly connected to)
+- **Dim** → **Dim node / Restore node** (fade the node instead of hiding it, so you keep its
+  position as context) or **Dim incident edges / Restore incident edges** (fade every
+  connection touching this node; only offered when it has any)
+- **Delete from graph** — remove the node permanently (shown in red, asks first: the
+  dialog says the node and its connections are removed for everyone, and its button
+  repeats the verb)
+
+The menus use outline icons, the same set as the rest of the app, rather than emoji.
 
 Newly added nodes are placed in rings around where they belong, in free space and never on
 top of another node, and nodes already on the canvas stay where they are:
@@ -266,9 +301,8 @@ normal size rather than filling the screen.
 ![Context menu](images/context-menu.png)
 *Context menu on a ProductionSolution node. "Open in SSPCloud" is a custom action defined in the schema's `context_menu` configuration.*
 
-Right-clicking on the **canvas background** offers quick-create options:
-- Create EventSubscription (webhook)
-- Create Agent
+Right-clicking on the **canvas background** offers **Add note** and **Add arrow**, which
+place an annotation where you clicked (see [2.5](#25-groups-and-annotations)).
 
 Right-clicking an **edge** opens: **Change type** (a submenu listing every relationship
 type defined in the schema; the edge's current type is shown checked and cannot be
@@ -334,13 +368,18 @@ the toolbar or via the group icon). Groups help organise large graphs without af
 the underlying data model.
 
 A group's right-click menu offers a colour, a **Text colour** for its label, a **Group
-order** row, and **Delete Group**. The label's text colour defaults to **Automatic**
+order** row, **Duplicate**, and **Delete Group**. The label's text colour defaults to **Automatic**
 (the "A" swatch), which picks dark or white text, whichever reads better on the group's
 colour.
 Deleting a group removes the box only — the nodes inside it stay on the canvas, exactly
 where they appear, and are simply no longer grouped. The deletion is recorded in the
 session panel (see [Recent activity](#52-recent-activity-audit-log)) and can be undone
 from there or with **Ctrl/Cmd+Z** while it is still your most recent undoable action.
+
+**Duplicate** copies the group box only: the copy appears slightly offset on top of the
+original, with the same label, description, colours and size, but empty. The nodes inside
+the original stay there and are not copied. Where two group boxes overlap, a node you move
+stays in its own group until you drag it outside that box.
 
 **Group order** moves a group's background forward or backward *among your other group
 boxes only* — it never changes where a group sits relative to your graph nodes or to any
@@ -356,15 +395,15 @@ it is the same action you were already getting, named for what it does.
 
 A group box can also be locked, the same way an annotation can. A locked group stays where
 it is: you cannot drag it, resize it, rename it by double-clicking, recolour it, reorder it
-against your other groups, or delete it. Its right-click menu has a single action —
-**Unlock** — and choosing it gives the full menu back. Locking is done by an assistant or
+against your other groups, or delete it. Its right-click menu offers **Unlock**, which gives
+the full menu back, **Duplicate**, whose copy is not locked, and **Save as template**. Locking is done by an assistant or
 an agent on your behalf, so a group you did not lock yourself may already be locked when
 you open a shared board.
 
 Locking protects the group box, not what is inside it. Dragging a node into or out of a
 locked group still works, so the group's membership can change even while the box cannot.
 
-The bottom annotation toolbar uses larger icons on desktop and mobile. The icon
+On wide screens the annotation toolbar appears at the bottom and can be hidden with its toggle. On narrower screens use the **Mark up** tab in the left toolbar; mobile devices use the annotation sheet. Embedded canvases without a mobile sheet use a bottom strip that can be scrolled sideways. The same tools are available in each place. The selected tool is marked, and drawing colour and thickness can be chosen before drawing. The icon
 picker starts with Check and shows names on hover; icon tiles and voting-dot
 colour swatches have accessible names without visible captions. Label creation
 is no longer offered in the toolbar or canvas menu.
@@ -655,9 +694,8 @@ Unlike Layer or Delete, Duplicate still works on a **locked** annotation — loc
 protects an object from being changed, and duplicating it doesn't change it, so a locked
 annotation's right-click menu offers **Unlock** and **Duplicate** rather than Unlock
 alone. The copy itself is never locked, even when the original is: it's a new,
-independent annotation you're free to edit right away. A group box does not get a
-Duplicate action — its substance is the graph nodes it groups, not its own content, so
-copying the box alone would not be a real duplicate.
+independent annotation you're free to edit right away. A group box has Duplicate too; it
+copies the box but not the nodes inside it (see [2.5](#25-groups-and-annotations)).
 
 Right-click a node, or any annotation except a group box, and its menu provides the usual
 controls.
@@ -667,9 +705,8 @@ session ID and session controls; a long name is shortened, and hovering shows it
 full. Click the name (its tooltip adds "click to rename") to rename the session; the header updates straight
 away. The **Share** button beside the session ID copies a link to the session that you can
 share; "Link copied" confirms it. When the header is narrow, Share shows only its link icon. Recent nodes appear under the
-clock button when there is navigation history; choose a node to return to it. A staged
-session has an amber header and a pending-change count: select the count to review
-changes. Where staged sessions are available, the pencil button in a direct session
+clock button when there is navigation history; choose a node to return to it. A session layer has a mark and a change count in the header: select it to add
+changes to the shared graph. Where staged sessions are available, the pencil button in a direct session
 opens the option to switch. On a narrow desktop window, search may appear as an icon;
 select it to open the search field. With the desktop session drawer open, search stays
 expanded and the write-mode indicator stays fully visible; a graph name that does not
@@ -710,27 +747,44 @@ close and reopen it to review the latest contents.
 
 Templates supplied by the active profile are available alongside saved templates. Profile templates are read-only.
 
-### 2.7 Agents
+### 2.7 Helper agents
 
-Agents are autonomous AI processes that listen to graph change events and react using
-LLM-powered reasoning and MCP tools.
+Helper agents work in the background: they listen to graph change events and react
+using LLM-powered reasoning and MCP tools, and leave their suggestions for you to review.
 
-Create an agent by right-clicking the canvas background → **Create Agent**, or by
-dragging the Agent icon from the toolbar.
+Create a helper agent by running **/Create helper agent** from the chat input (see
+[4.1](#41-asking-questions)), or by dragging the Agent icon from the toolbar.
 
-![Create Agent dialog](images/create-agent.png)
-*The Create Agent dialog. Agent configuration, MCP integrations, and event trigger settings are defined in a single form. Screenshot note: this image predates the agent mode selector.*
+![New helper agent dialog](images/create-agent.png)
+*The New helper agent dialog. Screenshot note: this image predates the three-step layout.*
 
-**Agent configuration:**
+The dialog names the helper agent and then asks three things, in order:
+
+1. **Wake it when** — which node types and which changes (create, update, delete) wake
+   it, optionally narrowed by keywords. Leave the types empty to react to every type.
+2. **Ask it to** — what it should do when it wakes, and how closely it should follow the
+   metamodel (manual mode only; a built-in agent has the level under its definition).
+3. **Let it** — which tool sets it may use (manual mode only), and **Add without asking**,
+   which is off from the start: every change a helper agent wants to make waits for
+   your review as a proposal. The switch cannot be turned on here.
+
+**Helper agent configuration:**
 
 | Field | Purpose |
 |-------|---------|
 | **Enabled** | When checked, the agent begins listening to events immediately |
 | **Name / Description** | Identification — the agent appears as a node in the graph |
-| **Task Prompt** | Instructions added to the agent's base system prompt to define its behaviour |
+| **What should it do?** | Instructions added to the agent's base system prompt to define its behaviour |
+| **How closely should it follow the metamodel?** | *Free*: conventions are suggestions. *Follow conventions* (the default): it checks how a type is used and deviates only when it says why. *Strict*: it leaves out changes that break a convention and describes them instead |
 
-Choose an **Agent mode** when creating or editing an agent. **Manual** uses the task
-prompt and MCP integrations entered in the dialog. **Built-in** uses an enabled
+The level is guidance in the agent's instructions. It does not change which tools the
+agent may use or what waits for your review. An agent saved before the setting existed
+shows **Not set** and works as before until you choose a level. When the assistant is
+available, **Suggest a level** proposes a level and an addition to your instructions; it
+changes the form only if you choose **Use suggestion**, and nothing is saved until you save.
+
+Choose a **Helper agent mode** when creating or editing a helper agent. **Manual** uses the
+instructions under **What should it do?** and MCP integrations entered in the dialog. **Built-in** uses an enabled
 agent definition configured by the operator. **External** runs outside the core
 and requires a configured connector ID and a secret reference, not a credential.
 Use `secret://<connector-id>/<name>`: each segment has one to six hyphen-separated
@@ -749,9 +803,6 @@ or disabled; choose an available configuration or ask the operator to restore it
 | **GRAPH** | Read and write to the knowledge graph |
 | **WEB** | Fetch and convert web content |
 | **FS** | Read and write files |
-
-**Event trigger** — filter which node types cause the agent to react (leave empty to
-react to all node type changes).
 
 Agents appear as Agent nodes in the graph. Double-clicking opens the detail dialog
 where you can click **Edit**; right-click gives the same options via the context menu.
@@ -791,7 +842,7 @@ federation is enabled).
 
 **Tips:**
 - Searches are fuzzy — partial words and approximate spellings are matched.
-- Results show the node type alongside the name.
+- Results show the node type alongside the name, grouped by nodes on the canvas and in the graph. The last rows offer creating a node and, when available, asking the assistant. Use the arrow keys and Enter to choose an action or a node type; Esc closes the list.
 - Press **Enter** to add the highlighted result (the first one by default) to the
   canvas; pressed while you are still typing, it searches at once and takes the
   first result.
@@ -819,7 +870,7 @@ Click the **→** arrow or the chat icon in the top bar to open the chat panel.
 ![Chat panel with conversation](images/chat-panel.png)
 *The chat panel during a multi-turn conversation. The assistant can answer follow-up questions and load results directly into the canvas on request.*
 
-Type any question in natural language. The assistant has full access to the graph:
+Type any question in natural language. The Ask and Command controls add or remove a leading `/`; only text starting with `/` can run a command. An unrecognized command offers a switch back to asking. The assistant has full access to the graph:
 
 > *"Which datasets are connected to the Labour Force Survey?"*
 > *"Show me the production solutions for economic statistics."*
@@ -1065,7 +1116,49 @@ You can also ask questions about the uploaded document without extracting entiti
 > *"What is the main goal of this document?"*
 > *"List the organisations mentioned."*
 
-### 4.7 Structured inputs in collection sessions
+### 4.7 Creating a collection
+
+A collection gathers knowledge — nodes and the connections between them — from
+what people tell in their own words. It is not a form: one story can give several
+nodes, or only a connection between two that were there already. What people tell
+goes straight into the graph; there is no review step.
+
+![Creating a collection](images/collection-create.png)
+*Settings on the left, the guide on the right.*
+
+The create view has the settings on the left:
+
+- **Name** — the collection's link is made from it.
+- **What should it gather?** — the node types the assistant may add. A new
+  collection starts with none chosen and needs at least one before it can be
+  created.
+- **Instructions to the assistant** — free text, prefilled for a new collection
+  with a starting text to change. **Tag what is gathered**, **Connect to a node**
+  and **Ask more about** each add a sentence for you to complete; they only write
+  text. Tags named in the instructions (for example "Tag everything new with
+  storm-2026") are put on the new nodes by the assistant, which makes everything
+  from one collection easy to find.
+- **Start page and link** (folded) — the introduction text, which can take a
+  suggested sentence telling visitors that what they tell goes straight into the
+  graph; the short name; and both links with copy buttons.
+- **More settings** (folded) — description, aliases, which types the assistant
+  may add, change or delete (changing and deleting are off for a new
+  collection), linking the response to what was gathered, and which tools the
+  assistant may use.
+
+The guide on the right explains the idea, shows how to turn questions you
+already have into things to gather, and previews the start page as you type. On
+a narrow screen it comes first and can be folded. Opening an existing collection
+for editing shows exactly what is saved.
+
+The start page that the collection link opens is light, shows the installation's
+name as the sender, the collection's name and introduction, and a **Start**
+button; the conversation begins when the visitor presses it.
+
+![The collection start page](images/collection-start.png)
+*The start page a visitor sees before the conversation starts.*
+
+### 4.8 Structured inputs in collection sessions
 
 In an Active Knowledge Collection — the focused data-gathering assistant reached
 through a collection link — the assistant can present interactive input controls
@@ -1106,24 +1199,43 @@ Copy insertion into a staged session is not yet supported: it returns
 insertion remains available in staged sessions.
 
 **Presentation mode** shows the current view cleanly in a meeting. Start it from
-the easel button in the header, from **Presentation mode** in the session menu,
+the header’s three-dot menu or from **Presentation mode** in the session list,
 or with Ctrl+Shift+F on Windows/Linux and Cmd+Shift+F on macOS. It hides the
 assistant, toolbar, search, header and annotation tools, shows the session name
-(or the graph name for an unnamed session) as a title, and fits the view to the
-screen. The canvas is read-only while presenting: you can pan, zoom, select and
+(or the graph name for an unnamed session) small in the lower-left corner, and
+fits the view to the screen. The only control is a close button in the
+lower-right corner; it fades after three seconds without movement and comes back
+when you move the pointer, touch the screen, press a key or move focus to it. The canvas is read-only while presenting: you can pan, zoom, select and
 use a node's **+** button to show related nodes, but nodes cannot be moved,
 connected, edited or deleted, annotations cannot be changed, and right-click
-menus (including touch and pen long-press menus) are off. Leave with the return
-button in the corner or Escape; pressing Escape twice to leave does not clear the
+menus (including touch and pen long-press menus) are off. Leave with the close
+button or Escape; pressing Escape twice to leave does not clear the
 board. Leaving returns the canvas to the pan and zoom you had before presenting,
 and the selection, assistant and drawer are as you left them. If browser fullscreen is unavailable or denied,
 presentation mode runs inside the browser window instead.
+
+**Frames** prepare a walk through the graph. Open the frames panel with the
+frame button in the header, choose **Draw frame** and drag a rectangle around
+the part of the canvas you want to show; each frame gets a name you can change,
+and the arrows in the panel set the order. The eye button shows a frame, and the
+bin deletes it. Frames are saved with the session, so everyone in it sees the
+same frames, and they are still there after a reload. In presentation mode with
+frames, the canvas starts at the first frame and the control row next to the
+close button shows the frame's number and name with back and forward buttons;
+the arrow keys and Page Up/Page Down step between frames too. Each step glides
+to the frame, or jumps when your system asks for reduced motion. Turn on **Bring
+everyone along** in the control row to move everyone else in the session with
+you to each frame, the same way **Bring everyone here** does; it turns off when
+you leave presentation mode. Frames are drawn on desktop; on a phone they can
+still be presented.
+
+![Frames](images/frames.png)
 
 Use **Create a copy** in a session's context menu to open a separate copy of
 the whole session, named “Copy of <name>” (“Kopia av <name>” in Swedish). The
 copy carries the description, positions, groups, all annotation kinds (including
 images), hidden and dimmed objects, node shapes and appearance choices (per node
-and per type) and visual settings. Graph nodes and connections remain shared and
+and per type), frames and visual settings. Graph nodes and connections remain shared and
 are never duplicated. The copy keeps the source's write mode: copying a staged
 session copies its unmerged staged changes into the copy as staged changes of its
 own, credited to you as the one who made the copy, so they can be reviewed,
@@ -1141,17 +1253,17 @@ exceeding the document size limit are refused with a size-limit error message. A
 session holding an older image that links to a web address instead of carrying
 its own picture cannot be copied; re-add that image first.
 
-Click the **☰** (hamburger) icon in the top-left corner to open the session menu —
-a panel that slides out from the left and docks to the screen edge. While it is open,
-the toolbar shifts right so it keeps floating next to the panel.
+Click the session name in the header to open the session list beneath it. The
+header stays visible and the toolbar is covered until the list closes. Click the
+name again, press Escape, or click the canvas to close it. On a phone, use the
+Menu button to open the session list.
 
 ![Session menu open](images/hamburger-menu.png)
 *The session menu with session navigation at the top, recent sessions in the middle,
 and Settings at the bottom.*
 
-Your work happens inside a **session** (the ID shown in the top bar). The session
-menu lets you navigate between sessions, similar to how chats work in chat-based
-AI apps:
+Your work happens inside a **session**. Use **Share** in the header to see the
+session ID and copy its link. The session list lets you navigate between sessions:
 
 | Item | Effect |
 |------|--------|
@@ -1161,7 +1273,7 @@ AI apps:
 | **Connect to session (via ID)** | Joins an existing session by entering its ID (format `1234-5678-9012-3456`) |
 | **Recent sessions** | The most recently used sessions that have content — shown by name if you have named them, otherwise by ID. A new session appears here once something is put on its canvas. Click one to load it; the current session is saved automatically first. Hover a row and open the **⋮** menu for per-session actions: **Name session**, **Create a copy** (opens a separate copy of the session), **Copy link** (copies the shareable `?session=…` URL to the clipboard — the installation's public address when one is configured, otherwise the address you opened the app at), **Copy pulse-trigger URL** (on the session you are currently in — see [8.4](#84-external-pulse-triggers)), and **Delete session**. |
 | **Recent activity** | Opens the activity panel — this session's annotation/canvas activity with undo, plus a read-only audit log of graph changes (see [5.2](#52-recent-activity-audit-log)) |
-| **Lock / Unlock visualization** | Guards the current board against accidental clearing. While locked, **Esc × 2** does nothing at all, and the top-bar **clear** button asks for an emphatic confirmation warning that everything on the board will be removed. The setting is remembered in your browser. |
+| **Lock / Unlock visualization** | Guards the current board against accidental clearing. While locked, **Esc × 2** does nothing at all, and the header menu’s **clear** action asks for an emphatic confirmation warning that everything on the board will be removed. The setting is remembered in your browser. |
 | **Settings** | Opens the Settings dialog (see below) |
 
 Session content (node membership, positions, groups, and hidden nodes) is stored
@@ -1276,7 +1388,7 @@ Membership records retain a total count and at most 100 IDs
 They have their own 500-record cap (`DEFAULT_MAX_MEMBERSHIP_RECORDS`) and the
 same seven-day age limit, so they never evict undoable activity from its separate
 500-record budget. User actions use the user's presence identity; MCP writes
-display **via MCP** and auto-add agent additions display **via auto-add agent**
+display **via MCP** and auto-add agent additions display **via auto-add helper agent**
 (the record's actor carries the agent id). The shared MCP client ID does not
 identify individual agents or users; records are per change, not per viewer.
 
@@ -1293,34 +1405,49 @@ node moves, layout changes, dimming/restoring nodes or connections, edge-intensi
 changes — with undo) and **Graph** (a read-only log of
 everything that has changed in the graph itself, newest first). They are
 deliberately separate: session activity lives with the session and disappears
-with it; graph history is the permanent audit trail.
+with it; graph history is the permanent audit trail. Both tabs, and a node's
+**History** tab, show the same timeline: who did what, and when. In graph
+history the author is the signed-in user's name as the server knows it from
+sign-in, never a name typed into the app; a change added from a session names
+who made it and, when someone else added it to the graph, who did that. Your latest
+change in the session carries an **Undo** button. Clicking a row about a node that
+is on the canvas marks that node.
 
 **Operator maintenance: replacing actor attribution.**
 `ActorErasureService.erase_actor(actor_id, replacement_token)` in
 `backend/service/actor_erasure.py` replaces matching structured actor identifiers
 in mutation history, nested run-history attribution, proposal `decided_by` and
-the attribution in applied proposal results, session activity (including sessions not currently loaded), the `staged_by` of pending entries in
-staged sessions' layers and the merging `actor` of staged-merge records (file
-merge log and PostgreSQL `graph_merge_records`). Supply the optional
+the attribution in applied proposal results, session activity (including sessions not currently loaded), the `staged_by` (and its display name) of pending entries in
+staged sessions' layers (file sidecar and PostgreSQL `graph_layer_entries`) and
+the merging `actor` of staged-merge records (file merge log and PostgreSQL
+`graph_merge_records`), and the actor of user-function
+control events (`--function-controls-db`). From the user-function delivery ledger
+(`--schedule-ledger-db`) it removes the captured graph content of every
+graph-change delivery in which some value equals the actor identifier; such a
+delivery is skipped if still due and can no longer be dry-run or replayed.
+Supply the optional
 stores to its constructor. An absent store returns zero; PostgreSQL graph storage
-has no mutation-history sidecar, so omit that store. Graph nodes and edges are
+keeps mutation history in its `graph_history` table rather than a sidecar (the
+`postgres_mutation_history` store below). Graph nodes and edges are
 never written. Record IDs, timestamps, decision status and unrelated actors are
 preserved. This replaces attribution, including actor/delegation objects,
-`staged_by` in event origins and activity records, client IDs and matching
-`agent:<id>` origins; it does not search free text or erase graph content.
+`staged_by` and `staged_by_name` in event origins and activity records,
+display names beside an erased actor id, client IDs and matching
+`agent:<id>` origins; apart from the delivery ledger, it does not search free
+text or erase graph content.
 The CLI reaches the layers of the file graph backend (`<graph>.layers.json`
 next to `graph.json`) and the merge log beside them (`<graph>.merges.ndjson`).
-With `--postgres-schema` it also replaces the merging `actor` of the staged-merge
-records in that schema of the PostgreSQL graph store (`merge_records`),
-connecting with `GRAPH_POSTGRES_DSN` and `GRAPH_POSTGRES_SCOPE` from the
-environment; a DSN is never taken from the command line. It changes only the
-records of that scope (unscoped records when `GRAPH_POSTGRES_SCOPE` is unset),
-so run it once per scope. Pending entries of staged
-sessions held in PostgreSQL are not reached, so merge or discard open staged
-sessions there before maintenance: a merged session's merge record is then
-scrubbed like any other. In code, `PostgresMergeRecords.erase_actor(...,
-dry_run=True)` returns the number of merge records that would change without
-changing any.
+With `--postgres-schema` it also replaces, in that schema of the PostgreSQL graph
+store, the merging `actor` of the staged-merge records (`merge_records`), the
+attribution in mutation history (`postgres_mutation_history`) and the
+`staged_by` and `staged_by_name` of pending staged entries (`layer_entries`), so
+open staged sessions there need not be merged or discarded first. It connects
+with `GRAPH_POSTGRES_DSN` and `GRAPH_POSTGRES_SCOPE` from the environment; a DSN
+is never taken from the command line. It changes only the rows of that scope
+(unscoped rows when `GRAPH_POSTGRES_SCOPE` is unset), so run it once per scope.
+In code, `PostgresMergeRecords.erase_actor(..., dry_run=True)` and
+`PostgresLayerEntries.erase_actor(..., dry_run=True)` return the number of rows
+that would change without changing any.
 
 Stop application processes, workers and other writers before maintenance, and
 use a non-personal replacement token that does not contain the original actor
@@ -1332,6 +1459,8 @@ python -m backend.service.actor_erasure \
   --history-path /path/to/graph.history.ndjson \
   --run-history-db /path/to/runs.db \
   --governance-db /path/to/proposals.db \
+  --function-controls-db /path/to/webhook_tokens.function_controls.db \
+  --schedule-ledger-db /path/to/webhook_tokens.schedule_slots.db \
   --sessions-dir /path/to/sessions \
   --layers-path /path/to/graph.layers.json \
   --postgres-schema public
@@ -1349,7 +1478,8 @@ access to the directories its replacements are written to, and that a database
 is a current-schema store of that flag's kind. A path of the wrong kind (a file
 given as `--sessions-dir`, a directory or FIFO where a file belongs) or one that
 cannot be read or written is an invocation error, as is a PostgreSQL store that
-cannot be reached or whose merge records this connection may not update (a
+cannot be reached or whose merge records or staged entries this connection may
+not update (a
 missing privilege, a read-only server or a replica): no store is opened, changed
 or migrated. Start the application once to migrate an older
 database before running maintenance.
@@ -1416,6 +1546,11 @@ no activity.
 The settings that previously lived directly in the app menu are now in the
 **Settings** dialog, opened from the bottom of the session menu.
 
+#### Color scheme
+
+Choose **Dark**, **Light**, or **As device** under Appearance. Dark is the default;
+the choice is saved in this browser. As device follows changes to the device setting.
+
 #### Version
 
 The bottom of the dialog shows the running application version, followed by the
@@ -1424,32 +1559,51 @@ short build commit in parentheses when the image was built with one; it reads
 
 #### Graph statistics
 
-The top of the dialog shows the total number of nodes and edges currently in the graph,
-followed by a colour-coded breakdown by node type. If there are more than five types,
-a **Details** button opens a full node-type statistics dialog.
+Below the appearance settings, your display name and language, the dialog says how many
+nodes and connections the graph has, with a bar of node-type colours sized by count and
+the three largest types. If there are more types, **and N more** opens a full node-type
+statistics dialog.
 
-#### Metamodel explorer
+#### Node types and connections
 
-**Explore metamodel** opens an interactive, read-only view of the graph's active
+**Node types and connections** opens an interactive, read-only view of the graph's active
 schema — the node types and relationship types this deployment is configured with,
-rendered as a network you can pan and zoom. Click a node type to see its
-description, fields and current node count; relationship types are drawn as
-directed, labelled connections between the node types they are configured to
-apply to. Relationship types with no configured source/target rule are listed
-separately rather than drawn to every node type, since no rule was actually
-configured. A **Table** tab presents the same information as two accessible
-data tables, for screen readers or a quick text scan. This view never lets you
-change the schema — editing the metamodel is not part of the open-source core.
+rendered as a map you can pan and zoom. Pick a node type to read in plain words what it
+can connect to (for example "aim for · Goal"), which types can connect to it, and what any
+node may do; its description, fields and current node count are shown too. With many node
+types (it is laid out for 30 and more) the map places them on several rings and shows
+connection names only for the picked type. Relationship types with no configured
+source/target rule are listed separately rather than drawn to every node type. A **Table**
+tab presents the same information as two accessible data tables, for keyboard and screen
+reader use or a quick text scan.
 
-#### View settings
+The **Warnings** tab checks the graph's content against the metamodel each time you open
+it, within what you are allowed to see. **Should be fixed** lists connections between types
+the metamodel does not allow, and nodes and connections whose type is not in the metamodel. **Worth a look** lists nodes of the same type
+that share a name or alias, nodes without a description and nodes without connections; these
+can be intentional. A deployment can switch single checks off.
+
+When the assistant is available you can select up to 20 warnings and choose **Get suggested
+fixes**. The assistant looks them up and suggests the smallest change for each. Where staged
+sessions are available it makes the changes in a staged session, a new one if you are not
+already in one, where you review and merge them as usual. Otherwise it only describes the
+changes, and makes them after you say yes. It never deletes a node while suggesting: for nodes
+that share a name it tells you which one it would keep.
+
+This view never lets you change the schema — editing the
+metamodel is not part of the open-source core.
+
+#### Appearance
+
+The dialog starts with appearance. Every choice applies and is saved at once.
 
 | Option | Effect |
 |--------|--------|
-| **Show minimap** | Toggle the minimap overlay in the bottom-right corner of the canvas |
 | **Show node preview popup** | Toggle the hover info popup that previews a node's details. Turn it off if the popup gets in the way. |
-| **Edge intensity** | A slider setting the baseline visibility for every connection in this session. Dimmed connections (see [2.4](#24-right-click-context-menu)) always render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
+| **Show minimap** | Toggle the minimap overlay in the bottom-right corner of the canvas |
+| **Edge intensity** | A slider setting the baseline visibility for every connection in this session. A new session starts at 40 %; a session saved before this setting existed keeps full strength. The connections of a selected or hovered node are always drawn at full strength, even dimmed ones. Otherwise, dimmed connections (see [2.4](#24-right-click-context-menu)) render below this baseline — lowering it fades the whole graph's connections together, while dimming still singles out specific ones underneath that. |
 | **Assistant panel open** | Toggle the chat panel between expanded and collapsed. Your choice is remembered in the browser and used every time you return, overriding this deployment's configured startup default. Click **Reset to default** underneath to forget your choice and go back to that default. |
-| **Command box only** | Off by default. When on, the separate search bar and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option explains that the setting is saved per signed-in user and that an administrator can enable sign-in, and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
+| **Command box only** | Off by default. When on, the separate search bar, the search box on an empty canvas and the add-node and view buttons are hidden (on a phone, the **Search** and **Create** slots), and you search, create and run actions from the chat input with **@** and **/** (see [4.1](#41-asking-questions)). The session menu, Settings and the annotation tools stay where they are. The choice is saved for your account, so it follows you when you sign in and never applies to another user of the same browser; it needs you to be signed in, and is shown only when the assistant is available. Where the installation has a sign-in page, a **Sign in** link under the option takes you there and back; where sign-in is handled outside the app by your deployment (for example a single sign-on gateway), the option says so instead of offering a link; where it has no sign-in, the option explains that the setting is saved per signed-in user and that an administrator can enable sign-in, and stays off. If saving fails, your previous choice stays in effect and the dialog says so. Turning it off brings the hidden controls back at once. |
 
 #### Your presence
 
@@ -1480,120 +1634,54 @@ installation uses sign-in.
 
 ---
 
-### 5.3 Staged sessions: review before it reaches the graph
+<a id="53-staged-sessions-review-before-it-reaches-the-graph"></a>
 
-Normally every edit you make lands in the graph at once. Where the
-installation has staged sessions turned on, a session can instead **stage** its
-edits: they are held in the session, everyone in the session sees them, and
-nobody else does — until someone reviews them and **merges** them into the
-graph, or **discards** them.
+### 5.3 Session layer
 
-**Starting one.** **Start new session** in the session menu then asks how the
-session should write: **Direct session** (edits go straight into the graph, as
-before) or **Staged session**. A direct session can also be switched to staged
-with **Switch to staged…** in the header’s pencil menu. The switch applies to everyone in the session and cannot be undone: a
-staged session never goes back to direct editing. To edit the graph directly
-again, start a new session. Where the installation stages by default, the
-session the app opens with, and the one it moves you to after a session is
-deleted, is a staged session too (unless you are not allowed to stage; then
-it is direct, and says so). Opening a link to a session always joins that
-session as it is; any other link that opens something (a node or a collection form) opens in a direct session.
+A session layer holds changes in the session, visible to its participants and
+saved until someone adds them to the shared graph or discards them. It can stay
+in the session as long as needed. Availability and access depend on the installation.
 
-**Seeing what is staged.** A staged session shows a dashed amber header and a
-**Staged session** chip with the number of pending changes. Nodes changed in the session are drawn with a dashed
-amber border and a badge — *Staged: new*, *Staged: changed*, *Staged: deleted in
-graph* (the graph no longer has the node your change applies to) or *Staged:
-deleted* — and staged connections are drawn dashed. The create and edit dialogs
-say that the edit is held for review. Changes made by others in the same
-session appear for you as they happen.
+**Starting a session.** Choose **Shared graph** to write directly, or **Session
+layer** to keep changes in the session. A direct session can also switch to a
+session layer through the header. Once a session has a layer, it cannot switch
+back; start a new session to write directly again. Opening a session link keeps
+that session's existing mode.
 
-![Staged session bar and markers](images/staged-session.png)
-*A staged session: the pending count and a node changed in the session.*
+**Seeing the layer.** The header marks the session layer and shows a count.
+Layer nodes and connections have a second sheet and a label identifying their
+state. Recent sessions also show a layer badge when changes are present. On
+opening such a session, a notice explains that the changes are saved here.
 
-**Changes waiting in other sessions.** Anyone who has a staged session's link —
-who created it, opened the link or visited it before — can see that changes wait
-in it and merge them; there is no list of other people's sessions. Under
-**Recent sessions** in the session menu, and in the *Continue where you left
-off* card, a session holding staged changes carries a small amber
-**Staged · N** badge with the number waiting. Opening such a session from a link,
-the recents or **Connect to session (via ID)** shows the staged chip and a short notice,
-*This session has N staged changes waiting to be merged*, with **Review** to
-open the review. An installation may restrict who sees or may merge staged
-changes; a session you may not review shows no badge or notice.
+![Session layer bar and markers](images/staged-session.png)
+*The session layer mark and a node changed in the session.*
 
-![Staged badge in recent sessions](images/staged-session-recents.png)
-*A recent session with staged changes waiting to be merged.*
+![Session layer badge in recent sessions](images/staged-session-recents.png)
+*A recent session with changes in its layer.*
 
-**Reviewing.** Select the staged session chip to open the list of staged changes. A
-summary line at the top counts them, for example *2 new cards, 5 new connections,
-1 changed card; nothing needs a decision*. The changes are grouped under **New cards**, **New
-connections**, **Changed cards**, **Changed connections** and **Removed**. A card
-is shown by its name and type, and a connection as *Source — relationship →
-Target*, using names from the session and the graph. If a name cannot be found,
-the id is shown instead; a connection whose ends cannot be found shows *?* for
-them, followed by the connection's id. For a changed card, each changed field shows **Before**
-and **After**. If the graph changed the same field since, it also shows **Graph
-now**. Long values are cut short; select **Show more** to read all of the value.
-**Show technical details** shows the full table instead: every field's value
-**Before** (when it was first staged), in **This session** and in the **Graph
-now**, with what each change depends on and who staged it. Each change has a
-status that tells you whether it can be merged as it is:
+**Adding to the shared graph.** Select the header mark to open the panel. Pick
+what is ready; unselected changes stay in the session. Conflicts appear first
+and need a decision. A connection is described by its endpoint names; an
+unknown name is shown as a question mark. The panel shows changed values and
+can show further details, including who made each change: the signed-in name of
+whoever last changed it in the session, or their user id when no name is
+known. **Keep all here** closes it without discarding changes.
 
-| Status | Meaning |
-|---|---|
-| Ready | Can be merged as it is |
-| Conflict | The graph changed the same field since, to something else (or, for a delete, the node gained connections since) |
-| Gone from graph | The graph no longer holds the node or connection the change applies to |
-| Id taken | The graph now holds something with the id of a node created here |
-| Missing endpoint | A connection would point at a node that is not in the graph after the merge |
+![Add changes to the shared graph](images/staged-review.png)
+*The add-to-graph panel, including a conflict with the graph's newer value.*
 
-Anything that is not Ready needs a decision before it can be merged: **Use this
-session's version**, **Keep the graph's version** (drops your change), **Create
-as a new node** (keeps the graph's node and adds yours beside it), or, for a
-conflicting change, **Enter the values** yourself.
+Selecting a connection also selects the new nodes it needs; deselecting a node
+also deselects dependent changes. A function run's checkbox selects its changes
+together. Adding applies the selected changes as one step. If an entry changed
+since selection, it must be selected again. Retrying after a lost response does
+not apply the same addition twice. To discard selected changes, open **More
+actions** and confirm; the shared graph is not changed. If the response is lost,
+the panel checks whether the changes remain in the session.
 
-![Staged changes review](images/staged-review.png)
-*The review: a change ready to merge, and a conflict with the graph's newer
-value shown beside yours.*
-
-**Running a function into a staged session.** Invoke a version 4 function whose
-`write_target` is `session` using a manual invocation bound to an existing staged
-session, as described in the [function contract](USER_FUNCTION_CONTRACT.md#version-4-session-staged-writes).
-Its graph changes stay in that session, including changes made before a failed run.
-The review identifies each function change by function id, version and run id.
-Use the run checkbox to select or deselect its changes together; dependencies may
-also be selected or deselected. Review conflicts and merge or discard the selection
-as usual. Merging remains a reviewer action. Webhooks cannot bind a session, and
-session-targeted runs cannot attach run files.
-
-**Merging and discarding.** Tick the changes to merge or discard. Ticking a
-connection also ticks the new nodes it needs; unticking a node unticks what
-depends on it. **Merge** applies the ticked changes to the graph as one step —
-all of them or none. If any of them changed after you opened the review (someone
-staged over it, or the graph moved on), nothing is merged and the review asks
-you to look again: a change that is not as you reviewed it loses its tick, and
-a decision you made on it is cleared, until you look at it again. If the
-connection drops mid-merge, merging again is safe and never applies the changes
-twice. **Discard** drops the ticked changes from the session after you confirm;
-the graph is not touched, and a change staged over since you reviewed it is not
-discarded. If the answer to a discard is lost, the review reads the list again
-and says whether the changes are still held in the session.
-
-Opening a link to a session shows *Loading how this session writes* until
-the session has loaded, and edits wait until then: the session may be staged.
-The create and edit dialogs say meanwhile that the session's mode is being
-checked. **Retry** loads it again if that failed. File attachments are not staged: an
-attachment added to a node in a staged session is stored at once.
-
-**Deleting a staged session** drops its unmerged changes with it, and the
-delete confirmation says so. Everyone who was in it — you included — lands in a
-new, empty staged session, so nobody who was staging suddenly edits the graph
-directly. A link to a staged session that was deleted opens empty; once the
-server refuses its live connection or a rename, you are moved to a new session
-with a notice, since the canvas can no longer be saved to the deleted one. If
-the next session is refused the same way before it ever connects, you are not
-moved again: a notice says that session cannot be saved either, and its edits
-are refused rather than saved to the graph.
+While a session's mode loads, edits wait; **Retry** checks again if loading
+fails. Attachments are stored immediately. Deleting a session also discards its
+layer changes, as the confirmation explains. A replacement session retains a
+layer when one is available and permitted.
 
 ## 6. Federation — searching across multiple graphs
 
@@ -1656,11 +1744,30 @@ https://your-app/web/?guide=first_intro
 **Start a guide via the assistant:**
 > *"Start the introduction guide."*
 
-Guides display a floating tooltip that walks you through UI elements one step at a time.
-Use **Next** / **Enter** to advance, **Escape** to cancel.
+Guides show one step at a time in a box beside what the step points at, with a
+heading, the text, **Next**, **Stop** and how far along you are ("3 of 8"). A
+guide can have any number of steps. Use **Next** / **Enter** to advance,
+**Stop** / **Escape** to leave.
 
 Available built-in guides are configured in `schema_config.json` under
 `presentation.guides`. Administrators can add custom guides without code changes.
+Each step has a `type` (`tooltip`, `input` or an action such as `search_nodes`,
+`focus_node` or `fill_chat_input`), `text`/`text_sv`, an optional
+`title`/`title_sv` heading, and a `target`:
+
+| `target` | Points at |
+|---|---|
+| `center` (default) | Nothing; the box sits in the middle |
+| `header`, `search`, `toolbar`, `chat`, `canvas` | That part of the app |
+| `node:<id>` | The node with that id, ringed, panned into view if needed |
+| `type:<NodeType>` | The first node of that type on the canvas (`type:*`: of any type) |
+
+A node target only finds nodes on the canvas, so put a `search_nodes` step
+before it when the node may not be shown yet. A node that is not there, or any
+target the app does not know, leaves the box in the centre. Without an assistant,
+steps that need one (target `chat`, or the `fill_chat_input`, `minimize_chat`,
+`maximize_chat` and `toggle_chat` actions) are skipped, and a guide made only of
+such steps does not start. Existing guides work unchanged.
 
 ---
 
@@ -1689,6 +1796,7 @@ interface.
 | `delete_nodes` | Delete nodes by ID |
 | `describe_graph` | Describe visible graph content and relationship patterns, plus the coverage description when one is configured |
 | `get_graph_stats` | Get summary statistics about the graph |
+| `list_content_warnings` | List content that breaks the metamodel or looks unfinished |
 | `preview_graph_merge` | Preview what merging a small graph document into the graph would add, overwrite, skip or reject — writes nothing (see [DATA_MANAGEMENT.md](DATA_MANAGEMENT.md#previewing-a-merge-import)) |
 | `save_session_view` | Save a session at a specified revision and return its link |
 | `get_capabilities` | Discover what the server supports |
@@ -1715,6 +1823,22 @@ Legacy SSE clients (older MCP protocol) can use:
 ```
 https://your-server/mcp/sse
 ```
+
+**A shorter tool list:** Add `?tools=core` to either address to list only the
+tools for reading and editing nodes and edges, about 20 instead of more than 80:
+
+```
+https://your-server/mcp?tools=core
+```
+
+Use it with a client that loads every tool definition up front or limits how many
+tools it accepts. Sessions, annotations, layout, templates and the in-chat graph
+need the full list, which is what you get without the parameter. The short list
+saves context; it does not restrict what the connection is allowed to do.
+
+If the server sits behind the OAuth gateway and sign-in fails with `invalid_target`,
+the client asks for access to the whole address including the parameter, which the
+gateway does not accept. Use the address without it in that client.
 
 **SSPCloud users:** See [SSPCloud-setup.md](./SSPCloud-setup.md) for step-by-step
 instructions on connecting from Claude or ChatGPT.
@@ -1900,7 +2024,7 @@ leaving you in it without the controls to get out.
 | **Delete** | Delete selected node or edge |
 | **Enter** (chat) | Send message |
 | **Escape** | Cancel guide / close dialog |
-| **Esc × 2** | Clear the canvas (remove all nodes from view). On a **named** session this first asks for confirmation; on a **locked** visualization it does nothing (unlock it, or use the clear button). |
+| **Esc × 2** | Clear the canvas (remove all nodes from view). This always asks first; the dialog says what leaves the canvas and that the nodes stay in the graph, and **Keep it** cancels. On a **locked** visualization it does nothing (unlock it, or use the clear button, which asks with a stronger warning). |
 | **Ctrl+Z** / **Cmd+Z** | Undo your latest eligible canvas action, including pen strokes |
 | **Ctrl+Shift+Z** / **Cmd+Shift+Z** / **Ctrl+Y** | Redo your most recently undone canvas action |
 | **Space + drag** | Pan the canvas |
@@ -1916,6 +2040,7 @@ Screenshots for this guide are saved to `docs/images/` in PNG format.
 | Filename | Status | What it shows |
 |----------|--------|---------------|
 | `ui-overview.png` | ✓ | Full app with graph, toolbar, search, and chat panel |
+| `nodes-and-connections.png` | pending | A few nodes of different types with quiet connections, one node selected with its own connections at full strength |
 | `toolbar.png` | ✓ | Left toolbar with node type icons |
 | `create-node.png` | ✓ | Create node dialog with fields filled in |
 | `create-edge.png` | ✓ | Canvas showing edge creation in progress |

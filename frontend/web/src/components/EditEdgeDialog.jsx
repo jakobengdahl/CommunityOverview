@@ -18,7 +18,7 @@ function clampThickness(value) {
 }
 
 function EditEdgeDialog({ edge, nodes, onClose, onSave, onDelete }) {
-  const { getRelationshipTypes, getRelationshipTypesForNodes } = useGraphStore();
+  const { getRelationshipTypesForNodes } = useGraphStore();
   const { t } = useI18n();
   const [view, setView] = useState('details');
   const [formData, setFormData] = useState({
@@ -41,16 +41,13 @@ function EditEdgeDialog({ edge, nodes, onClose, onSave, onDelete }) {
   const targetName = targetNode?.name || targetNode?.data?.name || edge?.target || '';
   const sourceType = sourceNode?.type || sourceNode?.data?.type || '';
   const targetType = targetNode?.type || targetNode?.data?.type || '';
-  const applicableRelationshipTypes =
+  const relationshipTypes =
     sourceType && targetType && getRelationshipTypesForNodes
       ? getRelationshipTypesForNodes(sourceType, targetType)
-      : getRelationshipTypes?.() || [];
-  // Preserve the current edge type even if it is not explicitly configured in the schema.
+      : [];
   const currentType = edge?.type || edge?.label || '';
-  const relationshipTypes =
-    currentType && !applicableRelationshipTypes.some((rt) => (rt.type || rt) === currentType)
-      ? [{ type: currentType, description: '' }, ...applicableRelationshipTypes]
-      : applicableRelationshipTypes;
+  const currentTypeUnavailable =
+    currentType && !relationshipTypes.some((rt) => (rt.type || rt) === currentType);
 
   useEffect(() => {
     if (edge) {
@@ -211,10 +208,19 @@ function EditEdgeDialog({ edge, nodes, onClose, onSave, onDelete }) {
                 <label htmlFor="edge-type">{t('edit_edge.type')}</label>
                 <select id="edge-type" name="type" value={formData.type} onChange={handleChange}>
                   <option value="">{t('edit_edge.no_type')}</option>
+                  {currentTypeUnavailable && (
+                    <option value={currentType} disabled>
+                      {currentType.replace(/_/g, ' ')}
+                    </option>
+                  )}
                   {relationshipTypes.map((rt) => (
                     <option key={rt.type || rt} value={rt.type || rt}>
-                      {rt.type || rt}
-                      {rt.description ? ` - ${rt.description}` : ''}
+                      {t(
+                        `relationship_type_labels.${rt.type || rt}`,
+                        undefined,
+                        rt.description?.split('(')[0].trim() ||
+                          (rt.type || rt).replace(/_/g, ' ').toLowerCase()
+                      )}
                     </option>
                   ))}
                 </select>

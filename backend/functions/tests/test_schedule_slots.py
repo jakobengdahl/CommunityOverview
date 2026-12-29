@@ -4,6 +4,7 @@
 from datetime import datetime, timedelta, timezone
 import json
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +13,7 @@ from backend.agents.execution import (
     RetryPolicy,
     SqliteExecutionStore,
 )
-from backend.functions.schedule_slots import ScheduleSlots
+from backend.functions.schedule_slots import HELD_YIELD_SECONDS, ScheduleSlots
 
 
 TIMEPOINT = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -307,6 +308,183 @@ def test_rate_limit_skips_initial_slot_but_not_retry(tmp_path):
             slots.complete(first.id, attempt=2, now=available).state
             == ExecutionState.SUCCEEDED
         )
+    finally:
+        slots.close()
+
+
+def test_released_graph_changes_wait_for_budget_and_yield_to_new_work(tmp_path):
+    now = datetime.now(timezone.utc) + timedelta(seconds=5)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=2)
+    held = {("a", "graph_change")}
+
+    def add(name):
+        payload = {"event_id": name, "origin": {}}
+        event = SimpleNamespace(to_webhook_payload=lambda: payload)
+        return slots.enqueue_event("a", event, {"type": "T"}, graph_id="g").id
+
+    def claim(seconds, held=()):
+        job = slots.claim_next(
+            "worker", now=now + timedelta(seconds=seconds), lease_seconds=60, held=held
+        )
+        return job and job.id
+
+    try:
+        old = [add(f"old-{index}") for index in range(3)]
+        first = slots.enqueue("b", now).id
+        assert claim(0, held) == first
+        assert claim(1, held) is None
+        # Newer work of any function goes before the released backlog.
+        other = slots.enqueue("b", now + timedelta(seconds=2)).id
+        assert [claim(2), claim(3), claim(4), claim(5)] == [other, *old[:2], None]
+        # The backlog used the budget, so new deliveries wait: the slot goes
+        # first, and a graph change queues behind what was held before it.
+        late, slot = add("late"), slots.enqueue("a", now + timedelta(seconds=6)).id
+        assert claim(6) is None
+        assert claim(64) == slot
+        new = [add("new-0"), add("new-1")]
+        assert [claim(65), claim(66)] == [new[0], None]
+        assert [claim(125), claim(126), claim(127)] == [old[2], late, None]
+        assert [claim(186), claim(187)] == [new[1], None]
+        # A held slot waits for budget that new work used up, and goes first.
+        slot = slots.enqueue("a", now + timedelta(seconds=300)).id
+        assert claim(301, {("a", "schedule")}) is None
+        new = [add("new-2"), add("new-3")]
+        assert [claim(302, {("a", "schedule")}) for _ in new] == new
+        old = add("held")
+        assert claim(303, held) is None
+        # Over budget with new work alone, only new deliveries are skipped.
+        dropped = add("new-4")
+        assert claim(304) is None
+        assert [claim(363), claim(364)] == [slot, old]
+        states = dict(slots._store._conn.execute("SELECT id, state FROM schedule_jobs"))
+        assert states[dropped] == ExecutionState.CANCELLED.value
+    finally:
+        slots.close()
+
+
+def test_released_backlog_stops_yielding_after_held_yield_seconds(tmp_path):
+    """New deliveries at the rate limit cannot starve a released backlog."""
+    now = datetime.now(timezone.utc) + timedelta(seconds=5)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=2)
+
+    def add(name):
+        payload = {"event_id": name, "origin": {}}
+        event = SimpleNamespace(to_webhook_payload=lambda: payload)
+        return slots.enqueue_event("a", event, {"type": "T"}, graph_id="g").id
+
+    def claim(seconds, held=()):
+        job = slots.claim_next(
+            "worker", now=now + timedelta(seconds=seconds), lease_seconds=60, held=held
+        )
+        return job and job.id
+
+    try:
+        old = [add("old-0"), add("old-1")]
+        assert claim(0, {("a", "graph_change")}) is None
+        minute = 1
+        while 60 * minute + 5 < HELD_YIELD_SECONDS:
+            new = [add(f"new-{minute}-0"), add(f"new-{minute}-1")]
+            assert [claim(60 * minute), claim(60 * minute)] == new
+            minute += 1
+        new = add("new-last")
+        assert [claim(60 * minute) for _ in range(3)] == [*old, None]
+        assert (
+            slots.claim_next(
+                "worker", now=now + timedelta(minutes=minute + 1), lease_seconds=60
+            ).id
+            == new
+        )
+    finally:
+        slots.close()
+
+
+def test_deferred_held_retry_frees_its_backlog_admission(tmp_path):
+    """A deferred retry's admission no longer counts as backlog."""
+    policy = RetryPolicy(max_attempts=2, base_seconds=0)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=1)
+    try:
+        job = slots.enqueue("a", TIMEPOINT, retry_policy=policy)
+        slots.claim_next("w", now=TIMEPOINT, lease_seconds=10)
+        slots.fail(job.id, attempt=1, now=TIMEPOINT)
+        later = TIMEPOINT + timedelta(seconds=60)
+        assert (
+            slots.claim_next("w", now=later, lease_seconds=10, held={("a", "schedule")})
+            is None
+        )
+        retry = slots.claim_next("w", now=later, lease_seconds=10)
+        assert (retry.id, retry.attempts) == (job.id, 2)
+        slots._defer_retry(retry, (later + timedelta(hours=1)).timestamp(), later)
+        first = slots.enqueue("a", later + timedelta(seconds=1)).id
+        assert (
+            slots.claim_next("w", now=later + timedelta(seconds=1), lease_seconds=10).id
+            == first
+        )
+        # Over budget with new work alone, a new slot is skipped, not held.
+        second = later + timedelta(seconds=2)
+        slots.enqueue("a", second)
+        assert slots.claim_next("w", now=second, lease_seconds=10) is None
+        skipped = slots.enqueue("a", second)
+        assert skipped.state == ExecutionState.CANCELLED
+        assert skipped.dead_letter_reason == "rate limited"
+    finally:
+        slots.close()
+
+
+def test_retries_of_held_deliveries_do_not_make_new_ones_rate_limited(tmp_path):
+    now = datetime.now(timezone.utc) + timedelta(seconds=5)
+    policy = RetryPolicy(max_attempts=2, base_seconds=0)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=2)
+
+    def claim(seconds, held=()):
+        return slots.claim_next(
+            "worker", now=now + timedelta(seconds=seconds), lease_seconds=60, held=held
+        )
+
+    try:
+        old = slots.enqueue("a", now, retry_policy=policy)
+        assert claim(0, {("a", "schedule")}) is None
+        for second in (1, 2):
+            job = claim(second)
+            assert (job.id, job.attempts) == (old.id, second)
+            slots.fail(job.id, attempt=second, now=now + timedelta(seconds=second))
+        new = slots.enqueue("a", now + timedelta(seconds=3))
+        assert claim(3) is None
+        assert claim(62).id == new.id
+    finally:
+        slots.close()
+
+
+def test_a_retry_due_behind_a_hold_goes_first_and_costs_no_new_delivery(tmp_path):
+    now = datetime.now(timezone.utc) + timedelta(seconds=5)
+    policy = RetryPolicy(max_attempts=2, base_seconds=0)
+    slots = ScheduleSlots(tmp_path / "slots.db", rate_limit=1)
+
+    def claim(seconds, held=()):
+        job = slots.claim_next(
+            "worker", now=now + timedelta(seconds=seconds), lease_seconds=60, held=held
+        )
+        return job and (job.id, job.attempts)
+
+    try:
+        first, second = (
+            slots.enqueue_event(
+                "a",
+                SimpleNamespace(
+                    to_webhook_payload=lambda: {"event_id": name, "origin": {}}
+                ),
+                {"type": "T"},
+                graph_id="g",
+                retry_policy=policy,
+            ).id
+            for name in ("first", "second")
+        )
+        assert claim(0) == (first, 1)
+        slots.fail(first, attempt=1, now=now)
+        assert claim(61, {("a", "graph_change")}) is None
+        assert claim(62) == (first, 2)
+        new = slots.enqueue("a", now + timedelta(seconds=63)).id
+        assert claim(63) is None
+        assert [claim(123), claim(184)] == [(new, 1), (second, 1)]
     finally:
         slots.close()
 
@@ -743,7 +921,7 @@ def test_graph_batch_records_member_refusal_across_retry(tmp_path, monkeypatch):
             now=now,
             lease_seconds=10,
             graph_event_filter=lambda member: (
-                member.payload["entity"]
+                {"filtered": True}
                 if member.payload["entity"]["id"] == "accepted"
                 else None
             ),
@@ -756,9 +934,9 @@ def test_graph_batch_records_member_refusal_across_retry(tmp_path, monkeypatch):
             ("rejected", "trigger_changed"),
         ]
         assert [
-            entry["event_id"]
+            (entry["event_id"], entry["entity"])
             for entry in service.invoke.call_args.kwargs["entity"]["events"]
-        ] == ["accepted"]
+        ] == [("accepted", {"filtered": True})]
         slots.close()
         slots = ScheduleSlots(tmp_path / "slots.db")
         monkeypatch.setattr(slots, "_retry_declared", lambda *args: policy)
@@ -822,3 +1000,172 @@ def test_graph_retention_purges_only_finished_deliveries_and_their_identity(
     assert again.id not in (done.id, retry.id)
     assert slots.purge_graph_deliveries(later + timedelta(days=1)) == 0
     slots.close()
+
+
+def _dead_graph_delivery(slots, entity, now):
+    event = SimpleNamespace(to_webhook_payload=lambda: {"event_id": "e", "origin": {}})
+    slots.enqueue_event("example", event, entity, graph_id="g")
+    claimed = slots.claim_next("w", now=now, lease_seconds=10)
+    return slots.fail(claimed.id, attempt=1, now=now)
+
+
+@pytest.mark.parametrize("left_running", [False, True])
+def test_a_chain_of_replays_expires_with_the_first_capture(tmp_path, left_running):
+    slots = ScheduleSlots(tmp_path / "graph.db", graph_retention_seconds=60)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    try:
+        delivery = _dead_graph_delivery(slots, {"id": "n"}, now)
+        chain = [delivery.id]
+        for finished in (now + timedelta(seconds=30), now + timedelta(seconds=59)):
+            replay, _ = slots.replay_graph_delivery("example", "g", chain[-1], now)
+            claimed = slots.claim_next("w", now=finished, lease_seconds=10)
+            assert claimed.id == replay.id
+            assert replay.payload["captured_at"] == delivery.created_at.timestamp()
+            slots.fail(replay.id, attempt=1, now=finished)
+            chain.append(replay.id)
+        # A replay still pending, e.g. held, expires with the capture as well;
+        # one left running, maybe uncertain, keeps its identity but no content.
+        held, _ = slots.replay_graph_delivery("example", "g", chain[-1], now)
+        if left_running:
+            slots.claim_next("w", now=now + timedelta(seconds=59), lease_seconds=1)
+        else:
+            chain.append(held.id)
+        # Each replay finished within the last minute, its capture did not.
+        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 3 + (
+            not left_running
+        )
+        assert all(slots._store._get_by_id(job_id) is None for job_id in chain)
+        if left_running:
+            kept = slots._store._get_by_id(held.id)
+            assert kept.state == ExecutionState.RUNNING
+            assert kept.payload["erased"] is True
+            assert kept.payload["entity"] is None
+            assert b'"id": "n"' not in (tmp_path / "graph.db").read_bytes()
+    finally:
+        slots.close()
+
+
+def test_erasure_drops_ledger_content_that_names_the_actor(tmp_path, capsys):
+    from backend.service.actor_erasure import main as erase_main
+
+    path = tmp_path / "graph.db"
+    slots = ScheduleSlots(path)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    named = {"id": "n", "data": {"after": {"metadata": {"created_by": "person"}}}}
+    delivery = _dead_graph_delivery(slots, named, now)
+    batching = {"debounce_seconds": 10, "batch_size": 3}
+
+    def event(event_id):
+        return SimpleNamespace(
+            to_webhook_payload=lambda: {"event_id": event_id, "origin": {}}
+        )
+
+    pending = slots.enqueue_event(
+        "example", event("f"), named, graph_id="g", batching=batching
+    )
+    other = slots.enqueue_event(
+        "other", event("g"), {"id": "person-two"}, graph_id="g", batching=batching
+    )
+    slots.close()
+    args = ["--actor-id", "person", "--replacement-token", "erased"]
+    assert erase_main([*args, "--schedule-ledger-db", str(path)]) == 0
+    assert json.loads(capsys.readouterr().out)["counts"]["delivery_ledger"] == 2
+    assert b"created_by" not in path.read_bytes()
+    slots = ScheduleSlots(path)
+    try:
+        # A later event does not join the erased batch, which dispatch skips.
+        later = slots.enqueue_event(
+            "example", event("h"), {"id": "n"}, graph_id="g", batching=batching
+        )
+        assert later.id != pending.id
+        assert slots._store._get_by_id(other.id).payload["entity"] == {
+            "id": "person-two"
+        }
+        with pytest.raises(ValueError):
+            slots.replay_graph_delivery("example", "g", delivery.id, now)
+        service = SimpleNamespace(invoke=lambda *a, **k: pytest.fail("delivered"))
+        slots.dispatch(
+            service,
+            "w",
+            actor_binding={"graph_id": "g"},
+            now=now + timedelta(seconds=10),
+            lease_seconds=10,
+            graph_event_filter=lambda job: job.payload["entity"],
+        )
+        skipped = slots._store._get_by_id(pending.id)
+        assert (skipped.state, skipped.dead_letter_reason) == (
+            ExecutionState.CANCELLED,
+            "erased",
+        )
+    finally:
+        slots.close()
+
+
+def test_replays_queued_without_a_capture_time_expire_from_their_creation(tmp_path):
+    slots = ScheduleSlots(tmp_path / "graph.db", graph_retention_seconds=60)
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    try:
+        delivery = _dead_graph_delivery(slots, {"id": "n"}, now)
+        finished, _ = slots.replay_graph_delivery("example", "g", delivery.id, now)
+        slots.claim_next("w", now=now + timedelta(seconds=59), lease_seconds=10)
+        slots.fail(finished.id, attempt=1, now=now + timedelta(seconds=59))
+        pending, _ = slots.replay_graph_delivery("example", "g", finished.id, now)
+        slots._store._conn.execute(
+            "UPDATE schedule_jobs SET payload = json_remove(payload, '$.captured_at')"
+        )
+        slots._store._conn.commit()
+        assert slots.purge_graph_deliveries(now + timedelta(seconds=61)) == 3
+        assert slots._store._get_by_id(pending.id) is None
+    finally:
+        slots.close()
+
+
+def test_free_space_from_before_secure_delete_is_scrubbed_once(tmp_path):
+    path = tmp_path / "graph.db"
+    ScheduleSlots(path).close()
+    legacy = sqlite3.connect(path)
+    legacy.execute("PRAGMA secure_delete=OFF")
+    legacy.execute("DROP TABLE IF EXISTS schedule_scrubbed")
+    legacy.execute("CREATE TABLE leftover (content TEXT)")
+    legacy.execute("INSERT INTO leftover VALUES (?)", ("captured-secret" * 400,))
+    legacy.commit()
+    legacy.execute("DROP TABLE leftover")
+    legacy.commit()
+    legacy.close()
+    assert b"captured-secret" in path.read_bytes()
+    ScheduleSlots(path).close()
+    assert b"captured-secret" not in path.read_bytes()
+
+
+def test_retry_policy_write_cannot_undo_a_concurrent_erasure(tmp_path, monkeypatch):
+    path = tmp_path / "graph.db"
+    slots = ScheduleSlots(path)
+    other = ScheduleSlots(path)
+    other._store._conn.execute("PRAGMA busy_timeout=0")
+    now = datetime.now(timezone.utc) + timedelta(seconds=1)
+    event = SimpleNamespace(to_webhook_payload=lambda: {"event_id": "e", "origin": {}})
+    slots.enqueue_event("example", event, {"id": "person"}, graph_id="g")
+    job = slots.claim_next("w", now=now, lease_seconds=10)
+    policy = RetryPolicy(max_attempts=2, base_seconds=60)
+    monkeypatch.setattr(slots, "_read_retry_policy", lambda *args: policy)
+    read = slots._store._get_by_id
+    blocked = []
+
+    def read_then_erase(job_id):
+        current = read(job_id)
+        try:
+            other.erase_actor("person", "erased")
+        except sqlite3.OperationalError:
+            blocked.append(job_id)
+        return current
+
+    monkeypatch.setattr(slots._store, "_get_by_id", read_then_erase)
+    try:
+        assert slots._retry_declared(None, job) == policy
+        if blocked:
+            other.erase_actor("person", "erased")
+        payload = read(job.id).payload
+        assert (payload["erased"], payload["entity"]) == (True, None)
+    finally:
+        slots.close()
+        other.close()

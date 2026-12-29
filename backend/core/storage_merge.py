@@ -85,7 +85,8 @@ class SessionMergeWrite:
     ``payload`` is the whole entity for an upsert (the storage stamps its
     revision); None for a delete. A create expects its id absent; an update
     or a delete expects the revision the plan read. ``staged_by`` is who
-    staged the change, for the event the write fires.
+    staged the change, for the event the write fires; ``staged_by_name``
+    the display name the auth layer gave them, if any.
     """
 
     kind: str
@@ -95,6 +96,7 @@ class SessionMergeWrite:
     expected_revision: Any = None
     expect_absent: bool = False
     staged_by: Any = None
+    staged_by_name: Any = None
 
 
 @dataclass

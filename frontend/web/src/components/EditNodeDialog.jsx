@@ -3,6 +3,7 @@ import useGraphStore from '../store/graphStore';
 import StagedEditNotice from './StagedEditNotice';
 import * as api from '../services/api';
 import SubtypeInput from './SubtypeInput';
+import { useI18n } from '../i18n';
 import './EditNodeDialog.css';
 
 const BASE_FIELDS = new Set([
@@ -43,6 +44,7 @@ const DEFAULT_NODE_TYPES = [
 ];
 
 function EditNodeDialog({ node, onClose, onSave }) {
+  const { t } = useI18n();
   const { getNodeTypes, getNodeColor, schema } = useGraphStore();
   const [formData, setFormData] = useState({
     name: '',
@@ -182,79 +184,82 @@ function EditNodeDialog({ node, onClose, onSave }) {
             </select>
           </div>
 
-          <div className="form-group">
-            <SubtypeInput
-              value={subtypes}
-              onChange={setSubtypes}
-              existingSubtypes={existingSubtypes}
-            />
-          </div>
+          <details className="node-optional-fields">
+            <summary>{t('create_node.optional_fields')}</summary>
+            <div className="form-group">
+              <SubtypeInput
+                value={subtypes}
+                onChange={setSubtypes}
+                existingSubtypes={existingSubtypes}
+              />
+            </div>
 
-          <div className="form-group">
-            <label htmlFor="description">Description</label>
-            <textarea
-              id="description"
-              name="description"
-              value={formData.description}
-              onChange={handleChange}
-              rows={4}
-            />
-          </div>
+            <div className="form-group">
+              <label htmlFor="description">Description</label>
+              <textarea
+                id="description"
+                name="description"
+                value={formData.description}
+                onChange={handleChange}
+                rows={4}
+              />
+            </div>
 
-          <div className="form-group">
-            <label htmlFor="summary">Summary</label>
-            <input
-              type="text"
-              id="summary"
-              name="summary"
-              value={formData.summary}
-              onChange={handleChange}
-              placeholder="Short summary..."
-            />
-          </div>
+            <div className="form-group">
+              <label htmlFor="summary">Summary</label>
+              <input
+                type="text"
+                id="summary"
+                name="summary"
+                value={formData.summary}
+                onChange={handleChange}
+                placeholder="Short summary..."
+              />
+            </div>
 
-          <div className="form-group">
-            <label htmlFor="tags">Tags (comma-separated)</label>
-            <input
-              type="text"
-              id="tags"
-              name="tags"
-              value={formData.tags}
-              onChange={handleChange}
-              placeholder="tag1, tag2, tag3"
-            />
-          </div>
+            <div className="form-group">
+              <label htmlFor="tags">Tags (comma-separated)</label>
+              <input
+                type="text"
+                id="tags"
+                name="tags"
+                value={formData.tags}
+                onChange={handleChange}
+                placeholder="tag1, tag2, tag3"
+              />
+            </div>
 
-          <div className="form-group">
-            <label htmlFor="aliases">Aliases / synonyms (comma-separated)</label>
-            <input
-              type="text"
-              id="aliases"
-              name="aliases"
-              value={formData.aliases}
-              onChange={handleChange}
-              placeholder="alternative name, abbreviation, synonym"
-            />
-          </div>
+            <div className="form-group">
+              <label htmlFor="aliases">Aliases / synonyms (comma-separated)</label>
+              <input
+                type="text"
+                id="aliases"
+                name="aliases"
+                value={formData.aliases}
+                onChange={handleChange}
+                placeholder="alternative name, abbreviation, synonym"
+              />
+            </div>
 
-          {extraFields.map((field) => {
-            const isDateField = field.includes('date');
-            const useDateTime = isDateField && formData.type === 'Event';
-            const label = formatFieldLabel(field);
-            return (
-              <div className="form-group" key={field}>
-                <label htmlFor={`edit-${field}`}>{label}</label>
-                <input
-                  type={useDateTime ? 'datetime-local' : isDateField ? 'date' : 'text'}
-                  id={`edit-${field}`}
-                  name={field}
-                  value={formData[field] ?? ''}
-                  onChange={handleChange}
-                  placeholder={isDateField ? '' : `Enter ${label.toLowerCase()}...`}
-                />
-              </div>
-            );
-          })}
+            {extraFields.map((field) => {
+              const isDateField = field.includes('date');
+              const useDateTime = isDateField && formData.type === 'Event';
+              const label = formatFieldLabel(field);
+              return (
+                <div className="form-group" key={field}>
+                  <label htmlFor={`edit-${field}`}>{label}</label>
+                  <input
+                    type={useDateTime ? 'datetime-local' : isDateField ? 'date' : 'text'}
+                    id={`edit-${field}`}
+                    name={field}
+                    value={formData[field] ?? ''}
+                    onChange={handleChange}
+                    placeholder={isDateField ? '' : `Enter ${label.toLowerCase()}...`}
+                  />
+                </div>
+              );
+            })}
+          </details>
 
           <div className="form-actions">
             <button type="button" className="secondary" onClick={onClose}>

@@ -13,6 +13,7 @@ vi.mock('../src/components/FloatingHeader', () => ({
     onToggleDrawer,
     onClear,
     onRename,
+    children,
   }) => (
     <div data-testid="floating-header">
       <span>{sessionId}</span>
@@ -22,6 +23,7 @@ vi.mock('../src/components/FloatingHeader', () => ({
       <button onClick={onToggleDrawer}>toggle-drawer</button>
       <button onClick={onClear}>clear</button>
       <button onClick={() => onRename(sessionId)}>rename</button>
+      {children}
     </div>
   ),
 }));

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ThreeDotsVertical } from 'react-bootstrap-icons';
 import './SessionContextMenu.css';
 
@@ -47,6 +48,8 @@ function SessionContextMenu({
   kebabAnchor,
 }) {
   const rootRef = useRef(null);
+  const menuRef = useRef(null);
+  const modal = rootRef.current?.closest('[aria-modal="true"]');
 
   // Close on a click anywhere outside the menu. The kebab button lives inside
   // rootRef, so clicking it is "inside" and never triggers this handler —
@@ -54,7 +57,13 @@ function SessionContextMenu({
   useEffect(() => {
     if (!open) return;
     const handlePointerDown = (e) => {
-      if (rootRef.current && !rootRef.current.contains(e.target)) onClose();
+      if (
+        rootRef.current &&
+        !rootRef.current.contains(e.target) &&
+        !menuRef.current?.contains(e.target)
+      ) {
+        onClose();
+      }
     };
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
@@ -63,7 +72,7 @@ function SessionContextMenu({
   // Both opening methods use viewport coordinates, measured before paint.
   useLayoutEffect(() => {
     if (!open) return;
-    const menu = rootRef.current?.querySelector('.session-context-menu-dropdown');
+    const menu = menuRef.current;
     if (!menu) return;
     const updatePosition = () => {
       const button = kebabAnchor || rootRef.current.querySelector('button').getBoundingClientRect();
@@ -83,8 +92,10 @@ function SessionContextMenu({
             };
       const { width, height } = menu.getBoundingClientRect();
       const position = positionMenu(anchor, width, height, window.innerWidth, window.innerHeight);
-      menu.style.left = `${position.left}px`;
-      menu.style.top = `${position.top}px`;
+      // A transformed modal establishes the fixed-position containing block.
+      const origin = modal?.getBoundingClientRect() || { left: 0, top: 0 };
+      menu.style.left = `${position.left - origin.left}px`;
+      menu.style.top = `${position.top - origin.top}px`;
     };
     updatePosition();
     window.addEventListener('resize', updatePosition);
@@ -93,7 +104,7 @@ function SessionContextMenu({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('orientationchange', updatePosition);
     };
-  }, [open, pointerPosition, kebabAnchor]);
+  }, [open, pointerPosition, kebabAnchor, modal]);
 
   return (
     <div className="session-context-menu" ref={rootRef}>
@@ -108,29 +119,32 @@ function SessionContextMenu({
       >
         <ThreeDotsVertical size={15} />
       </button>
-      {open && (
-        <div
-          className={`session-context-menu-dropdown${pointerPosition && !kebabAnchor ? ' pointer-triggered' : ''}`}
-          role="menu"
-        >
-          {items.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="menuitem"
-              className={`session-context-menu-item${item.danger ? ' danger' : ''}`}
-              disabled={item.disabled}
-              onClick={() => {
-                onClose();
-                item.onClick();
-              }}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className={`session-context-menu-dropdown${pointerPosition && !kebabAnchor ? ' pointer-triggered' : ''}`}
+            role="menu"
+          >
+            {items.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="menuitem"
+                className={`session-context-menu-item${item.danger ? ' danger' : ''}`}
+                disabled={item.disabled}
+                onClick={() => {
+                  onClose();
+                  item.onClick();
+                }}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>,
+          modal || document.body
+        )}
     </div>
   );
 }

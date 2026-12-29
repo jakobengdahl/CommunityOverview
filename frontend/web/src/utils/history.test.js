@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { relativeTime, entityName, computeDiff, formatValue, isUpdate } from './history';
+import {
+  relativeTime,
+  entityName,
+  computeDiff,
+  formatValue,
+  isUpdate,
+  changeAuthors,
+} from './history';
 
 describe('relativeTime', () => {
   const now = Date.parse('2026-07-11T12:00:00Z');
@@ -100,5 +107,27 @@ describe('isUpdate', () => {
     expect(isUpdate({ event_type: 'edge.update' })).toBe(true);
     expect(isUpdate({ event_type: 'node.create' })).toBe(false);
     expect(isUpdate({})).toBe(false);
+  });
+});
+
+describe('changeAuthors', () => {
+  const actor = (actor_id, display_name) => ({
+    attribution: { actor: { actor_id, display_name } },
+  });
+
+  it('names the writer by display name, else actor id, else no one', () => {
+    expect(changeAuthors(actor('u1', 'Ada'))).toEqual({ author: 'Ada', addedBy: null });
+    expect(changeAuthors(actor('u1'))).toEqual({ author: 'u1', addedBy: null });
+    expect(changeAuthors({ attribution: null })).toEqual({ author: null, addedBy: null });
+  });
+
+  it('credits a session change to who staged it, and who added it only when someone else', () => {
+    const merged = { ...actor('u2', 'Rae'), staged_by: 'u1', staged_by_name: 'Ada' };
+    expect(changeAuthors(merged)).toEqual({ author: 'Ada', addedBy: 'Rae' });
+    expect(changeAuthors({ ...merged, staged_by: 'u2', staged_by_name: 'Rae' })).toEqual({
+      author: 'Rae',
+      addedBy: null,
+    });
+    expect(changeAuthors({ ...merged, staged_by_name: undefined }).author).toBe('u1');
   });
 });

@@ -28,6 +28,11 @@ endpoint for remote MCP clients.
   that names remote graph URLs.
 - The actor/scope headers (`x-communityoverview-*`) are meant to be set by a
   trusted gateway in front of the core (`docs/EXTERNAL_ADMIN_AND_AUTOMATION_SEAMS.md`).
+  The actor headers, including the display name in
+  `x-communityoverview-actor-name` that change history and staged review show
+  as a change's author, are stripped from client requests unless
+  `TRUST_FRONT_LAYER_ACTOR` is set, and even then a name arriving without an
+  actor id is dropped (`backend/api_host/middleware.py`).
 
 ## Where untrusted input enters
 
@@ -35,7 +40,9 @@ Treat everything below as attacker-controlled when auth is enabled and the
 attacker has no credentials, or when the attacker is a remote party the
 instance talks to:
 
-- HTTP requests to unauthenticated routes: health/info endpoints, login,
+- HTTP requests to unauthenticated routes: health/info endpoints, login, the
+  branding files, favicons and web app manifest (`backend/api_host/system_routes.py`;
+  operator-configured files beside `schema_config.json`, served sandboxed),
   `/sessions/*` and `/api/sessions/{id}/stream` (protected only by the session
   id being unguessable), the read-only `SAFE_TOOLS` path in
   `backend/api_host/tool_routes.py`, `/collect/{short_name}` (public
@@ -55,7 +62,8 @@ instance talks to:
 - The web app and widget rendering graph content (stored XSS), and the widget
   being embedded on third-party pages.
 - The OAuth gateway: the authorization-code / PKCE flow, redirect-URI checks,
-  issued JWTs, the user allow-list, and header forwarding to the upstream core.
+  including the opt-in constrained ChatGPT connector callback pattern, issued JWTs,
+  the user allow-list, and header forwarding to the upstream core.
 
 ## In scope, by priority
 
@@ -85,7 +93,8 @@ instance talks to:
   not make reachable.
 - Prompt injection whose only effect is a wrong or odd chat answer, with no
   unauthorized tool call or data exfiltration.
-- `frontend/xr` (WebXR spike), test code, `scripts/`, and example data under
+- `frontend/xr` (WebXR spike), test code, `scripts/`, developer tooling under
+  `tools/` (local-only, never deployed), and example data under
   `config/*/graph.json`.
 
 ## Severity guidance

@@ -1,0 +1,135 @@
+{
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "actor-harbour-city-council",
+      "type": "Actor",
+      "name": "Harbour City Council",
+      "description": "Fictional demo actor: the city administration of an invented harbour town.",
+      "summary": "",
+      "tags": ["demo"],
+      "metadata": {}
+    },
+    {
+      "id": "actor-riverbend-university",
+      "type": "Actor",
+      "name": "Riverbend University",
+      "description": "Fictional demo actor: a regional university with an open data lab.",
+      "summary": "",
+      "tags": ["demo"],
+      "metadata": {}
+    },
+    {
+      "id": "actor-lantern-transit",
+      "type": "Actor",
+      "name": "Lantern Transit Authority",
+      "description": "Fictional demo actor: runs the invented city's buses and ferries.",
+      "summary": "",
+      "tags": ["demo"],
+      "metadata": {}
+    },
+    {
+      "id": "initiative-open-mobility-data",
+      "type": "Initiative",
+      "name": "Open Mobility Data Programme",
+      "description": "Fictional demo initiative: publishes timetable and ridership data as open data.",
+      "summary": "",
+      "tags": ["demo"],
+      "metadata": {}
+    },
+    {
+      "id": "initiative-green-harbour",
+      "type": "Initiative",
+      "name": "Green Harbour Pilot",
+      "description": "Fictional demo initiative: trials shore power for ferries.",
+      "summary": "",
+      "tags": ["demo"],
+      "metadata": {}
+    },
+    {
+      "id": "resource-data-sharing-guide",
+      "type": "Resource",
+      "name": "Data Sharing Guide",
+      "description": "Fictional demo resource: a short guide to publishing public-sector datasets.",
+      "summary": "",
+      "tags": ["demo"],
+      "metadata": {}
+    },
+    {
+      "id": "goal-cleaner-air",
+      "type": "Goal",
+      "name": "Cleaner Air by 2030",
+      "description": "Fictional demo goal: halve transport emissions in the city centre.",
+      "summary": "",
+      "tags": ["demo"],
+      "metadata": {}
+    },
+    {
+      "id": "theme-open-data",
+      "type": "Theme",
+      "name": "Open Data",
+      "description": "Fictional demo theme.",
+      "summary": "",
+      "tags": ["demo"],
+      "metadata": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-initiative-open-mobility-data-belongs_to-actor-harbour-city-council",
+      "source": "initiative-open-mobility-data",
+      "target": "actor-harbour-city-council",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {}
+    },
+    {
+      "id": "edge-actor-lantern-transit-relates_to-initiative-open-mobility-data",
+      "source": "actor-lantern-transit",
+      "target": "initiative-open-mobility-data",
+      "type": "RELATES_TO",
+      "label": "",
+      "metadata": {}
+    },
+    {
+      "id": "edge-initiative-open-mobility-data-produces-resource-data-sharing-guide",
+      "source": "initiative-open-mobility-data",
+      "target": "resource-data-sharing-guide",
+      "type": "PRODUCES",
+      "label": "",
+      "metadata": {}
+    },
+    {
+      "id": "edge-initiative-green-harbour-aims_for-goal-cleaner-air",
+      "source": "initiative-green-harbour",
+      "target": "goal-cleaner-air",
+      "type": "AIMS_FOR",
+      "label": "",
+      "metadata": {}
+    },
+    {
+      "id": "edge-initiative-green-harbour-belongs_to-actor-harbour-city-council",
+      "source": "initiative-green-harbour",
+      "target": "actor-harbour-city-council",
+      "type": "BELONGS_TO",
+      "label": "",
+      "metadata": {}
+    },
+    {
+      "id": "edge-initiative-open-mobility-data-relates_to-theme-open-data",
+      "source": "initiative-open-mobility-data",
+      "target": "theme-open-data",
+      "type": "RELATES_TO",
+      "label": "",
+      "metadata": {}
+    },
+    {
+      "id": "edge-actor-riverbend-university-relates_to-theme-open-data",
+      "source": "actor-riverbend-university",
+      "target": "theme-open-data",
+      "type": "RELATES_TO",
+      "label": "",
+      "metadata": {}
+    }
+  ]
+}

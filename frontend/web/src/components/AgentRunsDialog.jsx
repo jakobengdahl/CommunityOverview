@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState, useId } from 'react';
 import { useI18n } from '../i18n';
+import { getPathRoot } from '../services/api';
 import './CreateSubscriptionDialog.css';
 import './AgentRunsDialog.css';
 
@@ -39,7 +40,7 @@ export default function AgentRunsDialog({ agentId = null, onClose }) {
       const params = new URLSearchParams();
       if (agentId) params.set('agent_id', agentId);
       const qs = params.toString();
-      const res = await fetch(`/agents/runs${qs ? `?${qs}` : ''}`);
+      const res = await fetch(`${getPathRoot()}/agents/runs${qs ? `?${qs}` : ''}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setRuns(await res.json());
     } catch (e) {

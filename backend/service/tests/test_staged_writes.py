@@ -428,9 +428,9 @@ def test_the_fanned_out_op_carries_what_changed_not_the_main_graph_base(world):
     op = next(e["op"] for _, e in world.published if e.get("type") == "op")
     assert op["entries"][0]["staged"] == {"description": "staged"}
     assert "base" not in op["entries"][0]
-    assert "staged_by" not in op["entries"][0]
+    assert not {"base", "staged_by", "staged_by_name"} & set(op["entries"][0])
     assert all(
-        "base" not in entry and "staged_by" not in entry
+        not {"base", "staged_by", "staged_by_name"} & set(entry)
         for entry in world.store.ops_since(sid, 0)[0]["entries"]
     )
     # Nor does the writer's own answer carry the base; only the layer does.
@@ -920,7 +920,7 @@ def test_expectations_on_delete_and_edge_writes(world):
 
 def test_inapplicable_edges_are_refused(world, monkeypatch):
     monkeypatch.setattr(
-        "backend.service.staging.edge_applicability_error", lambda *a: "inapplicable"
+        "backend.service.staging.edge_applicability_refusal", lambda *a: "inapplicable"
     )
     sid = world.staged_session()
     with bind_session(sid):
@@ -934,6 +934,28 @@ def test_inapplicable_edges_are_refused(world, monkeypatch):
         r3 = world.service.update_edge("ab", {"label": "y"})
     assert r3["success"] is False
     assert world.layer(sid) == {}
+
+
+def test_a_misfit_edge_is_staged_with_a_warning_and_merges(world):
+    """A staged retype or edge that breaks a rule warns, and the merge takes it."""
+    sid = world.staged_session()
+    law = {"id": "law", "type": "Legislation", "name": "L"}
+    with bind_session(sid):
+        created = world.service.add_nodes(
+            [law],
+            [{"id": "e", "source": "a", "target": "law", "type": "IMPLEMENTS"}],
+        )
+        added = world.service.add_edge("a", "law", type="IMPLEMENTS")
+        updated = world.service.update_edge("e", {"label": "x"})
+        retyped = world.service.update_node("a", {"subtypes": ["Other"]})
+        renamed = world.service.update_node("a", {"name": "Renamed"})
+    assert [w["edge_id"] for w in created["warnings"]] == ["e"]
+    assert added["warning_count"] == updated["warning_count"] == 1
+    assert retyped["warning_count"] == 2
+    assert "warnings" not in renamed
+    result = world.service.merge_staged_changes(sid, "m")
+    assert result["success"] is True, result
+    assert world.storage.edges["e"].type_str == "IMPLEMENTS"
 
 
 def test_noop_update_stages_nothing_and_takes_no_seq(world):
@@ -1010,6 +1032,56 @@ def test_staging_while_a_batch_holds_the_session_lock_is_busy(world):
     assert world.layer(sid) == {}
 
 
+def test_an_exception_escaping_a_batch_stages_nothing(world, monkeypatch):
+    from backend.service import mutations
+
+    original = mutations.update_node
+    calls = []
+
+    def update_then_fail(*args, **kwargs):
+        calls.append(args[2])
+        if len(calls) == 2:
+            raise RuntimeError("boom")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(mutations, "update_node", update_then_fail)
+    sid = world.staged_session()
+    with bind_session(sid), pytest.raises(RuntimeError):
+        world.service.batch_update_nodes(
+            [
+                {"node_id": "a", "updates": {"name": "A1"}},
+                {"node_id": "b", "updates": {"name": "B1"}},
+            ]
+        )
+    assert calls == ["a", "b"]
+    assert world.layer(sid) == {}
+
+
+@pytest.mark.parametrize("how", ["seq_conflict", "unknown_session"])
+def test_a_refused_staged_batch_carries_empty_results_and_counts(world, how):
+    sid = world.staged_session() if how == "seq_conflict" else "1111-2222-3333-4444"
+    with bind_session(sid):
+        result = world.service.batch_update_nodes(
+            [{"node_id": "a", "updates": {"name": "A1"}}], expected_session_seq=99
+        )
+    assert result["success"] is False
+    assert (result["results"], result["counts"]) == ([], {})
+
+
+def test_a_batch_change_that_breaks_the_entry_rules_restores_the_checked_one(world):
+    from backend.service.staging import Layer
+
+    layer = Layer(world.storage, [])
+    key = ("node", "a")
+    good = {"kind": "node", "entity_id": "a", "action": "update", "staged": {}}
+    layer.put(key, good)
+    layer.check_new_changes()
+    layer.put(key, {**good, "staged": {"name": "bad\x00"}})
+    with pytest.raises(layer_store.InvalidLayerRequest):
+        layer.check_new_changes()
+    assert layer.entry(key) is good
+
+
 # -- narrowing, saved views, adoption and the guards ------------------------
 
 
@@ -1036,6 +1108,18 @@ def _narrowed(world):
     sid = world.staged_session()
     world.service._authorization_hook = Narrow()
     return sid
+
+
+def test_rule_warnings_leave_out_edges_the_caller_cannot_see(world):
+    sid = _narrowed(world)
+    for edge_id, target in (("shown", "w"), ("hidden", "a")):
+        world.storage.add_edge(
+            Edge(id=edge_id, source="v", target=target, type="IMPLEMENTS")
+        )
+    with bind_session(sid):
+        result = world.service.update_node("v", {"subtypes": ["Agency"]})
+    assert [w["edge_id"] for w in result["warnings"]] == ["shown"]
+    assert result["warning_count"] == 1
 
 
 def test_unknown_and_hidden_endpoint_names_get_the_same_staged_refusal(world):

@@ -106,6 +106,11 @@ _LEGACY_ANNOTATION_ALIASES = {"arrow": "line"}
 _DEFAULT_MAX_ANNOTATIONS = 2000
 _DEFAULT_RING_SIZE = 500
 MAX_SESSION_DESCRIPTION_CHARS = 4000
+# Saved session frames: a named, ordered model-space area a presenter steps
+# through. Not an annotation, and not the retired "frame" annotation type.
+MAX_SESSION_FRAMES = 100
+MAX_FRAME_NAME_CHARS = 200
+_MAX_FRAME_ID_CHARS = 64
 
 # Per-annotation versioning (task-smallfix-whole-annotation-clobber-on-
 # concurrent-different-field-edit / dec-annotation-field-patches-and-
@@ -160,6 +165,8 @@ STATE_OPS = {
     "session_renamed",
     "session_described",
     "layout_applied",
+    "frame_upserted",
+    "frame_deleted",
     # docs/SESSION_OVERLAY_CONTRACT.md §15. Sequenced and fanned out like any
     # other op, but emitted only by the server, after the layer store or the
     # staged-session record has changed - never accepted from a client.
@@ -247,7 +254,20 @@ def _empty_state() -> Dict[str, Any]:
         "edge_intensity": 1.0,
         "annotation_schema_version": 1,
         "annotations": [],
+        # Presentation frames, LWW per frame id; a document stored before
+        # the key existed reads as none.
+        "frames": [],
     }
+
+
+# A new session draws its connections quiet until their node is selected or
+# hovered. _empty_state keeps 1.0, so a stored document without the key is
+# drawn at the full strength it was saved with.
+NEW_SESSION_EDGE_INTENSITY = 0.4
+
+
+def _new_session_state() -> Dict[str, Any]:
+    return {**_empty_state(), "edge_intensity": NEW_SESSION_EDGE_INTENSITY}
 
 
 class OpError(ValueError):
@@ -881,6 +901,42 @@ def _validate_intensity(value: Any) -> float:
     return max(0.0, min(1.0, float(value)))
 
 
+def _finite_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def validate_frame(value: Any) -> Dict[str, Any]:
+    """A frame as stored: ``id``, ``name``, ``order`` and a model-space
+    ``area``. Unknown keys are dropped."""
+    if not isinstance(value, dict):
+        raise OpError("frame must be an object")
+    frame_id, name, order = value.get("id"), value.get("name"), value.get("order")
+    if not isinstance(frame_id, str) or not 0 < len(frame_id) <= _MAX_FRAME_ID_CHARS:
+        raise OpError("frame 'id' must be a non-empty string")
+    if not isinstance(name, str) or len(name) > MAX_FRAME_NAME_CHARS:
+        raise OpError(
+            f"frame 'name' must be a string of at most {MAX_FRAME_NAME_CHARS}"
+        )
+    if not _finite_number(order):
+        raise OpError("frame 'order' must be a finite number")
+    area = value.get("area")
+    keys = ("x", "y", "width", "height")
+    if not isinstance(area, dict) or not all(_finite_number(area.get(k)) for k in keys):
+        raise OpError("frame 'area' needs finite x, y, width and height")
+    if area["width"] <= 0 or area["height"] <= 0:
+        raise OpError("frame 'area' must have a positive width and height")
+    return {
+        "id": frame_id,
+        "name": name,
+        "order": order,
+        "area": {k: float(area[k]) for k in keys},
+    }
+
+
 def _validate_annotation(value: Any, *, require_id: bool) -> Dict[str, Any]:
     if not isinstance(value, dict):
         raise OpError("annotation must be an object")
@@ -1193,7 +1249,7 @@ class SessionStore:
                 id=session_id if session_id is not None else self._new_id(),
                 name=name,
                 description=description,
-                state=state if state is not None else _empty_state(),
+                state=state if state is not None else _new_session_state(),
                 write_mode=write_mode,
                 write_mode_source=write_mode_source,
                 content_seen=state is not None and _has_content(state),
@@ -2546,6 +2602,23 @@ class SessionStore:
                 raise OpError("write_mode_changed only ever moves to staged")
             session.write_mode = "staged"
             session.write_mode_source = "explicit"
+        elif op_type == "frame_upserted":
+            frame = validate_frame(op.get("frame"))
+            frames = list(state["frames"])
+            ids = [f.get("id") for f in frames]
+            if frame["id"] in ids:
+                frames[ids.index(frame["id"])] = frame
+            elif len(frames) >= MAX_SESSION_FRAMES:
+                raise OpError(f"a session holds at most {MAX_SESSION_FRAMES} frames")
+            else:
+                frames.append(frame)
+            state["frames"] = frames
+            applied["frame"] = frame
+        elif op_type == "frame_deleted":
+            frame_id = op.get("frame_id")
+            if not isinstance(frame_id, str):
+                raise OpError("frame_deleted requires a string 'frame_id'")
+            state["frames"] = [f for f in state["frames"] if f.get("id") != frame_id]
         elif op_type == "layout_applied":
             positions = op.get("positions")
             if not isinstance(positions, dict):

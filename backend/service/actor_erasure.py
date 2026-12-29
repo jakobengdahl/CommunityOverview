@@ -32,6 +32,10 @@ class ActorErasureService:
         session_activity: Optional[ActorErasureStore] = None,
         staged_layers: Optional[ActorErasureStore] = None,
         merge_records: Optional[ActorErasureStore] = None,
+        layer_entries: Optional[ActorErasureStore] = None,
+        postgres_mutation_history: Optional[ActorErasureStore] = None,
+        function_controls: Optional[ActorErasureStore] = None,
+        delivery_ledger: Optional[ActorErasureStore] = None,
     ):
         self._stores = {
             "mutation_history": mutation_history,
@@ -40,6 +44,10 @@ class ActorErasureService:
             "session_activity": session_activity,
             "staged_layers": staged_layers,
             "merge_records": merge_records,
+            "layer_entries": layer_entries,
+            "postgres_mutation_history": postgres_mutation_history,
+            "function_controls": function_controls,
+            "delivery_ledger": delivery_ledger,
         }
 
     def erase_actor(self, actor_id: str, replacement_token: str) -> dict:
@@ -83,6 +91,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--governance-db", default=os.getenv("AGENTS_GOVERNANCE_DB") or None
     )
     parser.add_argument(
+        "--function-controls-db",
+        help="User-function controls database "
+        "(webhook_tokens.function_controls.db beside the webhook token database)",
+    )
+    parser.add_argument(
+        "--schedule-ledger-db",
+        help="User-function schedule and graph-change delivery ledger "
+        "(webhook_tokens.schedule_slots.db beside the webhook token database)",
+    )
+    parser.add_argument(
         "--sessions-dir", help="Directory containing session JSON files"
     )
     parser.add_argument(
@@ -92,8 +110,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument(
         "--postgres-schema",
-        help="PostgreSQL graph store schema whose staged-merge records to "
-        "include; connects with GRAPH_POSTGRES_DSN and GRAPH_POSTGRES_SCOPE",
+        help="PostgreSQL graph store schema whose staged-merge records, "
+        "pending staged entries and mutation history to include; connects "
+        "with GRAPH_POSTGRES_DSN "
+        "and GRAPH_POSTGRES_SCOPE",
     )
     args = parser.parse_args(argv)
     try:
@@ -106,6 +126,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             SessionStore,
         )
         from backend.core.storage_backends import StagedLayersFile
+        from backend.functions.controls import FunctionControls
+        from backend.functions.schedule_slots import ScheduleSlots
     except Exception:
         print("error: actor attribution erasure failed", file=sys.stderr)
         return 2
@@ -134,6 +156,18 @@ def main(argv: Optional[list[str]] = None) -> int:
                 SqliteProposalStore.preflight,
             ),
             (
+                "function_controls",
+                args.function_controls_db,
+                FunctionControls,
+                FunctionControls.preflight,
+            ),
+            (
+                "delivery_ledger",
+                args.schedule_ledger_db,
+                ScheduleSlots,
+                ScheduleSlots.preflight,
+            ),
+            (
                 "session_activity",
                 args.sessions_dir,
                 lambda p: SessionStore(FileSessionPersistenceBackend(p)),
@@ -159,31 +193,41 @@ def main(argv: Optional[list[str]] = None) -> int:
         # The DSN comes only from the environment: argv is visible to other
         # local users and it usually carries a password.
         dsn = (os.getenv("GRAPH_POSTGRES_DSN") or "").strip()
-        merge_records = None
+        opened = []
         try:
             if not dsn:
                 raise ValueError("no DSN")
-            from backend.core.postgres_backend import PostgresMergeRecords
-
-            merge_records = PostgresMergeRecords(
-                dsn,
-                schema=args.postgres_schema,
-                scope=os.getenv("GRAPH_POSTGRES_SCOPE"),
+            from backend.core.postgres_backend import (
+                PostgresLayerEntries,
+                PostgresMergeRecords,
             )
-            present = merge_records.preflight()
+            from backend.core.postgres_history import PostgresHistoryErasure
+
+            for name, store_cls in (
+                ("merge_records", PostgresMergeRecords),
+                ("layer_entries", PostgresLayerEntries),
+                ("postgres_mutation_history", PostgresHistoryErasure),
+            ):
+                store = store_cls(
+                    dsn,
+                    schema=args.postgres_schema,
+                    scope=os.getenv("GRAPH_POSTGRES_SCOPE"),
+                )
+                opened.append(store)
+                if store.preflight():
+                    targets.append((name, None, lambda _, store=store: store))
+                else:
+                    opened.remove(store)
+                    store.close()
         except Exception:
             # Connection errors can quote the DSN, password included.
-            if merge_records is not None:
-                merge_records.close()
+            for store in opened:
+                store.close()
             print(
                 "error: the PostgreSQL graph store is unavailable or not writable",
                 file=sys.stderr,
             )
             return 2
-        if present:
-            targets.append(("merge_records", None, lambda _: merge_records))
-        else:
-            merge_records.close()
 
     # From here on stores may be modified, so every failure is reported per
     # store with exit 1; exit 2 is reserved for runs that touched nothing.

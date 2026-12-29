@@ -6,7 +6,7 @@
 .session-context-menu-trigger {
   background: transparent;
   border: none;
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   cursor: pointer;
   padding: 6px 8px;
   display: flex;
@@ -41,9 +41,8 @@
   background: var(--co-surface-menu);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--co-border);
+  border: var(--co-outline);
   border-radius: var(--co-radius-lg);
-  box-shadow: var(--co-shadow-menu);
   display: flex;
   flex-direction: column;
   gap: 1px;

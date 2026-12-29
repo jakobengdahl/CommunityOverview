@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useStore, getBezierPath, BaseEdge, Position } from 'reactflow';
 import { getEdgeParams } from '../utils/graphLayout';
 import { EDGE_LABEL_MIN_ZOOM, resolveEdgeLabelOpacity } from '../utils/constants';
+import { useEndHovered } from '../utils/hoveredNode';
 
 const zoomedInEnough = (store) => store.transform[2] >= EDGE_LABEL_MIN_ZOOM;
 
@@ -46,6 +47,8 @@ function SimpleFloatingEdge({
   label,
   labelStyle,
   labelBgStyle,
+  hoveredNodes,
+  data,
 }) {
   const sourceNode = useStore(useCallback((store) => store.nodeInternals.get(source), [source]));
   const targetNode = useStore(useCallback((store) => store.nodeInternals.get(target), [target]));
@@ -53,10 +56,16 @@ function SimpleFloatingEdge({
   // A boolean selector re-renders the edge only when the threshold is crossed,
   // not on every zoom step.
   const showLabel = useStore(zoomedInEnough) && !!label;
+  const endHovered = useEndHovered(hoveredNodes, source, target);
 
   if (!sourceNode || !targetNode) {
     return null;
   }
+
+  // The connections of a selected or hovered node are drawn at full
+  // strength, whatever the session's edge intensity or a dim.
+  const endActive = endHovered || sourceNode.selected || targetNode.selected;
+  const edgeStyle = endActive ? { ...style, strokeOpacity: 1, '--edge-opacity': 1 } : style;
 
   const { sx, sy, tx, ty, sourcePos, targetPos } = getEdgeParams(
     sourceNode,
@@ -73,7 +82,11 @@ function SimpleFloatingEdge({
     targetY: ty,
   });
 
-  const labelOpacity = resolveEdgeLabelOpacity(style?.strokeOpacity);
+  const length = Math.hypot(tx - sx, ty - sy);
+  const sheetX = length ? (-4 * (ty - sy)) / length : 4;
+  const sheetY = length ? (4 * (tx - sx)) / length : 0;
+
+  const labelOpacity = resolveEdgeLabelOpacity(edgeStyle?.strokeOpacity);
   // A label that does not fit rests hidden and comes back on hover or
   // selection (GraphCanvas.css), rather than showing a clipped fragment.
   const labelFits =
@@ -84,12 +97,21 @@ function SimpleFloatingEdge({
   // click/right-click without thickening the visible stroke.
   return (
     <g className={labelFits ? undefined : 'edge-label-unfit'}>
+      {data?.stagedState && (
+        <path
+          className="session-layer-edge-sheet"
+          d={edgePath}
+          transform={`translate(${sheetX} ${sheetY})`}
+          fill="none"
+          style={{ strokeOpacity: edgeStyle?.strokeOpacity }}
+        />
+      )}
       <BaseEdge
         id={id}
         path={edgePath}
         markerStart={markerStart}
         markerEnd={markerEnd}
-        style={style}
+        style={edgeStyle}
         interactionWidth={24}
         label={showLabel ? label : undefined}
         labelX={labelX}

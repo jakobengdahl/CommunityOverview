@@ -1,7 +1,7 @@
 // covers: frontend/web/src/App.jsx
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { echoingOpsFetch } from './fakeSessionServer';
-import { render, waitFor, act, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, waitFor, act, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { useContext } from 'react';
 import { CommandRegistryContext } from '../src/commands/commandRegistry';
 
@@ -20,6 +20,14 @@ const captured = vi.hoisted(() => ({
   captureBarrier: null,
   captureCalls: 0,
   registry: null,
+  emptyCanvas: null,
+}));
+
+vi.mock('../src/components/EmptyCanvas', () => ({
+  default: (props) => {
+    captured.emptyCanvas = props;
+    return null;
+  },
 }));
 
 vi.mock('../src/components/SaveTemplateDialog', () => ({
@@ -243,6 +251,68 @@ describe('App handler wiring', () => {
     }
   });
 
+  it('refreshes write access on session switches and ignores stale responses', async () => {
+    api.getUiCapabilities.mockResolvedValue({ can_write: true });
+    await renderApp();
+    expect(store().canWrite).toBe(true);
+    let resolveOld;
+    api.getUiCapabilities.mockImplementation((id) => {
+      if (id === '8244-1742-3391-0057')
+        return new Promise((resolve) => {
+          resolveOld = resolve;
+        });
+      return Promise.resolve({ can_write: false });
+    });
+    act(() => captured.desktop.onSelectSession('8244-1742-3391-0057'));
+    await act(async () => canvas().onSaveView({ nodes: [], edges: [] }));
+    await waitFor(() => expect(resolveOld).toBeDefined());
+    expect(store().canWrite).toBe(null);
+    act(() => captured.desktop.onSelectSession('8244-1742-3391-0058'));
+    await act(async () => canvas().onSaveView({ nodes: [], edges: [] }));
+    await waitFor(() => expect(store().canWrite).toBe(false));
+    await act(async () => resolveOld({ can_write: true }));
+    expect(store().canWrite).toBe(false);
+    api.getUiCapabilities.mockReset().mockResolvedValue({ llm_available: false });
+  });
+
+  it('updates empty-canvas visibility when canvas-only content changes', async () => {
+    api.getPresentation.mockResolvedValueOnce({ title: 'Test', first_run_guide: false });
+    await renderApp();
+    act(() => store().clearVisualization());
+    await waitFor(() => expect(captured.emptyCanvas?.canvasEmpty).toBe(true));
+    act(() => canvas().onCanvasAnnotationsChange(true));
+    expect(captured.emptyCanvas.canvasEmpty).toBe(false);
+    act(() => canvas().onCanvasAnnotationsChange(false));
+    expect(captured.emptyCanvas.canvasEmpty).toBe(true);
+  });
+
+  it('previews and resets the selected node, and discards drafts on selection and session switches', async () => {
+    const send = vi.spyOn(SessionSyncClient.prototype, 'sendOps').mockImplementation(() => {});
+    await renderApp();
+    act(() => canvas().onSaveView({ nodes: [] }));
+    act(() => canvas().onAppearance('a'));
+    fireEvent.change(screen.getByLabelText(en.node_appearance.scale), { target: { value: '2' } });
+    expect(canvas().shapeOverrides.a.inline.scale).toBe(2);
+    expect(store().shapeOverrides.a).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: en.node_appearance.reset }));
+    expect(canvas().shapeOverrides.a).toEqual({ builtin: true });
+    fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
+    expect(send.mock.calls[0][0][0]).toEqual(
+      expect.objectContaining({ node_id: 'a', selection: { builtin: true } })
+    );
+    act(() => canvas().onSelectionChange([{ id: 'b', type: 'custom', data: NODE_B }]));
+    expect(screen.queryByRole('complementary', { name: en.node_appearance.title })).toBeNull();
+    expect(canvas().shapeOverrides.b).toBeUndefined();
+    act(() => canvas().onAppearance('b'));
+    fireEvent.change(screen.getByLabelText(en.node_appearance.scale), { target: { value: '3' } });
+    expect(canvas().shapeOverrides.b.inline.scale).toBe(3);
+    act(() => captured.desktop.onSelectSession('8244-1742-3391-0058'));
+    await act(async () => canvas().onSaveView({ nodes: [], edges: [] }));
+    expect(screen.queryByRole('complementary', { name: en.node_appearance.title })).toBeNull();
+    expect(canvas().shapeOverrides.b).toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it.each(
     ['node', 'type'].flatMap((scope) => [
       [scope, 'none'],
@@ -258,7 +328,7 @@ describe('App handler wiring', () => {
       act(() => canvas().onSaveView({ nodes: [] }));
       act(() => canvas().onAppearance('a'));
       expect(screen.getByTestId('graph-canvas-stub').parentElement.hasAttribute('inert')).toBe(
-        true
+        false
       );
       if (scope === 'type') {
         fireEvent.click(screen.getByRole('tab', { name: en.node_appearance.apply }));
@@ -277,7 +347,11 @@ describe('App handler wiring', () => {
         }),
       ]);
       fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-      expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+      expect(
+        screen
+          .getByRole('complementary', { name: en.node_appearance.title })
+          .querySelector('[role="alert"]')
+      ).toBeTruthy();
       expect(send).toHaveBeenCalledTimes(1);
       if (edited) {
         fireEvent.click(screen.getByRole('tab', { name: en.node_appearance.shape }));
@@ -299,7 +373,11 @@ describe('App handler wiring', () => {
       await act(async () => captured.syncHandlersRef.current.onRemoteOps([acknowledged], meta));
       const revision = after === 'reconnect' ? 0 : 1;
       await waitFor(() =>
-        expect(screen.queryByRole('dialog')?.querySelector('[role="alert"]') ?? null).toBeNull()
+        expect(
+          screen
+            .queryByRole('complementary', { name: en.node_appearance.title })
+            ?.querySelector('[role="alert"]') ?? null
+        ).toBeNull()
       );
       expect(store().shapeRevisions[scope === 'node' ? 'node:a' : 'type:Actor'] || 0).toBe(
         revision
@@ -309,11 +387,19 @@ describe('App handler wiring', () => {
         if (after === 'reconnect') {
           // The dialog builds on its own write, so it waits for the reload.
           fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-          expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+          expect(
+            screen
+              .getByRole('complementary', { name: en.node_appearance.title })
+              .querySelector('[role="alert"]')
+          ).toBeTruthy();
           act(() => useGraphStore.setState({ shapeRevisions: acknowledged.revisions }));
         }
         fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-        expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeNull();
+        expect(
+          screen
+            .getByRole('complementary', { name: en.node_appearance.title })
+            .querySelector('[role="alert"]')
+        ).toBeNull();
         expect(send).toHaveBeenCalledTimes(2);
         expect(send.mock.calls[1][0][0]).toEqual(
           expect.objectContaining({
@@ -322,7 +408,7 @@ describe('App handler wiring', () => {
           })
         );
       } else {
-        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.queryByRole('complementary', { name: en.node_appearance.title })).toBeNull();
       }
     }
   );
@@ -342,7 +428,9 @@ describe('App handler wiring', () => {
         roster: [],
       });
       if (reopened) {
-        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        fireEvent.keyDown(screen.getByRole('complementary', { name: en.node_appearance.title }), {
+          key: 'Escape',
+        });
         act(() => canvas().onAppearance('b'));
       }
       await act(async () =>
@@ -351,19 +439,33 @@ describe('App handler wiring', () => {
         })
       );
       if (reopened) {
-        expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeNull();
+        expect(
+          screen
+            .getByRole('complementary', { name: en.node_appearance.title })
+            .querySelector('[role="alert"]')
+        ).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
         expect(send).toHaveBeenCalledTimes(2);
         expect(send.mock.calls[1][0][0].node_id).toBe('b');
       } else {
-        expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+        expect(
+          screen
+            .getByRole('complementary', { name: en.node_appearance.title })
+            .querySelector('[role="alert"]')
+        ).toBeTruthy();
         // A reload (or a collaborator's write) moving the revision past the
         // open dialog keeps Apply refused; reopening builds on the new state.
         act(() => useGraphStore.setState({ shapeRevisions: { 'node:a': 1 } }));
         fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-        expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+        expect(
+          screen
+            .getByRole('complementary', { name: en.node_appearance.title })
+            .querySelector('[role="alert"]')
+        ).toBeTruthy();
         expect(send).toHaveBeenCalledTimes(1);
-        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        fireEvent.keyDown(screen.getByRole('complementary', { name: en.node_appearance.title }), {
+          key: 'Escape',
+        });
         act(() => canvas().onAppearance('a'));
         fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
         expect(send).toHaveBeenCalledTimes(2);
@@ -407,13 +509,34 @@ describe('App handler wiring', () => {
     const nodes = store().nodes;
     act(() => useGraphStore.setState({ nodes: nodes.filter((node) => node.id !== 'a') }));
     fireEvent.click(screen.getByRole('button', { name: en.node_appearance.apply }));
-    expect(screen.getByRole('dialog').querySelector('[role="alert"]')).toBeTruthy();
+    expect(
+      screen
+        .getByRole('complementary', { name: en.node_appearance.title })
+        .querySelector('[role="alert"]')
+    ).toBeTruthy();
     expect(send).not.toHaveBeenCalled();
     act(() => useGraphStore.setState({ nodes }));
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('complementary', { name: en.node_appearance.title }), {
+      key: 'Escape',
+    });
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(nodeIds()).toEqual(['a', 'b']);
     expect(screen.getByTestId('graph-canvas-stub').parentElement.hasAttribute('inert')).toBe(false);
+  });
+
+  it.each([
+    ['share', en.header.share],
+    ['menu', en.header.menu],
+  ])('dismisses the header %s without counting Escape toward clearing', async (_, label) => {
+    await renderApp();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(document.querySelector('[data-header-surface-open]')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.querySelector('[data-header-surface-open]')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(nodeIds()).toEqual(['a', 'b']);
+    expect(screen.queryByText(en.clear_confirm.confirm)).toBeNull();
   });
 
   it('guards double Escape while the template dialog is open and releases it on close', async () => {
@@ -427,6 +550,11 @@ describe('App handler wiring', () => {
     act(() => captured.template.onClose());
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.keyDown(document, { key: 'Escape' });
+    // Clearing always asks first; nothing leaves until the user confirms.
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: en.clear_confirm.confirm })
+    );
     expect(send).toHaveBeenCalledWith('nodes_replaced', [], expect.anything());
   });
 
@@ -437,7 +565,8 @@ describe('App handler wiring', () => {
       federation: { local_graph_name: 'Policy map' },
     });
     await renderApp();
-    fireEvent.click(screen.getByRole('button', { name: en.presentation.enter }));
+    fireEvent.click(screen.getByRole('button', { name: en.header.menu }));
+    fireEvent.click(screen.getByRole('menuitem', { name: en.presentation.enter }));
     await waitFor(() => expect(canvas().readOnly).toBe(true));
     expect(canvas().onNodeDoubleClick).toBeUndefined();
     expect(screen.getByRole('heading', { name: 'Policy map' })).toBeTruthy();
@@ -614,6 +743,87 @@ describe('App handler wiring', () => {
       width: 400,
       height: 300,
     });
+  });
+
+  it('draws a frame against the camera a summon moved it to after drawing began', async () => {
+    const send = vi.spyOn(SessionSyncClient.prototype, 'sendOps').mockImplementation(() => {});
+    await renderApp();
+    act(() => canvas().onViewportChange({ x: 0, y: 0, zoom: 1 }));
+    act(() => captured.desktop.onOpenFrames());
+    fireEvent.click(screen.getByRole('button', { name: en.frames.draw }));
+    act(() => canvas().onViewportChange({ x: 10, y: 20, zoom: 2 }));
+
+    // jsdom has no PointerEvent: a plain event carrying the fields read.
+    const overlay = screen.getByRole('application');
+    for (const [type, clientX, clientY] of [
+      ['pointerdown', 210, 120],
+      ['pointerup', 10, 20],
+    ]) {
+      const event = new Event(type, { bubbles: true });
+      Object.assign(event, { button: 0, pointerId: 1, clientX, clientY });
+      act(() => overlay.dispatchEvent(event));
+    }
+    expect(send).toHaveBeenCalledWith([
+      {
+        op: 'frame_upserted',
+        frame: expect.objectContaining({ area: { x: 0, y: 0, width: 100, height: 50 } }),
+      },
+    ]);
+  });
+
+  it('lets Escape end drawing and close the frames panel without asking to clear', async () => {
+    await renderApp();
+    act(() => captured.desktop.onOpenFrames());
+    fireEvent.click(screen.getByRole('button', { name: en.frames.draw }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('application')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('heading', { name: en.frames.title })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Closed, the panel no longer holds off the double-Escape clear.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: en.clear_confirm.confirm })
+    ).toBeTruthy();
+  });
+
+  it('drops the draw overlay and the Escape hold once the window turns mobile', async () => {
+    const listeners = [];
+    vi.stubGlobal('matchMedia', (query) => ({
+      matches: false,
+      addEventListener: (_type, listener) => listeners.push({ query, listener }),
+      removeEventListener: () => {},
+    }));
+    try {
+      await renderApp();
+      act(() => captured.desktop.onOpenFrames());
+      fireEvent.click(screen.getByRole('button', { name: en.frames.draw }));
+      act(() =>
+        listeners.forEach(({ query, listener }) =>
+          listener({ matches: query === '(max-width: 768px)' })
+        )
+      );
+      expect(screen.queryByRole('application')).toBeNull();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(
+        within(screen.getByRole('dialog')).getByRole('button', { name: en.clear_confirm.confirm })
+      ).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('lets the Escape that ends in-window presentation leave frame drawing on', async () => {
+    await renderApp();
+    act(() => captured.desktop.onOpenFrames());
+    fireEvent.click(screen.getByRole('button', { name: en.frames.draw }));
+    await act(async () => captured.desktop.onEnterFullscreen());
+    expect(screen.queryByRole('application')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('application')).toBeTruthy();
+    expect(screen.getByRole('button', { name: en.frames.cancel_draw })).toBeTruthy();
   });
 
   it('handleEdit opens the agent editor with the subscription fetched from the API', async () => {

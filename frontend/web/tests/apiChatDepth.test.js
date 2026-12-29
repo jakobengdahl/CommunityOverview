@@ -22,6 +22,7 @@ describe('chat API federation depth payloads', () => {
   it('includes federation_depth in /ui/chat payload when provided', async () => {
     await sendChatMessage([{ role: 'user', content: 'hello' }], null, {
       federationDepth: 3,
+      suggestFixes: true,
       conversationId: 'c',
     });
 
@@ -30,6 +31,7 @@ describe('chat API federation depth payloads', () => {
     const payload = JSON.parse(options.body);
 
     expect(payload.federation_depth).toBe(3);
+    expect(payload.suggest_fixes).toBe(true);
     expect(payload.messages).toHaveLength(1);
   });
 

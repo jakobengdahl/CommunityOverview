@@ -43,6 +43,7 @@ export const SESSION_AWARE = [
   ['GET', /^\/api\/stats$/],
   ['GET', /^\/api\/meta\/subtypes$/],
   ['GET', /^\/api\/meta\/relationship-applicability\/audit$/],
+  ['GET', /^\/api\/meta\/content-warnings$/],
   ['GET', /^\/api\/views$/],
   ['GET', /^\/api\/views\/[^/]+$/],
   ['GET', /^\/api\/export$/],
@@ -64,6 +65,7 @@ export const SESSION_AWARE = [
 const NON_GRAPH_POSTS = [
   /^\/api\/federation\/teleport$/,
   /^\/agents\/proposals\/[^/]+\/reject$/,
+  /^\/ui\/agent-stringency$/,
   /^\/ui\/propose-nodes$/,
   // Text extraction only: /ui/upload with analyze=true runs the assistant,
   // whose tools can write.

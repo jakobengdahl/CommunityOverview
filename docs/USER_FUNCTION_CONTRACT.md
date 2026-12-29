@@ -221,9 +221,10 @@ does not provide.
 Loading a manifest does not make it runnable. An operator enables a function,
 and each grant it declares, explicitly in instance configuration. A function
 that is not enabled, or that declares a grant the operator has not enabled, is
-listed with its validation state and every invocation of it is `rejected`
-(§11). Enabling a function is an operator action; a function cannot enable
-itself or another function.
+listed with its validation state (§11.2) and every invocation of it is
+`rejected` (§11). Enabling a function is an operator action; a function cannot enable
+itself or another function. An operator can also disable an enabled function at
+run time (§11.1).
 
 ## 5. Invocation
 
@@ -376,7 +377,7 @@ A tool call the broker refuses returns a JSON-RPC error with the numeric
 | `grant_denied` | The function's enabled grants do not cover the tool. |
 | `access_denied` | The run's actor may not perform this action on this graph. |
 | `invalid_arguments` | The arguments failed validation, including a scope-changing argument. |
-| `limit_exceeded` | The run has used its tool-call budget (§8). |
+| `limit_exceeded` | The run has used its tool-call budget (§8), or a dry run its budget for writes (§11.2). |
 | `concurrent_call` | A request arrived while an earlier one was unanswered (§6.2). |
 | `tool_failed` | The underlying operation failed; `message` carries a sanitized reason. |
 | `isolation_below_minimum` | The run does not meet a host tool’s minimum isolation level (version 8). |
@@ -580,17 +581,38 @@ Status meanings:
   function or one of its declared grants is not enabled, the invoking actor
   lacks the required access, the input failed `input_schema`, another run of
   the function is in progress, the runner's isolation level is below the
-  instance minimum, or the chain-depth limit was reached.
+  instance minimum, the chain-depth limit was reached, or an operator control
+  (§11.1) holds the function.
 - `failed`: the function returned `status: error`, exited without a result,
   broke the protocol, exceeded memory or disk quotas, or produced output that
   is too large or fails `output_schema`.
 - `timed_out`: the wall-clock limit was reached.
-- `cancelled`: an operator cancelled the run. Cancelling a running run
-  terminates its process as in §8; writes already made stay.
+- `cancelled`: the run was cancelled (§11.1). Cancelling a running run
+  terminates its process as in §8; writes already made stay. A cancelled run
+  has no `error`.
 
-Records never contain secret values, credentials or tokens. Tool arguments and
-results are not recorded, because they may hold graph content the run record's
-readers should not see.
+The host adds no secret value, credential or token to a record, and replaces
+those it recognizes in what the function reports with `[redacted]`:
+
+- in `log`, `output` and `error`, every value of at least 8 characters that the
+  host's environment holds under a credential name (one with a word such as `KEY`,
+  `TOKEN`, `SECRET`, `PASSWORD` or `DSN`), as the password in a URL or in a
+  `password=` field of a libpq connection string, also as written in JSON or a URL
+  (each run of backslashes in it written either with backslashes or
+  percent-encoded throughout);
+- in `log` and `error`, also text shaped like a credential: PEM private keys, JSON
+  web tokens, common API key formats, and a password or long user name in a URL;
+  `Bearer` and `Basic` values with a digit or `=` in them; and the rest of the line
+  after `Authorization:` where it holds a digit or `=`, or is only a `Bearer` or
+  `Basic` value.
+
+Where a log or an error was cut off, an ending of at least 4 characters that could
+be the start of such an environment value goes too. `output_schema` is checked
+before this. A secret that the function has encoded or split, or that is not in the
+host's environment and, in `log` and `error`, has no such shape, is not recognized.
+A function must therefore not report secrets. Tool arguments and results are not
+recorded, because they may hold graph content the run record's readers should not
+see.
 
 Run-level error codes are a closed set:
 
@@ -602,6 +624,8 @@ Run-level error codes are a closed set:
 | `rejected` | `invalid_input` | `input` failed `input_schema`. |
 | `rejected` | `chain_depth_exceeded` | The chain-depth limit was reached (§9). |
 | `rejected` | `busy` | Another run of the same function is in progress (§8). |
+| `rejected` | `disabled` | An operator has disabled the function at run time (§11.1). |
+| `rejected` | `circuit_open` | The function's circuit is open for this trigger (§11.1). |
 | `rejected` | `isolation_below_minimum` | The runner's isolation level is below the instance's `isolation_minimum` (§3.1). |
 | `failed` | `function_error` | The function returned `status: error`; its code and message are kept, sanitized. A result with code `memory_exceeded` is recorded as `memory_exceeded` instead (§8); the code is reported by the function's own process. |
 | `failed` | `runner_lost` | The runner lost control of the run, for example because its supervisor process died (§3.1). |
@@ -623,6 +647,103 @@ The store's states and methods do not change. In the run-history store:
   `failed`;
 - `rejected` and `cancelled` are `CANCELLED`, recorded with `cancel`, whose
   `result` keeps the outcome and code.
+
+### 11.1 Operator controls
+
+These controls belong to the host. They apply to every contract version, no
+manifest can set or avoid them, and their state survives a restart.
+
+- **Cancellation.** The actor who started a run, or an administrator, can cancel
+  it while it runs. The host terminates the process and everything it started,
+  as for a timeout. A tool call already being served completes; no later call
+  has any effect. A result the function sent before it was stopped stands, and
+  the run then ends with that result's status. Only the process that runs the
+  function can cancel the run.
+- **Disablement.** An administrator can disable a function at run time. Its
+  running runs are cancelled, new invocations are `rejected` with `disabled`,
+  its webhook answers as if webhooks were off, and schedule slots and graph
+  changes that occur while it is disabled are not queued. Deliveries queued
+  earlier are rejected when they come due, and rejection is final. When it is
+  enabled again its latest missed schedule slot runs, as after downtime.
+- **Circuit breaker.** After a number of consecutive `failed` or `timed_out`
+  runs (5 by default) from one automatic trigger kind (`webhook`, `schedule` or
+  `graph_change`), the circuit for that function and trigger kind opens for a
+  cooldown (300 seconds by default). Webhook invocations are then `rejected`
+  with `circuit_open`. Queued graph-change deliveries stay queued, using no
+  attempt. Afterwards a retry runs in due order, but those not yet attempted run
+  after newer deliveries, as the rate budget those leave allows, so they can
+  arrive out of order. One that came due more than 15 minutes ago no longer
+  yields and runs in due order within the function's budget, so newer
+  deliveries at the rate limit cannot hold it back indefinitely. While held
+  deliveries use up that budget, newer graph changes join them and a due
+  schedule slot waits, so a later slot can supersede it. Schedule slots stay
+  queued too, but as after downtime only the latest due slot then runs. After
+  the cooldown runs are admitted again: a
+  success closes the circuit, and one more failure opens it for another
+  cooldown. `rejected` and `cancelled` runs do not count, and neither do manual
+  runs, which an open circuit does not hold. An administrator can reset the
+  circuit.
+
+An administrator here is a caller the authorization hook allows to administer
+every graph the function is bound to, including the graph of its webhook token,
+or the instance's own graph when it is bound to none. An operator with access to
+the host can also disable a function and reset its circuit there. The host keeps
+the latest 50 control actions of each kind per function with their actor, reason
+and time.
+
+### 11.2 Validation, dry runs and replay
+
+These too belong to the host and apply to every contract version. "Administrator"
+means the same as in §11.1.
+
+- **Validation.** An administrator can list every installed or enabled function
+  with its state: `invalid` with the reason the manifest failed (§4.3),
+  `not_enabled` with the grants that are missing, `disabled` (§11.1) or `ready`.
+  Unless `invalid`, it also shows whether an empty input is accepted, which is
+  what a schedule slot or graph change gives it. An `input_schema` that refers to
+  a definition it does not have is `invalid` when an empty input reaches the
+  reference; otherwise only an input that reaches it is rejected.
+- **Dry run.** The host runs the function as usual but makes none of its writes.
+  A write call passes the same grant, argument and access checks, and is then
+  answered as if it had succeeded. Only the form and limits of each node and edge
+  are validated: a conflict with the schema, with the rules for system node types
+  or with what the graph holds, such as a missing endpoint or a failed
+  `expected_revision`, is not found. The answer holds `success`, the ids and the
+  nodes and edges, whose `revision` does not advance, and no other field. A later
+  write can build on the change, but a read does not show it. Host tools and
+  `graph.attach_run_file` fail with `tool_failed`, and so does a write whose text
+  is not valid Unicode. The response lists the write calls that would have been
+  made; past 4 MiB of arguments, further writes fail with `limit_exceeded`. The
+  run record is marked `dry_run` and does not hold that list. The run has its own
+  correlation id and no idempotency key. The function is not told that the run is
+  a dry run, and network or file access that its isolation leaves open (§3.1) is
+  not simulated.
+  - A `manual` dry run needs the access that invoking a graph-targeted function
+    needs, also when the function targets a session. For another
+    trigger the caller must be an administrator, and the run acts with the
+    caller's own access, confined to the graph the trigger is bound to. A
+    `graph_change` dry run takes either an `entity` written by the caller, which
+    is delivered as given, or a captured delivery, which is filtered as its
+    replay would be now. A session-targeted function has only a `manual` dry run.
+  - It never uses a staged session. It is `rejected` for a function that is not
+    enabled or is disabled. An open circuit and the webhook switches do not hold
+    it, and its outcome does not count toward the circuit. It counts as the
+    function's one running run (§8).
+- **Replay.** An administrator can list the graph-change deliveries the host
+  still keeps, without the graph content they captured, and replay one that ended
+  as `dead_letter` or `cancelled`. The replay is a new delivery of the same
+  captured change with its own attempts, each filtered by the manifest and schema
+  of that moment; the original keeps its record. Repeating
+  the request returns the same replay, so a delivery is replayed at most once; to
+  try again, replay the replay. The rate limit delays a replay and never skips it.
+  A replay, and a replay of it, is deleted 30 days after the original delivery
+  captured the change, so replays do not keep captured content longer; one still
+  running then loses its captured content and keeps only its record. A delivery
+  whose captured content an actor erasure removed is skipped and cannot be dry-run
+  or replayed.
+  A function that ran and failed may already have made some of its writes, and
+  a replay makes them again unless the function guards against that. Schedule slots
+  cannot be replayed.
 
 ## 12. Compatibility
 
@@ -746,8 +867,11 @@ increase the causing event's depth by one; other events start at depth zero.
 Admission records refusals above the configured depth limit. One event has one
 durable delivery identity per function, retained independently of run history.
 A delivery that has finished (succeeded, dead-lettered or skipped, including
-rate-limited) is deleted with its identity 30 days after it finished; pending,
-running and uncertain deliveries are kept. Only events emitted by writes on the
+rate-limited) is deleted with its identity 30 days after it finished, a replay
+30 days after its original captured the change (§11.2); pending, running and
+uncertain deliveries are kept. Actor erasure (`backend/service/actor_erasure.py
+--schedule-ledger-db`) removes the captured content of every delivery holding
+the erased actor id as a value. Only events emitted by writes on the
 instance that runs the scheduler are delivered: changes reported from another
 writer (`external-change`) carry no reliable causation and never trigger a function.
 Graph events use the same retry policy, rate budget and delivery ledger as

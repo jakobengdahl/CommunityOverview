@@ -2027,10 +2027,10 @@ class FileGraphPersistenceBackend:
 class StagedLayersFile:
     """Actor erasure over a file backend's layer store sidecars.
 
-    Operator maintenance with writers stopped. Only the `staged_by` of
-    pending layer entries in `<stem>.layers.json` and the merging `actor` of
-    the records in the `<stem>.merges.ndjson` beside it are rewritten; the
-    graph is never loaded and a pending merge is never settled, so nothing
+    Operator maintenance with writers stopped. Only the `staged_by` and
+    `staged_by_name` of pending layer entries in `<stem>.layers.json` and the
+    merging `actor` of the records in the `<stem>.merges.ndjson` beside it are
+    rewritten; the graph is never loaded and a pending merge is never settled, so nothing
     else of the store changes.
     """
 
@@ -2070,6 +2070,8 @@ class StagedLayersFile:
                 for entry in session["entries"]:
                     if entry.get("staged_by") == actor_id:
                         entry["staged_by"] = replacement_token
+                        if "staged_by_name" in entry:
+                            entry["staged_by_name"] = replacement_token
                         count += 1
         layer_count = count
         lines = []

@@ -19,6 +19,7 @@ describe('ChatPanel', () => {
   beforeEach(() => {
     // Reset store state before each test
     useGraphStore.setState({
+      chatProcessing: false,
       chatMessages: [],
       nodes: [],
       edges: [],

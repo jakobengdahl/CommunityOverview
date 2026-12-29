@@ -10,7 +10,7 @@ function TemplateActionProbe() {
   return <button onClick={() => saveAsTemplate('group-1', 'group')}>Save probe</button>;
 }
 
-const hoisted = vi.hoisted(() => ({ setNodes: vi.fn(), selectionOnChange: null }));
+const hoisted = vi.hoisted(() => ({ setNodes: vi.fn(), selectionOnChange: null, nodes: null }));
 
 vi.mock('reactflow', () => {
   const MockReactFlow = ({
@@ -34,7 +34,7 @@ vi.mock('reactflow', () => {
     default: MockReactFlow,
     ReactFlow: MockReactFlow,
     ReactFlowProvider: ({ children }) => <div>{children}</div>,
-    useNodesState: (initial) => [initial || [], hoisted.setNodes, vi.fn()],
+    useNodesState: (initial) => [hoisted.nodes ?? initial ?? [], hoisted.setNodes, vi.fn()],
     useEdgesState: (initial) => [initial || [], vi.fn(), vi.fn()],
     useReactFlow: () => ({
       fitView: vi.fn(),
@@ -83,7 +83,24 @@ function findCreatedNode(type) {
 }
 
 describe('GraphCanvas annotation creation', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    hoisted.nodes = null;
+  });
+
+  it.each(['note', 'group'])('reports %s content and its removal to the host', (type) => {
+    const onCanvasAnnotationsChange = vi.fn();
+    hoisted.nodes = [];
+    const props = { nodes: [], edges: [], onCanvasAnnotationsChange };
+    const { rerender } = render(<GraphCanvas {...props} />);
+    expect(onCanvasAnnotationsChange).toHaveBeenLastCalledWith(false);
+    hoisted.nodes = [{ id: 'annotation', type, data: {} }];
+    rerender(<GraphCanvas {...props} />);
+    expect(onCanvasAnnotationsChange).toHaveBeenLastCalledWith(true);
+    hoisted.nodes = [];
+    rerender(<GraphCanvas {...props} />);
+    expect(onCanvasAnnotationsChange).toHaveBeenLastCalledWith(false);
+  });
 
   it('saves the entire selection when an included annotation is used', () => {
     const save = vi.fn();

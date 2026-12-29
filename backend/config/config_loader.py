@@ -14,10 +14,20 @@ defaulting to config/default/schema_config.json.
 import os
 import re
 import json
+import unicodedata
 import logging
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Annotated, Dict, List, Optional, Any, Protocol
+from typing import (
+    Annotated,
+    Any,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    Protocol,
+    get_args,
+)
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -46,6 +56,12 @@ from backend.config.agent_modes import (
 from backend.config.model_profiles import ModelProfile, ModelProfilesConfig
 
 from backend.config.node_shapes import ShapeDefinition, ShapeName, sanitize_shapes
+from backend.config.theme import (
+    THEME_COLOR_KEYS,
+    keep_valid_theme_entries,
+    resolve_asset,
+    warn_low_contrast,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -234,12 +250,33 @@ class RelationshipTypeConfig(BaseModel):
         return v
 
 
+RelationshipRulesMode = Literal["warn", "block"]
+RELATIONSHIP_RULES_MODES = get_args(RelationshipRulesMode)
+DEFAULT_RELATIONSHIP_RULES: RelationshipRulesMode = "warn"
+
+# The content checks and their level, in the order they are reported: "fix"
+# breaks the schema, "review" only looks unfinished.
+CONTENT_CHECKS = {
+    "relationship_rule": "fix",
+    "unknown_node_type": "fix",
+    "unknown_relationship_type": "fix",
+    "duplicate_name": "review",
+    "missing_description": "review",
+    "no_connections": "review",
+}
+
+
 class SchemaConfig(BaseModel):
     """Schema configuration including node and relationship types."""
 
     node_types: Dict[str, NodeTypeConfig] = Field(default_factory=dict)
     relationship_types: Dict[str, RelationshipTypeConfig] = Field(default_factory=dict)
     vocabularies: Any = Field(default_factory=dict)
+    # What a write that breaks source_types/target_types meets: "warn" saves it
+    # and reports a warning, "block" refuses it.
+    relationship_rules: RelationshipRulesMode = DEFAULT_RELATIONSHIP_RULES
+    # Content check code -> whether it runs; a check left out runs.
+    content_checks: Dict[str, bool] = Field(default_factory=dict)
 
     @field_validator("node_types", mode="before")
     @classmethod
@@ -305,8 +342,13 @@ class GuideStepConfig(BaseModel):
     """A single step in an interactive guide."""
 
     type: str = "tooltip"  # tooltip | input | <action-type>
-    target: str = "center"  # toolbar | chat | search | header | canvas | center
+    # toolbar | chat | search | header | canvas | center, or a node on the
+    # canvas: node:<id>, or type:<NodeType> for the first node of that type.
+    # Any target the canvas cannot show falls back to center.
+    target: str = "center"
     target_position: str = "auto"  # auto | left | right | above | below
+    title: str = ""
+    title_sv: str = ""
     text: str = ""
     text_sv: str = ""
     # For input steps
@@ -435,26 +477,6 @@ class RestInterfaceConfig(BaseModel):
         return entity
 
 
-# presentation.theme keys a deployment may set; the web UI maps each onto the
-# design token of the same name (accent -> --co-accent). Values must be plain
-# CSS colours: anything else could smuggle another declaration into the page.
-THEME_KEYS = ("accent", "accent_hover", "accent_contrast")
-# Plain CSS colours only, matched whole: hex, or rgb()/hsl() with numeric
-# channels in comma or space syntax. Whitespace is spaces only.
-_N = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)"
-_ALPHA = rf"{_N}%?"
-_S = r" *"
-_CSS_COLOR = re.compile(
-    r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})"
-    rf"|rgba?\({_S}{_N}{_S},{_S}{_N}{_S},{_S}{_N}{_S}(?:,{_S}{_ALPHA}{_S})?\)"
-    rf"|rgba?\({_S}{_N}%{_S},{_S}{_N}%{_S},{_S}{_N}%{_S}(?:,{_S}{_ALPHA}{_S})?\)"
-    rf"|rgba?\({_S}{_N}%? +{_N}%? +{_N}%?{_S}(?:/{_S}{_ALPHA}{_S})?\)"
-    rf"|hsla?\({_S}{_N}(?:deg)?{_S},{_S}{_N}%{_S},{_S}{_N}%{_S}(?:,{_S}{_ALPHA}{_S})?\)"
-    rf"|hsla?\({_S}{_N}(?:deg)? +{_N}%? +{_N}%?{_S}(?:/{_S}{_ALPHA}{_S})?\)"
-)
-_CSS_COLOR_MAX_LEN = 64
-
-
 DEFAULT_EXPAND_NEIGHBOUR_THRESHOLD = 15
 
 
@@ -516,22 +538,9 @@ class PresentationConfig(BaseModel):
     @field_validator("theme", mode="before")
     @classmethod
     def _keep_valid_theme_entries(cls, v: Any) -> Dict[str, str]:
-        """Drop unknown keys and non-colour values instead of failing the config."""
-        if not isinstance(v, dict):
-            if v is not None:
-                logger.warning("presentation.theme must be an object; ignoring it")
-            return {}
-        kept = {}
-        for key, value in v.items():
-            if (
-                key in THEME_KEYS
-                and isinstance(value, str)
-                and len(value) <= _CSS_COLOR_MAX_LEN
-                and _CSS_COLOR.fullmatch(value)
-            ):
-                kept[key] = value
-            else:
-                logger.warning("Skipping invalid presentation.theme entry %r", key)
+        """Drop unknown keys and invalid values instead of failing the config."""
+        kept = keep_valid_theme_entries(v)
+        warn_low_contrast(kept)
         return kept
 
 
@@ -696,11 +705,21 @@ class ConfigLoader:
         # System types are now managed entirely in code via SYSTEM_NODE_TYPES.
         self._strip_system_types_from_config()
         self._apply_system_types()
+        for kind in ("logo", "favicon"):
+            file_name = self._config.presentation.theme.get(kind)
+            if file_name and not resolve_asset(self._config_path, file_name):
+                logger.warning(
+                    "presentation.theme.%s: %r is not a file beside the schema config",
+                    kind,
+                    file_name,
+                )
 
     def _parse(self, raw_config: Dict[str, Any]) -> None:
         self.shape_diagnostics = sanitize_shapes(raw_config)
         self._sanitize_node_types(raw_config)
         self._sanitize_relationship_types(raw_config)
+        self._sanitize_relationship_rules(raw_config)
+        self._sanitize_content_checks(raw_config)
         self._sanitize_rest_interfaces(raw_config)
         self._sanitize_agent_modes(raw_config)
         self._dropped_capability_ids = self._sanitize_capabilities(raw_config)
@@ -826,6 +845,42 @@ class ConfigLoader:
                 continue
             valid[type_name] = entry
         schema["relationship_types"] = valid
+
+    @staticmethod
+    def _sanitize_relationship_rules(raw_config: Dict[str, Any]) -> None:
+        """Drop an unknown ``schema.relationship_rules`` in place, so a typo
+        costs the setting and not the whole profile."""
+        schema = raw_config.get("schema")
+        if not isinstance(schema, dict) or "relationship_rules" not in schema:
+            return
+        if schema["relationship_rules"] not in RELATIONSHIP_RULES_MODES:
+            logger.warning(
+                "schema.relationship_rules must be one of %s, got %r — using %r",
+                RELATIONSHIP_RULES_MODES,
+                schema.pop("relationship_rules"),
+                DEFAULT_RELATIONSHIP_RULES,
+            )
+
+    @staticmethod
+    def _sanitize_content_checks(raw_config: Dict[str, Any]) -> None:
+        """Drop unknown or non-boolean ``schema.content_checks`` entries in
+        place, so a typo costs the entry and not the whole profile."""
+        schema = raw_config.get("schema")
+        if not isinstance(schema, dict) or "content_checks" not in schema:
+            return
+        checks = schema["content_checks"]
+        if not isinstance(checks, dict):
+            logger.warning("schema.content_checks must be an object — ignoring it")
+            del schema["content_checks"]
+            return
+        for code, enabled in list(checks.items()):
+            if code not in CONTENT_CHECKS or not isinstance(enabled, bool):
+                logger.warning(
+                    "Ignoring schema.content_checks[%r]: use true or false for one of %s",
+                    code,
+                    tuple(CONTENT_CHECKS),
+                )
+                del checks[code]
 
     @staticmethod
     def _sanitize_agent_modes(raw_config: Dict[str, Any]) -> None:
@@ -1085,7 +1140,16 @@ def get_schema() -> Dict[str, Any]:
             }
             for name, cfg in schema.relationship_types.items()
         },
+        "relationship_rules": schema.relationship_rules,
+        "content_checks": dict(schema.content_checks),
     }
+
+
+def relationship_rules_block(schema: Optional[SchemaConfig] = None) -> bool:
+    """Whether a write that breaks relationship applicability is refused
+    rather than saved with a warning."""
+    schema = schema or _get_loader().config.schema_
+    return schema.relationship_rules == "block"
 
 
 def relationship_type_allows_node_types(
@@ -1169,7 +1233,8 @@ def get_presentation() -> Dict[str, Any]:
     - first_run_guide: Whether the web UI offers its first-run guide
     - expand_neighbour_threshold: New neighbours an expand adds without asking
     - powered_by_link: Whether the web UI's main menu links to the project
-    - theme: Design-token overrides for the web UI (keys in THEME_KEYS)
+    - theme: Design-token overrides for the web UI (keys in THEME_COLOR_KEYS)
+    - branding: The installation's product name and logotype and favicon URLs
     """
     loader = _get_loader()
     pres = loader.config.presentation
@@ -1198,9 +1263,42 @@ def get_presentation() -> Dict[str, Any]:
         "expert_agents": [agent.model_dump() for agent in pres.expert_agents],
         "capabilities": get_capabilities()["capabilities"],
         "guides": [guide.model_dump() for guide in pres.guides],
-        "theme": dict(pres.theme),
+        "theme": {k: v for k, v in pres.theme.items() if k in THEME_COLOR_KEYS},
+        "branding": get_branding(),
         "ui": loader.config.ui.model_dump(),
     }
+
+
+# Routes that serve the configured branding files (backend/api_host/system_routes.py).
+BRANDING_ASSET_ROUTES = {"logo": "/branding/logo", "favicon": "/branding/favicon"}
+
+
+def get_branding_asset(kind: str) -> Optional[str]:
+    """Path of the configured ``logo`` or ``favicon`` file; None when unset or missing."""
+    loader = _get_loader()
+    return resolve_asset(loader.config_path, loader.config.presentation.theme.get(kind))
+
+
+def get_export_file_stem() -> str:
+    """``graph-export``, after the configured product name when it has a slug."""
+    # Fold accents first so "Örebro" slugs to "orebro", not "rebro".
+    folded = "".join(
+        c
+        for c in unicodedata.normalize("NFKD", get_branding().get("name", ""))
+        if not unicodedata.category(c).startswith("M")
+    )
+    slug = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")
+    return f"{slug}-graph-export" if slug else "graph-export"
+
+
+def get_branding() -> Dict[str, str]:
+    """Product name and branding file URLs the installation sets; unset ones are absent."""
+    theme = _get_loader().config.presentation.theme
+    branding = {"name": theme["name"]} if "name" in theme else {}
+    for kind, route in BRANDING_ASSET_ROUTES.items():
+        if get_branding_asset(kind):
+            branding[f"{kind}_url"] = route
+    return branding
 
 
 def get_coverage_description() -> str:

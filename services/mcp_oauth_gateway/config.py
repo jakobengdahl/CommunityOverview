@@ -135,18 +135,22 @@ def is_loopback_uri(uri: str) -> bool:
     return host in ("127.0.0.1", "::1", "localhost")
 
 
-# Exact redirect URIs the gateway may send authorization codes to, for example
+# Redirect URIs the gateway may send authorization codes to, for example
 # "https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect".
-# Compared character for character; a DCR client's own redirect_uris must be a
-# subset of this list. With no list the gateway refuses to start rather than
-# hand authorization codes to any URL a link names. The prefix-matched
+# Compared character for character except for the explicit ChatGPT pattern below;
+# a DCR client's own redirect_uris must be allowed by this list. With no list
+# the gateway refuses to start rather than hand codes to any URL a link names. The prefix-matched
 # ALLOWED_REDIRECT_ORIGINS it once fell back to is no longer read.
+CHATGPT_REDIRECT_PATTERN = "https://chatgpt.com/connector/oauth/{id}"
 GATEWAY_REDIRECT_URIS: List[str] = _csv("GATEWAY_REDIRECT_URIS")
 if not GATEWAY_REDIRECT_URIS:
     raise RuntimeError(
         "Set GATEWAY_REDIRECT_URIS to the exact redirect URIs; the prefix-matched "
         "ALLOWED_REDIRECT_ORIGINS is no longer read"
     )
+
+if any("{id}" in uri and uri != CHATGPT_REDIRECT_PATTERN for uri in GATEWAY_REDIRECT_URIS):
+    raise RuntimeError("The {id} redirect pattern is supported only for ChatGPT connector callbacks")
 
 # RFC 8252 loopback redirect URIs for native clients (Claude Code, local
 # tooling). Off by default. When on, a loopback URI is accepted on any port but

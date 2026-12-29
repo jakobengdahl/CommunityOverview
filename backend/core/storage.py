@@ -275,6 +275,18 @@ def edge_applicability_error(
     return None
 
 
+def edge_applicability_refusal(
+    edge_type: str, source_node: Optional[Node], target_node: Optional[Node]
+) -> Optional[str]:
+    """``edge_applicability_error`` where the schema's ``relationship_rules``
+    refuse such a write; None where they only warn."""
+    from backend.config import config_loader
+
+    if not config_loader.relationship_rules_block():
+        return None
+    return edge_applicability_error(edge_type, source_node, target_node)
+
+
 # How many reports may be held while the first load runs before the buffer is
 # abandoned for a whole-graph reload. The reload is correct at any size, so
 # this trades a bounded amount of memory against the cost of reloading; a boot
@@ -538,10 +550,8 @@ class GraphStorage:
         # the first lands snapshots and rewrites the identical matrix.
         self._snapshotted_vector_revision: Optional[int] = None
 
-        # Durable append-only mutation history sidecar. Only enabled for the
-        # file-backed standalone backend, which owns a concrete json_path next
-        # to which the history NDJSON lives. Non-file backends own their own
-        # persistence and history strategy, so we leave this None there.
+        # Durable append-only mutation history: a sidecar next to json_path for
+        # the file backend; a backend with `open_history_store` keeps its own.
         self._history_max_events = history_max_events
         self._history_max_age_days = history_max_age_days
         self._history_compaction_interval = history_compaction_interval
@@ -771,9 +781,19 @@ class GraphStorage:
         return getattr(self._persistence_backend, "holds_staged_sessions", None)
 
     def _init_history_store(self) -> Optional["GraphHistoryStore"]:
-        """Create the append-only history sidecar for file-backed standalone mode."""
+        """Create the append-only mutation history: the NDJSON sidecar for the
+        file backend, else whatever store the backend opens itself, if any."""
         if not isinstance(self._persistence_backend, FileGraphPersistenceBackend):
-            return None
+            open_history = getattr(
+                self._persistence_backend, "open_history_store", None
+            )
+            if open_history is None:
+                return None
+            return open_history(
+                max_events=self._history_max_events,
+                max_age_days=self._history_max_age_days,
+                compaction_interval=self._history_compaction_interval,
+            )
         from .history_store import GraphHistoryStore
 
         history_path = self.json_path.with_name(self.json_path.stem + ".history.ndjson")
@@ -3311,7 +3331,7 @@ class GraphStorage:
         return list(self.edges.values())
 
     def _validate_edge_applicability(self, edge: Edge) -> None:
-        error = edge_applicability_error(
+        error = edge_applicability_refusal(
             edge.type_str, self.nodes.get(edge.source), self.nodes.get(edge.target)
         )
         if error:
@@ -3336,9 +3356,8 @@ class GraphStorage:
                     }
                 )
                 continue
-            try:
-                self._validate_edge_applicability(edge)
-            except ValueError as exc:
+            error = edge_applicability_error(edge.type_str, source_node, target_node)
+            if error:
                 violations.append(
                     {
                         "edge_id": edge.id,
@@ -3347,7 +3366,7 @@ class GraphStorage:
                         "target": edge.target,
                         "source_type": source_node.type_str,
                         "target_type": target_node.type_str,
-                        "message": str(exc),
+                        "message": error,
                     }
                 )
         return violations
@@ -4585,7 +4604,9 @@ class GraphStorage:
             stamps = [item.get("revision") for item in result.record["applied"]]
             fired: List[Tuple[Any, ...]] = []
             for write, entity, revision in zip(plan.writes, entities, stamps):
-                fired.append(self._apply_merged_write(write, entity, revision))
+                fired.append(
+                    (*self._apply_merged_write(write, entity, revision), write)
+                )
             for (
                 event_type,
                 kind,
@@ -4594,9 +4615,13 @@ class GraphStorage:
                 prior,
                 after,
                 staged_by,
+                write,
             ) in fired:
                 context = (event_context or EventContext()).model_copy(
-                    update={"staged_by": staged_by}
+                    update={
+                        "staged_by": staged_by,
+                        "staged_by_name": write.staged_by_name,
+                    }
                 )
                 self._emit_event(
                     event_type=event_type,
@@ -4841,7 +4866,7 @@ class GraphStorage:
                     raise ValueError(refused)
             if node_applicability_changed(before_state, validated.to_dict()):
                 for edge in self.get_edges_for_node(node_id):
-                    error = edge_applicability_error(
+                    error = edge_applicability_refusal(
                         edge.type_str,
                         (
                             validated

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import textwrap
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -20,6 +21,7 @@ from backend.functions import sandbox
 from backend.functions.runner import (
     CONTROLS,
     HardenedSubprocessRunner,
+    RunHandle,
     RunnerUnavailable,
     RunSpec,
     _controls_for,
@@ -116,7 +118,36 @@ def test_a_stop_request_never_hides_a_failed_start(runner, monkeypatch):
         time.sleep(step * 0.0006)
         handle.kill()
         outcomes.add(handle.wait().outcome)
-    assert outcomes <= {"failed_to_start", "runner_lost"}
+    assert outcomes <= {"failed_to_start", "runner_lost", "not_started"}
+
+
+@pytest.mark.parametrize(
+    "stopped_by,status,outcome",
+    [
+        (signal.SIGTERM, b"", "not_started"),
+        (signal.SIGKILL, b"", "runner_lost"),
+        (signal.SIGTERM, b'{"started": 0}\n', "runner_lost"),
+    ],
+)
+def test_only_a_supervisor_that_started_nothing_reads_as_not_started(
+    tmp_path, stopped_by, status, outcome
+):
+    process = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    process.send_signal(stopped_by)
+    read_fd, write_fd = os.pipe()
+    os.write(write_fd, status)
+    os.close(write_fd)
+    handle = RunHandle(
+        process,
+        stdin_fd=-1,
+        stdout_fd=os.open(os.devnull, os.O_RDONLY),
+        status_fd=read_fd,
+        log_reader=Mock(finish=Mock(return_value=("", False))),
+        run_root=str(tmp_path / "run"),
+        started=time.monotonic(),
+        cpu_limit_seconds=1,
+    )
+    assert handle.wait().outcome == outcome
 
 
 class _FakeLibc:

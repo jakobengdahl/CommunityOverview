@@ -3,8 +3,8 @@
   "short_name": "Community Graph",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#1a1a1a",
-  "theme_color": "#1a1a1a",
+  "background_color": "#0b2422",
+  "theme_color": "#0b2422",
   "icons": [
     {
       "src": "/icon-192.png",

@@ -1,3 +1,4 @@
+// covers: frontend/web/src/components/GuideOverlay.jsx, frontend/web/src/components/GuideBox.jsx, frontend/web/src/utils/guideTargets.js
 /**
  * @vitest-environment jsdom
  */
@@ -15,7 +16,8 @@ vi.mock('../services/api', () => ({ searchGraph: vi.fn(), getNodeDetails: vi.fn(
 const g = en.guide;
 const initialState = useGraphStore.getState();
 
-const start = (steps) => act(() => useGraphStore.getState().startGuide({ name: 'Tour', steps }));
+const start = (steps, options) =>
+  act(() => useGraphStore.getState().startGuide({ name: 'Tour', steps }, options));
 const counter = (current, total) =>
   g.step_counter.replace('{current}', current).replace('{total}', total);
 
@@ -85,23 +87,14 @@ describe('GuideOverlay', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('stops the guide from the header close button', () => {
-    render(<GuideOverlay />);
-    start([{ text: 'First' }, { text: 'Second' }]);
-    // The header's × comes before the footer Cancel, which shares its label.
-    fireEvent.click(screen.getAllByRole('button', { name: g.cancel })[0]);
-    expect(useGraphStore.getState().guide.isActive).toBe(false);
-  });
-
-  it('stops the guide on Escape and on Cancel', () => {
+  it('stops the guide on Escape and on Stop', () => {
     render(<GuideOverlay />);
     start([{ text: 'First' }, { text: 'Second' }]);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(useGraphStore.getState().guide.isActive).toBe(false);
 
     start([{ text: 'First' }, { text: 'Second' }]);
-    // The header's × and the footer button share the label; the footer one is last.
-    fireEvent.click(screen.getAllByRole('button', { name: g.cancel }).at(-1));
+    fireEvent.click(screen.getByRole('button', { name: g.stop }));
     expect(useGraphStore.getState().guide.isActive).toBe(false);
   });
 
@@ -164,5 +157,122 @@ describe('GuideOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: g.next }));
     expect(screen.getByText('Second?')).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('');
+  });
+});
+
+describe('GuideOverlay targets and long guides', () => {
+  // jsdom lays nothing out: give a canvas node a box of its own.
+  function canvasNode(id, rect) {
+    const el = document.createElement('div');
+    el.className = 'react-flow__node';
+    el.dataset.id = id;
+    el.getBoundingClientRect = () => ({
+      ...rect,
+      right: rect.left + rect.width,
+      bottom: rect.top + rect.height,
+    });
+    document.body.appendChild(el);
+    return el;
+  }
+  const box = () => screen.getByRole('dialog');
+
+  afterEach(() => document.querySelectorAll('.react-flow__node').forEach((el) => el.remove()));
+
+  it.each([
+    ['node:a2', 'a2'],
+    ['type:Actor', 'a1'],
+  ])('points %s at that node on the canvas', (target, id) => {
+    useGraphStore.setState({
+      nodes: [
+        { id: 'r1', type: 'Risk' },
+        { id: 'a1', type: 'Actor' },
+        { id: 'a2', type: 'Actor' },
+      ],
+    });
+    canvasNode('a1', { left: 600, top: 100, width: 200, height: 60 });
+    canvasNode('a2', { left: 600, top: 300, width: 200, height: 60 });
+    render(<GuideOverlay />);
+    start([{ target, text: 'Here' }]);
+
+    // Room on the left of the node: the box sits there, level with its top.
+    expect(box().style.left).toBe('204px');
+    expect(box().style.top).toBe(id === 'a1' ? '100px' : '300px');
+    expect(useGraphStore.getState().focusNodeId).toBeNull();
+  });
+
+  it.each(['node:gone', 'type:Goal', 'node:', 'nowhere'])(
+    'falls back to the centre for %s',
+    (target) => {
+      useGraphStore.setState({ nodes: [{ id: 'a1', type: 'Actor' }] });
+      canvasNode('a1', { left: 600, top: 100, width: 200, height: 60 });
+      render(<GuideOverlay />);
+      start([{ target, text: 'Here' }]);
+      expect(box().style.left).toBe('50%');
+      expect(box().style.top).toBe('50%');
+    }
+  );
+
+  it('pans to an off-screen target node once, not again as nodes are added', () => {
+    useGraphStore.setState({ nodes: [{ id: 'a1', type: 'Actor' }] });
+    canvasNode('a1', { left: 5000, top: 100, width: 200, height: 60 });
+    render(<GuideOverlay />);
+    start([{ target: 'node:a1', text: 'Here' }]);
+    expect(useGraphStore.getState().focusNodeId).toBe('a1');
+    const visits = useGraphStore.getState().navHistory.length;
+
+    act(() => useGraphStore.getState().clearFocusNode());
+    act(() => useGraphStore.setState((s) => ({ nodes: [...s.nodes, { id: 'b1', type: 'Risk' }] })));
+    expect(useGraphStore.getState().focusNodeId).toBeNull();
+    expect(useGraphStore.getState().navHistory).toHaveLength(visits);
+  });
+
+  it('points at a target node the canvas draws only after the step shows', async () => {
+    useGraphStore.setState({ nodes: [{ id: 'a1', type: 'Actor' }] });
+    render(<GuideOverlay />);
+    start([{ target: 'node:a1', text: 'Here' }]);
+    expect(box().style.left).toBe('50%');
+
+    await act(async () => {
+      canvasNode('a1', { left: 600, top: 100, width: 200, height: 60 });
+    });
+    expect(box().style.left).toBe('204px');
+  });
+
+  it('skips steps that need the assistant when there is none', () => {
+    render(<GuideOverlay />);
+    const steps = [
+      { text: 'One' },
+      { target: 'chat', text: 'Chat' },
+      { type: 'fill_chat_input', target: 'canvas', text: 'Fill' },
+      { type: 'tooltip', action: 'toggle_chat', text: 'Toggle' },
+      { text: 'Two' },
+    ];
+    start(steps, { assistantAvailable: false });
+    expect(screen.getByText(counter(1, 2))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: g.next }));
+    expect(screen.getByText('Two')).toBeInTheDocument();
+    act(() => useGraphStore.getState().stopGuide());
+
+    start(steps, { assistantAvailable: true });
+    expect(screen.getByText(counter(1, 5))).toBeInTheDocument();
+  });
+
+  it('does not start a guide when every step needs the missing assistant', () => {
+    render(<GuideOverlay />);
+    start([{ target: 'chat', text: 'Chat' }], { assistantAvailable: false });
+    expect(useGraphStore.getState().guide.isActive).toBe(false);
+  });
+
+  it('walks a guide longer than five steps and offers Stop on every one', () => {
+    render(<GuideOverlay />);
+    const steps = Array.from({ length: 8 }, (_, i) => ({ title: `T${i}`, text: `S${i}` }));
+    start(steps);
+    for (let i = 0; i < 8; i += 1) {
+      expect(screen.getByRole('heading', { name: `T${i}` })).toBeInTheDocument();
+      expect(screen.getByText(counter(i + 1, 8))).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: g.stop })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: i === 7 ? g.close : g.next }));
+    }
+    expect(useGraphStore.getState().guide.isActive).toBe(false);
   });
 });

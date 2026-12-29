@@ -10,12 +10,14 @@ from backend.core.image_ingest import DEFAULT_MAX_SESSION_DOCUMENT_BYTES
 from backend.core.session_manager import OpBatchTooLarge, validate_captured_annotations
 from backend.core.session_store import (
     MAX_SESSION_DESCRIPTION_CHARS,
+    MAX_SESSION_FRAMES,
     _empty_state,
     _require_ingested_image,
     _require_safe_reference_target,
     _validate_intensity,
     _validate_position,
     is_valid_session_id,
+    validate_frame,
 )
 from backend.core.template_store import validate_template
 from backend.runtime import session_context
@@ -61,6 +63,11 @@ def _validate_state_values(state):
         validated = _validate_position(position)
         if not all(math.isfinite(v) for v in validated.values()):
             raise ValueError()
+    frames = state["frames"]
+    if not isinstance(frames, list) or len(frames) > MAX_SESSION_FRAMES:
+        raise ValueError()
+    if len({validate_frame(frame)["id"] for frame in frames}) != len(frames):
+        raise ValueError()
     intensity = state["edge_intensity"]
     if not math.isfinite(_validate_intensity(intensity)) or not 0 <= intensity <= 1:
         raise ValueError()

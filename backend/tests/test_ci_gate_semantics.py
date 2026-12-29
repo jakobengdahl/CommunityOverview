@@ -592,12 +592,15 @@ class TestRequiredChecksInstallFromTheLockfile:
         scripts = {
             "package.json": {
                 "test:unit": "npm run test --workspaces --if-present",
-                "lint": 'eslint "frontend/**/*.{js,jsx}" "packages/**/*.{js,jsx}"',
-                "format:check": 'prettier --check "frontend/**/*.{js,jsx,css}" "packages/**/*.{js,jsx,css}"',
+                "lint": 'eslint "frontend/**/*.{js,jsx}" "packages/**/*.{js,jsx}" "tools/**/*.mjs"',
+                "format:check": 'prettier --check "frontend/**/*.{js,jsx,css}" "packages/**/*.{js,jsx,css}" "tools/**/*.mjs"',
                 "check:colors": "node scripts/check_literal_colors.mjs",
                 "build:web": "npm run build -w @community-graph/web",
             },
-            "frontend/web/package.json": {"test": "vitest run", "build": "vite build"},
+            "frontend/web/package.json": {
+                "test": "vitest run",
+                "build": "vite build && node signin/build.mjs",
+            },
             "frontend/widget/package.json": {
                 "test": "vitest run",
                 "build": "vite build",

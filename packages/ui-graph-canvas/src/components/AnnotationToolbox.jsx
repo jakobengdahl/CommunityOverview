@@ -306,7 +306,7 @@ function AnnotationToolbox({
   variant = 'toolbar',
 }) {
   const isSheet = variant === 'sheet';
-  const [expandedState, setExpandedState] = useState(false);
+  const [expandedState, setExpandedState] = useState(variant === 'bar');
   const expanded = isSheet ? true : expandedState;
   const [currentShape, setCurrentShape] = useToolSlotSelection(
     SHAPE_SLOT_STORAGE_KEY,
@@ -442,6 +442,13 @@ function AnnotationToolbox({
         const dx = moveEvent.clientX - startX;
         const dy = moveEvent.clientY - startY;
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+        // In the compact strip, leave horizontal gestures to native scrolling.
+        // Stop listening even before the browser delivers pointercancel.
+        if (compact && Math.abs(dx) >= Math.abs(dy)) {
+          cleanup();
+          activeDragCleanupsRef.current.delete(cleanup);
+          return;
+        }
         drag.dragging = true;
         // A tap's hover/description handling is irrelevant once it is a drag.
         setHovered(null);
@@ -1161,7 +1168,7 @@ function AnnotationToolbox({
     <div
       className={`annotation-toolbox${expanded ? ' annotation-toolbox--expanded' : ''}${
         compact ? ' annotation-toolbox--compact' : ''
-      }${touch ? ' annotation-toolbox--touch' : ''}${isSheet ? ' annotation-toolbox--sheet' : ''}`}
+      }${touch ? ' annotation-toolbox--touch' : ''}${isSheet ? ' annotation-toolbox--sheet' : ''}${variant === 'bar' ? ' annotation-toolbox--bar' : ''}`}
       data-testid="annotation-toolbox"
       role="toolbar"
       aria-label={lbl.toggleExpand}
@@ -1181,6 +1188,37 @@ function AnnotationToolbox({
         </button>
       )}
 
+      {expanded && variant === 'bar' && activeKind === 'freehand' && (
+        <div
+          className="annotation-toolbox-stroke-options"
+          role="group"
+          aria-label={lbl.freehandPicker}
+        >
+          {FREEHAND_COLORS.map((color) => (
+            <button
+              key={color}
+              type="button"
+              className="freehand-options-choice freehand-options-swatch"
+              style={{ backgroundColor: color }}
+              aria-label={color}
+              aria-pressed={freehandOptions.color === color}
+              onClick={() => updateFreehandOptions({ color })}
+            />
+          ))}
+          {FREEHAND_WIDTHS.map((width) => (
+            <button
+              key={width}
+              type="button"
+              className="freehand-options-choice"
+              aria-label={`${lbl.freehandWidth}: ${width}`}
+              aria-pressed={freehandOptions.strokeWidth === width}
+              onClick={() => updateFreehandOptions({ strokeWidth: width })}
+            >
+              {width}
+            </button>
+          ))}
+        </div>
+      )}
       {expanded && (
         <div className="annotation-toolbox-items">
           {TOOLBOX_ITEMS_LEADING.map(renderToolboxItem)}

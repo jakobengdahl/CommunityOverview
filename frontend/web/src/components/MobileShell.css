@@ -79,7 +79,7 @@
 }
 
 .mobile-shell-bottomnav-item.active {
-  color: var(--co-blue-74b);
+  color: var(--co-highlight);
 }
 
 .mobile-shell-bottomnav-label {

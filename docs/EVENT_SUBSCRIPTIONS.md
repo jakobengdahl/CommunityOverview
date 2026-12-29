@@ -44,8 +44,11 @@ A write that a staged session's merge applies to the graph
 of it would, once the merge has committed, with `event_origin`
 `session-merge`, `event_correlation_id` set to the merge id, `attribution` of
 the merging actor, and one more key in `origin`: `staged_by`, the actor who
-staged the change. No other event carries `staged_by`. Staging and discarding
-fire no graph event.
+staged the change, with `staged_by_name`, their display name, when the auth
+layer gave one. No other event carries `staged_by`. Any event's
+`origin.attribution.actor` carries `display_name` when the auth layer named the
+actor (see `backend/DEVELOPMENT.md`); it is never taken from request input.
+Staging and discarding fire no graph event.
 
 ## Event Types
 
@@ -396,7 +399,7 @@ fails the batch, nothing is written, and the script can be run again.
 | `external` | A managed connector in the profile configuration | No | `external: {connector_id, secret_ref}` |
 
 Triggers (the linked EventSubscription and `schedule`), `enabled`,
-`autonomy_level`, `tool_allowlist` and `attachment_access` apply in every mode
+`autonomy_level`, `stringency`, `tool_allowlist` and `attachment_access` apply in every mode
 that runs here. The core does not deliver events to an external agent: the
 dispatcher skips its `internal://agent/...` subscription, as for a stopped
 agent. Binding an external agent to a runtime belongs to a hosting layer.
@@ -533,6 +536,22 @@ Read the history through the API:
 | GET | `/agents/runs/{run_id}` | Fetch a single run |
 
 In the web UI, open an agent for editing and choose **View run history**.
+
+## Agent stringency
+
+`metadata.stringency` says how closely an agent should follow the graph's
+conventions. It adds a fixed text to the system prompt
+(`backend/agents/prompts.py`) and nothing else: the tools offered, the autonomy
+level and the approval rules stay the same.
+
+| Level | Guidance |
+|-------|----------|
+| `free` | Conventions are suggestions |
+| `follow_conventions` | Check `get_type_conventions` before writing; deviate only when needed and say why |
+| `strict` | As above without deviations; describe a change that would break a convention instead of making it |
+
+`create_agent` and the web UI set `follow_conventions` unless told otherwise. An
+agent without the field gets no such text. Any other value is refused on write.
 
 ## Agent governance: autonomy levels and proposals
 

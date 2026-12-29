@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import sqlite3
 import threading
@@ -25,6 +26,9 @@ from backend.agents.execution import (
 )
 from backend.agents.execution.store import JobNotFoundError
 from backend.agents.execution.models import ABANDONED_REASON
+from backend.core.actor_attribution import preflight_sqlite, validate_erasure
+
+logger = logging.getLogger(__name__)
 
 
 def _valid_retry_policy(policy: RetryPolicy) -> bool:
@@ -52,9 +56,47 @@ def _retry_at(policy: RetryPolicy, attempts: int, ts: float) -> float:
 
 
 # Graph events are delivered once from the in-process listener; an identity only
-# has to outlive redelivery of the same event, not run history.
+# has to outlive redelivery of the same event, not run history. A replay counts
+# from the capture of the delivery it repeats, so replays cannot extend it.
 GRAPH_DELIVERY_RETENTION_SECONDS = 30 * 86400
 GRAPH_PURGE_INTERVAL = 3600
+
+# A released graph change yields to newer deliveries only this long after it
+# came due; then it runs in due order, so new work at the rate limit cannot
+# starve it.
+HELD_YIELD_SECONDS = 15 * 60
+
+
+def _drop_captured_content(conn, job_id, payload):
+    """Keep a delivery's identity but none of the graph content it captured."""
+    payload["entity"] = None
+    for entry in payload.get("entries") or []:
+        entry["entity"] = None
+    payload["erased"] = True
+    conn.execute(
+        "UPDATE schedule_jobs SET payload = ? WHERE id = ?",
+        (json.dumps(payload), job_id),
+    )
+
+
+REPLAYABLE_STATES = frozenset({ExecutionState.DEAD_LETTER, ExecutionState.CANCELLED})
+
+
+def delivery_to_dict(job):
+    """A graph-change delivery as an operator sees it: no graph content."""
+    return {
+        "id": job.id,
+        "function_id": job.agent_id,
+        "state": job.state.value,
+        "reason": job.dead_letter_reason,
+        "attempts": job.attempts,
+        "event_count": len(job.payload.get("entries") or [None]),
+        "correlation_id": job.correlation_id,
+        "replay_of": job.payload.get("replay_of"),
+        "created_at": job.created_at.isoformat(),
+        "run_at": job.run_at.isoformat() if job.run_at else None,
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+    }
 
 
 class _LedgerStore:
@@ -64,6 +106,8 @@ class _LedgerStore:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(path), timeout=5, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # Purged and erased graph content must not survive in free pages.
+        self._conn.execute("PRAGMA secure_delete=ON")
         try:
             self._conn.execute("BEGIN IMMEDIATE")
             if self._conn.execute(
@@ -92,6 +136,16 @@ class _LedgerStore:
                 "CREATE TABLE IF NOT EXISTS schedule_rate "
                 "(function_id TEXT NOT NULL, admitted_at REAL NOT NULL)"
             )
+            # Unfinished jobs delayed by an open circuit or by the backlog it left,
+            # and their part of schedule_rate. Tables of their own leave the ledger
+            # usable by a version from before them.
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS schedule_held (job_id TEXT PRIMARY KEY)"
+            )
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS schedule_rate_held "
+                "(function_id TEXT NOT NULL, admitted_at REAL NOT NULL)"
+            )
             self._conn.execute(
                 "CREATE TABLE IF NOT EXISTS graph_batch_members "
                 "(function_id TEXT NOT NULL, event_id TEXT NOT NULL, job_id TEXT NOT NULL, "
@@ -104,11 +158,36 @@ class _LedgerStore:
                 self._conn.execute(
                     "ALTER TABLE graph_batch_members ADD COLUMN refusal_reason TEXT"
                 )
+            # A row once the file has been rewritten with secure_delete on.
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS schedule_scrubbed (at REAL NOT NULL)"
+            )
             self._conn.commit()
         except Exception:
             self._conn.rollback()
             self._conn.close()
             raise
+        try:
+            self.scrub()
+        except sqlite3.OperationalError:
+            # Busy elsewhere: the next open, or an erasure, scrubs instead.
+            logger.warning("Schedule ledger free space not yet scrubbed")
+
+    def scrub(self):
+        """Rewrite the file once, so no free space predates secure_delete.
+
+        secure_delete only zeroes space freed after it is on; a ledger from
+        before it may still hold purged or rewritten payloads in free pages.
+        """
+        with self._lock:
+            if self._conn.execute("SELECT 1 FROM schedule_scrubbed").fetchone():
+                return
+            self._conn.execute("VACUUM")
+            self._conn.execute(
+                "INSERT INTO schedule_scrubbed VALUES (?)",
+                (datetime.now(timezone.utc).timestamp(),),
+            )
+            self._conn.commit()
 
     def close(self):
         with self._lock:
@@ -168,11 +247,60 @@ class ScheduleSlots:
     def close(self):
         self._store.close()
 
+    @staticmethod
+    def preflight(path):
+        """Erasure preflight: False if absent, raise unless a writable ledger."""
+        return preflight_sqlite(path, "schedule_jobs", 0)
+
+    def erase_actor(self, actor_id, replacement_token):
+        """Drop the captured graph content of every delivery holding the actor id.
+
+        The content is graph data, not attribution, so it is removed rather than
+        rewritten. Such a delivery is skipped if still due and cannot be replayed.
+        """
+        validate_erasure(actor_id, replacement_token)
+
+        def mentions(value):
+            if isinstance(value, dict):
+                return any(mentions(item) for item in value.values())
+            if isinstance(value, list):
+                return any(mentions(item) for item in value)
+            return value == actor_id
+
+        count = 0
+        with self._store._lock:
+            conn = self._store._conn
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                rows = conn.execute(
+                    "SELECT id, payload FROM schedule_jobs "
+                    "WHERE idempotency_key GLOB 'function-graph:*'"
+                ).fetchall()
+                for row in rows:
+                    payload = json.loads(row["payload"])
+                    captured = [payload.get("entity")] + [
+                        entry.get("entity") for entry in payload.get("entries") or []
+                    ]
+                    if not mentions(captured):
+                        continue
+                    _drop_captured_content(conn, row["id"], payload)
+                    count += 1
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            self._store.scrub()
+        return count
+
     def purge_graph_deliveries(self, now: datetime):
         """Delete finished graph deliveries, with their event identities, past retention.
 
-        Pending, running and uncertain deliveries are kept so retry and recovery
-        still find them. Runs at most once per purge interval.
+        Retention runs from finishing, or for a replay from the capture of the
+        delivery it repeats; a replay still pending past that is deleted too,
+        and one still running, possibly uncertain, keeps only its identity, as
+        after an erasure. Other pending, running and uncertain deliveries are
+        kept so retry and recovery still find them. Runs at most once per purge
+        interval.
         """
         ts = now.timestamp()
         if self._purged_at is not None and ts - self._purged_at < GRAPH_PURGE_INTERVAL:
@@ -183,6 +311,11 @@ class ScheduleSlots:
             ExecutionState.DEAD_LETTER.value,
             ExecutionState.CANCELLED.value,
         ]
+        cutoff = ts - self.graph_retention_seconds
+        # A replay queued before replays carried captured_at counts from its
+        # own creation, which follows the capture it repeats: the captured
+        # time below is COALESCE($.captured_at, created_at for a replay). The
+        # queries are literal SQL so nothing is formatted into them.
         with self._store._lock:
             conn = self._store._conn
             conn.execute("BEGIN IMMEDIATE")
@@ -191,14 +324,30 @@ class ScheduleSlots:
                     (row[0],)
                     for row in conn.execute(
                         "SELECT id FROM schedule_jobs WHERE idempotency_key GLOB 'function-graph:*' "
-                        "AND state IN (?, ?, ?) AND finished_at <= ?",
-                        (*terminal, ts - self.graph_retention_seconds),
+                        "AND ((state IN (?, ?, ?) "
+                        "AND COALESCE(json_extract(payload, '$.captured_at'), CASE WHEN "
+                        "json_extract(payload, '$.replay_of') IS NOT NULL THEN created_at END, "
+                        "finished_at) <= ?) "
+                        "OR (state = ? AND COALESCE(json_extract(payload, '$.captured_at'), "
+                        "CASE WHEN json_extract(payload, '$.replay_of') IS NOT NULL "
+                        "THEN created_at END) <= ?))",
+                        (*terminal, cutoff, ExecutionState.PENDING.value, cutoff),
                     )
                 ]
                 conn.executemany(
                     "DELETE FROM graph_batch_members WHERE job_id = ?", ids
                 )
                 conn.executemany("DELETE FROM schedule_jobs WHERE id = ?", ids)
+                running = conn.execute(
+                    "SELECT id, payload FROM schedule_jobs "
+                    "WHERE idempotency_key GLOB 'function-graph:*' AND state = ? "
+                    "AND COALESCE(json_extract(payload, '$.captured_at'), CASE WHEN "
+                    "json_extract(payload, '$.replay_of') IS NOT NULL THEN created_at END) <= ? "
+                    "AND json_extract(payload, '$.erased') IS NOT 1",
+                    (ExecutionState.RUNNING.value, cutoff),
+                ).fetchall()
+                for row in running:
+                    _drop_captured_content(conn, row[0], json.loads(row[1]))
                 conn.commit()
                 return len(ids)
             except Exception:
@@ -329,7 +478,9 @@ class ScheduleSlots:
                         (
                             SqliteExecutionStore._row_to_job(row)
                             for row in rows
-                            if json.loads(row["payload"]).get("batch_fingerprint")
+                            # An erased batch is skipped; later events must not join it.
+                            if not json.loads(row["payload"]).get("erased")
+                            and json.loads(row["payload"]).get("batch_fingerprint")
                             == fingerprint
                             and json.loads(row["payload"]).get("graph_id")
                             == job.payload["graph_id"]
@@ -396,7 +547,10 @@ class ScheduleSlots:
                 conn.rollback()
                 raise
 
-    def claim_next(self, worker_id: str, *, now: datetime, lease_seconds: float):
+    def claim_next(
+        self, worker_id: str, *, now: datetime, lease_seconds: float, held=()
+    ):
+        """Claim the next due slot, leaving ``held`` (function id, trigger) pairs pending."""
         if not isinstance(worker_id, str) or not worker_id:
             raise ValueError("Worker id is required")
         if not isinstance(now, datetime) or now.utcoffset() is None:
@@ -440,15 +594,65 @@ class ScheduleSlots:
                 conn.execute(
                     "DELETE FROM schedule_rate WHERE admitted_at <= ?", (ts - 60,)
                 )
+                conn.execute(
+                    "DELETE FROM schedule_rate_held WHERE admitted_at <= ?", (ts - 60,)
+                )
+                conn.execute(
+                    "DELETE FROM schedule_held WHERE NOT EXISTS (SELECT 1 "
+                    "FROM schedule_jobs AS j WHERE j.id = job_id AND j.state IN (?, ?))",
+                    (ExecutionState.PENDING.value, ExecutionState.RUNNING.value),
+                )
+                held_pairs = json.dumps(
+                    [json.dumps(pair, separators=(",", ":")) for pair in held]
+                )
+                # A hold builds a backlog. What it held back later waits for rate
+                # budget, as a retry does, instead of being skipped; first attempts
+                # of graph changes, which can be many, also run last until they
+                # have waited HELD_YIELD_SECONDS.
+                # A new delivery finding the budget used up by that backlog joins
+                # it: admitted later as new, it would push others over the limit.
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO schedule_held SELECT id FROM schedule_jobs
+                    WHERE kind = ? AND state = ? AND run_at <= ?
+                      -- the row's (function id, trigger) pair as compact JSON
+                      AND (json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
+                                      THEN 'graph_change' ELSE 'schedule' END)
+                               IN (SELECT value FROM json_each(?))
+                           OR ((SELECT COUNT(*) FROM schedule_rate AS r
+                                WHERE r.function_id = schedule_jobs.agent_id) >= ?
+                               AND (SELECT COUNT(*) FROM schedule_rate AS r
+                                    WHERE r.function_id = schedule_jobs.agent_id)
+                                 - (SELECT COUNT(*) FROM schedule_rate_held AS h
+                                    WHERE h.function_id = schedule_jobs.agent_id) < ?))
+                """,
+                    (
+                        ExecutionKind.SCHEDULED.value,
+                        ExecutionState.PENDING.value,
+                        ts,
+                        held_pairs,
+                        self.rate_limit,
+                        self.rate_limit,
+                    ),
+                )
+                # Over budget, a new delivery is picked only to be skipped.
                 row = conn.execute(
                     """
                     SELECT * FROM schedule_jobs WHERE kind = ?
                       AND (idempotency_key GLOB 'function-schedule:*' OR idempotency_key GLOB 'function-graph:*')
                       AND state = ? AND run_at <= ?
-                      AND (attempts = 0 OR (SELECT COUNT(*) FROM schedule_rate AS r
-                           WHERE r.function_id = schedule_jobs.agent_id
-                             AND r.admitted_at > ?) < ?)
-                    ORDER BY run_at, created_at LIMIT 1
+                      AND ((SELECT COUNT(*) FROM schedule_rate AS r
+                            WHERE r.function_id = schedule_jobs.agent_id
+                              AND r.admitted_at > ?) < ?
+                           OR (attempts = 0 AND id NOT IN (SELECT job_id FROM schedule_held)))
+                      -- the row's (function id, trigger) pair as compact JSON
+                      AND json_array(agent_id, CASE WHEN idempotency_key GLOB 'function-graph:*'
+                                     THEN 'graph_change' ELSE 'schedule' END)
+                          NOT IN (SELECT value FROM json_each(?))
+                    ORDER BY (attempts = 0 AND idempotency_key GLOB 'function-graph:*'
+                              AND id IN (SELECT job_id FROM schedule_held)
+                              AND run_at > ?),
+                             run_at, created_at LIMIT 1
                 """,
                     (
                         ExecutionKind.SCHEDULED.value,
@@ -456,6 +660,8 @@ class ScheduleSlots:
                         ts,
                         ts - 60,
                         self.rate_limit,
+                        held_pairs,
+                        ts - HELD_YIELD_SECONDS,
                     ),
                 ).fetchone()
                 if row is None:
@@ -494,6 +700,13 @@ class ScheduleSlots:
                 admission = conn.execute(
                     "INSERT INTO schedule_rate VALUES (?, ?)", (row["agent_id"], ts)
                 )
+                if conn.execute(
+                    "SELECT 1 FROM schedule_held WHERE job_id = ?", (row["id"],)
+                ).fetchone():
+                    conn.execute(
+                        "INSERT INTO schedule_rate_held VALUES (?, ?)",
+                        (row["agent_id"], ts),
+                    )
                 conn.execute(
                     """
                     UPDATE schedule_jobs SET state = ?, attempts = attempts + 1,
@@ -602,7 +815,12 @@ class ScheduleSlots:
         An exception leaves the attempt running: its outcome may be uncertain.
         """
         self._refresh_pending_retries(service, now)
-        job = self.claim_next(worker_id, now=now, lease_seconds=lease_seconds)
+        # Deliveries behind an open circuit wait; rejecting them would lose them.
+        controls = getattr(service, "controls", None)
+        held = controls.open_circuits(now.timestamp()) if controls else ()
+        job = self.claim_next(
+            worker_id, now=now, lease_seconds=lease_seconds, held=held
+        )
         if job is None:
             return None
         graph_event = job.idempotency_key.startswith("function-graph:")
@@ -638,57 +856,17 @@ class ScheduleSlots:
             )
             return None
         if graph_event:
-            if "entries" in job.payload:
-                from types import SimpleNamespace
-
-                entries = []
+            if job.payload.get("erased"):
+                self._skip(job, now, "erased")
+                return None
+            entity, newly_refused = self._graph_entity(job, graph_event_filter)
+            if newly_refused:
                 with self._store._lock:
-                    refused = {
-                        row[0]
-                        for row in self._store._conn.execute(
-                            "SELECT event_id FROM graph_batch_members WHERE job_id = ? AND refusal_reason IS NOT NULL",
-                            (job.id,),
-                        )
-                    }
-                newly_refused = []
-                for entry in job.payload["entries"]:
-                    if entry["event_id"] in refused:
-                        continue
-                    member_payload = {
-                        **job.payload,
-                        "entity": entry["entity"],
-                        "node_types": entry["node_types"],
-                        "projection": entry.get("projection"),
-                    }
-                    filtered = (
-                        graph_event_filter(
-                            SimpleNamespace(
-                                agent_id=job.agent_id, payload=member_payload
-                            )
-                        )
-                        if graph_event_filter
-                        else None
+                    self._store._conn.executemany(
+                        "UPDATE graph_batch_members SET refusal_reason = 'trigger_changed' WHERE job_id = ? AND event_id = ?",
+                        [(job.id, event_id) for event_id in newly_refused],
                     )
-                    if filtered is not None:
-                        entries.append(
-                            {
-                                "event_id": entry["event_id"],
-                                "correlation_id": entry["correlation_id"],
-                                "entity": filtered,
-                            }
-                        )
-                    else:
-                        newly_refused.append(entry["event_id"])
-                if newly_refused:
-                    with self._store._lock:
-                        self._store._conn.executemany(
-                            "UPDATE graph_batch_members SET refusal_reason = 'trigger_changed' WHERE job_id = ? AND event_id = ?",
-                            [(job.id, event_id) for event_id in newly_refused],
-                        )
-                        self._store._conn.commit()
-                entity = {"events": entries} if entries else None
-            else:
-                entity = graph_event_filter(job) if graph_event_filter else None
+                    self._store._conn.commit()
             if entity is None:
                 self._skip(job, now, "trigger_changed")
                 return None
@@ -711,6 +889,121 @@ class ScheduleSlots:
         )
         self._finish_result(service, job, result, datetime.now(timezone.utc))
         return result
+
+    def _graph_entity(self, job, graph_event_filter):
+        """A delivery's entity as the current manifest and schema allow it, with
+        the batch members now refused; None when nothing is left to deliver."""
+        if graph_event_filter is None or job.payload.get("erased"):
+            return None, []
+        if "entries" not in job.payload:
+            return graph_event_filter(job), []
+        from types import SimpleNamespace
+
+        refused = set()
+        # A finished delivery's events count again for its replay, so they do
+        # for a dry run of it.
+        if job.state not in REPLAYABLE_STATES:
+            with self._store._lock:
+                refused = {
+                    row[0]
+                    for row in self._store._conn.execute(
+                        "SELECT event_id FROM graph_batch_members WHERE job_id = ? AND refusal_reason IS NOT NULL",
+                        (job.id,),
+                    )
+                }
+        entries, newly_refused = [], []
+        for entry in job.payload["entries"]:
+            if entry["event_id"] in refused:
+                continue
+            payload = {
+                **job.payload,
+                "entity": entry["entity"],
+                "node_types": entry["node_types"],
+                "projection": entry.get("projection"),
+            }
+            filtered = graph_event_filter(
+                SimpleNamespace(agent_id=job.agent_id, payload=payload)
+            )
+            if filtered is None:
+                newly_refused.append(entry["event_id"])
+            else:
+                entries.append(
+                    {
+                        "event_id": entry["event_id"],
+                        "correlation_id": entry["correlation_id"],
+                        "entity": filtered,
+                    }
+                )
+        return ({"events": entries} if entries else None), newly_refused
+
+    # -- operator access to graph-change deliveries ------------------------
+
+    def graph_delivery(self, function_id, graph_id, delivery_id):
+        """One delivery of the function for the graph, or None."""
+        with self._store._lock:
+            job = self._store._get_by_id(delivery_id)
+        if (
+            job is None
+            or job.agent_id != function_id
+            or not job.idempotency_key.startswith("function-graph:")
+            or job.payload.get("graph_id") != graph_id
+        ):
+            return None
+        return job
+
+    def graph_deliveries(self, function_id, graph_id, *, state=None, limit=100):
+        """The latest deliveries, without the graph content they captured."""
+        with self._store._lock:
+            rows = self._store._conn.execute(
+                "SELECT * FROM schedule_jobs WHERE agent_id = ? "
+                "AND idempotency_key GLOB 'function-graph:*' "
+                "AND json_extract(payload, '$.graph_id') = ? "
+                "AND (? IS NULL OR state = ?) ORDER BY created_at DESC LIMIT ?",
+                (function_id, graph_id, state, state, limit),
+            ).fetchall()
+        return [delivery_to_dict(SqliteExecutionStore._row_to_job(row)) for row in rows]
+
+    def replay_graph_delivery(self, function_id, graph_id, delivery_id, now):
+        """Queue a failed or skipped delivery once more, as a new delivery;
+        that delivery and whether this call made it, or None when not found.
+
+        The original stays as it is, and repeating the call returns the same
+        replay, so a repeated request cannot repeat side effects.
+        """
+        job = self.graph_delivery(function_id, graph_id, delivery_id)
+        if job is None:
+            return None
+        if job.state not in REPLAYABLE_STATES:
+            raise ValueError("Only a failed or skipped delivery can be replayed")
+        if job.payload.get("erased"):
+            raise ValueError("The delivery's captured content was erased")
+        replay = ExecutionJob(
+            agent_id=function_id,
+            kind=ExecutionKind.SCHEDULED,
+            idempotency_key=f"{job.idempotency_key}:replay",
+            correlation_id=job.correlation_id,
+            run_at=now,
+            payload={
+                **job.payload,
+                "replay_of": job.id,
+                # A replay of a replay keeps the first capture time.
+                "captured_at": job.payload.get(
+                    "captured_at", job.created_at.timestamp()
+                ),
+            },
+        )
+        with self._store._lock:
+            queued = self._store.enqueue(replay)
+            # As with a held delivery, the rate limit delays a replay and never
+            # skips it.
+            self._store._conn.execute(
+                "INSERT OR IGNORE INTO schedule_held VALUES (?)", (queued.id,)
+            )
+            self._store._conn.commit()
+        return queued, queued.id == replay.id
+
+    def captured_entity(self, job, graph_event_filter):
+        return self._graph_entity(job, graph_event_filter)[0]
 
     def _defer_retry(self, job, run_at, now):
         with self._store._lock:
@@ -735,6 +1028,13 @@ class ScheduleSlots:
                     conn.execute(
                         "DELETE FROM schedule_rate WHERE rowid = ? AND function_id = ? AND admitted_at = ?",
                         (job._admission_id, job.agent_id, now.timestamp()),
+                    )
+                    conn.execute(
+                        "DELETE FROM schedule_rate_held WHERE rowid = "
+                        "(SELECT h.rowid FROM schedule_rate_held AS h "
+                        "JOIN schedule_held AS s ON s.job_id = ? "
+                        "WHERE h.function_id = ? AND h.admitted_at = ? LIMIT 1)",
+                        (job.id, job.agent_id, now.timestamp()),
                     )
                 conn.commit()
             except Exception:
@@ -787,26 +1087,28 @@ class ScheduleSlots:
         policy = self._read_retry_policy(service, job)
         if policy is not None:
             with self._store._lock:
-                current = self._store._get_by_id(job.id)
-                if (
-                    current is None
-                    or current.state != ExecutionState.RUNNING
-                    or current.attempts != job.attempts
-                ):
-                    return None
-                current.payload["retry_policy"] = policy.to_dict()
-                updated = self._store._conn.execute(
-                    "UPDATE schedule_jobs SET payload = ? WHERE id = ? AND state = ? AND attempts = ?",
-                    (
-                        json.dumps(current.payload),
-                        job.id,
-                        ExecutionState.RUNNING.value,
-                        job.attempts,
-                    ),
-                )
-                self._store._conn.commit()
-                if not updated.rowcount:
-                    return None
+                conn = self._store._conn
+                # The payload is rewritten whole, so no other process (an
+                # erasure) may change it between this read and that write.
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    current = self._store._get_by_id(job.id)
+                    if (
+                        current is None
+                        or current.state != ExecutionState.RUNNING
+                        or current.attempts != job.attempts
+                    ):
+                        conn.commit()
+                        return None
+                    current.payload["retry_policy"] = policy.to_dict()
+                    conn.execute(
+                        "UPDATE schedule_jobs SET payload = ? WHERE id = ?",
+                        (json.dumps(current.payload), job.id),
+                    )
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
         return policy
 
     def _refresh_pending_retries(self, service, now):

@@ -6,7 +6,7 @@
 
 .entity-history-empty,
 .entity-history-loading {
-  color: var(--co-text-disabled);
+  color: var(--co-text-faint);
   font-size: 0.82rem;
   font-style: italic;
   padding: 6px 2px;

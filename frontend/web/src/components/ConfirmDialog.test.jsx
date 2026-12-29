@@ -4,6 +4,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ConfirmDialog from './ConfirmDialog';
+import en from '../i18n/en.json';
+import sv from '../i18n/sv.json';
 
 describe('ConfirmDialog', () => {
   let onConfirm;
@@ -112,5 +114,23 @@ describe('ConfirmDialog', () => {
     );
     const btn = screen.getByText('Delete');
     expect(btn.className).toContain('danger');
+  });
+
+  it('repeats the title verb on every confirmation button, in both languages', () => {
+    const pairs = [
+      ['clear_confirm', 'title', 'confirm'],
+      ['clear_confirm', 'locked_title', 'confirm'],
+      ['delete_node_confirm', 'title_one', 'confirm_one'],
+      ['delete_node_confirm', 'title_many', 'confirm_many'],
+      ['sessions', 'delete_session_title', 'delete_confirm'],
+      ['staged', 'discard_title', 'discard_confirm'],
+      ['staged', 'switch_title', 'switch_confirm'],
+    ];
+    for (const dict of [en, sv]) {
+      for (const [section, title, confirm] of pairs) {
+        const verb = dict[section][confirm].split(' ')[0].toLowerCase();
+        expect(dict[section][title].toLowerCase().startsWith(verb)).toBe(true);
+      }
+    }
   });
 });

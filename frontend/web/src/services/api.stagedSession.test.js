@@ -68,6 +68,7 @@ describe('needsSessionHeader', () => {
     expect(needsSessionHeader('GET', '/api/history')).toBe(false);
     expect(needsSessionHeader('POST', '/api/federation/teleport')).toBe(false);
     expect(needsSessionHeader('POST', '/ui/propose-nodes')).toBe(false);
+    expect(needsSessionHeader('POST', '/ui/agent-stringency')).toBe(false);
   });
 });
 

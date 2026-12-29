@@ -48,6 +48,7 @@ class Source:
 def live(app_config, mock_llm_provider):
     raw = config_loader.FileSchemaSource().load()
     raw["schema"]["node_types"]["Dataset"] = {"description": "Tables"}
+    raw["schema"]["relationship_rules"] = "block"
     source = Source(raw)
     settings = SkillsConfig(mcp=MCPSkillsConfig(enabled=True))
     with (
@@ -235,6 +236,10 @@ def test_retry_after_failed_publish_resends_every_undelivered_notification(live)
             "invalid_schema",
         ),
         (
+            lambda raw: raw["schema"].update(relationship_rules="blok"),
+            "invalid_schema",
+        ),
+        (
             lambda raw: raw["schema"]["node_types"].pop("Actor"),
             "schema_conflicts_with_graph",
         ),
@@ -267,6 +272,21 @@ def test_refused_change_leaves_schema_instructions_and_skills(live, mutate, erro
     assert config_loader._get_loader().config.model_dump() == config
     assert (live.mcp.instructions, live.skill()) == (instructions, skill)
     assert live.dispatched == [] and live.events == []
+
+
+def test_blocking_rules_are_refused_while_a_stored_edge_breaks_one(live):
+    """Relaxing to warn is accepted; the way back needs a graph that fits."""
+
+    def set_rules(mode):
+        return live.apply(lambda raw: raw["schema"].update(relationship_rules=mode))
+
+    skill = live.skill()
+    assert set_rules("warn")["accepted"] is True
+    assert live.skill() == skill
+    refused = set_rules("block")
+    assert refused["error_code"] == "schema_conflicts_with_graph"
+    assert {c["kind"] for c in refused["conflicts"]} == {"edge"}
+    assert config_loader.relationship_rules_block() is False
 
 
 @pytest.mark.parametrize("prebuilt", [False, True])

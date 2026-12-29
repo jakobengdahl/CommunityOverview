@@ -48,6 +48,12 @@ def test_discovery_and_restart_catchup(tmp_path, monkeypatch):
     scheduler.tick(now + timedelta(seconds=10))
     assert service.invoke.call_count == 1
     clock.now.return_value = now + timedelta(minutes=20)
+    service.controls = Mock(
+        disabled=Mock(return_value=True), open_circuits=Mock(return_value=set())
+    )
+    scheduler.tick(now + timedelta(minutes=20))
+    assert service.invoke.call_count == 1
+    service.controls = None
     scheduler.tick(now + timedelta(minutes=20))
     assert service.invoke.call_count == 2
     scheduler.stop()
@@ -160,6 +166,11 @@ def test_graph_events_match_exclude_origin_and_survive_restart(tmp_path, monkeyp
             patch={"metadata": {"origin_graph_id": "g", "status": "done"}},
         ),
     )
+    service.controls = Mock(disabled=Mock(return_value=True))
+    disabled = event.model_copy(deep=True)
+    disabled.event_id = "disabled"
+    scheduler.on_graph_event(disabled)
+    service.controls = None
     scheduler.on_graph_event(event)
     scheduler.on_graph_event(event)
     other = event.model_copy(deep=True)

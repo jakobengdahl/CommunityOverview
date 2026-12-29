@@ -22,7 +22,9 @@ from backend.core.session_store import (
     FileSessionPersistenceBackend,
     InMemorySessionPersistenceBackend,
     MAX_SESSION_DESCRIPTION_CHARS,
+    MAX_SESSION_FRAMES,
     OpError,
+    NEW_SESSION_EDGE_INTENSITY,
     Session,
     SessionStore,
     is_valid_session_id,
@@ -301,6 +303,80 @@ class TestStateOps:
         assert s.description is None
         assert s.seq == 0
 
+    def test_frames_are_lww_per_id_and_survive_reload(self, tmp_path):
+        store = _store(tmp_path)
+        s = store.create()
+        area = {"x": 0, "y": 0, "width": 100, "height": 50}
+        first = {"id": "f1", "name": "Intro", "order": 0, "area": area}
+        second = {"id": "f2", "name": "Detail", "order": 1, "area": area}
+        self._apply(store, s, {"op": "frame_upserted", "frame": first})
+        self._apply(store, s, {"op": "frame_upserted", "frame": second})
+        self._apply(store, s, {"op": "frame_upserted", "frame": {**first, "order": 2}})
+        self._apply(store, s, {"op": "frame_deleted", "frame_id": "f2"})
+        self._apply(store, s, {"op": "frame_deleted", "frame_id": "gone"})
+        store.persist(s)
+
+        frames = _store(tmp_path).get(s.id).state["frames"]
+        assert [(f["id"], f["order"]) for f in frames] == [("f1", 2)]
+        assert frames[0]["area"]["width"] == 100.0
+
+    @pytest.mark.parametrize(
+        "frame",
+        [
+            None,
+            {"id": "", "name": "n", "order": 0},
+            {"id": "f", "name": 3, "order": 0},
+            {"id": "f", "name": "n", "order": float("nan")},
+            {"id": "f", "name": "n", "order": True},
+            {"id": "f", "name": "n", "order": 0, "area": {"x": 0, "y": 0}},
+            {
+                "id": "f",
+                "name": "n",
+                "order": 0,
+                "area": {"x": 0, "y": 0, "width": 0, "height": 5},
+            },
+        ],
+    )
+    def test_frame_upserted_rejects_a_malformed_frame(self, tmp_path, frame):
+        store = _store(tmp_path)
+        s = store.create()
+        if isinstance(frame, dict) and "area" not in frame:
+            frame = {**frame, "area": {"x": 0, "y": 0, "width": 1, "height": 1}}
+        with pytest.raises(OpError):
+            self._apply(store, s, {"op": "frame_upserted", "frame": frame})
+        assert s.state["frames"] == []
+        assert s.seq == 0
+
+    def test_frame_limit_refuses_a_new_frame_but_not_an_update(self, tmp_path):
+        store = _store(tmp_path)
+        s = store.create()
+        area = {"x": 0, "y": 0, "width": 1, "height": 1}
+        for i in range(MAX_SESSION_FRAMES):
+            frame = {"id": f"f{i}", "name": "", "order": i, "area": area}
+            self._apply(store, s, {"op": "frame_upserted", "frame": frame})
+        extra = {"id": "extra", "name": "", "order": 0, "area": area}
+        with pytest.raises(OpError):
+            self._apply(store, s, {"op": "frame_upserted", "frame": extra})
+        renamed = {"id": "f0", "name": "kept", "order": 0, "area": area}
+        self._apply(store, s, {"op": "frame_upserted", "frame": renamed})
+        assert len(s.state["frames"]) == MAX_SESSION_FRAMES
+
+    def test_a_document_without_frames_loads_unchanged(self, tmp_path):
+        store = _store(tmp_path)
+        s = store.create()
+        self._apply(store, s, {"op": "nodes_added", "node_ids": ["a"]})
+        store.persist(s)
+        path = tmp_path / "sessions" / f"{s.id}.json"
+        legacy = json.loads(path.read_text())
+        del legacy["state"]["frames"]
+        path.write_text(json.dumps(legacy))
+        before = path.read_bytes()
+
+        loaded = _store(tmp_path).get(s.id)
+        assert loaded.state["frames"] == []
+        assert loaded.state["node_refs"] == ["a"]
+        assert path.read_bytes() == before
+
     def test_node_moved_is_lww(self, tmp_path):
         store = _store(tmp_path)
         s = store.create()
@@ -347,13 +423,19 @@ class TestStateOps:
         self._apply(store, s, {"op": "nodes_removed", "node_ids": ["a"]})
         assert s.state["dimmed_node_ids"] == ["b"]
 
-    def test_edge_intensity_set_clamps_and_defaults_to_full(self, tmp_path):
+    def test_edge_intensity_starts_quiet_clamps_and_a_stored_absence_is_full(
+        self, tmp_path
+    ):
+        """A new session starts quiet; a stored one without the key keeps 1.0."""
         store = _store(tmp_path)
         s = store.create()
-        assert s.state["edge_intensity"] == 1.0
-        applied = self._apply(store, s, {"op": "edge_intensity_set", "value": 0.4})
-        assert applied["value"] == 0.4
-        assert s.state["edge_intensity"] == 0.4
+        assert s.state["edge_intensity"] == NEW_SESSION_EDGE_INTENSITY
+        legacy = s.to_dict()
+        del legacy["state"]["edge_intensity"]
+        assert Session.from_dict(legacy).state["edge_intensity"] == 1.0
+        applied = self._apply(store, s, {"op": "edge_intensity_set", "value": 0.7})
+        assert applied["value"] == 0.7
+        assert s.state["edge_intensity"] == 0.7
         # Out-of-range values clamp rather than raise, so a slightly stale
         # client cannot fail the whole batch on a cosmetic overshoot.
         self._apply(store, s, {"op": "edge_intensity_set", "value": 5})

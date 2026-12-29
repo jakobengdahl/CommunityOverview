@@ -55,6 +55,8 @@ def graph_conflicts(storage, schema, active):
     ]
 
     def allowed(edge, source, target, rules):
+        if not config_loader.relationship_rules_block(rules):
+            return True
         return config_loader.relationship_type_allows_node_types(
             edge.type_str,
             source.type_str,

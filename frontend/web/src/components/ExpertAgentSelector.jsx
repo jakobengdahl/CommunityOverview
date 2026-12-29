@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { PlusCircleFill, Robot, CheckSquareFill, Square, XLg } from 'react-bootstrap-icons';
+import { Plus, Robot, CheckSquareFill, Square, XLg } from 'react-bootstrap-icons';
 import useGraphStore from '../store/graphStore';
 import { useI18n } from '../i18n';
 import { ICON_REGISTRY } from './FloatingToolbar';
@@ -40,9 +40,7 @@ function ExpertAgentSelector({ disabled = false }) {
         disabled={disabled}
         title={t('experts.toggle_panel')}
       >
-        <Robot size={13} />
-        <PlusCircleFill size={9} className="expert-selector-plus" />
-        {activeCount > 0 && <span className="expert-selector-badge">{activeCount}</span>}
+        <Plus size={16} aria-hidden="true" /> {t('experts.add')}
       </button>
 
       {isOpen && !disabled && (

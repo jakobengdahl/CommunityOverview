@@ -707,6 +707,20 @@ class MCPLoader:
                 },
             ),
             (
+                "get_type_conventions",
+                "Get how a node type is used in this graph: allowed and common relationships, subtypes, name patterns and authored rules",
+                {
+                    "type": "object",
+                    "properties": {
+                        "node_type": {
+                            "type": "string",
+                            "description": "Node type (e.g. Actor); all types if omitted",
+                        },
+                    },
+                    "required": [],
+                },
+            ),
+            (
                 "get_graph_stats",
                 "Get graph statistics (node counts, etc.)",
                 {

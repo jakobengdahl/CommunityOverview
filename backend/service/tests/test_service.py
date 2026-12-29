@@ -6,6 +6,8 @@ Tests the business logic layer in isolation.
 
 import uuid
 
+import pytest
+
 from backend.service import GraphService
 
 
@@ -179,12 +181,13 @@ class TestGraphServiceCRUD:
         assert len(result["added_node_ids"]) == 1
 
     def test_add_nodes_with_edges(self, empty_service: GraphService):
-        """Test adding nodes with edges."""
+        """Nodes and edges are added; a caller's revision is ignored."""
         nodes = [
             {"id": "n1", "type": "Actor", "name": "Actor 1"},
             {"id": "n2", "type": "Initiative", "name": "Init 1"},
         ]
-        edges = [{"source": "n1", "target": "n2", "type": "BELONGS_TO"}]
+        edge = {"source": "n1", "target": "n2", "type": "BELONGS_TO"}
+        edges = [{**edge, "revision": "x"}]
         result = empty_service.add_nodes(nodes=nodes, edges=edges)
 
         assert result["success"] is True
@@ -245,6 +248,7 @@ class TestGraphServiceCRUD:
         assert result["added_node_ids"] == ["n1"]
         assert "id_mapping" not in result
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_agent_batch_write_rejects_inapplicable_edge(
         self, empty_service: GraphService
     ):
@@ -267,6 +271,7 @@ class TestGraphServiceCRUD:
         assert result["success"] is False
         assert "source type 'Actor' is not allowed" in result["message"]
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_add_edge_rejects_inapplicable_relationship_type(
         self, empty_service: GraphService
     ):
@@ -404,6 +409,7 @@ class TestGraphServiceCRUD:
         assert result["success"] is True
         assert result["deleted_edge_id"] == "edge-1"
 
+    @pytest.mark.usefixtures("block_relationship_rules")
     def test_update_edge_rejects_inapplicable_type_change(
         self, empty_service: GraphService
     ):

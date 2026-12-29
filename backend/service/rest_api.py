@@ -53,6 +53,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from backend.config.config_loader import (
     RestInterfaceConfig,
+    get_export_file_stem,
     get_public_base_url,
     get_rest_interfaces,
 )
@@ -78,7 +79,7 @@ from backend.core.storage_search import MATCH_MODE_SUBSTRING, validate_match_mod
 from backend.runtime.authorization import use_request_authorization
 
 from . import attachments as attachment_ops
-from . import session_capture, templates
+from . import content_warnings, session_capture, templates
 from .json_response import GraphJSONRoute
 from .mutations import VALIDATION_ERROR_CODE
 from .service import GraphService
@@ -1301,6 +1302,22 @@ def _register_metadata_endpoints(router: APIRouter, service: GraphService) -> No
         _raise_for_access_denied(result)
         return result
 
+    @router.get("/meta/content-warnings")
+    async def list_content_warnings(
+        request: Request,
+        limit: int = Query(
+            content_warnings.DEFAULT_LIMIT,
+            ge=1,
+            le=content_warnings.MAX_LIMIT,
+            description="Items listed per check",
+        ),
+    ) -> Dict[str, Any]:
+        """List content that breaks the schema or looks unfinished."""
+        with use_request_authorization(headers=request.headers):
+            result = service.list_content_warnings(limit)
+        _raise_for_access_denied(result)
+        return result
+
     @router.get("/meta/subtypes")
     async def get_subtypes(
         request: Request,
@@ -1532,6 +1549,9 @@ def _register_session_endpoints(
                     session_id,
                     request.name if request else None,
                     staged_by=access.build_mutation_actor_id(
+                        target="copy_visualization_session"
+                    ),
+                    staged_by_name=access.build_mutation_actor_name(
                         target="copy_visualization_session"
                     ),
                     authorize=True,
@@ -2583,7 +2603,11 @@ def _register_export_endpoints(router: APIRouter, service: GraphService) -> None
         return Response(
             content=result["archive_bytes"],
             media_type="application/zip",
-            headers={"Content-Disposition": 'attachment; filename="graph-export.zip"'},
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="{get_export_file_stem()}.zip"'
+                )
+            },
         )
 
 
@@ -3218,6 +3242,13 @@ def create_rest_router(
         from backend.functions.routes import register_function_routes
 
         register_function_routes(router, function_invocation_service)
+        if getattr(function_invocation_service, "controls", None) is not None:
+            from backend.functions.control_routes import register_control_routes
+
+            register_control_routes(router, function_invocation_service)
+        from backend.functions.operation_routes import register_operation_routes
+
+        register_operation_routes(router, function_invocation_service)
         if hasattr(function_invocation_service, "webhook_token_store"):
             from backend.functions.routes import register_token_routes
 

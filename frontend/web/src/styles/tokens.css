@@ -1,86 +1,179 @@
 /*
  * Design tokens for the web UI.
  *
- * Every value here is the literal the stylesheets used before tokens existed,
- * so swapping a literal for its token changes nothing on screen. Tokens are
- * semantic: a component asks for "the text on a raised surface", not for a
- * grey. docs/THEMING.md lists them and explains per-deployment overrides
- * (`presentation.theme` in the schema config), which set the accent tokens
- * on :root at load.
+ * The dark palette is the default:
+ * flat surfaces, each panel, dialog and menu drawn with an outline instead of
+ * a shadow. Tokens are semantic: a component asks for "the text on a raised
+ * surface", not for a colour. docs/THEMING.md lists them and explains
+ * per-deployment overrides (`presentation.theme` in the schema config),
+ * which set the semantic colour tokens on :root at load. Status tints
+ * (-aNN) mix their base token, so they follow it.
  *
  * Stylesheets and inline styles in frontend/web hold no literal colours;
- * scripts/check_literal_colors.mjs (npm run check:colors) enforces that.
+ * packages/ui-graph-canvas and frontend/widget read the same tokens with a
+ * fallback, var(--co-…, <literal>), and in the canvas package that fallback
+ * equals the value here. scripts/check_literal_colors.mjs (npm run
+ * check:colors) enforces both. Text tokens reach 4.5:1 on the surfaces they
+ * are used on (styles/literalColors.test.js); the faint text tokens fall short on
+ * --co-surface-button, so text there uses --co-text-soft or stronger.
  *
- * The UI is designed dark; a light system scheme only switches a few base
- * colours in index.css and the canvas package.
  */
+:root[data-appearance='light'] {
+  color-scheme: light;
+  --co-surface-app: #e6f1ec;
+  --co-surface-raised: #fbfefc;
+  --co-surface-menu: #fbfefc;
+  --co-surface-floating: #fbfefc;
+  --co-surface-floating-strong: #fbfefc;
+  --co-surface-drawer: #fbfefc;
+  --co-surface-drawer-strong: #fbfefc;
+  --co-surface-popover: #fbfefc;
+  --co-surface-popover-strong: #fbfefc;
+  --co-surface-dropdown: #fbfefc;
+  --co-surface-dropdown-soft: #fbfefc;
+  --co-surface-control: #f1f8f4;
+  --co-surface-button: #d5e9e0;
+  --co-surface-button-hover: #c4dfd3;
+  --co-surface-hover: rgba(18, 50, 48, 0.1);
+  --co-text-strong: #123230;
+  --co-text-bright: #123230;
+  --co-text: #123230;
+  --co-text-base: #123230;
+  --co-text-soft: #3f6058;
+  --co-text-subtle: #3f6058;
+  --co-text-muted: #3f6058;
+  --co-text-dim: #4f6d65;
+  --co-text-faint: #4f6d65;
+  --co-text-disabled: #718b83;
+  --co-highlight: #3f6058;
+  --co-outline-width: 2px;
+  --co-border: #123230;
+  --co-border-subtle: #78978c;
+  --co-border-strong: #123230;
+  --co-handle: #3f6058;
+  --co-scrollbar: #78978c;
+  --co-accent: #c62650;
+  --co-accent-hover: #a51f42;
+  --co-accent-contrast: #fff6f8;
+  --co-status-contrast: #fff6f8;
+  --co-danger: #a51f31;
+  --co-danger-hover: #8d1929;
+  --co-danger-soft: #a51f31;
+  --co-warning: #805400;
+  --co-success: #16623f;
+  --co-success-hover: #114f32;
+  --co-staged: #805400;
+  --co-staged-surface: #fff1ce;
+  --co-staged-text: #593900;
+  --co-pending: #b8692a;
+  --co-pending-surface: #ffefe0;
+}
+
+/* Keep the editor's dark preview independent of the page palette. */
+.graph-card-theme-dark {
+  --co-surface-app: #0b2422;
+  --co-surface-raised: #123230;
+  --co-text: #ecf7f1;
+  --co-text-dim: #86aa9f;
+}
+
 :root {
+  --co-status-contrast: #0b2422;
   /* Surfaces, from the page outwards */
   /* Repeated as a literal in index.html (theme-color) and public/manifest.webmanifest. */
-  --co-surface-app: #1a1a1a;
-  --co-surface-raised: #2a2a2a;
-  --co-surface-menu: rgba(38, 38, 38, 0.98);
-  --co-surface-floating: rgba(26, 26, 26, 0.92);
-  --co-surface-floating-strong: rgba(26, 26, 26, 0.95);
-  --co-surface-drawer: rgba(26, 26, 26, 0.97);
-  --co-surface-drawer-strong: rgba(26, 26, 26, 0.98);
-  --co-surface-popover: rgba(40, 40, 40, 0.95);
-  --co-surface-popover-strong: rgba(40, 40, 40, 0.97);
-  --co-surface-dropdown: rgba(30, 30, 30, 0.98);
-  --co-surface-dropdown-soft: rgba(30, 30, 30, 0.9);
-  --co-surface-control: #333;
-  --co-surface-button: #444;
-  --co-surface-button-hover: #555;
-  --co-surface-hover: rgba(255, 255, 255, 0.1);
-  --co-scrim: rgba(0, 0, 0, 0.7);
-  --co-scrim-sheet: rgba(0, 0, 0, 0.55);
+  --co-surface-app: #0b2422;
+  --co-surface-raised: #123230;
+  --co-surface-menu: #123230;
+  --co-surface-floating: #123230;
+  --co-surface-floating-strong: #123230;
+  --co-surface-drawer: #123230;
+  --co-surface-drawer-strong: #123230;
+  --co-surface-popover: #123230;
+  --co-surface-popover-strong: #123230;
+  --co-surface-dropdown: #123230;
+  --co-surface-dropdown-soft: #123230;
+  --co-surface-control: #0e2a28;
+  --co-surface-button: #1b423e;
+  --co-surface-button-hover: #24524d;
+  --co-surface-hover: rgba(191, 230, 214, 0.1);
+  --co-scrim: rgba(4, 16, 15, 0.7);
+  --co-scrim-sheet: rgba(4, 16, 15, 0.55);
 
   /* Text, from most to least emphasis */
-  --co-text-strong: #fff;
-  --co-text-bright: #eee;
-  --co-text: #ddd;
-  --co-text-soft: #ccc;
-  --co-text-subtle: #bbb;
-  --co-text-muted: #aaa;
-  --co-text-dim: #999;
-  --co-text-faint: #888;
-  --co-text-disabled: #666;
-  --co-text-base: rgba(255, 255, 255, 0.87);
-  --co-text-on-color: #fff;
-  --co-text-on-bright: #000;
+  --co-text-strong: #ecf7f1;
+  --co-text-bright: #ecf7f1;
+  --co-text: #ecf7f1;
+  --co-text-soft: #b3cfc5;
+  --co-text-subtle: #b3cfc5;
+  --co-text-muted: #b3cfc5;
+  --co-text-dim: #86aa9f;
+  --co-text-faint: #86aa9f;
+  --co-text-disabled: #5d8f85;
+  --co-text-base: #ecf7f1;
+  --co-text-on-color: #0b2422;
+  --co-text-on-bright: #0b2422;
+  /* Quiet highlight: links, active items, informational marks */
+  --co-highlight: #bfe6d6;
 
   /* Lines */
-  --co-border: #444;
-  --co-border-subtle: #333;
-  --co-border-strong: #666;
-  --co-handle: #666;
-  --co-scrollbar: #555;
+  --co-outline-width: 1.5px;
+  --co-border: #35635c;
+  --co-border-subtle: #24524d;
+  --co-border-strong: #5d8f85;
+  --co-handle: #5d8f85;
+  --co-scrollbar: #35635c;
 
   /* Accent: primary actions, focus rings, selection */
-  --co-accent: #646cff;
-  --co-accent-hover: #535bf2;
-  --co-accent-contrast: #fff;
+  --co-accent: #ff6d8b;
+  --co-accent-hover: #ff8fa6;
+  --co-accent-contrast: #2c0611;
 
-  /* Status */
-  --co-danger: #ef4444;
-  --co-danger-hover: #dc2626;
-  --co-danger-soft: #e06c6c;
+  /* Status; text on a status colour uses --co-text-on-color */
+  --co-danger: #ff8a8a;
+  --co-danger-hover: #ffa0a0;
+  --co-danger-soft: #ff9494;
   --co-warning: #f59e0b;
-  --co-success: #10b981;
-  --co-danger-a10: rgba(239, 68, 68, 0.1);
-  --co-danger-a15: rgba(239, 68, 68, 0.15);
-  --co-danger-soft-a14: rgba(224, 108, 108, 0.14);
-  --co-danger-soft-a16: rgba(224, 108, 108, 0.16);
-  --co-warning-a6: rgba(245, 158, 11, 0.06);
-  --co-warning-a12: rgba(245, 158, 11, 0.12);
-  --co-warning-a15: rgba(245, 158, 11, 0.15);
-  --co-warning-a30: rgba(245, 158, 11, 0.3);
-  --co-warning-a35: rgba(245, 158, 11, 0.35);
+  --co-success: #3ddc97;
+  --co-success-hover: #6be3ae;
+  --co-danger-a10: color-mix(in srgb, var(--co-danger) 10%, transparent);
+  --co-danger-a15: color-mix(in srgb, var(--co-danger) 15%, transparent);
+  --co-danger-a20: color-mix(in srgb, var(--co-danger) 20%, transparent);
+  --co-danger-soft-a14: color-mix(in srgb, var(--co-danger-soft) 14%, transparent);
+  --co-danger-soft-a16: color-mix(in srgb, var(--co-danger-soft) 16%, transparent);
+  --co-warning-a6: color-mix(in srgb, var(--co-warning) 6%, transparent);
+  --co-warning-a12: color-mix(in srgb, var(--co-warning) 12%, transparent);
+  --co-warning-a15: color-mix(in srgb, var(--co-warning) 15%, transparent);
+  --co-warning-a30: color-mix(in srgb, var(--co-warning) 30%, transparent);
+  --co-warning-a35: color-mix(in srgb, var(--co-warning) 35%, transparent);
 
   /* Session layer: work kept in the session, not yet in the graph */
   --co-staged: #f0b429;
   --co-staged-surface: #4a3500;
   --co-staged-text: #ffe8b0;
+
+  /* Waiting for an answer: the dashed outline of a proposal, an invitation or
+     a second approval (design refresh rule 1). An outline colour, not text:
+     it reaches 3:1 on the surfaces; text on --co-pending-surface is --co-text. */
+  --co-pending: #ffc79e;
+  --co-pending-surface: #3a2c20;
+
+  /* Graph pictures: always on a dark surface, in both appearances, so the
+     category colours keep their contrast. The categories stand in for node
+     types where the type's own colour is not known (customer app cards). */
+  --co-picture-surface: #0b2422;
+  --co-picture-line: #35635c;
+  --co-picture-text: #ecf7f1;
+  --co-picture-text-soft: #b3cfc5;
+  --co-category-1: #7db9ff;
+  --co-category-2: #5fd6a0;
+  --co-category-3: #ff9f6b;
+  --co-category-4: #f4d160;
+  --co-category-5: #e58b6f;
+  --co-category-6: #5ad0c4;
+  --co-category-7: #aaa0ff;
+  --co-category-8: #f190e0;
+  --co-category-9: #8adcf5;
+  --co-category-10: #ff5c5c;
 
   /* Overlays: white tints and black shades, named by opacity in percent */
   --co-tint-3: rgba(255, 255, 255, 0.03);
@@ -90,11 +183,26 @@
   --co-tint-8: rgba(255, 255, 255, 0.08);
   --co-tint-12: rgba(255, 255, 255, 0.12);
   --co-tint-15: rgba(255, 255, 255, 0.15);
+  --co-tint-18: rgba(255, 255, 255, 0.18);
+  --co-tint-20: rgba(255, 255, 255, 0.2);
+  --co-tint-30: rgba(255, 255, 255, 0.3);
   --co-tint-32: rgba(255, 255, 255, 0.32);
+  --co-tint-35: rgba(255, 255, 255, 0.35);
   --co-tint-38: rgba(255, 255, 255, 0.38);
+  --co-tint-40: rgba(255, 255, 255, 0.4);
+  --co-tint-50: rgba(255, 255, 255, 0.5);
+  --co-tint-60: rgba(255, 255, 255, 0.6);
+  --co-tint-70: rgba(255, 255, 255, 0.7);
+  --co-tint-90: rgba(255, 255, 255, 0.9);
+  --co-tint-92: rgba(255, 255, 255, 0.92);
+  --co-tint-97: rgba(255, 255, 255, 0.97);
   --co-shade-4: rgba(0, 0, 0, 0.04);
+  --co-shade-6: rgba(0, 0, 0, 0.06);
+  --co-shade-10: rgba(0, 0, 0, 0.1);
+  --co-shade-12: rgba(0, 0, 0, 0.12);
   --co-shade-15: rgba(0, 0, 0, 0.15);
   --co-shade-18: rgba(0, 0, 0, 0.18);
+  --co-shade-20: rgba(0, 0, 0, 0.2);
   --co-shade-22: rgba(0, 0, 0, 0.22);
   --co-shade-28: rgba(0, 0, 0, 0.28);
   --co-shade-30: rgba(0, 0, 0, 0.3);
@@ -106,6 +214,8 @@
   --co-shade-55: rgba(0, 0, 0, 0.55);
   --co-shade-60: rgba(0, 0, 0, 0.6);
   --co-shade-82: rgba(0, 0, 0, 0.82);
+  --co-shade-85: rgba(0, 0, 0, 0.85);
+  --co-shade-95: rgba(0, 0, 0, 0.95);
   --co-shade-100: #000;
 
   /* Base colours under a light system colour scheme (index.css) */
@@ -115,104 +225,127 @@
   /*
    * Palette: the one-off colours of single components, named by hue and HSL
    * lightness in percent (-aNN: opacity in percent; a b suffix tells two
-   * colours of the same name apart). They keep today's look until the new
-   * palette folds them into the semantic tokens above.
+   * colours of the same name apart): status and data colours of single
+   * components that have no semantic role yet.
    */
-  --co-gray-6: #0f0f0f;
-  --co-gray-7: #111;
-  --co-gray-9: #161616;
+  --co-gray-9b-a82: rgba(24, 24, 24, 0.82);
+  --co-gray-9b-a88: rgba(24, 24, 24, 0.88);
   --co-gray-10: #1a1a1a;
-  --co-gray-12: #1e1e1e;
-  --co-gray-12b: #1f1f1f;
-  --co-gray-13: #222;
-  --co-gray-15: #262626;
-  --co-gray-16: #2a2a2a;
-  --co-gray-18: #2e2e2e;
-  --co-gray-21: #363636;
+  --co-gray-15b: #292524;
+  --co-gray-20: #333;
   --co-gray-23: #3a3a3a;
-  --co-gray-27: #444;
+  --co-gray-32: #57534e;
   --co-gray-33: #555;
+  --co-gray-35: #55555d;
   --co-gray-40: #666;
+  --co-gray-46: #767676;
   --co-gray-47: #777;
-  --co-gray-50-a40: rgba(128, 128, 128, 0.4);
+  --co-gray-50: #808080;
   --co-gray-53: #888;
-  --co-gray-63: #a0a0a0;
-  --co-gray-88: #e0e0e0;
-  --co-gray-89: #e2e2e2;
-  --co-gray-95: #f3f3f3;
+  --co-gray-87: #ddd;
+  --co-gray-90: #e7e5e4;
+  --co-gray-96: #f5f5f5;
   --co-gray-100: #fff;
-  --co-slate-9: #12121e;
-  --co-slate-9b-a85: rgba(20, 20, 28, 0.85);
-  --co-slate-15: #1e1e2e;
-  --co-slate-16: #1e2533;
-  --co-slate-17-a92: rgba(31, 41, 55, 0.92);
-  --co-slate-20: #2a2a3e;
-  --co-slate-23: #2d3748;
-  --co-slate-24: #2e2e4a;
-  --co-slate-25: #34344e;
-  --co-slate-27-a96: rgba(55, 65, 81, 0.96);
-  --co-slate-29: #3a3a5a;
-  --co-slate-30: #3e3e5a;
-  --co-slate-35: #4a4a6a;
-  --co-slate-39: #555570;
+  --co-slate-11: #111827;
+  --co-slate-11-a94: rgba(17, 24, 39, 0.94);
+  --co-slate-11-a96: rgba(17, 24, 39, 0.96);
+  --co-slate-17: #1e293b;
+  --co-slate-17-a95: rgba(30, 41, 59, 0.95);
+  --co-slate-17-a96: rgba(30, 41, 59, 0.96);
+  --co-slate-17b: #1f2937;
+  --co-slate-18: #272b33;
+  --co-slate-27: #334155;
+  --co-slate-27b: #374151;
+  --co-slate-34: #4b5563;
   --co-slate-46: #6b7280;
-  --co-slate-48: #6b7688;
-  --co-slate-54: #7a8699;
+  --co-slate-47: #64748b;
   --co-slate-65: #94a3b8;
+  --co-slate-65-a15: rgba(148, 163, 184, 0.15);
+  --co-slate-65-a16: rgba(148, 163, 184, 0.16);
+  --co-slate-65-a45: rgba(148, 163, 184, 0.45);
+  --co-slate-65-a55: rgba(148, 163, 184, 0.55);
+  --co-slate-65-a60: rgba(148, 163, 184, 0.6);
+  --co-slate-65-a65: rgba(148, 163, 184, 0.65);
+  --co-slate-65-a70: rgba(148, 163, 184, 0.7);
   --co-slate-65b: #9ca3af;
-  --co-slate-67: #a0a0b8;
-  --co-slate-69: #a0aec0;
-  --co-slate-71: #a0a0c8;
   --co-slate-84: #cbd5e1;
-  --co-slate-87: #d4d4e8;
-  --co-slate-91: #e0e0f0;
+  --co-slate-84b: #d1d5db;
   --co-slate-91b: #e2e8f0;
+  --co-slate-91b-a70: rgba(226, 232, 240, 0.7);
+  --co-slate-91b-a75: rgba(226, 232, 240, 0.75);
+  --co-slate-91c: #e5e7eb;
+  --co-slate-93: #e6edf3;
   --co-slate-96: #f3f4f6;
-  --co-slate-98: #f9fafb;
   --co-blue-8: #0b1020;
-  --co-blue-11-a72: rgba(17, 24, 39, 0.72);
+  --co-blue-11: #0f172a;
+  --co-blue-11-a85: rgba(15, 23, 42, 0.85);
+  --co-blue-11-a95: rgba(15, 23, 42, 0.95);
+  --co-blue-11-a97: rgba(15, 23, 42, 0.97);
   --co-blue-53: #2563eb;
   --co-blue-60: #3b82f6;
-  --co-blue-74: #7aa2ff;
-  --co-blue-74b-a35: rgba(129, 140, 248, 0.35);
   --co-blue-74b: #818cf8;
-  --co-blue-76: #8ab4f8;
-  --co-blue-83-a26: rgba(170, 180, 255, 0.26);
-  --co-blue-83: #aab4ff;
-  --co-blue-93: #d9e1ff;
+  --co-blue-83b: #a8b0ff;
+  --co-indigo-59: #4f46e5;
   --co-indigo-67: #7a7fdb;
-  --co-indigo-77: #8b93ff;
-  --co-indigo-80: #9aa0ff;
-  --co-indigo-85: #b3b8ff;
-  --co-indigo-86: #b7bcff;
-  --co-indigo-88: #c3c7ff;
-  --co-sky-25: #1e3a5f;
+  --co-indigo-67b: #6366f1;
+  --co-indigo-85b: #c4b5fd;
+  --co-indigo-85b-a45: rgba(196, 181, 253, 0.45);
+  --co-indigo-98: #f5f3ff;
+  --co-sky-18: #0f3b4f;
+  --co-sky-60: #38bdf8;
+  --co-sky-60-a12: rgba(56, 189, 248, 0.12);
+  --co-sky-60-a90: rgba(56, 189, 248, 0.9);
+  --co-sky-60-a95: rgba(56, 189, 248, 0.95);
+  --co-sky-68: #60a5fa;
+  --co-sky-68-a18: rgba(96, 165, 250, 0.18);
+  --co-sky-98: #f8fafc;
   --co-cyan-74: #7dd3fc;
-  --co-teal-30: #059669;
   --co-green-21: #1f4d2b;
   --co-green-36: #16a34a;
   --co-green-45: #4a9a6a;
+  --co-green-45b: #22c55e;
   --co-green-49-a14: rgba(76, 175, 80, 0.14);
   --co-green-58: #4ade80;
   --co-green-63: #7ec27e;
   --co-green-70: #8fd694;
   --co-green-74: #9fd99f;
   --co-green-84: #b9f2c4;
+  --co-amber-8: #2a1d00;
+  --co-amber-22: #57431a;
+  --co-amber-40-a28: rgba(202, 138, 4, 0.28);
+  --co-amber-40-a35: rgba(202, 138, 4, 0.35);
   --co-amber-56-a10: rgba(251, 191, 36, 0.1);
   --co-amber-56-a20: rgba(251, 191, 36, 0.2);
   --co-amber-56-a30: rgba(251, 191, 36, 0.3);
   --co-amber-56-a55: rgba(251, 191, 36, 0.55);
   --co-amber-56: #fbbf24;
+  --co-amber-56-a40: rgba(251, 191, 36, 0.4);
+  --co-amber-56-a80: rgba(251, 191, 36, 0.8);
   --co-amber-70: #ffd166;
+  --co-amber-75: #f5d58a;
   --co-amber-77: #ffd98a;
+  --co-amber-77b: #fde68a;
+  --co-amber-89: #fef3c7;
+  --co-yellow-64: #fde047;
   --co-orange-16: #3a2a1a;
   --co-orange-18: #5c3b00;
   --co-orange-22-a96: rgba(92, 52, 18, 0.96);
+  --co-orange-23: #3f3a34;
+  --co-orange-25: #805400;
+  --co-orange-26: #713f12;
+  --co-orange-26b-a92: rgba(120, 53, 15, 0.92);
+  --co-orange-37: #b45309;
   --co-orange-39: #c77d00;
   --co-orange-44: #d97706;
   --co-orange-53: #f97316;
   --co-orange-96: #fff7ed;
   --co-red-13: #2a1a1a;
+  --co-red-30: #831843;
+  --co-red-51-a0: rgba(220, 38, 38, 0);
+  --co-red-51-a20: rgba(220, 38, 38, 0.2);
+  --co-red-51-a45: rgba(220, 38, 38, 0.45);
+  --co-red-51-a60: rgba(220, 38, 38, 0.6);
+  --co-red-51-a85: rgba(220, 38, 38, 0.85);
   --co-red-67-a12: rgba(229, 115, 115, 0.12);
   --co-red-67-a15: rgba(229, 115, 115, 0.15);
   --co-red-67: #e57373;
@@ -224,16 +357,20 @@
   --co-red-75: #ff8a80;
   --co-red-76: #e79b9b;
   --co-red-82: #fca5a5;
+  --co-pink-70: #f472b6;
   /* Shape */
   --co-radius-sm: 4px;
   --co-radius-md: 6px;
   --co-radius-lg: 8px;
   --co-radius-xl: 12px;
+  --co-radius-field: 12px;
+  --co-radius-panel: 20px;
+  --co-radius-dialog: 24px;
+  --co-radius-thumb: 16px;
+  --co-radius-pill: 999px;
 
-  /* Elevation */
-  --co-shadow-dialog: 0 8px 32px rgba(0, 0, 0, 0.5);
-  --co-shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.5);
-  --co-shadow-menu: 0 6px 24px rgba(0, 0, 0, 0.45);
+  /* Outline of a panel, dialog or menu: surfaces are flat, never raised by a shadow */
+  --co-outline: var(--co-outline-width) solid var(--co-border);
 
   /* Spacing scale, for new and migrated layout */
   --co-space-1: 4px;
@@ -242,10 +379,22 @@
   --co-space-4: 16px;
   --co-space-5: 20px;
   --co-space-6: 24px;
+  --co-space-7: 32px;
+  --co-space-8: 40px;
+  --co-space-9: 56px;
+  --co-space-10: 72px;
 
   /* Typography */
-  --co-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --co-font-family:
+    'Familjen Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --co-font-size-sm: 12px;
   --co-font-size-md: 14px;
   --co-font-size-lg: 16px;
+  /* Headings: section, panel or dialog, page, display */
+  --co-font-size-xl: 22px;
+  --co-font-size-2xl: 30px;
+  --co-font-size-3xl: 40px;
+  --co-font-size-display: 52px;
+  --co-line-height-tight: 1.1;
+  --co-line-height-body: 1.5;
 }

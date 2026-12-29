@@ -61,6 +61,7 @@ def endpoint(tmp_path, monkeypatch):
         enabled={"example": []},
         invoke=Mock(return_value=job),
         replay_webhook=Mock(return_value=None),
+        controls=Mock(disabled=Mock(return_value=False)),
     )
 
     def authorize(request, graph_id, target):
@@ -109,6 +110,9 @@ def test_auth_limits_input_and_bound_actor(endpoint, monkeypatch):
         json={"enabled": True, "allow_write": False},
         headers={"admin": "graph-a"},
     )
+    service.controls.disabled.return_value = True
+    assert client.post(path, json={"value": 1}, headers=auth).status_code == 404
+    service.controls.disabled.return_value = False
     assert client.post(path + "?token=" + token, json={"value": 1}).status_code == 401
     assert client.post(path, content=b"x" * 65537, headers=auth).status_code == 413
     assert client.post(path, json={}, headers=auth).status_code == 422
@@ -144,6 +148,8 @@ def test_auth_limits_input_and_bound_actor(endpoint, monkeypatch):
     busy = client.post(path, json={"new_field": 1}, headers=auth)
     assert busy.status_code == 409
     assert busy.json()["error"]["code"] == "busy"
+    service.invoke.return_value.result["error"]["code"] = "circuit_open"
+    assert client.post(path, json={"new_field": 1}, headers=auth).status_code == 503
     monkeypatch.setattr(service.webhook_policy, "admit", lambda _: False)
     assert client.post(path, content=b"invalid", headers=auth).status_code == 429
     monkeypatch.setenv("FUNCTION_WEBHOOKS_ENABLED", "false")

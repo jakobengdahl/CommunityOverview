@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import SettingsDialog from './SettingsDialog';
+import { AppearanceProvider } from '../utils/AppearanceProvider';
 import { getBuildInfo } from '../buildInfo';
 import useGraphStore from '../store/graphStore';
 import useUserPreferencesStore from '../store/userPreferencesStore';
@@ -92,14 +93,30 @@ describe('SettingsDialog access gating', () => {
     expect(screen.queryByText('[menu.logout]')).toBeNull();
   });
 
-  it('links the sign-in page with a return to the current page', () => {
+  it.each([
+    ['at the root', '/web/?session=s1', '/auth/login'],
+    ['below a path prefix', '/g/abc/web/?session=s1', '/g/abc/auth/login'],
+  ])('links the sign-in page %s with a return to the current page', (_c, page, signIn) => {
     useGraphStore.setState({ llmAvailable: true });
-    window.history.replaceState(null, '', '/web/?session=s1');
+    window.history.replaceState(null, '', page);
     renderWith({ auth_active: true, sign_in_url: '/auth/login' });
     expect(screen.getByRole('link', { name: '[settings.sign_in]' })).toHaveAttribute(
       'href',
-      `/auth/login?next=${encodeURIComponent('/web/?session=s1')}`
+      `${signIn}?next=${encodeURIComponent(page)}`
     );
+  });
+
+  it('sends Log out to the auth route below the path prefix', () => {
+    const realLocation = window.location;
+    const fakeLocation = { pathname: '/g/abc/web/', search: '', href: '' };
+    Object.defineProperty(window, 'location', { configurable: true, value: fakeLocation });
+    try {
+      renderWith({ auth_active: true, sign_in_url: null });
+      fireEvent.click(screen.getByText('[menu.logout]'));
+      expect(fakeLocation.href).toBe('/g/abc/auth/logout');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+    }
   });
 });
 
@@ -116,11 +133,29 @@ describe('SettingsDialog Escape', () => {
         <SettingsDialog stats={null} onClose={onClose} />
       </>
     );
-    const box = screen.getByRole('combobox');
+    const box = document.querySelector('textarea[role=combobox]');
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     box.removeAttribute(attr);
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+it('applies and persists the appearance selected in settings', () => {
+  localStorage.removeItem('communityoverview.appearance');
+  getBuildInfo.mockReturnValue({ version: '', sha: '' });
+  const view = render(
+    <AppearanceProvider>
+      <SettingsDialog stats={null} onClose={() => {}} />
+    </AppearanceProvider>
+  );
+  fireEvent.change(screen.getByLabelText('[settings.color_scheme]'), {
+    target: { value: 'light' },
+  });
+  expect(document.documentElement.dataset.appearance).toBe('light');
+  expect(localStorage.getItem('communityoverview.appearance')).toBe('light');
+  view.unmount();
+  localStorage.removeItem('communityoverview.appearance');
+  delete document.documentElement.dataset.appearance;
 });

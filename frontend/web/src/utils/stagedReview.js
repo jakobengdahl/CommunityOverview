@@ -328,8 +328,16 @@ function currentValue(item, field) {
 }
 
 /**
+ * Who staged an entry: the display name the server recorded from the signed-in
+ * identity, else the actor id, else null.
+ */
+export function stagedAuthor(item) {
+  return item?.staged_by_name || item?.staged_by || null;
+}
+
+/**
  * The name of node `id`: as the staged layer holds it, else as the graph
- * does, else the id itself.
+ * does, else a placeholder with its ID.
  * @param {string} id
  * @param {Array} items
  * @param {(kind: string, id: string) => Object|null} [graphEntity]
@@ -338,15 +346,13 @@ export function nodeName(id, items, graphEntity) {
   const staged = (items || []).find((item) => item.kind === 'node' && item.entity_id === id);
   const name = currentValue(staged, 'name');
   if (typeof name === 'string' && name) return name;
-  return graphEntity?.('node', id)?.name || id;
+  return graphEntity?.('node', id)?.name || `? (${id})`;
 }
 
 /**
  * How the readable review names an entry. A card: `{name, type}`. A
  * connection: `{source, relationship, target, id}` with the endpoints named
- * per `nodeName`; an endpoint neither the diff nor the graph knows is `?`,
- * and then `id` is the connection's id so the entry stays identifiable (else
- * null). Each value is read from the diff first and from the graph's entity
+ * per `nodeName`; unknown endpoints retain their IDs when available. Each value is read from the diff first and from the graph's entity
  * for what the diff leaves out (an update holds only changed fields, a delete
  * often none).
  * @param {Object} item
@@ -359,7 +365,7 @@ export function describeEntry(item, items, graphEntity) {
   if (item.kind !== 'edge') {
     const name = value('name');
     return {
-      name: typeof name === 'string' && name ? name : item.entity_id,
+      name: typeof name === 'string' && name ? name : `? (${item.entity_id})`,
       type: value('type') || null,
     };
   }
@@ -369,14 +375,13 @@ export function describeEntry(item, items, graphEntity) {
     source: source ? nodeName(source, items, graphEntity) : '?',
     relationship: value('label') || value('type') || null,
     target: target ? nodeName(target, items, graphEntity) : '?',
-    id: source && target ? null : item.entity_id,
+    id: !source || !target ? item.entity_id : null,
   };
 }
 
 /**
  * An entry as one line of text: a card's name, or a connection as
- * `Source — relationship → Target`, followed by its id in parentheses when
- * an endpoint is unknown.
+ * `Source — relationship → Target`, using placeholders for unknown endpoints.
  */
 export function entryLabel(item, items, graphEntity) {
   const entry = describeEntry(item, items, graphEntity);

@@ -170,7 +170,21 @@ a UTC timestamp, stable reason, resource IDs and the full runtime context:
 Rate events describe transitions, not every poll. Each configured observer has
 one daemon consumer and a bounded queue of 128 events. Publication never waits
 for the observer: exceptions are logged, and excess diagnostics are dropped
-when the queue is full. These are best-effort diagnostics, not an audit ledger.
+when the queue is full. The consumer calls `emit` inside a copy of the
+emitting thread's whole `contextvars` context, taken when the event is queued,
+so an observer can read the request scope (for example
+`get_current_request_authorization_inputs()`) of the request that produced the
+event, even after that request has ended. Each event copies the context of its
+immediate emitter, so one request's bindings never reach another request's
+events; an event the observer itself emits inherits the observer's context,
+including variables it set. The observer sees every binding in the copied
+context, not only authorization inputs, and must be trusted with all of them.
+That is already the case: it is operator-injected code, like the mutation
+policy, which runs directly in the request's context. Bound values are shared
+by reference, not copied, so neither the emitter nor the observer may mutate
+them after publication. Observer exceptions, including `SystemExit`, are logged
+and do not stop the consumer.
+These are best-effort diagnostics, not an audit ledger.
 They never enter graph history, the graph event dispatcher or agent subscriptions.
 
 ## G4: external event delivery

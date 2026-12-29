@@ -1,3 +1,4 @@
+// covers: packages/ui-graph-canvas/src/components/GraphCanvas.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { GraphCanvas } from '../src/index';
@@ -100,6 +101,23 @@ describe('GraphCanvas annotation toolbox - mobile shared-surface integration', (
   });
 
   describe('mobile (compact) with no portal container wired', () => {
+    it('does not render a fallback while an integrated host has closed its sheet', () => {
+      const { rerender } = render(
+        <GraphCanvas nodes={[]} edges={[]} compactMode="on" annotationToolboxPortalOnly />
+      );
+      expect(screen.queryByTestId('annotation-toolbox')).toBeNull();
+      rerender(
+        <GraphCanvas
+          nodes={[]}
+          edges={[]}
+          compactMode="on"
+          annotationToolboxPortalOnly
+          annotationToolboxPortalContainer={portalContainer}
+        />
+      );
+      expect(portalContainer.querySelector('[data-testid="annotation-toolbox"]')).toBeTruthy();
+    });
+
     it('falls back to the inline compact strip - a non-integrated host (e.g. the widget embed) must never lose the toolbox', () => {
       render(<GraphCanvas nodes={[]} edges={[]} compactMode="on" />);
 

@@ -31,6 +31,7 @@ import { DEFAULT_FREEHAND_OPTIONS } from '../utils/freehandOptions';
 import { isFederatedNode } from '../utils/nodeProvenance';
 import { AnnotationContext } from './AnnotationContext';
 import SimpleFloatingEdge from './SimpleFloatingEdge';
+import { createHoveredNodeStore } from '../utils/hoveredNode';
 import {
   NodeContextMenu,
   MultiNodeContextMenu,
@@ -38,7 +39,7 @@ import {
   PaneContextMenu,
 } from './ContextMenus';
 import { useRemotePositions } from '../hooks/useRemotePositions';
-import { useAnimatedLayout } from '../hooks/useAnimatedLayout';
+import { prefersReducedMotion, useAnimatedLayout } from '../hooks/useAnimatedLayout';
 import { useViewportRequest } from '../hooks/useViewportRequest';
 import { useCardPlacer } from '../hooks/useCardPlacer';
 import { REVEALING_BODY_CLASS } from '../utils/tooltipPlacement';
@@ -124,12 +125,11 @@ const FOCUS_RADIUS_PER_NEIGHBOUR = 55;
 // Staged-session markers: English defaults, translated by the host through
 // the `stagedStateLabels` prop.
 const DEFAULT_STAGED_STATE_LABELS = {
-  created: 'Staged: new',
-  updated: 'Staged: changed',
-  orphaned: 'Staged: deleted in graph',
-  deleted: 'Staged: deleted',
+  created: 'Session layer: new',
+  updated: 'Session layer: changed',
+  orphaned: 'Session layer: deleted in graph',
+  deleted: 'Session layer: deleted',
 };
-const STAGED_EDGE_COLOR = '#f0b429';
 const NO_STAGED_STATE_LABELS = {};
 // A drawn freehand stroke takes its colour/width/smoothing/opacity from the
 // options chosen in the toolbox's pen fold-out (defaults in
@@ -233,8 +233,11 @@ export function computeGroupPlacement(node, currentNodes, groupNodes, groupById)
       }
     : pos;
 
+  // The current parent is tried first: where boxes overlap (a duplicated group
+  // sits almost on top of its source), a node still inside its own group stays
+  // in it whatever the paint order.
   let targetGroup = null;
-  for (const g of groupNodes) {
+  for (const g of oldParent ? [oldParent, ...groupNodes] : groupNodes) {
     const gb = {
       left: g.position.x,
       right: g.position.x + (g.style?.width || 300),
@@ -551,6 +554,7 @@ function GraphCanvasInner({
   annotationsToRestore = null,
   onAnnotationsRestored,
   onAnnotationChange,
+  onCanvasAnnotationsChange,
   // Shared hosts supply actor-scoped history; standalone canvases keep move history.
   onUndo,
   onRedo,
@@ -624,6 +628,9 @@ function GraphCanvasInner({
   // editing shortcuts are off. Entering it refits the view, as does a resize
   // while it lasts (a fullscreen switch changes the canvas size).
   readOnly = false,
+  // A model-space area `{x, y, width, height}` (the presented frame) that the
+  // presentation refit frames instead of the whole view.
+  presentationBounds = null,
   nodePreviewEnabled = true,
   contextMenuLabels = {},
   annotationToolboxLabels = {},
@@ -638,8 +645,13 @@ function GraphCanvasInner({
   // here, so a host that has not opted into the shared-surface system (e.g.
   // the standalone widget embed, which has no BottomSheet to portal into)
   // still gets a working annotation toolbox rather than losing it silently.
-  // Desktop (isCompact false) never consults this prop.
+  // An integrated host sets annotationToolboxPortalOnly even while its
+  // container is unmounted, to avoid showing the fallback behind its sheet.
   annotationToolboxPortalContainer = null,
+  // An integrated host may unmount its portal container while its sheet is closed.
+  annotationToolboxPortalOnly = false,
+  annotationToolboxDesktopPortal = false,
+  annotationToolboxBar = false,
   // The EDIT-time counterpart of annotationToolboxPortalContainer above
   // (task-annotation-responsive-bottom-toolbox): the contextual "Edit"
   // surface for an already-selected annotation portals its property editor
@@ -689,7 +701,13 @@ function GraphCanvasInner({
     selectSameType: 'Select all nodes of the same type',
     selectRelated: 'Select related nodes',
     viewHistory: 'View change history',
-    copyNodeLink: 'Copy link to this card',
+    copyNodeLink: 'Copy link to this node',
+    related: 'Related',
+    copyLink: 'Copy link',
+    history: 'History',
+    select: 'Select',
+    dim: 'Dim',
+    deleteFromGraph: 'Delete from graph',
     organize: 'Organize',
     autoTidy: 'Auto-tidy',
     organizeCluster: 'Cluster',
@@ -986,6 +1004,7 @@ function GraphCanvasInner({
   }
   const paneMenuRef = useRef(null);
   const reactFlowWrapper = useRef(null);
+  const [hoveredNodes] = useState(createHoveredNodeStore);
   // Last createGroupSignal value actually acted on. The host never resets
   // createGroupSignal back to 0 the way it does saveViewSignal (small-fix:
   // createGroupSignal never reset), so the create-group effect below cannot
@@ -1154,6 +1173,8 @@ function GraphCanvasInner({
   // do not re-run when an input changes identity.
   const fitInputsRef = useRef(null);
   fitInputsRef.current = { getFlowNodes, fitView, setViewport, fitViewInsets };
+  const presentationFitRef = useRef(null);
+  presentationFitRef.current = { bounds: presentationBounds, fitBounds };
   const fitToVisibleArea = useCallback((padding, duration) => {
     const {
       getFlowNodes: getAll,
@@ -1657,7 +1678,7 @@ function GraphCanvasInner({
           ...visuals.style,
           strokeOpacity: opacity,
           '--edge-opacity': opacity,
-          ...(staged ? { strokeDasharray: '6 4', stroke: STAGED_EDGE_COLOR } : null),
+          ...(staged ? { strokeDasharray: 'none' } : null),
         },
         markerStart: visuals.markerStart,
         markerEnd: visuals.markerEnd,
@@ -1722,7 +1743,11 @@ function GraphCanvasInner({
         type: 'custom',
         ...shaped?.node,
         data: {
-          ...nodeCardData(node, (nodeColorResolver || getNodeColor)(node.type)),
+          ...nodeCardData(
+            node,
+            (nodeColorResolver || getNodeColor)(node.type),
+            schema?.node_types?.[node.type]?.icon
+          ),
           isHighlighted: highlightedNodeIds.includes(node.id),
           isDimmed: dimmedNodeIds.includes(node.id),
           markColor: mark?.color ?? null,
@@ -1781,9 +1806,16 @@ function GraphCanvasInner({
     stagedLabels,
     nodePreviewEnabled,
     nodeShapeLook,
+    schema,
   ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(reactFlowNodes);
+  const canvasHasAnnotations = ((activeFocusRootId && preFocusRef.current?.nodes) || nodes).some(
+    (node) => node.type === 'group' || OVERLAY_TYPES.has(node.type)
+  );
+  useEffect(() => {
+    onCanvasAnnotationsChange?.(canvasHasAnnotations);
+  }, [canvasHasAnnotations, onCanvasAnnotationsChange]);
   const shapedCardSize = useCallback(
     (node) => {
       const geometry = nodeShapeLook(node)?.shapeRender.geometry;
@@ -2086,10 +2118,15 @@ function GraphCanvasInner({
   // it lasts reframes it (entering browser fullscreen resizes after the switch).
   useEffect(() => {
     if (!readOnly) return undefined;
-    let raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
+    const fit = () => {
+      const { bounds, fitBounds: fitArea } = presentationFitRef.current;
+      if (bounds) fitArea(bounds, { padding: 0, duration: prefersReducedMotion() ? 0 : 400 });
+      else fitToVisibleArea(fitPadding, 400);
+    };
+    let raf = requestAnimationFrame(fit);
     const refit = () => {
       cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => fitToVisibleArea(fitPadding, 400));
+      raf = requestAnimationFrame(fit);
     };
     window.addEventListener('resize', refit);
     return () => {
@@ -5777,11 +5814,22 @@ function GraphCanvasInner({
     return Array.from(seen.values());
   }, [nodeMarks]);
 
+  // A node removed or hidden under the pointer never fires mouseleave, so its
+  // hover would outlive it and light its edges up again if it came back.
+  useEffect(() => {
+    const hovered = hoveredNodes.get();
+    if (hovered !== null && !flowNodes.some((n) => n.id === hovered)) hoveredNodes.set(null);
+  }, [flowNodes, hoveredNodes]);
+
+  // Bound to this canvas's hover store, which edges read without re-rendering
+  // the rest of the canvas on every hover.
   const edgeTypes = useMemo(
     () => ({
-      floating: SimpleFloatingEdge,
+      floating: function FloatingEdge(props) {
+        return <SimpleFloatingEdge {...props} hoveredNodes={hoveredNodes} />;
+      },
     }),
-    []
+    [hoveredNodes]
   );
 
   return (
@@ -5864,6 +5912,8 @@ function GraphCanvasInner({
             onSelectionContextMenu={readOnly ? preventContextMenu : onSelectionContextMenu}
             onNodeDoubleClick={handleNodeDoubleClick}
             onNodeClick={onNodeClick}
+            onNodeMouseEnter={(_event, node) => hoveredNodes.set(node.id)}
+            onNodeMouseLeave={() => hoveredNodes.set(null)}
             onPaneClick={handlePaneClick}
             onDragOver={readOnly ? undefined : onDragOver}
             onDrop={readOnly ? undefined : onDrop}
@@ -6100,33 +6150,38 @@ function GraphCanvasInner({
               space - the bug this integration exists to close. A host that
               has NOT wired the portal (e.g. the standalone widget embed,
               which has no MobileShell to portal into) falls back to the
-              pre-integration behaviour: the toolbox renders inline here in
+              fallback behaviour: the toolbox renders inline here in
               its own always-on compact strip, exactly as it did before this
               prop existed - never nothing. Either way it is the same
               AnnotationToolbox instance and the same onCreate/onDragCreate
               handlers below; only where its DOM lands, and its variant,
               differ. */}
-          {!readOnly && !activeFocusRootId && !(isCompact && annotationToolboxPortalContainer) && (
-            <AnnotationToolbox
-              onCreate={(kind, options) => createAnnotationAtViewportCenter(kind, options)}
-              onSelectTool={handleSelectTool}
-              onDragCreate={handleAnnotationDragCreate}
-              onFreehandOptionsChange={handleFreehandOptionsChange}
-              labels={atl}
-              compact={isCompact}
-              // Distinct from `compact`, which is a viewport-WIDTH signal
-              // (COMPACT_MEDIA_QUERY) and so captions the wrong people in both
-              // directions. This is the pointer signal, and it covers what the
-              // stylesheet's own `@media (hover: none)` cannot: a hybrid device
-              // that reports hover while being driven by finger, and an
-              // explicit touchMode="on" override.
-              touch={isTouchMode}
-              activeKind={activeTool.kind}
-            />
-          )}
           {!readOnly &&
             !activeFocusRootId &&
-            isCompact &&
+            !((isCompact || annotationToolboxDesktopPortal) && annotationToolboxPortalContainer) &&
+            !annotationToolboxPortalOnly &&
+            !annotationToolboxDesktopPortal && (
+              <AnnotationToolbox
+                onCreate={(kind, options) => createAnnotationAtViewportCenter(kind, options)}
+                onSelectTool={handleSelectTool}
+                onDragCreate={handleAnnotationDragCreate}
+                onFreehandOptionsChange={handleFreehandOptionsChange}
+                labels={atl}
+                compact={isCompact}
+                variant={annotationToolboxBar ? 'bar' : 'toolbar'}
+                // Distinct from `compact`, which is a viewport-WIDTH signal
+                // (COMPACT_MEDIA_QUERY) and so captions the wrong people in both
+                // directions. This is the pointer signal, and it covers what the
+                // stylesheet's own `@media (hover: none)` cannot: a hybrid device
+                // that reports hover while being driven by finger, and an
+                // explicit touchMode="on" override.
+                touch={isTouchMode}
+                activeKind={activeTool.kind}
+              />
+            )}
+          {!readOnly &&
+            !activeFocusRootId &&
+            (isCompact || annotationToolboxDesktopPortal) &&
             annotationToolboxPortalContainer &&
             createPortal(
               <AnnotationToolbox

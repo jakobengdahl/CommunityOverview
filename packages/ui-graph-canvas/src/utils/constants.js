@@ -5,9 +5,11 @@
 import { MarkerType } from 'reactflow';
 export { DEFAULT_NODE_COLOR, NODE_COLORS, getNodeColor } from './nodeColors';
 
-// Default edge styling
+// Default edge styling. The line and its arrowheads take the edge layer's
+// colour, which GraphCanvas.css sets per theme (--graph-edge-stroke); a
+// literal colour here could not follow the theme.
 export const DEFAULT_EDGE_STYLE = {
-  stroke: '#666',
+  stroke: 'currentColor',
   strokeWidth: 2,
 };
 
@@ -24,8 +26,8 @@ const BACKWARD_DIRECTIONS = new Set(['backward', 'both']);
 /**
  * Translate an edge's free-form `metadata` into React Flow visual props.
  *
- * All attributes are optional; when absent the returned props reproduce the
- * historical default look exactly (grey #666, width 2, no arrowheads, static).
+ * All attributes are optional; when absent the returned props give the
+ * default look (the theme's edge colour, width 2, no arrowheads, static).
  * This keeps existing graphs visually unchanged while letting edges that do
  * carry visual metadata opt into direction, colour, arrow style, thickness and
  * a pulse/static animation state.

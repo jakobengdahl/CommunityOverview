@@ -1,0 +1,90 @@
+.frames-panel {
+  bottom: auto;
+  max-height: calc(100vh - 32px);
+  width: min(360px, calc(100vw - 32px));
+  padding: 16px;
+  overflow-y: auto;
+  color: var(--co-text);
+}
+
+.frames-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.frames-panel-header h2 {
+  margin: 0;
+  font-size: var(--co-font-size-md);
+}
+
+.frames-panel-hint,
+.frames-panel-empty {
+  color: var(--co-text-muted);
+  font-size: var(--co-font-size-sm);
+}
+
+.frames-panel-draw {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.frames-panel-draw[aria-pressed='true'] {
+  outline: 2px solid var(--co-accent);
+}
+
+.frames-panel-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.frames-panel-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.frames-panel-number {
+  min-width: 1.5em;
+  color: var(--co-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.frames-panel-name {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Over the canvas while drawing; the canvas below neither pans nor zooms. */
+.frame-draw-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.frame-draw-outline,
+.frame-draw-rect {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed var(--co-accent);
+  border-radius: var(--co-radius-md);
+  pointer-events: none;
+}
+
+.frame-draw-outline span {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  color: var(--co-accent);
+  font-size: var(--co-font-size-sm);
+  font-weight: 600;
+}
+
+.frame-draw-rect {
+  border-style: solid;
+}

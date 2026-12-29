@@ -42,6 +42,8 @@ function AppDialogs({
   onConfirmDelete,
   onConfirmSaveView,
   onExportGraph,
+  onSuggestFixes,
+  llmAvailable,
   onConnectSession,
   onRenameSession,
   onConfirmDeleteSession,
@@ -52,6 +54,7 @@ function AppDialogs({
 }) {
   const {
     createNodeType,
+    createNodeName,
     setCreateNodeType,
     editingEdge,
     setEditingEdge,
@@ -99,6 +102,7 @@ function AppDialogs({
       {createNodeType && (
         <CreateNodeDialog
           nodeType={createNodeType}
+          initialName={createNodeName}
           onClose={() => setCreateNodeType(null)}
           onSave={onNodeCreated}
         />
@@ -140,15 +144,30 @@ function AppDialogs({
 
       {deleteDialog && (
         <ConfirmDialog
-          title={deleteDialog.isMultiple ? 'Delete Nodes' : 'Delete Node'}
+          title={
+            deleteDialog.isMultiple
+              ? t('delete_node_confirm.title_many', { count: deleteDialog.nodeIds.length })
+              : t('delete_node_confirm.title_one', { name: deleteDialog.nodeName })
+          }
           message={
             deleteDialog.isMultiple
-              ? `Are you sure you want to delete ${deleteDialog.nodeIds.length} nodes? This action cannot be undone.\n\nNodes to delete:\n• ${deleteDialog.nodeNames.slice(0, 5).join('\n• ')}${deleteDialog.nodeNames.length > 5 ? `\n• ... and ${deleteDialog.nodeNames.length - 5} more` : ''}`
-              : `Are you sure you want to delete "${deleteDialog.nodeName}"? This action cannot be undone.`
+              ? `${t('delete_node_confirm.message_many')}\n\n• ${deleteDialog.nodeNames
+                  .slice(0, 5)
+                  .join('\n• ')}${
+                  deleteDialog.nodeNames.length > 5
+                    ? `\n• ${t('delete_node_confirm.more', { count: deleteDialog.nodeNames.length - 5 })}`
+                    : ''
+                }`
+              : t('delete_node_confirm.message_one')
           }
-          confirmText="Delete"
-          cancelText="Cancel"
+          confirmText={
+            deleteDialog.isMultiple
+              ? t('delete_node_confirm.confirm_many')
+              : t('delete_node_confirm.confirm_one')
+          }
+          cancelText={t('delete_node_confirm.keep')}
           confirmStyle="danger"
+          icon="delete"
           onConfirm={onConfirmDelete}
           onCancel={() => setDeleteDialog(null)}
         />
@@ -173,6 +192,7 @@ function AppDialogs({
         <SettingsDialog
           stats={stats}
           onExportGraph={onExportGraph}
+          onSuggestFixes={onSuggestFixes}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -216,6 +236,7 @@ function AppDialogs({
           confirmText={t('sessions.delete_confirm')}
           cancelText={t('common.cancel')}
           confirmStyle="danger"
+          icon="delete"
           onConfirm={onConfirmDeleteSession}
           onCancel={() => setDeleteSessionDialog(null)}
         />
@@ -235,6 +256,7 @@ function AppDialogs({
       {skillDialogType && (
         <CreateSkillDialog
           nodeType={skillDialogType}
+          initialName={createNodeName}
           initialData={editingSkillData}
           onClose={() => {
             setSkillDialogType(null);
@@ -254,6 +276,7 @@ function AppDialogs({
           initialData={editingAgentData}
           onViewRuns={onViewAgentRuns}
           onViewProposals={onViewAgentProposals}
+          llmAvailable={llmAvailable}
         />
       )}
 
@@ -294,9 +317,8 @@ function AppDialogs({
           <div
             style={{
               background: 'var(--co-surface-app)',
-              border: '1px solid var(--co-gray-18)',
-              borderRadius: '16px',
-              boxShadow: '0 12px 48px var(--co-shade-60)',
+              border: 'var(--co-outline)',
+              borderRadius: 'var(--co-radius-dialog)',
               padding: '2.5rem 3rem',
               maxWidth: '520px',
               width: '90%',

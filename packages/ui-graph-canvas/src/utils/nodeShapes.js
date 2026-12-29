@@ -116,7 +116,8 @@ export function nodeShapeGeometry(base, scale) {
   return geometryCache.get(key);
 }
 
-function luminance(hex) {
+/** WCAG relative luminance of a hex colour, or null if it cannot be parsed. */
+export function relativeLuminance(hex) {
   const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex || '');
   if (!match) return null;
   const digits = match[1].length === 3 ? [...match[1]].map((c) => c + c) : match[1].match(/../g);
@@ -129,7 +130,7 @@ function luminance(hex) {
 
 /** WCAG contrast ratio of two hex colours, or null if either cannot be parsed. */
 export function contrastRatio(a, b) {
-  const [x, y] = [luminance(a), luminance(b)];
+  const [x, y] = [relativeLuminance(a), relativeLuminance(b)];
   if (x === null || y === null) return null;
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }

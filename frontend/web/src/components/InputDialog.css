@@ -23,11 +23,10 @@
 
 .input-dialog {
   background: var(--co-surface-raised);
-  border: 1px solid var(--co-border);
-  border-radius: var(--co-radius-xl);
+  border: var(--co-outline);
+  border-radius: var(--co-radius-dialog);
   width: 400px;
   max-width: 90vw;
-  box-shadow: var(--co-shadow-dialog);
   animation: slideIn 0.2s ease;
 }
 
@@ -81,7 +80,7 @@
 }
 
 .input-dialog-input::placeholder {
-  color: var(--co-text-disabled);
+  color: var(--co-text-dim);
 }
 
 .input-dialog-actions {

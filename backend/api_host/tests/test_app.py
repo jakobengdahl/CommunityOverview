@@ -1010,6 +1010,66 @@ class TestUiCapabilitiesEndpoint:
         assert data["sign_in_url"] is None
 
     @pytest.mark.parametrize("grant", [False, True])
+    def test_capabilities_write_follows_request_actor(self, app_config, grant):
+        """The write hint follows the hook for this authenticated caller."""
+        import base64
+
+        from backend.runtime.authorization import (
+            GRAPH_ACTION_MUTATE,
+            DefaultGraphAuthorizationHook,
+            GraphAuthorizationDecision,
+        )
+
+        class WriteHook(DefaultGraphAuthorizationHook):
+            def evaluate(self, context):
+                if context.action == GRAPH_ACTION_MUTATE:
+                    return GraphAuthorizationDecision(
+                        allowed=grant
+                        and context.actor.get("actor_id") == "writer"
+                        and context.target == "add_nodes"
+                    )
+                return super().evaluate(context)
+
+        config = dataclasses.replace(
+            app_config, auth_enabled=True, auth_username="writer", auth_password="pw"
+        )
+        client = TestClient(create_app(config, authorization_hook=WriteHook()))
+        creds = base64.b64encode(b"writer:pw").decode()
+        data = client.get(
+            "/ui/capabilities", headers={"Authorization": f"Basic {creds}"}
+        ).json()
+        assert data["can_write"] is grant
+
+    def test_capabilities_write_follows_session(self, app_config):
+        from backend.runtime.authorization import (
+            GRAPH_ACTION_MUTATE,
+            DefaultGraphAuthorizationHook,
+            GraphAuthorizationDecision,
+        )
+
+        class SessionHook(DefaultGraphAuthorizationHook):
+            def evaluate(self, context):
+                if context.action == GRAPH_ACTION_MUTATE:
+                    return GraphAuthorizationDecision(
+                        allowed=context.session_id == "writable"
+                    )
+                return super().evaluate(context)
+
+        client = TestClient(create_app(app_config, authorization_hook=SessionHook()))
+        assert (
+            client.get("/ui/capabilities", params={"session_id": "writable"}).json()[
+                "can_write"
+            ]
+            is True
+        )
+        assert (
+            client.get("/ui/capabilities", params={"session_id": "readonly"}).json()[
+                "can_write"
+            ]
+            is False
+        )
+
+    @pytest.mark.parametrize("grant", [False, True])
     def test_capabilities_admin_follows_the_hook_for_the_signed_in_user(
         self, app_config, grant
     ):

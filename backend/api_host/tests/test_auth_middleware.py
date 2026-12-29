@@ -18,7 +18,11 @@ from fastapi.testclient import TestClient
 
 from backend.api_host.config import AppConfig
 from backend.api_host.server import create_app
-from backend.api_host.middleware import add_auth_middleware
+from backend.api_host.middleware import (
+    AUTHENTICATED_ACTOR_SCOPE_KEY,
+    ActorHeaderMiddleware,
+    add_auth_middleware,
+)
 from backend.api_host.session_auth import SESSION_COOKIE_NAME, mint_session_cookie
 from backend.runtime.authorization import (
     build_graph_authorization_context,
@@ -260,13 +264,18 @@ def test_custom_header_does_not_replace_credentials(authorization):
 
 
 class _FrontLayer:
-    """Strips inbound actor headers and sets its own, as a hosted ingress does."""
+    """Strips inbound actor headers and sets its own, as a hosted ingress does.
 
-    def __init__(self, app):
+    With ``sets_actor=False`` it strips only id/type/auth-source and sets none,
+    leaving any client-sent name in place.
+    """
+
+    def __init__(self, app, sets_actor=True):
         self.app = app
+        self.sets_actor = sets_actor
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http":
+        if scope["type"] == "http" and self.sets_actor:
             scope["headers"] = [
                 (k, v)
                 for k, v in scope["headers"]
@@ -274,6 +283,16 @@ class _FrontLayer:
             ] + [
                 (b"x-communityoverview-actor-id", "cärol".encode()),
                 (b"x-communityoverview-auth-source", b"hosted-ingress"),
+                (b"x-communityoverview-actor-name", "Cärol Front".encode()),
+            ]
+        elif scope["type"] == "http":
+            stripped = (
+                b"x-communityoverview-actor-id",
+                b"x-communityoverview-actor-type",
+                b"x-communityoverview-auth-source",
+            )
+            scope["headers"] = [
+                (k, v) for k, v in scope["headers"] if k.lower() not in stripped
             ]
         await self.app(scope, receive, send)
 
@@ -281,28 +300,66 @@ class _FrontLayer:
 @pytest.mark.parametrize(
     "auth_enabled,trust,front_layer,credentials,env_actor,expected",
     [
-        (True, False, False, _auth_header("admin", "pw"), "", ("admin", "basic")),
-        (True, False, False, {"Authorization": "Bearer tok"}, "", ("", "anonymous")),
-        (False, False, False, {}, "", ("", "anonymous")),
+        (
+            True,
+            False,
+            False,
+            _auth_header("admin", "pw"),
+            "",
+            ("admin", "basic", "admin"),
+        ),
+        (
+            True,
+            False,
+            False,
+            {"Authorization": "Bearer tok"},
+            "",
+            ("", "anonymous", ""),
+        ),
+        (False, False, False, {}, "", ("", "anonymous", "")),
         # Trusted, the header wins over the authenticated identity.
-        (False, True, False, {}, "", ("bob", "proxy")),
-        (True, True, False, _auth_header("admin", "pw"), "", ("bob", "proxy")),
+        (False, True, False, {}, "", ("bob", "proxy", "Mallory")),
+        (
+            True,
+            True,
+            False,
+            _auth_header("admin", "pw"),
+            "",
+            ("bob", "proxy", "Mallory"),
+        ),
         # A front layer composed around the app sets the actor it resolved.
-        (False, True, True, {}, "", ("cärol", "hosted-ingress")),
+        (False, True, True, {}, "", ("cärol", "hosted-ingress", "Cärol Front")),
+        # A front layer that sets no actor: a client name never rides along.
+        (
+            True,
+            True,
+            "no-actor",
+            _auth_header("admin", "pw"),
+            "",
+            ("admin", "basic", "admin"),
+        ),
+        (False, True, "no-actor", {}, "", ("", "anonymous", "")),
         # A non-ASCII authenticated username reaches hooks unchanged.
-        (True, False, False, _auth_header("åsa", "pw"), "", ("åsa", "basic")),
+        (True, False, False, _auth_header("åsa", "pw"), "", ("åsa", "basic", "åsa")),
         # A bearer or unauthenticated request falls back to the operator's
-        # configured default actor, never the spoofed header.
+        # configured default actor, never the spoofed header or its name.
         (
             True,
             False,
             False,
             {"Authorization": "Bearer tok"},
             "ops",
-            ("ops", "provided"),
+            ("ops", "provided", ""),
         ),
-        (False, False, False, {}, "ops", ("ops", "provided")),
-        (True, False, False, _auth_header("admin", "pw"), "ops", ("admin", "basic")),
+        (False, False, False, {}, "ops", ("ops", "provided", "")),
+        (
+            True,
+            False,
+            False,
+            _auth_header("admin", "pw"),
+            "ops",
+            ("admin", "basic", "admin"),
+        ),
     ],
 )
 def test_actor_headers_are_kept_only_with_front_layer_trust(
@@ -320,14 +377,15 @@ def test_actor_headers_are_kept_only_with_front_layer_trust(
     async def probe(request: Request):
         with use_request_authorization(headers=request.headers):
             actor = build_graph_authorization_context(action="read", target="x").actor
-        return [actor["actor_id"], actor["auth_source"]]
+        return [actor["actor_id"], actor["auth_source"], actor["display_name"]]
 
     app.add_api_route("/api/actor-probe", probe)
     if front_layer:
-        app.add_middleware(_FrontLayer)
+        app.add_middleware(_FrontLayer, sets_actor=front_layer is True)
     spoofed = {
         "x-communityoverview-actor-id": "bob",
         "x-communityoverview-auth-source": "proxy",
+        "x-communityoverview-actor-name": "Mallory",
     }
     env = {
         "COMMUNITYOVERVIEW_ACTOR_ID": env_actor,
@@ -339,6 +397,27 @@ def test_actor_headers_are_kept_only_with_front_layer_trust(
             "/api/actor-probe", headers={**spoofed, **credentials}
         )
     assert tuple(response.json()) == expected
+
+
+@pytest.mark.asyncio
+async def test_a_trusted_front_layer_actor_never_gets_the_authenticated_users_name():
+    seen = {}
+
+    async def app(scope, receive, send):
+        seen.update(dict(scope["headers"]))
+
+    scope = {
+        "type": "http",
+        "headers": [(b"x-communityoverview-actor-id", b"carol")],
+        AUTHENTICATED_ACTOR_SCOPE_KEY: {
+            "actor_id": "admin",
+            "auth_source": "basic",
+            "display_name": "Admin",
+        },
+    }
+    await ActorHeaderMiddleware(app, trust_front_layer_actor=True)(scope, None, None)
+    assert seen[b"x-communityoverview-actor-id"] == b"carol"
+    assert b"x-communityoverview-actor-name" not in seen
 
 
 @pytest.mark.parametrize(
@@ -369,6 +448,7 @@ def test_a_write_is_attributed_to_the_authenticated_actor_never_a_spoofed_header
         "x-communityoverview-actor-id": "bob",
         "x-communityoverview-actor-type": "user",
         "x-communityoverview-auth-source": "proxy",
+        "x-communityoverview-actor-name": "Mallory",
     }
     node = {"type": "Actor", "name": "n"}
     if "arguments" in body:
@@ -384,6 +464,7 @@ def test_a_write_is_attributed_to_the_authenticated_actor_never_a_spoofed_header
         assert response.status_code == 200, response.text
         attributed = response.json().get("attribution", {}).get("actor", {})
         assert attributed.get("actor_id", "") == actor
+        assert attributed.get("display_name", "") == actor
         assert attributed.get("auth_source") != "proxy"
     finally:
         os.unlink(graph_path)
@@ -849,7 +930,39 @@ class TestSessionCookieLogin:
         app = create_app(config)
         return TestClient(app), path
 
-    def test_signin_page_renders_login_form(self):
+    @pytest.mark.parametrize(
+        "target",
+        ["/web/", '/web/__DARK_GRAPH__?x=__LIGHT_GRAPH__&y="__ERROR____NEXT__"'],
+    )
+    def test_signin_page_renders_login_form(self, target):
+        from html.parser import HTMLParser
+
+        from backend.api_host.middleware import render_signin_page
+
+        class Inputs(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.inputs = []
+
+            def handle_starttag(self, tag, attrs):
+                if tag == "input":
+                    self.inputs.append(dict(attrs))
+
+        with patch(
+            "backend.api_host.middleware._signin_graph",
+            side_effect=['url("dark")', 'url("light")'],
+        ):
+            page = render_signin_page(target, error="__DARK_GRAPH__")
+        parsed = Inputs()
+        parsed.feed(page)
+        assert (
+            next(item for item in parsed.inputs if item.get("name") == "next")["value"]
+            == target
+        )
+        assert '<p class="auth-error">__DARK_GRAPH__</p>' in page
+        assert 'background: var(--page) url("dark")' in page
+        assert 'background-image: url("light")' in page
+
         client, path = self._make_client(auth_enabled=True, auth_password="secret")
         try:
             resp = client.get("/web/", headers={"Accept": "text/html"})
@@ -862,6 +975,55 @@ class TestSessionCookieLogin:
             assert 'value="/web/"' in resp.text
         finally:
             os.unlink(path)
+
+    def test_signin_form_works_without_illustrations(self):
+        from html.parser import HTMLParser
+
+        from backend.api_host.middleware import _signin_graph
+
+        class Resources(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.resources = []
+                self.forms = []
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag in {"script", "img", "iframe", "link"}:
+                    self.resources.append(attrs.get("src") or attrs.get("href"))
+                if tag == "form":
+                    self.forms.append(attrs)
+
+        _signin_graph.cache_clear()
+        try:
+            with patch("pathlib.Path.read_bytes", side_effect=FileNotFoundError):
+                client, path = self._make_client(
+                    auth_enabled=True, auth_password="secret"
+                )
+                try:
+                    response = client.get("/web/", headers={"Accept": "text/html"})
+                    page = Resources()
+                    page.feed(response.text)
+                    assert response.status_code == 401
+                    assert response.headers["cache-control"] == "no-store"
+                    assert page.resources == ["/favicon.svg"]
+                    assert page.forms[0]["action"] == "/auth/login"
+                    assert page.forms[0]["method"].lower() == "post"
+                    login = client.post(
+                        "/auth/login",
+                        data={
+                            "username": "admin",
+                            "password": "secret",
+                            "next": "/web/",
+                        },
+                        follow_redirects=False,
+                    )
+                    assert login.status_code == 303
+                    assert SESSION_COOKIE_NAME in login.cookies
+                finally:
+                    os.unlink(path)
+        finally:
+            _signin_graph.cache_clear()
 
     @pytest.mark.parametrize("username", ["admin", "åsa"])
     def test_form_login_sets_cookie_and_authenticates(self, username):

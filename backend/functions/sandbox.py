@@ -753,16 +753,17 @@ def supervise(spec, status_fd):
     libc().prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
     # Dying with the host is better than outliving it; SIGTERM still cleans up.
     libc().prctl(PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)
+    # A stop request is held back until the start's outcome is reported: a
+    # function that fails to start exits at once, the host then asks to stop,
+    # and the setup error must still reach it. Blocking before the handler is
+    # installed also means that dying of SIGTERM proves nothing was started.
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
     signal.signal(signal.SIGTERM, _on_sigterm)
     if os.getppid() != spec["host_pid"]:
         return
 
     spec = dict(spec, supervisor_pid=os.getpid())
     setup_r, setup_w = os.pipe2(os.O_CLOEXEC)
-    # A stop request is held back until the start's outcome is reported: a
-    # function that fails to start exits at once, the host then asks to stop,
-    # and the setup error must still reach it.
-    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
     child = os.fork()
     if child == 0:
         os.close(setup_r)

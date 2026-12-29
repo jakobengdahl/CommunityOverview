@@ -23,6 +23,7 @@ standard streams.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import re
@@ -36,9 +37,15 @@ from backend.runtime.authorization import (
     GRAPH_ACTION_READ,
     use_request_authorization,
 )
+from backend.core.storage import build_node_update
 from backend.service import access
 from backend.service.attachments import FEDERATED_NODE_PREFIX
-from backend.service.mutations import _FEDERATION_BOOKKEEPING_METADATA_KEYS
+from backend.service.mutations import (
+    _FEDERATION_BOOKKEEPING_METADATA_KEYS,
+    edge_from_input,
+    node_from_input,
+)
+from backend.service.serializers import serialize_edge, serialize_node
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +69,8 @@ ERR_ISOLATION_BELOW_MINIMUM = "isolation_below_minimum"
 # Contract maximums (§8).
 MAX_TOOL_CALLS = 200
 MAX_MESSAGE_BYTES = 1024 * 1024
+# Write arguments a dry run may collect in host memory.
+MAX_PROPOSED_BYTES = 4 * 1024 * 1024
 
 # These system actors are confined to the graph that authorized the trigger.
 _GRAPH_BOUND_ACTORS = frozenset(
@@ -265,6 +274,24 @@ class BrokerContext:
     session_id: str | None = None
     chain_depth: int = 0
     isolation_level: str = "degraded"
+    # backend.functions.runner.RunCancellation, when the run can be cancelled.
+    cancellation: Any = None
+    # A list makes this a dry run (§11.2): write calls are added to it and
+    # answered without being made.
+    proposed_writes: List[Dict[str, Any]] | None = None
+    # Confine an actor that is not itself a trigger to the graph of its scope.
+    graph_bound: bool = False
+
+    @property
+    def dry_run(self) -> bool:
+        return self.proposed_writes is not None
+
+    @property
+    def confined(self) -> bool:
+        return (
+            self.graph_bound
+            or self.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS
+        )
 
 
 @dataclass
@@ -319,6 +346,9 @@ class FunctionBroker:
         self._context = context
         self._calls_made = 0
         self.tool_calls: List[ToolCallRecord] = []
+        self._proposed_bytes = 0
+        # Nodes as the dry run's writes would have left them, for later writes.
+        self._simulated_nodes: Dict[str, Dict[str, Any]] = {}
         # Requests beyond the budget are counted, not recorded, so a function
         # cannot grow host memory or the run record by repeating refused calls.
         self.calls_over_budget = 0
@@ -399,7 +429,7 @@ class FunctionBroker:
             access.restrict_function_graph(
                 ctx.authorization_inputs.get("graph_id") or ""
             )
-            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS
+            if ctx.confined
             else nullcontext()
         )
         with (
@@ -462,6 +492,10 @@ class FunctionBroker:
                     ERR_ISOLATION_BELOW_MINIMUM,
                     "The run's isolation is below the tool minimum.",
                 )
+            if ctx.dry_run:
+                raise BrokerError(
+                    ERR_TOOL_FAILED, "Host tools are not called in a dry run."
+                )
             scope = HostToolScope(
                 ctx.run_id,
                 ctx.function_id,
@@ -518,7 +552,7 @@ class FunctionBroker:
         if spec.method == "add_nodes":
             call_args.setdefault("edges", [])
             call_args["allow_federated_endpoints"] = False
-            if ctx.authorization_inputs.get("actor_type") in _GRAPH_BOUND_ACTORS:
+            if ctx.confined:
                 graph_id = ctx.authorization_inputs.get("graph_id") or ""
                 call_args["nodes"] = [
                     {
@@ -542,9 +576,7 @@ class FunctionBroker:
                     ERR_ACCESS_DENIED,
                     _sanitize(decision.reason or "Graph access denied."),
                 )
-            if ctx.authorization_inputs.get(
-                "actor_type"
-            ) in _GRAPH_BOUND_ACTORS and not decision.graph_access.matches(
+            if ctx.confined and not decision.graph_access.matches(
                 graph_id=ctx.authorization_inputs.get("graph_id") or ""
             ):
                 raise BrokerError(ERR_ACCESS_DENIED, "Graph access denied.")
@@ -552,7 +584,9 @@ class FunctionBroker:
                 # Run files need no grant, but the actor's access is still
                 # checked so revoking it stops reads mid-run (§7.2).
                 return self._call_run_file_tool(spec, call_args)
-            if name == "graph.attach_run_file":
+            if ctx.dry_run and spec.action == GRAPH_ACTION_MUTATE:
+                result = self._simulate(name, spec, arguments, call_args)
+            elif name == "graph.attach_run_file":
                 from backend.runtime.extensions import (
                     bind_execution_context,
                     runtime_context,
@@ -590,6 +624,56 @@ class FunctionBroker:
         # Round-trip so the function receives plain JSON (dates become strings);
         # handle_request then measures the whole response envelope.
         return json.loads(json.dumps(result, default=str))
+
+    def _simulate(self, name, spec: ToolSpec, arguments, call_args) -> Dict[str, Any]:
+        """Answer a write as the service would, without changing anything."""
+        if spec.method == "add_node_attachment":
+            raise BrokerError(ERR_TOOL_FAILED, "A dry run has no run files.")
+        proposal = {"tool": name, "arguments": copy.deepcopy(dict(arguments))}
+        try:
+            json.dumps(proposal, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except ValueError:  # Also a lone surrogate; the caller could not read it.
+            raise BrokerError(ERR_TOOL_FAILED, "The arguments are not valid JSON text.")
+        self._proposed_bytes += wire_size(proposal)
+        if self._proposed_bytes > MAX_PROPOSED_BYTES:
+            raise BrokerError(
+                ERR_LIMIT_EXCEEDED, "The dry run has used its budget for writes."
+            )
+        node_id = call_args.get("node_id")
+        if spec.method == "update_node" and node_id not in self._simulated_nodes:
+            current = self._service.get_node_details(node_id)
+            if current.get("success") is False:
+                return current
+            self._simulated_nodes[node_id] = current["node"]
+        try:
+            if spec.method == "update_node":
+                node = serialize_node(
+                    build_node_update(
+                        self._simulated_nodes[node_id],
+                        call_args["updates"],
+                        metadata_merge=call_args.get("metadata_merge", False),
+                    )
+                )
+                self._simulated_nodes[node_id] = node
+                self._context.proposed_writes.append(proposal)
+                return {"success": True, "node": node, "nodes": [node]}
+            nodes = [
+                serialize_node(node_from_input(item)) for item in call_args["nodes"]
+            ]
+            edges = [
+                serialize_edge(edge_from_input(item)) for item in call_args["edges"]
+            ]
+        except Exception:
+            raise BrokerError(ERR_TOOL_FAILED, "Error validating input.")
+        self._simulated_nodes.update((node["id"], node) for node in nodes)
+        self._context.proposed_writes.append(proposal)
+        return {
+            "success": True,
+            "added_node_ids": [node["id"] for node in nodes],
+            "added_edge_ids": [edge["id"] for edge in edges],
+            "nodes": nodes,
+            "edges": edges,
+        }
 
     def _call_run_file_tool(
         self, spec: ToolSpec, call_args: Dict[str, Any]

@@ -170,7 +170,7 @@ def event_to_history_record(event: "Event") -> Dict[str, Any]:
         before = _project(before, retained)
         after = _project(after, retained)
 
-    return {
+    record = {
         "event_id": event.event_id,
         "event_type": event.event_type.value,
         "occurred_at": event.occurred_at.isoformat().replace("+00:00", "Z"),
@@ -189,6 +189,12 @@ def event_to_history_record(event: "Event") -> Dict[str, Any]:
             attribution,
         ),
     }
+    if origin is not None and origin.staged_by is not None:
+        # A merged write: who staged it, beside the merging actor in attribution.
+        record["staged_by"] = origin.staged_by
+        if origin.staged_by_name:
+            record["staged_by_name"] = origin.staged_by_name
+    return record
 
 
 # Windows refuses to rename over, or delete, a file another process holds open

@@ -67,6 +67,7 @@ class AgentInput(NamedInput):
     autonomy_level: Literal["observe", "assist", "propose", "act_after_approval"] = (
         "act_after_approval"
     )
+    stringency: Literal["free", "follow_conventions", "strict"] = "follow_conventions"
 
     @model_validator(mode="after")
     def _mode_fields(self):
@@ -169,6 +170,7 @@ def _assemble(config, storage, graph_access):
             "mcp_integration_ids": config.mcp_integration_ids,
             "tool_allowlist": config.tool_allowlist,
             "autonomy_level": config.autonomy_level,
+            "stringency": config.stringency,
         }
         if config.agent_mode == agent_modes.MODE_BUILT_IN:
             metadata["built_in_id"] = config.built_in_id

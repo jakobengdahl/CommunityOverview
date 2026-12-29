@@ -384,6 +384,7 @@ def test_a_selective_merge_takes_a_dependency_closed_subset_and_leaves_the_rest(
 ):
     a = _session(client)
     client.headers["x-communityoverview-actor-id"] = "author"
+    client.headers["x-communityoverview-actor-name"] = "Ada Author"
     events = []
     _main(client).add_system_listener(events.append)
     _add(
@@ -406,6 +407,7 @@ def test_a_selective_merge_takes_a_dependency_closed_subset_and_leaves_the_rest(
     diff = _diff(client, a)
     assert not events
     assert all(item["staged_by"] == "author" for item in diff.values())
+    assert all(item["staged_by_name"] == "Ada Author" for item in diff.values())
     assert diff[("edge", "kelp-link")]["depends_on"] == [
         {"kind": "node", "entity_id": "kelp"}
     ]
@@ -422,6 +424,7 @@ def test_a_selective_merge_takes_a_dependency_closed_subset_and_leaves_the_rest(
     assert _main(client).edges.get("kelp-link") is None
 
     client.headers["x-communityoverview-actor-id"] = "reviewer"
+    client.headers["x-communityoverview-actor-name"] = "Rae Reviewer"
     merged = client.post(
         f"/api/sessions/{a}/staged/merge",
         json={
@@ -438,6 +441,17 @@ def test_a_selective_merge_takes_a_dependency_closed_subset_and_leaves_the_rest(
     }
     assert {e.entity.id for e in events} == {"kelp", "kelp-link"}
     assert all(e.origin.event_correlation_id == "s-1" for e in events)
+    # Each change names who staged it and who merged it.
+    assert {
+        (o.staged_by, o.staged_by_name, o.attribution.actor.display_name)
+        for o in (e.origin for e in events)
+    } == {("author", "Ada Author", "Rae Reviewer")}
+    history = client.get("/api/nodes/kelp/history")
+    assert history.status_code == 200, history.text
+    assert [
+        (e["staged_by_name"], e["attribution"]["actor"]["display_name"])
+        for e in history.json()["entries"]
+    ] == [("Ada Author", "Rae Reviewer")]
     assert _main(client).get_node("kelp") is not None
     assert _main(client).edges.get("kelp-link").source == "kelp"
     assert _main(client).get_node("later") is None

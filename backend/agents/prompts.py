@@ -52,6 +52,29 @@ Return a JSON object with:
 If the event does not match your task scope or you cannot safely act, return handled=false with a concise explanation."""
 
 
+_CHECK_CONVENTIONS = (
+    "Before you create, change or link nodes, call get_type_conventions for the "
+    "types involved, when you have that tool, and follow the authored rules "
+    "first and then the common patterns."
+)
+# One text per level in system_node_rules.STRINGENCY_LEVELS.
+STRINGENCY_GUIDANCE = {
+    "free": (
+        "The graph's conventions for naming, subtypes and connections are "
+        "suggestions. Describe the content the way that fits it best."
+    ),
+    "follow_conventions": (
+        f"{_CHECK_CONVENTIONS} Deviate only when the content clearly needs it, "
+        "and say in notes what you deviated from and why."
+    ),
+    "strict": (
+        f"{_CHECK_CONVENTIONS} Do not deviate from them. Leave out a change that "
+        "would break a convention or a relationship type's source and target "
+        "types, and describe it in notes instead."
+    ),
+}
+
+
 def build_schema_context(schema: Dict[str, Any]) -> str:
     """
     Build a schema context section for the agent prompt.
@@ -141,6 +164,7 @@ def build_agent_system_prompt(
     schema: Optional[Dict[str, Any]] = None,
     skills: Optional["List[SkillDefinition]"] = None,
     unavailable_integrations: Optional[Dict[str, str]] = None,
+    stringency: Optional[str] = None,
 ) -> str:
     """
     Build the complete system prompt for an agent.
@@ -152,6 +176,8 @@ def build_agent_system_prompt(
         skills: Optional list of loaded SkillDefinition objects to inject
         unavailable_integrations: Integrations this agent asked for that offer
             no tools, mapped to the reason
+        stringency: How closely to follow the graph's conventions; None adds
+            nothing
 
     Returns:
         Complete system prompt combining base prompt, tools info, skills, and task prompt
@@ -175,6 +201,13 @@ def build_agent_system_prompt(
     if schema:
         schema_section = build_schema_context(schema)
 
+    stringency_section = ""
+    if stringency:
+        stringency_section = (
+            f"\n\n--- CONVENTIONS ---\n{STRINGENCY_GUIDANCE[stringency]}"
+            "\n--- END CONVENTIONS ---"
+        )
+
     skills_section = ""
     if skills:
         skills_section = build_skills_section(skills)
@@ -187,6 +220,7 @@ def build_agent_system_prompt(
         BASE_AGENT_PROMPT
         + tools_section
         + schema_section
+        + stringency_section
         + skills_section
         + task_section
     )

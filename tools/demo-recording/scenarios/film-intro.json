@@ -1,0 +1,680 @@
+{
+  "id": "film-intro",
+  "title": {
+    "en": "Community Weaver: learn from each other",
+    "sv": "Community Weaver: lär av varandra"
+  },
+  "seed": "tools/demo-recording/seed/shoreline-films.json",
+  "schema": "config/demo/schema_config.json",
+  "poster": "s10",
+  "chatReplies": [
+    {
+      "content": "Here is an overview of the shoreline network.",
+      "toolUsed": "search_graph",
+      "toolResult": {
+        "action": "add_to_visualization",
+        "nodes": [
+          {
+            "id": "actor-shoreline-stewardship-network",
+            "type": "Actor",
+            "name": "Shoreline Stewardship Network",
+            "description": "A fictional network of trusts, researchers and municipalities that share what they learn about caring for the coast."
+          },
+          {
+            "id": "actor-northbay-nature-trust",
+            "type": "Actor",
+            "name": "Northbay Nature Trust",
+            "description": "A fictional nature trust managing shoreline habitats and maintaining this register."
+          },
+          {
+            "id": "actor-gullrock-research-station",
+            "type": "Actor",
+            "name": "Gullrock Marine Research Station",
+            "description": "A research station supplies water-quality readings for the trust."
+          },
+          {
+            "id": "actor-eastport-environment-unit",
+            "type": "Actor",
+            "name": "Eastport Municipal Environment Unit",
+            "description": "A neighbouring landowner that administers local permits."
+          },
+          {
+            "id": "actor-southcliff-land-trust",
+            "type": "Actor",
+            "name": "Southcliff Land Trust",
+            "description": "A fictional conservation foundation that owns and manages the dune grassland and beaches below the Southcliff headland."
+          },
+          {
+            "id": "actor-dune-friends-volunteers",
+            "type": "Actor",
+            "name": "Dune Friends Volunteer Group",
+            "description": "A fictional volunteer group that runs beach clean-ups, plant surveys and guided walks for several members."
+          },
+          {
+            "id": "actor-amir-southcliff",
+            "type": "Actor",
+            "name": "Amir, volunteer lead at Southcliff",
+            "description": "A fictional person who leads the volunteers at Southcliff Land Trust and shares with the network how they got more of them to stay."
+          },
+          {
+            "id": "initiative-southcliff-volunteer-feedback",
+            "type": "Initiative",
+            "name": "Volunteer feedback at Southcliff",
+            "description": "Southcliff Land Trust tells every volunteer what their work led to, in three steps that other members can copy."
+          },
+          {
+            "id": "resource-lesson-volunteers-hear-results",
+            "type": "Resource",
+            "name": "More volunteers stayed when they heard what their work led to",
+            "description": "Amir's tip from Southcliff: collect the results while the season is running, tell every volunteer what their own work led to, and invite them back in the same message. More of them came back for a second season."
+          },
+          {
+            "id": "initiative-task-collect-volunteer-results",
+            "type": "Initiative",
+            "name": "Collect results from each volunteer day",
+            "description": "Step 1: after each volunteer day, write down what was done and what it showed."
+          },
+          {
+            "id": "initiative-task-tell-volunteers-results",
+            "type": "Initiative",
+            "name": "Tell every volunteer what their work led to",
+            "description": "Step 2: at the end of the season, send each volunteer a short personal message about the results they helped to produce."
+          },
+          {
+            "id": "initiative-task-invite-volunteers-back",
+            "type": "Initiative",
+            "name": "Invite volunteers back for next season",
+            "description": "Step 3: in the same message, invite the volunteer back and suggest a date and a task."
+          },
+          {
+            "id": "initiative-task-find-dune-survey-volunteers",
+            "type": "Initiative",
+            "name": "Find volunteers for the spring dune survey",
+            "description": "The dune survey in spring needs more volunteers to count plants and measure the dunes."
+          },
+          {
+            "id": "theme-question-keep-volunteers",
+            "type": "Theme",
+            "name": "How do we keep volunteers after their first season?",
+            "description": "Many volunteers do not return for a second season. Members are looking for ways to keep them that do not depend on paid staff."
+          },
+          {
+            "id": "risk-volunteer-drop-off",
+            "type": "Risk",
+            "name": "Volunteers drop off after one season",
+            "description": "The programme may lose survey capacity without continued participation."
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-actor-northbay-nature-trust-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-northbay-nature-trust",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-actor-gullrock-research-station-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-gullrock-research-station",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-actor-eastport-environment-unit-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-eastport-environment-unit",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-actor-amir-southcliff-belongs-to-actor-southcliff-land-trust",
+            "source": "actor-amir-southcliff",
+            "target": "actor-southcliff-land-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-southcliff-volunteer-feedback-belongs-to-actor-southcliff-land-trust",
+            "source": "initiative-southcliff-volunteer-feedback",
+            "target": "actor-southcliff-land-trust",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-southcliff-volunteer-feedback-produces-resource-lesson-volunteers-hear-results",
+            "source": "initiative-southcliff-volunteer-feedback",
+            "target": "resource-lesson-volunteers-hear-results",
+            "type": "PRODUCES"
+          },
+          {
+            "id": "edge-resource-lesson-volunteers-hear-results-relates-to-actor-amir-southcliff",
+            "source": "resource-lesson-volunteers-hear-results",
+            "target": "actor-amir-southcliff",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-resource-lesson-volunteers-hear-results-relates-to-theme-question-keep-volunteers",
+            "source": "resource-lesson-volunteers-hear-results",
+            "target": "theme-question-keep-volunteers",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-initiative-task-collect-volunteer-results-part-of-initiative-southcliff-volunteer-feedback",
+            "source": "initiative-task-collect-volunteer-results",
+            "target": "initiative-southcliff-volunteer-feedback",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-initiative-task-tell-volunteers-results-part-of-initiative-southcliff-volunteer-feedback",
+            "source": "initiative-task-tell-volunteers-results",
+            "target": "initiative-southcliff-volunteer-feedback",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-initiative-task-invite-volunteers-back-part-of-initiative-southcliff-volunteer-feedback",
+            "source": "initiative-task-invite-volunteers-back",
+            "target": "initiative-southcliff-volunteer-feedback",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-initiative-task-collect-volunteer-results-belongs-to-actor-amir-southcliff",
+            "source": "initiative-task-collect-volunteer-results",
+            "target": "actor-amir-southcliff",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-task-tell-volunteers-results-belongs-to-actor-amir-southcliff",
+            "source": "initiative-task-tell-volunteers-results",
+            "target": "actor-amir-southcliff",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-task-invite-volunteers-back-belongs-to-actor-amir-southcliff",
+            "source": "initiative-task-invite-volunteers-back",
+            "target": "actor-amir-southcliff",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-task-find-dune-survey-volunteers-belongs-to-actor-dune-friends-volunteers",
+            "source": "initiative-task-find-dune-survey-volunteers",
+            "target": "actor-dune-friends-volunteers",
+            "type": "BELONGS_TO"
+          },
+          {
+            "id": "edge-initiative-task-find-dune-survey-volunteers-relates-to-theme-question-keep-volunteers",
+            "source": "initiative-task-find-dune-survey-volunteers",
+            "target": "theme-question-keep-volunteers",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-actor-southcliff-land-trust-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-southcliff-land-trust",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-actor-dune-friends-volunteers-part-of-actor-shoreline-stewardship-network",
+            "source": "actor-dune-friends-volunteers",
+            "target": "actor-shoreline-stewardship-network",
+            "type": "PART_OF"
+          },
+          {
+            "id": "edge-theme-question-keep-volunteers-relates-to-actor-dune-friends-volunteers",
+            "source": "theme-question-keep-volunteers",
+            "target": "actor-dune-friends-volunteers",
+            "type": "RELATES_TO"
+          },
+          {
+            "id": "edge-theme-question-keep-volunteers-relates-to-risk-volunteer-drop-off",
+            "source": "theme-question-keep-volunteers",
+            "target": "risk-volunteer-drop-off",
+            "type": "RELATES_TO"
+          }
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "s00",
+      "action": "open",
+      "path": "/",
+      "waitFor": {
+        "selector": ".react-flow"
+      },
+      "slide": "tools/demo-recording/slides/people-working-together.svg",
+      "durationMs": 5800,
+      "sentenceIndex": 0,
+      "caption": {
+        "en": "If you work with many other people, you know how easily knowledge gets scattered.",
+        "sv": "Du som samarbetar med många andra vet hur lätt kunskap blir utspridd."
+      }
+    },
+    {
+      "id": "s01",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-floating button:has-text(\"Summarize this graph\")"
+          }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-floating .chat-send-button"
+          }
+        }
+      ],
+      "slide": "tools/demo-recording/slides/knowledge-scattered.svg",
+      "durationMs": 5300,
+      "sentenceIndex": 1,
+      "caption": {
+        "en": "It sits in emails, documents and people's heads.",
+        "sv": "Den finns i mejl, i dokument och i huvudet på olika personer."
+      }
+    },
+    {
+      "id": "s02",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-new-conversation-button"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-collapse-button"
+          }
+        }
+      ],
+      "slide": "tools/demo-recording/slides/same-questions.svg",
+      "durationMs": 6100,
+      "sentenceIndex": 2,
+      "caption": {
+        "en": "So the same questions keep coming back, and nobody is sure who does what.",
+        "sv": "Därför kommer samma frågor tillbaka, och det blir oklart vem som gör vad."
+      }
+    },
+    {
+      "id": "s03",
+      "action": "click",
+      "target": {
+        "selector": ".floating-toolbar-fold"
+      },
+      "slide": "tools/demo-recording/slides/same-problem-twice.svg",
+      "durationMs": 5200,
+      "sentenceIndex": 3,
+      "caption": {
+        "en": "Sometimes people spend weeks on a problem already solved elsewhere.",
+        "sv": "Ibland lägger någon veckor på ett problem som redan är löst."
+      }
+    },
+    {
+      "id": "s04",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "wait",
+          "ms": 600
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 600
+        }
+      ],
+      "durationMs": 5400,
+      "sentenceIndex": 4,
+      "caption": {
+        "en": "Community Weaver gives you a shared picture of what you know and do.",
+        "sv": "Community Weaver ger er en gemensam bild av vad ni vet och gör."
+      }
+    },
+    {
+      "id": "s05",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "move",
+          "target": {
+            "node": "Volunteer feedback at Southcliff"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Tell every volunteer"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "How do we keep volunteers"
+          }
+        }
+      ],
+      "durationMs": 6100,
+      "sentenceIndex": 5,
+      "caption": {
+        "en": "You can see how people, tasks, questions and experiences connect.",
+        "sv": "Där ser ni hur människor, uppgifter, frågor och erfarenheter hänger ihop."
+      }
+    },
+    {
+      "id": "s06",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "type",
+          "target": {
+            "selector": ".floating-search-input"
+          },
+          "text": "volunteers"
+        },
+        {
+          "action": "wait",
+          "ms": 900
+        },
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-panel-minimized"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 900
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".chat-collapse-button"
+          }
+        }
+      ],
+      "durationMs": 6700,
+      "sentenceIndex": 6,
+      "caption": {
+        "en": "Search or ask the assistant, and find what others have shared.",
+        "sv": "Sök eller fråga assistenten, så hittar ni det andra redan har delat."
+      }
+    },
+    {
+      "id": "s07",
+      "action": "pause",
+      "slide": "tools/demo-recording/slides/lisa-by-the-coast.svg",
+      "durationMs": 5000,
+      "sentenceIndex": 7,
+      "caption": {
+        "en": "Take Lisa, who works in a network that cares for a coastline.",
+        "sv": "Ta Lisa, som jobbar i ett nätverk som tar hand om en kust."
+      }
+    },
+    {
+      "id": "s08",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "wait",
+          "ms": 500
+        },
+        {
+          "action": "dblclick",
+          "target": {
+            "node": "How do we keep volunteers"
+          },
+          "waitFor": {
+            "selector": ".node-detail-dialog"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 1500
+        }
+      ],
+      "durationMs": 8100,
+      "sentenceIndex": 8,
+      "caption": {
+        "en": "She always needs volunteers for important tasks, as many leave after one season.",
+        "sv": "Hon behöver ständigt nya volontärer till viktiga uppgifter, för många slutar efter första säsongen."
+      }
+    },
+    {
+      "id": "s09",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "type",
+          "target": {
+            "selector": ".floating-search-input"
+          },
+          "text": "volunteer lead",
+          "waitFor": {
+            "selector": ".floating-search-result.selected"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 1200
+        },
+        {
+          "action": "press",
+          "key": "Enter"
+        },
+        {
+          "action": "wait",
+          "ms": 500
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Amir, volunteer lead"
+          }
+        }
+      ],
+      "durationMs": 6400,
+      "sentenceIndex": 9,
+      "caption": {
+        "en": "When she searches the service, she finds Amir, from another organisation in the network.",
+        "sv": "När hon söker i tjänsten hittar hon Amir, från en annan förening i nätverket."
+      }
+    },
+    {
+      "id": "s10",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "dblclick",
+          "target": {
+            "node": "More volunteers stayed"
+          },
+          "waitFor": {
+            "selector": ".node-detail-dialog"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        }
+      ],
+      "durationMs": 4500,
+      "sentenceIndex": 10,
+      "caption": {
+        "en": "He has shared what worked for them.",
+        "sv": "Han har delat med sig av vad som fungerade hos dem."
+      }
+    },
+    {
+      "id": "s11",
+      "action": "pause",
+      "durationMs": 6200,
+      "sentenceIndex": 11,
+      "caption": {
+        "en": "When volunteers heard what their work had led to, more of them stayed.",
+        "sv": "När volontärerna fick höra vad deras arbete hade lett till, stannade fler."
+      }
+    },
+    {
+      "id": "s12",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "press",
+          "key": "Escape"
+        },
+        {
+          "action": "move",
+          "target": {
+            "node": "Collect results from"
+          }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".floating-toolbar-item[aria-label=\"Create Resource\"]"
+          },
+          "waitFor": {
+            "selector": ".create-node-dialog"
+          }
+        },
+        {
+          "action": "type",
+          "target": {
+            "selector": "#create-name"
+          },
+          "text": "Checklist: keep volunteers"
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".create-node-dialog button[type=\"submit\"]"
+          },
+          "waitFor": {
+            "node": "Checklist: keep volunteers"
+          }
+        }
+      ],
+      "durationMs": 7000,
+      "sentenceIndex": 12,
+      "caption": {
+        "en": "Lisa reads how they did it, step by step, and makes her own checklist.",
+        "sv": "Lisa läser hur de gjorde, steg för steg, och gör en egen checklista."
+      }
+    },
+    {
+      "id": "s13",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".floating-toolbar-item[aria-label=\"Create Event\"]"
+          },
+          "waitFor": {
+            "selector": ".create-node-dialog"
+          }
+        },
+        {
+          "action": "type",
+          "target": {
+            "selector": "#create-name"
+          },
+          "text": "Theme meeting with Amir"
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".create-node-dialog button[type=\"submit\"]"
+          },
+          "waitFor": {
+            "node": "Theme meeting with Amir"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 300
+        },
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        }
+      ],
+      "durationMs": 8000,
+      "sentenceIndex": 13,
+      "caption": {
+        "en": "Then she invites the network to a themed meeting, where Amir tells them more.",
+        "sv": "Sedan bjuder hon in nätverket till ett temamöte, där Amir berättar mer."
+      }
+    },
+    {
+      "id": "s14",
+      "action": "sequence",
+      "steps": [
+        {
+          "action": "click",
+          "target": {
+            "selector": ".react-flow__controls-fitview"
+          }
+        },
+        {
+          "action": "wait",
+          "ms": 600
+        }
+      ],
+      "durationMs": 5000,
+      "sentenceIndex": 14,
+      "caption": {
+        "en": "That is how a good solution spreads from one organisation to many more.",
+        "sv": "Så sprids en bra lösning från en förening till många fler."
+      }
+    }
+  ],
+  "endCard": {
+    "name": {
+      "en": "Community Weaver",
+      "sv": "Community Weaver"
+    },
+    "invitation": {
+      "en": "See how it could work for you",
+      "sv": "Se hur det kan fungera hos er"
+    },
+    "note": {
+      "en": "The people and organisations in the example are fictional.",
+      "sv": "Personerna och organisationerna i exemplet är påhittade."
+    }
+  }
+}

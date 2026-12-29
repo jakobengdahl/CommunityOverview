@@ -1,5 +1,7 @@
 import { create } from 'zustand';
+import { NEW_SESSION_EDGE_INTENSITY } from '../services/sessionSyncClient';
 import { placeNewCards } from '../utils/cardPlacement';
+import { stepsForAssistant } from '../utils/guideTargets';
 import { clearChatHistory, loadChatHistory, saveChatHistory } from '../services/chatHistory';
 
 const FEDERATION_DEPTH_STORAGE_KEY = 'federation_depth';
@@ -233,7 +235,10 @@ function createWelcomeMessage(presentation, t, language = 'en') {
   }
 
   if (t) {
-    const i18nTitle = t('welcome.title');
+    const productName = presentation?.branding?.name;
+    const i18nTitle = productName
+      ? t('welcome.title_named', { name: productName })
+      : t('welcome.title');
     const prompt = t('welcome.prompt');
     const examples = t('welcome.examples');
     const uploadHint = t('welcome.upload_hint');
@@ -290,11 +295,12 @@ const useGraphStore = create((set, get) => ({
   // Session-local focus (task-session-focus-dimming-controls): dimmed ids
   // stay on the canvas (unlike hidden*) but render at reduced prominence.
   // edgeIntensity is the session's global baseline opacity for every
-  // non-dimmed edge (1 = full prominence). All three are session-document
-  // state, synced like hidden*Ids — never a per-browser localStorage default.
+  // non-dimmed edge (1 = full prominence); a fresh canvas starts quiet. All
+  // three are session-document state, synced like hidden*Ids — never a
+  // per-browser localStorage default.
   dimmedNodeIds: [],
   dimmedEdgeIds: [],
-  edgeIntensity: 1.0,
+  edgeIntensity: NEW_SESSION_EDGE_INTENSITY,
   nodeMarks: {},
   // Transient per-node pulse state driven by external trigger URLs (design:
   // external pulse-trigger). Maps nodeId -> { style, color, seq }; each entry is
@@ -371,6 +377,9 @@ const useGraphStore = create((set, get) => ({
   },
 
   // Guide-driven UI control (set by guide actions, consumed by components)
+  // { content, llmContent, suggestFixes }: a turn the chat panel sends on its own
+  assistantRequest: null,
+  chatProcessing: false, // an assistant turn is under way
   guideChatInput: null, // { text, animated, auto_send } — fills chat textarea
   guideSearchInput: null, // { text, animated } — fills search bar
 
@@ -390,6 +399,7 @@ const useGraphStore = create((set, get) => ({
   // needs that admin action (null until known).
   authActive: null,
   adminCapability: false,
+  canWrite: null,
   signInUrl: null,
   exportRequiresAdmin: null,
 
@@ -588,7 +598,7 @@ const useGraphStore = create((set, get) => ({
       hiddenEdgeIds: [],
       dimmedNodeIds: [],
       dimmedEdgeIds: [],
-      edgeIntensity: 1.0,
+      edgeIntensity: NEW_SESSION_EDGE_INTENSITY,
       nodeMarks: {},
       pulsedNodeIds: {},
       pendingGroups: null,
@@ -746,10 +756,19 @@ const useGraphStore = create((set, get) => ({
 
   setLlmAvailable: (available) => set({ llmAvailable: available }),
 
-  setAccessCapabilities: ({ auth_active, admin, sign_in_url, export_requires_admin } = {}) =>
+  setCanWrite: (canWrite) => set({ canWrite }),
+
+  setAccessCapabilities: ({
+    auth_active,
+    admin,
+    can_write,
+    sign_in_url,
+    export_requires_admin,
+  } = {}) =>
     set({
       authActive: typeof auth_active === 'boolean' ? auth_active : null,
       adminCapability: admin === true,
+      canWrite: can_write === true,
       signInUrl: typeof sign_in_url === 'string' && sign_in_url ? sign_in_url : null,
       exportRequiresAdmin:
         typeof export_requires_admin === 'boolean' ? export_requires_admin : null,
@@ -1005,6 +1024,7 @@ const useGraphStore = create((set, get) => ({
       ...(targetSessionId
         ? { chatSessionId: targetSessionId, ...chatStateFor(targetSessionId, welcomeMessage) }
         : { chatMessages: [welcomeMessage], chatConversationId: crypto.randomUUID() }),
+      assistantRequest: null,
       activeExperts: [],
       detailNode: null,
       editingNode: null,
@@ -1147,17 +1167,21 @@ const useGraphStore = create((set, get) => ({
       return { chatPanelOpen: configuredChatPanelOpen(state.presentation) };
     }),
 
-  // Guide actions
-  startGuide: (guideDefinition) =>
+  // Guide actions. Without an assistant, steps that need one are dropped up
+  // front so the counter and the last step match what the visitor sees.
+  startGuide: (guideDefinition, { assistantAvailable = true } = {}) => {
+    const steps = stepsForAssistant(guideDefinition.steps, assistantAvailable);
+    if (steps.length === 0) return;
     set({
       guide: {
         isActive: true,
-        activeGuide: guideDefinition,
+        activeGuide: { ...guideDefinition, steps },
         currentStepIndex: 0,
         userInputs: {},
         isExecutingAction: false,
       },
-    }),
+    });
+  },
 
   stopGuide: () =>
     set({
@@ -1206,6 +1230,10 @@ const useGraphStore = create((set, get) => ({
   },
 
   // Guide-driven UI fill actions
+  requestAssistant: (request) => {
+    set({ assistantRequest: request });
+    get().setChatPanelOpen(true);
+  },
   setGuideChatInput: (payload) => set({ guideChatInput: payload }),
   clearGuideChatInput: () => set({ guideChatInput: null }),
   setGuideSearchInput: (payload) => set({ guideSearchInput: payload }),

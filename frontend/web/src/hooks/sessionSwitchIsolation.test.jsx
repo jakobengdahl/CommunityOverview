@@ -1,3 +1,4 @@
+// covers: frontend/web/src/hooks/useSharedSession.js
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 
@@ -22,6 +23,7 @@ function realDeps() {
     addNodesToVisualization: s.addNodesToVisualization,
     setHiddenNodeIds: s.setHiddenNodeIds,
     setHiddenEdgeIds: s.setHiddenEdgeIds,
+    setEdgeIntensity: s.setEdgeIntensity,
     setPendingGroups: s.setPendingGroups,
     setPendingAnnotations: s.setPendingAnnotations,
     ensureSyncConnected: vi.fn(() => ({ setBaseline: vi.fn(), sessionId: null })),

@@ -29,6 +29,8 @@ from backend.core.session_store import (
     SessionStore,
 )
 from backend.core.storage_backends import FileGraphPersistenceBackend
+from backend.functions.controls import FunctionControls
+from backend.functions.schedule_slots import ScheduleSlots
 from backend.service.actor_erasure import ActorErasureService, main
 
 from typing import TYPE_CHECKING
@@ -110,6 +112,7 @@ class TestMutationAttribution:
 
 ACTOR = "member-private-123"
 TOKEN = "erased"
+ACTOR_NAME = "Private Member Name"
 
 
 @pytest.fixture(params=["memory", "sqlite"])
@@ -164,7 +167,9 @@ def test_erasure_replaces_all_attribution_and_preserves_graph_bytes(
     """All four stores erase attribution once; graph data is never rewritten."""
     runs, proposals = erasure_stores
     context = EventContext(
-        attribution=EventAttribution(actor=EventActorAttribution(actor_id=ACTOR))
+        attribution=EventAttribution(
+            actor=EventActorAttribution(actor_id=ACTOR, display_name=ACTOR_NAME)
+        )
     )
     empty_storage.add_nodes(
         [
@@ -215,6 +220,10 @@ def test_erasure_replaces_all_attribution_and_preserves_graph_bytes(
             "session_activity": 1,
             "staged_layers": 0,
             "merge_records": 0,
+            "layer_entries": 0,
+            "postgres_mutation_history": 0,
+            "function_controls": 0,
+            "delivery_ledger": 0,
         },
         "failed_stores": [],
     }
@@ -223,6 +232,7 @@ def test_erasure_replaces_all_attribution_and_preserves_graph_bytes(
         "failed_stores": [],
     }
     assert ACTOR not in json.dumps(history.get_recent(limit=100))
+    assert ACTOR_NAME not in json.dumps(history.get_recent(limit=100))
     assert ACTOR not in json.dumps(runs.get(run.id).payload)
     assert runs.get(run.id).origin == f"agent:{TOKEN}"
     assert ACTOR not in json.dumps(runs.get(run.id).result)
@@ -263,6 +273,10 @@ def test_erasure_handles_absent_stores_and_unloaded_sessions(tmp_path):
         "session_activity": 1,
         "staged_layers": 0,
         "merge_records": 0,
+        "layer_entries": 0,
+        "postgres_mutation_history": 0,
+        "function_controls": 0,
+        "delivery_ledger": 0,
     }
     assert cold.get(session.id).activity_log[0]["actor"] == TOKEN
     missing = GraphHistoryStore(tmp_path / "absent" / "history.ndjson")
@@ -360,6 +374,10 @@ def test_cli_close_failure_after_erasure_reports_store_with_exit_1(
             "session_activity": 0,
             "staged_layers": 0,
             "merge_records": 0,
+            "layer_entries": 0,
+            "postgres_mutation_history": 0,
+            "function_controls": 0,
+            "delivery_ledger": 0,
         },
         "failed_stores": ["proposals"],
     }
@@ -439,6 +457,10 @@ def test_cli_erases_durable_stores_and_outputs_only_counts(
         "session_activity": 0,
         "staged_layers": 0,
         "merge_records": 0,
+        "layer_entries": 0,
+        "postgres_mutation_history": 0,
+        "function_controls": 0,
+        "delivery_ledger": 0,
     }
     assert main(args) == 0
     assert set(json.loads(capsys.readouterr().out)["counts"].values()) == {0}
@@ -655,6 +677,10 @@ def test_erasure_preserves_entity_and_execution_content(erasure_stores, tmp_path
             "session_activity": 1,
             "staged_layers": 0,
             "merge_records": 0,
+            "layer_entries": 0,
+            "postgres_mutation_history": 0,
+            "function_controls": 0,
+            "delivery_ledger": 0,
         }
         cleaned = history.get_recent()[0]
         for key in ("before", "after", "patch"):
@@ -773,6 +799,7 @@ def _layer_entry(entity_id, staged_by):
         "base": None,
         "staged": {"name": ACTOR, "metadata": {"staged_by": ACTOR}},
         "staged_by": staged_by,
+        "staged_by_name": f"Name of {staged_by}",
         "staged_at": "2026-01-01T00:00:00+00:00",
         "session_seq": 1,
     }
@@ -781,7 +808,8 @@ def _layer_entry(entity_id, staged_by):
 def test_cli_replaces_staged_by_in_layers_and_changes_nothing_else(
     tmp_path, monkeypatch, capsys
 ):
-    """Only `staged_by` of pending layer entries changes; a rerun counts zero."""
+    """Only `staged_by` and its name of pending layer entries change; a rerun
+    counts zero."""
     monkeypatch.delenv("AGENTS_RUN_HISTORY_DB", raising=False)
     monkeypatch.delenv("AGENTS_GOVERNANCE_DB", raising=False)
     backend = FileGraphPersistenceBackend(tmp_path / "graph.json", staged_sessions=True)
@@ -807,6 +835,7 @@ def test_cli_replaces_staged_by_in_layers_and_changes_nothing_else(
     for entry in expected:
         if entry["entity_id"] == "node-a":
             entry["staged_by"] = TOKEN
+            entry["staged_by_name"] = TOKEN
     assert sorted(after, key=lambda e: e["entity_id"]) == sorted(
         expected, key=lambda e: e["entity_id"]
     )
@@ -1044,6 +1073,15 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
     _proposal(proposals)
     runs.close()
     proposals.close()
+    controls = FunctionControls(tmp_path / "db" / "controls.db")
+    controls.set_disabled("example", True, actor_id=ACTOR)
+    controls.close()
+    ledger = ScheduleSlots(tmp_path / "db" / "ledger.db")
+    event = types.SimpleNamespace(
+        to_webhook_payload=lambda: {"event_id": "e", "origin": {}}
+    )
+    ledger.enqueue_event("example", event, {"actor": ACTOR}, graph_id="g")
+    ledger.close()
     sessions = tmp_path / "sessions"
     FileSessionPersistenceBackend(sessions).save(
         {"id": "1234-5678", "activity_log": [{"id": "a", "actor": ACTOR}]}
@@ -1141,7 +1179,11 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
         monkeypatch.setattr(os, "geteuid", lambda: 4242)
     fake_module = types.ModuleType("backend.core.postgres_backend")
     fake_module.PostgresMergeRecords = _FakeMergeRecords
+    fake_module.PostgresLayerEntries = _FakeMergeRecords
     monkeypatch.setitem(sys.modules, "backend.core.postgres_backend", fake_module)
+    fake_history = types.ModuleType("backend.core.postgres_history")
+    fake_history.PostgresHistoryErasure = _FakeMergeRecords
+    monkeypatch.setitem(sys.modules, "backend.core.postgres_history", fake_history)
     monkeypatch.setattr(_FakeMergeRecords, "made", [], raising=False)
     monkeypatch.setattr(
         _FakeMergeRecords,
@@ -1158,6 +1200,8 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
     args += ["--history-path", str(history), "--sessions-dir", str(sessions)]
     args += ["--run-history-db", str(tmp_path / "db" / "runs.db")]
     args += ["--governance-db", str(tmp_path / "db" / "proposals.db")]
+    args += ["--function-controls-db", str(tmp_path / "db" / "controls.db")]
+    args += ["--schedule-ledger-db", str(tmp_path / "db" / "ledger.db")]
     args += ["--layers-path", str(graph.layers_path), "--postgres-schema", "public"]
     try:
         code = main(args)
@@ -1171,13 +1215,29 @@ def test_cli_runs_every_store_preflight_before_touching_any_store(
     if broken in (None, "session_file_dangling_symlink"):
         assert code == 0
         assert set(json.loads(captured.out)["counts"].values()) == {1}
-        assert _FakeMergeRecords.made[0].erased == [ACTOR]
+        # Merge records, pending layer entries and history, each erased once.
+        assert [made.erased for made in _FakeMergeRecords.made] == [[ACTOR]] * 3
     else:
         assert code == 2
         assert captured.out == ""
         assert _tree(tmp_path) == before
         assert all(not made.erased for made in _FakeMergeRecords.made)
         assert os.devnull not in opened
+
+
+@pytest.mark.parametrize("store", ["PostgresMergeRecords", "PostgresLayerEntries"])
+def test_postgres_erasure_binds_actor_and_token_as_parameters(store):
+    """The UPDATE names its table by Identifier and binds the actor and the
+    token to its Placeholders, never composing either into the statement."""
+    pg = pytest.importorskip("backend.core.postgres_backend")
+    sql = pytest.importorskip("psycopg.sql")
+    table = sql.Identifier("schema", getattr(pg, store)._TABLE)
+    statement, values = getattr(pg, store).statement(table, ACTOR, TOKEN)
+    parts = list(statement)
+    assert table in parts
+    assert sum(isinstance(part, sql.Placeholder) for part in parts) == len(values)
+    assert {value.obj for value in values} == {ACTOR, TOKEN}
+    assert sql.Literal(ACTOR) not in parts and sql.Literal(TOKEN) not in parts
 
 
 def _crashed_wal_copy(store_cls, source, target):

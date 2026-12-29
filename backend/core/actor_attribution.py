@@ -217,4 +217,17 @@ def replace_attribution(
                 result[key] = replace_attribution(
                     item, actor_id, replacement_token, envelope=child
                 )
+    # A display name is the erased actor's own wherever it sits beside their id.
+    if (
+        envelope == "identity"
+        and "display_name" in value
+        and actor_id in (value.get("id"), value.get("actor_id"))
+    ):
+        result["display_name"] = replacement_token
+    if (
+        envelope in ("record", "origin")
+        and "staged_by_name" in value
+        and value.get("staged_by") == actor_id
+    ):
+        result["staged_by_name"] = replacement_token
     return result

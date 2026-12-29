@@ -1,6 +1,6 @@
 // covers: frontend/web/src/commands/appCommands.js
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, fireEvent } from '@testing-library/react';
 import en from '../i18n/en.json';
 import sv from '../i18n/sv.json';
 import FloatingToolbar from '../components/FloatingToolbar';
@@ -64,8 +64,8 @@ describe('buildAppCommands', () => {
 
   it.each(items)('the %s toolbar button and its command call the same handler', async (type) => {
     const toolbarHandlers = mockHandlers(TOOLBAR_HANDLERS);
-    render(<FloatingToolbar {...toolbarHandlers} />);
-    fireEvent.click(screen.getAllByRole('button')[items.indexOf(type)]);
+    const { container } = render(<FloatingToolbar {...toolbarHandlers} />);
+    fireEvent.click(container.querySelectorAll('.floating-toolbar-item')[items.indexOf(type)]);
 
     const commandHandlers = mockHandlers(APP_HANDLERS);
     const commands = buildAppCommands(state, commandHandlers);

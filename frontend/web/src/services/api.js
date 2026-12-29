@@ -565,6 +565,15 @@ export async function getTypeConventions(nodeType) {
 }
 
 /**
+ * List content that breaks the schema or looks unfinished, as far as the
+ * caller can see the graph.
+ * @returns {Promise<{warning_count: number, checks: Array}>}
+ */
+export async function getContentWarnings() {
+  return apiFetch(`${API_BASE}/meta/content-warnings`);
+}
+
+/**
  * Get relationship type metadata
  * @returns {Promise<{relationship_types: Array}>}
  */
@@ -840,6 +849,9 @@ async function postChat(body, documentContext, options) {
   if (Array.isArray(options.selectedNodeIds)) {
     body.selected_node_ids = options.selectedNodeIds;
   }
+  if (options.suggestFixes) {
+    body.suggest_fixes = true;
+  }
   // The assistant's layout and annotation tools act in the session on screen.
   if (_activeSessionId) {
     body.visualization_session_id = _activeSessionId;
@@ -1022,8 +1034,9 @@ export async function getChatInfo() {
  * Used during startup to decide which features to show.
  * @returns {Promise<{llm_available: boolean, llm_provider: string}>}
  */
-export async function getUiCapabilities() {
-  return apiFetch(`${UI_API_BASE}/capabilities`);
+export async function getUiCapabilities(sessionId) {
+  const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
+  return apiFetch(`${UI_API_BASE}/capabilities${query}`);
 }
 
 /**
@@ -1032,6 +1045,14 @@ export async function getUiCapabilities() {
  */
 export async function getSupportedFormats() {
   return apiFetch(`${UI_API_BASE}/supported-formats`);
+}
+
+/** Ask the assistant how strictly an agent with this task should follow the metamodel. */
+export async function suggestAgentStringency(taskPrompt) {
+  return apiFetch(`${UI_API_BASE}/agent-stringency`, {
+    method: 'POST',
+    body: JSON.stringify({ task_prompt: taskPrompt }),
+  });
 }
 
 /**
@@ -1176,6 +1197,10 @@ export function setDisplayName(name) {
 }
 
 const SESSIONS_BASE = () => `${API_BASE}/sessions`;
+
+export async function listSessions() {
+  return apiFetch(SESSIONS_BASE());
+}
 
 export async function saveTemplate(sessionId, body) {
   return apiFetch(`${SESSIONS_BASE()}/${encodeURIComponent(sessionId)}/templates`, {

@@ -1,0 +1,16 @@
+.template-thumbnail {
+  display: block;
+  width: 144px;
+  height: 90px;
+  border-radius: 6px;
+  color: var(--co-text-soft);
+  background: var(--co-surface-app);
+}
+.template-thumbnail * {
+  vector-effect: non-scaling-stroke;
+}
+.template-thumbnail-edges {
+  fill: none;
+  stroke: currentColor;
+  opacity: 0.6;
+}

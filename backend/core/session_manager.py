@@ -220,7 +220,7 @@ _UNDO_REPLAY_CLIENT_ID = "undo-replay"
 # Actors whose entries any session participant may undo by activity id: the
 # assistant writes for whoever asked it, so its changes are the user's to undo.
 ASSISTANT_ACTORS = frozenset({"mcp-agent"})
-_STREAM_WITHHELD = frozenset({"base", "staged_by"})
+_STREAM_WITHHELD = frozenset({"base", "staged_by", "staged_by_name"})
 
 
 class SessionServiceBound(RuntimeError):
@@ -1212,6 +1212,7 @@ class SessionManager:
         assign_access: Optional[Callable[[str], None]] = None,
         *,
         authorize: bool = False,
+        staged_by_name: str = "",
     ) -> Session:
         """Copy a session: its canvas, write mode and staged graph changes.
 
@@ -1219,9 +1220,10 @@ class SessionManager:
         entries are copied into the copy's own layer, so a copy never changes
         the graph. ``authorize_staging`` runs first when there are any, and
         refuses by raising. The copied entries are staged by ``staged_by``, the
-        copier, at the copy time. ``assign_access`` runs with the copy's id
-        before it is saved, so access assignments exist before the copy does;
-        if it raises, nothing is saved. ``authorize`` asks both of
+        copier (display name ``staged_by_name``), at the copy time.
+        ``assign_access`` runs with the copy's id before it is saved, so access
+        assignments exist before the copy does; if it raises, nothing is
+        saved. ``authorize`` asks both of
         ``SessionAccess`` instead (``authorize_copy_staging`` and
         ``assign_copy_access``), as a call routed to another instance does for
         the callbacks it cannot carry. Synchronous callers refuse an in-flight state
@@ -1237,6 +1239,7 @@ class SessionManager:
             name,
             staged_by,
             *self._copy_checks("copy_session", session_id, authorize),
+            staged_by_name=staged_by_name,
         )
 
     @routed(
@@ -1252,6 +1255,7 @@ class SessionManager:
         assign_access: Optional[Callable[[str], None]] = None,
         *,
         authorize: bool = False,
+        staged_by_name: str = "",
     ) -> Session:
         async with self._lock(session_id):
             return self._copy_session(
@@ -1259,6 +1263,7 @@ class SessionManager:
                 name,
                 staged_by,
                 *self._copy_checks("copy_session_async", session_id, authorize),
+                staged_by_name=staged_by_name,
             )
 
     def _require_access(self) -> SessionAccess:
@@ -1290,6 +1295,8 @@ class SessionManager:
         staged_by: str,
         authorize_staging: Optional[Callable[[], None]],
         assign_access: Optional[Callable[[str], None]],
+        *,
+        staged_by_name: str = "",
     ) -> Session:
         source = self.get_session(session_id)
         if source is None or self.write_modes.is_retired(session_id):
@@ -1332,6 +1339,7 @@ class SessionManager:
             entries,
             staged_by,
             assign_access,
+            staged_by_name=staged_by_name,
         )
 
     @routed(WRITE, creates=True, callbacks={"assign_access": "authorize"})
@@ -1347,15 +1355,16 @@ class SessionManager:
         assign_access: Optional[Callable[[str], None]] = None,
         *,
         authorize: bool = False,
+        staged_by_name: str = "",
     ) -> Session:
         """Create the new session a copy or saved view of
         ``source_session_id`` prepared where its source runs: routed as a
         session creation, so the router chooses the new session's owner.
 
         A staged copy gets its record and ``entries``, restaged by
-        ``staged_by``, before its document. ``assign_access`` runs with the
-        new id before the document is saved; ``authorize`` asks
-        ``SessionAccess.assign_copy_access`` instead.
+        ``staged_by`` (display name ``staged_by_name``), before its document.
+        ``assign_access`` runs with the new id before the document is saved;
+        ``authorize`` asks ``SessionAccess.assign_copy_access`` instead.
         """
         mode = write_mode
         entries = entries or []
@@ -1399,6 +1408,7 @@ class SessionManager:
                             "session_seq": 0,
                             "stage_token": token,
                             "staged_by": staged_by,
+                            "staged_by_name": staged_by_name,
                             "staged_at": staged_at,
                         }
                         for entry in entries
