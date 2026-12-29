@@ -16,6 +16,11 @@ try {
   const dom = new JSDOM('<!doctype html><html><body></body></html>');
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
+  // Node 20 (the Docker builder) has no global navigator, and react-dom/client
+  // reads navigator.userAgent at import once window is defined. Node 21+ has one.
+  if (typeof globalThis.navigator === 'undefined') {
+    globalThis.navigator = dom.window.navigator;
+  }
   const { renderGraph } = await vite.ssrLoadModule(resolve(import.meta.dirname, 'graph.jsx'));
   const graph = renderGraph();
   const css = await Promise.all(
