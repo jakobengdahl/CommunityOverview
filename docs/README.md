@@ -22,6 +22,8 @@ is a historical archive.
 | Document | Covers |
 |---|---|
 | [Threat models](governance/threat-models/README.md) | Trust boundaries, security review template and surface models |
+| [security/incident-procedure.md](security/incident-procedure.md) | Security incident triage, containment and the CRA Art. 14 / GDPR Art. 33-34 reporting timelines |
+| [security/product-liability.md](security/product-liability.md) | Working note on the EU Product Liability Directive 2024/2853 and the Swedish act for software (not legal advice) |
 | [USER_GUIDE.md](USER_GUIDE.md) | End-user walkthrough of every user-facing feature |
 | [PROFILES.md](PROFILES.md) | Configuration profiles: node types, presentation, env |
 | [ICONS.md](ICONS.md) | Icon-name reference for node-type definitions |
