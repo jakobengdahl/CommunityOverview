@@ -23,9 +23,12 @@ Report privately through **GitHub's private vulnerability reporting**:
 2. Click **Report a vulnerability** to open a private advisory that is visible
    only to you and the maintainers.
 
-If you are unable to use GitHub's private reporting, open a regular GitHub issue
-that contains **no technical details** — simply ask a maintainer for a private
-channel — and we will follow up.
+If you are unable to use GitHub's private reporting, e-mail the interim security
+contact **jakobengdahl@gmail.com** (put "SECURITY" in the subject line). This
+personal address is used until a `security@<domain>` mailbox exists; this file
+will be updated when it does. As a last resort, open a regular GitHub issue that
+contains **no technical details**, simply asking a maintainer for a private
+channel, and we will follow up.
 
 ### What to include
 
@@ -49,8 +52,8 @@ vary with maintainer availability.
 
 | Stage | Target |
 |---|---|
-| **Acknowledgement** of your report | within **3 business days** |
-| **Initial assessment** (triage, severity, validity) | within **10 business days** |
+| **Acknowledgement** of your report | within **3 working days** |
+| **Initial assessment** (triage, severity, validity) | within **10 working days** |
 | **Status updates** during remediation | at least every **14 days** |
 | **Fix or mitigation** for confirmed valid reports | as soon as practical, prioritised by severity |
 
@@ -60,7 +63,7 @@ resolved.
 ## Coordinated Disclosure
 
 - We ask that you give us a reasonable period to investigate and release a fix
-  before any public disclosure. A commonly used window is **90 days** from the
+  before any public disclosure. The **default embargo is 90 days** from the
   acknowledgement date; we are happy to agree on a different timeline with you
   based on severity and complexity.
 - We will coordinate the timing of any public disclosure with you and, where
@@ -69,6 +72,12 @@ resolved.
   If you prefer to remain anonymous, let us know.
 - If a vulnerability is being actively exploited, we may accelerate disclosure to
   protect users.
+
+## No Bug Bounty
+
+This project does not run a bug bounty programme and does not pay rewards for
+reports. We are grateful for every good-faith report and, with your consent,
+credit you in the advisory.
 
 ## Scope
 
@@ -140,9 +149,28 @@ from the relevant operator before testing any live deployment.
 
 ## Supported Versions
 
-This is an actively developed project. Security fixes are applied to the latest
-released version on the default branch. We do not, as a general rule, backport
-fixes to older versions; operators are encouraged to track the latest release.
+This is an actively developed project.
+
+| Version | Supported with security fixes |
+|---|---|
+| Latest release and the `main` branch | Yes |
+| Older releases, tags and branches | No |
+
+Security fixes are applied to `main` and shipped in the next release. We do not,
+as a general rule, backport fixes to older versions; operators are encouraged to
+track the latest release.
+
+## Related Documents
+
+- [Incident procedure](docs/security/incident-procedure.md): how we triage,
+  contain and report security incidents and actively exploited vulnerabilities,
+  including the EU Cyber Resilience Act (Art. 14) and GDPR (Art. 33/34)
+  reporting timelines.
+- [Product liability note](docs/security/product-liability.md): what the new EU
+  Product Liability Directive and the Swedish product liability act mean for
+  this software, and where the per-image SBOMs are. Not legal advice.
+- [Release SBOM evidence](docs/DEPLOYMENT_CONTRACT.md#release-sbom-evidence):
+  SPDX and CycloneDX SBOMs produced for every published image build.
 
 ---
 

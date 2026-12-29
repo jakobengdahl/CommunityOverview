@@ -482,6 +482,11 @@ Create subscriptions via the web UI (right-click on canvas) or API. See [docs/EV
 
 ## Security
 
+Report vulnerabilities privately as described in [SECURITY.md](./SECURITY.md).
+The [incident procedure](./docs/security/incident-procedure.md) and the
+[product liability note](./docs/security/product-liability.md) describe how
+incidents are handled and reported.
+
 - Max 10 nodes per delete operation
 - Confirmation required for deletions
 - Community-based isolation
