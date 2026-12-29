@@ -1,3 +1,7 @@
 # Test-only fixture value (not a credential) in a commit on the JWT key-length
 # warning branch; replaced by a low-entropy value in a later commit.
 5a9fb041d92553103a909d782a2275195c80595a:services/mcp_oauth_gateway/test_oauth_flow.py:generic-api-key:930
+# Synthetic redaction test inputs (not credentials): private-key headers with
+# no key body, in a parametrized test. The scan reads full history, so editing
+# the test would not clear the match.
+2d1cab1fd472c68e75e983ec183024a8fed07300:backend/functions/tests/test_threat_scenarios.py:private-key:176
