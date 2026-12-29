@@ -40,29 +40,34 @@ Pure business losses between companies stay a matter of contract.
 ## When software is "defective"
 
 A product is defective when it does not provide the safety a person is entitled
-to expect. For software this explicitly takes into account:
+to expect. For software the assessment explicitly takes into account (Art. 7):
 
 - the ability to keep learning or change after deployment;
-- **security vulnerabilities** and relevant cybersecurity requirements (such as
-  those in the Cyber Resilience Act);
-- **failure to provide security updates or upgrades** that are within the
-  manufacturer's control. Not shipping a needed security fix can on its own make
-  the product defective, and the manufacturer cannot then rely on the usual
-  "the defect did not exist when it was placed on the market" defence.
+- **relevant product safety requirements, including cybersecurity
+  requirements** (such as those in the Cyber Resilience Act), so an unfixed
+  security vulnerability can make the product defective.
+
+Separately, the manufacturer **cannot rely on the defence that the defect arose
+after the product was placed on the market** when the defect is due to a
+**missing software update or upgrade** that was within its control and needed
+to maintain safety (Art. 11(2)(c)). In practice: not shipping a needed security
+fix keeps the manufacturer liable.
 
 ## What it means for us
 
 - **Open-source core.** Free and open-source software developed or supplied
-  *outside a commercial activity* is excluded from the directive. Once the core
-  is monetised or bundled into a commercial offering, the company is likely to
-  be treated as the manufacturer of that offering, including the open-source
-  parts it ships. Counsel to confirm where the line falls for this repository.
+  *outside a commercial activity* is excluded from the directive. Anyone who
+  supplies the core, or a product that includes it, in the course of a
+  commercial activity is likely to be treated as its manufacturer. Counsel to
+  confirm where the line falls for this repository.
 - **No contractual escape toward consumers.** Liability toward natural persons
   **cannot be excluded or limited by contract**, licence or terms of service.
   The MIT licence's warranty disclaimer does not change this where the
   directive applies.
-- **Long tail.** Claims can be brought for years after release (10 years as a
-  rule, longer for latent personal injury), so evidence must be kept.
+- **Long tail.** A claim must be brought within 3 years of the injured person
+  becoming aware of the damage, defect and manufacturer, and expires 10 years
+  after the product was placed on the market (25 years for latent personal
+  injury) (Art. 16-17), so evidence must be kept.
 
 ## Mitigations we rely on
 
@@ -72,7 +77,7 @@ to expect. For software this explicitly takes into account:
 | **SBOM per image build**: SPDX 2.3 and CycloneDX 1.6 for the `core` and `gateway` images, retained 90 days as the `release-evidence-<commit_sha>-<run_id>-<run_attempt>` CI artifact | [release SBOM evidence](../DEPLOYMENT_CONTRACT.md#release-sbom-evidence) |
 | Logs and records that show what was shipped when, and what was fixed | CI runs, GitHub Security Advisories, release notes |
 | Documentation of intended use, configuration and safe operation | [`docs/`](../README.md), [deployment guide](../DEPLOYMENT_GUIDE.md) |
-| Insurance | **Open:** check whether a liability insurance covering software products (including data loss for consumers) is needed once the company exists |
+| Insurance | **Open:** check whether liability insurance covering software products (including consumer data loss) is needed |
 
 Note on SBOM retention: the CI artifact store keeps SBOMs for 90 days. Because
 claims can come years later, longer archiving of SBOMs for released versions is
@@ -80,8 +85,8 @@ an open follow-up.
 
 ## Open questions for counsel
 
-1. Does the open-source core fall under the free-software exclusion, given that
-   commercial offerings are built on it by the same maintainers?
+1. When does supplying this open-source core count as a commercial activity,
+   and who is then the manufacturer?
 2. Confirm the Swedish act's SFS number and entry-into-force date.
 3. How long must we retain SBOMs, logs and release records to defend a claim?
-4. Is product liability insurance advisable at the beta stage?
+4. Is product liability insurance advisable?

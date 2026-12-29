@@ -21,16 +21,16 @@ Treat any of these as a security incident and start this procedure:
 - A vulnerability report received through GitHub private vulnerability reporting
   or the security e-mail contact (see `SECURITY.md`).
 - Evidence that a vulnerability in this code is **being actively exploited**
-  anywhere, whether in our own deployments or a third party's.
+  anywhere, whether in a deployment the maintainers operate or a third party's.
 - A compromise of the supply chain: a leaked signing or registry credential, a
   malicious dependency, a tampered image, a compromised GitHub account or CI
   runner.
-- Unauthorised access to, or loss of, data in a deployment we operate.
+- Unauthorised access to, or loss of, data in a deployment operated by the
+  maintainers, if any.
 
 ## 2. Severity levels
 
-The levels match the hosted service's incident model so one scale is used
-across the company.
+The levels follow a common four-level scale.
 
 | Level | Meaning | Examples | Target to start work |
 |---|---|---|---|
@@ -46,9 +46,8 @@ When unsure between two levels, pick the higher one; downgrade later and note wh
 
 1. **Record it.** Open a private GitHub Security Advisory draft for the issue (or
    use the one the reporter opened). Note the time you became aware: this is
-   hour 0 for every legal clock below. Mirror the incident as a Task in the
-   maintainers' internal planning graph, which is where the incident record and
-   its timeline are kept.
+   hour 0 for every legal clock below. Keep the incident record and
+   its timeline in the maintainers' private incident record.
 2. **Acknowledge the reporter** within 3 working days (sooner for SEV-1).
 3. **Reproduce** against the latest `main` and the latest release. Identify the
    affected versions, components and image digests.
@@ -56,7 +55,7 @@ When unsure between two levels, pick the higher one; downgrade later and note wh
 5. **Ask the two reporting questions** now, not later:
    - Is it actively exploited, or is it a severe incident affecting the security
      of the product? Then the CRA clock (section 5.1) is running.
-   - Does it involve personal data in a deployment we operate? Then the GDPR
+   - Does it involve personal data in a deployment the maintainers operate? Then the GDPR
      clock (section 5.2) is running.
 
 ## 4. Containment, fix and recovery
@@ -107,8 +106,8 @@ normal channel.
 
 ### 5.2 GDPR — Art. 33 and 34 (personal-data breaches)
 
-This applies only where we act as controller for personal data, for example a
-deployment we operate ourselves. A vulnerability in the code alone is not a
+This applies only where the maintainers act as controller for personal data,
+for example in a deployment they operate themselves. A vulnerability in the code alone is not a
 personal-data breach.
 
 - **Notify IMY** (Integritetsskyddsmyndigheten, the Swedish data protection
@@ -133,10 +132,10 @@ personal-data breach.
 ## 6. One-page checklist
 
 ```
-[ ] Hour 0 recorded (advisory draft + planning-graph Task)
+[ ] Hour 0 recorded (advisory draft + private incident record)
 [ ] Severity set (SEV-1..4)
 [ ] CRA question answered: actively exploited / severe incident?   -> 24 h / 72 h / 14 d or 1 month
-[ ] GDPR question answered: personal data in a deployment we operate? -> IMY 72 h, people if high risk
+[ ] GDPR question answered: personal data in a deployment the maintainers operate? -> IMY 72 h, people if high risk
 [ ] Contained (credentials rotated, feature disabled, logs preserved)
 [ ] Fix merged, release cut, SBOMs produced
 [ ] Advisory published, users told how to upgrade or mitigate
