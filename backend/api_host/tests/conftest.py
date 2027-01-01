@@ -27,11 +27,13 @@ _BUILT_APPS = pytest.StashKey[list]()
 # FastAPI memoises callable classification in module-level LRU caches (4096
 # entries each) keyed on endpoint functions. One app per process never notices;
 # a test process building hundreds of apps keeps the last ~20 alive through
-# them. Names absent from another FastAPI version are skipped.
+# them. Names absent from another FastAPI version are skipped; newer releases
+# keep one id-keyed cache (`_get_callable_cache`) in place of the three.
 _FASTAPI_CALLABLE_CACHES = (
     "_is_gen_callable_cached",
     "_is_async_gen_callable_cached",
     "_is_coroutine_callable_cached",
+    "_get_callable_cache",
 )
 
 
