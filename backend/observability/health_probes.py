@@ -10,21 +10,10 @@ from __future__ import annotations
 
 import logging
 import uuid
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
-
-# A client-side deadline on a backend's own health_check: a server-side
-# statement timeout cannot bound a connection whose responses are lost. One
-# worker, so a probe stuck past the deadline cannot pile up threads; probes
-# queued behind it are cancelled and report degraded.
-_BACKEND_PROBE_DEADLINE_SECONDS = 10.0
-_backend_probe_executor = ThreadPoolExecutor(
-    max_workers=1, thread_name_prefix="hc07-probe"
-)
 
 
 def check_deep(**startup_diagnostics_kwargs: Any) -> Dict[str, Any]:
@@ -62,13 +51,8 @@ def check_storage(graph_storage: Any) -> Dict[str, Any]:
         return _check_file_storage(Path(json_path))
     health_check = getattr(backend, "health_check", None)
     if callable(health_check):
-        future = _backend_probe_executor.submit(health_check)
         try:
-            problems = future.result(timeout=_BACKEND_PROBE_DEADLINE_SECONDS)
-        except FutureTimeout:
-            future.cancel()
-            logger.error("hc-07 storage probe exceeded its deadline")
-            return {"status": "degraded", "detail": "storage probe timed out"}
+            problems = health_check()
         except Exception:
             logger.exception("hc-07 storage probe failed")
             return {

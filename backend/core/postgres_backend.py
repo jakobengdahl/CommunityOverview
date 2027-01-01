@@ -261,9 +261,11 @@ KNOWN_ROLLBACK_SQLSTATES = frozenset({"40001", "40P01"})
 # it is all of it.
 DEFAULT_POOL_SIZE = 4
 
-# The storage health probe's budget, for the pool checkout and for each
-# statement alike: a probe that waits on a saturated pool or a stalled server
-# longer than this reports degraded rather than hanging the health route.
+# The storage health probe's budget, for the pool checkout and, as the
+# server-side statement_timeout, for each statement: a saturated pool or a
+# stalled query reports degraded rather than hanging the health route. A
+# connection whose responses are lost is bounded by the DSN's TCP settings
+# (keepalives, tcp_user_timeout), as for every other statement this issues.
 HEALTH_CHECK_TIMEOUT_SECONDS = 3.0
 
 # With the session store on, session, template and layer statements share the

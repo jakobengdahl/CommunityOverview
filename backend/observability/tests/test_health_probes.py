@@ -1,6 +1,5 @@
 """Unit tests for backend.observability.health_probes."""
 
-import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -98,18 +97,6 @@ class TestCheckStorageBackendHealthCheck:
         result = check_storage(self._storage(boom))
         assert result["status"] == "degraded"
         assert "secret-host" not in result["detail"]
-
-    def test_degraded_when_health_check_outlives_the_deadline(self, monkeypatch):
-        release = threading.Event()
-        monkeypatch.setattr(
-            "backend.observability.health_probes._BACKEND_PROBE_DEADLINE_SECONDS",
-            0.05,
-        )
-        try:
-            result = check_storage(self._storage(lambda: release.wait(5) and []))
-        finally:
-            release.set()
-        assert result["status"] == "degraded"
 
 
 class TestCheckSecretStore:
