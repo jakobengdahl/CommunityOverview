@@ -1,5 +1,6 @@
 """Unit tests for backend.observability.health_probes."""
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from backend.observability.health_probes import (
@@ -71,6 +72,31 @@ class TestCheckStorage:
         result = check_storage(graph_storage)
 
         assert result["status"] == "degraded"
+
+
+class TestCheckStorageBackendHealthCheck:
+    """A backend without a file path (PostgreSQL) is judged by its health_check."""
+
+    @staticmethod
+    def _storage(health_check):
+        return SimpleNamespace(
+            _persistence_backend=SimpleNamespace(health_check=health_check)
+        )
+
+    def test_ok_when_health_check_finds_nothing(self):
+        assert check_storage(self._storage(lambda: []))["status"] == "ok"
+
+    def test_degraded_when_health_check_reports_problems(self):
+        result = check_storage(self._storage(lambda: ["missing tables: graph_edges"]))
+        assert result["status"] == "degraded"
+
+    def test_degraded_without_leaking_the_exception(self):
+        def boom():
+            raise RuntimeError("connection to secret-host failed")
+
+        result = check_storage(self._storage(boom))
+        assert result["status"] == "degraded"
+        assert "secret-host" not in result["detail"]
 
 
 class TestCheckSecretStore:

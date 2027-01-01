@@ -1586,6 +1586,79 @@ class TestPostgresBootsForALeastPrivilegeRole:
         assert backend.exists()
         assert [n["id"] for n in backend.load_graph_data()["nodes"]] == ["a"]
 
+    def test_health_check_passes_for_a_sealed_scoped_role_and_names_gaps(
+        self, lowpriv, backends
+    ):
+        """hc-07 on a role with row DML only and the scope policy forced: the
+        read-only probe passes without CREATE, and a missing table fails it."""
+        name, schema, password = lowpriv
+        ident = psycopg.sql.Identifier
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            for table, columns in (
+                ("graph_nodes", "id text PRIMARY KEY, doc jsonb NOT NULL"),
+                ("graph_edges", "id text PRIMARY KEY, doc jsonb NOT NULL"),
+                (
+                    "graph_metadata",
+                    "only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),"
+                    " doc jsonb NOT NULL",
+                ),
+            ):
+                conn.execute(
+                    psycopg.sql.SQL("CREATE TABLE {}.{} ({})").format(
+                        ident(schema), ident(table), psycopg.sql.SQL(columns)
+                    )
+                )
+            for table in SCOPED_TABLES:
+                target = psycopg.sql.SQL("{}.{}").format(ident(schema), ident(table))
+                conn.execute(
+                    psycopg.sql.SQL("ALTER TABLE {} ADD COLUMN {} text").format(
+                        target, ident(SCOPE_COLUMN)
+                    )
+                )
+                conn.execute(
+                    psycopg.sql.SQL(
+                        "CREATE POLICY {} ON {} FOR ALL USING"
+                        " ({col} IS NULL OR {col} = current_setting({s}, true))"
+                    ).format(
+                        ident(table + SCOPE_POLICY_SUFFIX),
+                        target,
+                        col=ident(SCOPE_COLUMN),
+                        s=psycopg.sql.Literal(SCOPE_SETTING),
+                    )
+                )
+                conn.execute(
+                    psycopg.sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(
+                        target
+                    )
+                )
+                conn.execute(
+                    psycopg.sql.SQL("ALTER TABLE {} FORCE ROW LEVEL SECURITY").format(
+                        target
+                    )
+                )
+            conn.execute(
+                psycopg.sql.SQL(
+                    "GRANT SELECT, INSERT, UPDATE, DELETE"
+                    " ON ALL TABLES IN SCHEMA {} TO {}"
+                ).format(ident(schema), ident(name))
+            )
+
+        backend = PostgresGraphPersistenceBackend(
+            _dsn_as_role(name, password), schema=schema, scope="scope-a"
+        )
+        backends.append(backend)
+        assert backend.health_check() == []
+
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute(
+                psycopg.sql.SQL("DROP TABLE {}.graph_edges").format(ident(schema))
+            )
+            # A non-table relation by the same name is still a missing table.
+            conn.execute(
+                psycopg.sql.SQL("CREATE SEQUENCE {}.graph_edges").format(ident(schema))
+            )
+        assert len(backend.health_check()) == 1
+
     def test_a_store_provisioned_without_the_revision_sequence_says_what_is_missing(
         self, lowpriv, backends
     ):

@@ -39,16 +39,38 @@ def check_deep(**startup_diagnostics_kwargs: Any) -> Dict[str, Any]:
 
 
 def check_storage(graph_storage: Any) -> Dict[str, Any]:
-    """hc-07: real write+read+delete round-trip against the persistence backend."""
+    """hc-07: probe the configured persistence backend.
+
+    The file backend gets a write+read+delete round-trip next to its graph
+    file. A backend with its own `health_check()` (PostgreSQL) runs that
+    read-only probe instead, since its login may hold row DML and nothing more.
+    """
     backend = getattr(graph_storage, "_persistence_backend", None)
     json_path = getattr(backend, "json_path", None)
-    if backend is None or json_path is None:
-        return {
-            "status": "degraded",
-            "detail": "no file-backed persistence backend configured",
-        }
+    if json_path is not None:
+        return _check_file_storage(Path(json_path))
+    health_check = getattr(backend, "health_check", None)
+    if callable(health_check):
+        try:
+            problems = health_check()
+        except Exception:
+            logger.exception("hc-07 storage probe failed")
+            return {
+                "status": "degraded",
+                "detail": "storage probe raised an exception",
+            }
+        if problems:
+            return {"status": "degraded", "detail": "; ".join(problems)}
+        return {"status": "ok", "detail": None}
+    return {
+        "status": "degraded",
+        "detail": "no probeable persistence backend configured",
+    }
 
-    probe_path = Path(json_path).parent / f".health-probe-{uuid.uuid4().hex}"
+
+def _check_file_storage(json_path: Path) -> Dict[str, Any]:
+    """Write, read back and delete a probe file beside the graph file."""
+    probe_path = json_path.parent / f".health-probe-{uuid.uuid4().hex}"
     probe_value = uuid.uuid4().hex
 
     try:
