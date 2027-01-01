@@ -285,7 +285,7 @@ def register_system_routes(
 
     @app.get("/healthz/storage")
     async def healthz_storage() -> JSONResponse:
-        """hc-07: real write+read+delete probe against the graph storage backend."""
+        """hc-07: backend-aware probe of the graph storage (file or PostgreSQL)."""
         result = await _cached_probe(
             _healthz_storage_cache, lambda: check_storage(graph_storage)
         )

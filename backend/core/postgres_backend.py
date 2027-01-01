@@ -261,6 +261,11 @@ KNOWN_ROLLBACK_SQLSTATES = frozenset({"40001", "40P01"})
 # it is all of it.
 DEFAULT_POOL_SIZE = 4
 
+# The storage health probe's budget, for the pool checkout and for each
+# statement alike: a probe that waits on a saturated pool or a stalled server
+# longer than this reports degraded rather than hanging the health route.
+HEALTH_CHECK_TIMEOUT_SECONDS = 3.0
+
 # With the session store on, session, template and layer statements share the
 # graph's pool, one connection at a time per instance (the store-lock holder),
 # so the default grows by one and graph writers keep their four. Two is a
@@ -1989,6 +1994,66 @@ class PostgresGraphPersistenceBackend:
                             node_ids.append(far_id)
                 frontier = reached
         return {"node_ids": node_ids, "edge_ids": edge_ids}
+
+    def health_check(self, timeout: float = HEALTH_CHECK_TIMEOUT_SECONDS) -> List[str]:
+        """Read-only liveness probe: the problems found, empty when healthy.
+
+        Checks connectivity, that every table this instance uses is in its
+        schema, and that the scoped tables answer a read with this instance's
+        scope bound. It never migrates, creates or writes - the transaction is
+        READ ONLY and nothing here needs more than USAGE on the schema and
+        SELECT on the tables - so a sealed role holding row DML only passes.
+        Connection and server errors propagate to the caller.
+        """
+        expected = ["graph_nodes", "graph_edges", "graph_metadata"]
+        if self._staged_sessions:
+            expected.extend(LAYER_TABLES)
+        if self._session_store:
+            expected.extend(SESSION_TABLES)
+        with self._connection(timeout=timeout) as conn:
+            with conn.transaction():
+                conn.execute("SET TRANSACTION READ ONLY")
+                conn.execute(
+                    "SELECT set_config('statement_timeout', %s, true)",
+                    (str(int(timeout * 1000)),),
+                )
+                # The same exact catalog match as `_create_missing`, so a
+                # mixed-case schema is not reported missing.
+                present = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT c.relname FROM pg_class c"
+                        " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                        " WHERE n.nspname = %s AND c.relname = ANY(%s)",
+                        (self.schema, expected),
+                    ).fetchall()
+                }
+                missing = [table for table in expected if table not in present]
+                if missing:
+                    return [f"missing tables: {', '.join(missing)}"]
+                self._bind_scope(conn)
+                if self._scope is not None:
+                    bound = conn.execute(
+                        "SELECT current_setting(%s, true)", (SCOPE_SETTING,)
+                    ).fetchone()[0]
+                    if bound != self._scope:
+                        return ["scope setting did not bind"]
+                # A primary-key probe rather than `LIMIT 1`: under the policy a
+                # scope with no rows of its own would otherwise scan every
+                # other scope's rows to find none.
+                for table in SCOPED_TABLES:
+                    conn.execute(
+                        sql.SQL("SELECT 1 FROM {} WHERE id = %s").format(
+                            self._table(table)
+                        ),
+                        ("",),
+                    ).fetchone()
+                conn.execute(
+                    sql.SQL("SELECT 1 FROM {} LIMIT 1").format(
+                        self._table("graph_metadata")
+                    )
+                ).fetchone()
+        return []
 
     def exists(self) -> bool:
         self._ensure_schema()
