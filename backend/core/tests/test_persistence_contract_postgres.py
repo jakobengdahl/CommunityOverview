@@ -1644,7 +1644,7 @@ class TestPostgresBootsForALeastPrivilegeRole:
             )
 
         backend = PostgresGraphPersistenceBackend(
-            _dsn_as_role(name, password), schema=schema, scope="tenant-a"
+            _dsn_as_role(name, password), schema=schema, scope="scope-a"
         )
         backends.append(backend)
         assert backend.health_check() == []
