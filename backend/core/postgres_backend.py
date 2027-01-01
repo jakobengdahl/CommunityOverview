@@ -2012,11 +2012,13 @@ class PostgresGraphPersistenceBackend:
             expected.extend(SESSION_TABLES)
         with self._connection(timeout=timeout) as conn:
             with conn.transaction():
-                conn.execute("SET TRANSACTION READ ONLY")
+                # The timeout first, so every statement after it is bounded;
+                # switching a transaction to READ ONLY is allowed after a query.
                 conn.execute(
                     "SELECT set_config('statement_timeout', %s, true)",
                     (str(int(timeout * 1000)),),
                 )
+                conn.execute("SET TRANSACTION READ ONLY")
                 # The same exact catalog match as `_create_missing`, so a
                 # mixed-case schema is not reported missing.
                 present = {
