@@ -28,10 +28,13 @@ def _delivery_workers():
 
 
 def _fastapi_cache_sizes():
+    """Every module-level LRU cache in FastAPI's dependency models, found by
+    inspection rather than from the harness's list, so a name missing there
+    shows up here as a cache left populated."""
     return [
-        cached.cache_info().currsize
-        for name in conftest._FASTAPI_CALLABLE_CACHES
-        if (cached := getattr(conftest._fastapi_dependency_models, name, None))
+        value.cache_info().currsize
+        for value in vars(conftest._fastapi_dependency_models).values()
+        if callable(getattr(value, "cache_info", None))
     ]
 
 
