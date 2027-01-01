@@ -1653,6 +1653,10 @@ class TestPostgresBootsForALeastPrivilegeRole:
             conn.execute(
                 psycopg.sql.SQL("DROP TABLE {}.graph_edges").format(ident(schema))
             )
+            # A non-table relation by the same name is still a missing table.
+            conn.execute(
+                psycopg.sql.SQL("CREATE SEQUENCE {}.graph_edges").format(ident(schema))
+            )
         assert len(backend.health_check()) == 1
 
     def test_a_store_provisioned_without_the_revision_sequence_says_what_is_missing(

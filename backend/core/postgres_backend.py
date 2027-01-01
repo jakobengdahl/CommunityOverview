@@ -2020,13 +2020,15 @@ class PostgresGraphPersistenceBackend:
                 )
                 conn.execute("SET TRANSACTION READ ONLY")
                 # The same exact catalog match as `_create_missing`, so a
-                # mixed-case schema is not reported missing.
+                # mixed-case schema is not reported missing; tables only, so a
+                # view or sequence by that name does not count as present.
                 present = {
                     row[0]
                     for row in conn.execute(
                         "SELECT c.relname FROM pg_class c"
                         " JOIN pg_namespace n ON n.oid = c.relnamespace"
-                        " WHERE n.nspname = %s AND c.relname = ANY(%s)",
+                        " WHERE n.nspname = %s AND c.relname = ANY(%s)"
+                        " AND c.relkind IN ('r', 'p')",
                         (self.schema, expected),
                     ).fetchall()
                 }
